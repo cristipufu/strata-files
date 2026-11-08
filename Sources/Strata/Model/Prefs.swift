@@ -24,6 +24,7 @@ extension Notification.Name {
     /// The folders excluded from the file index changed (Settings ▸ Search & Index); posted by the preferences that changed.
     package static let indexExclusionsChanged = Notification.Name("StrataIndexExclusionsChanged")
     package static let indexSwitched = Notification.Name("StrataIndexSwitched")
+    package static let windowsKeyboardChanged = Notification.Name("StrataWindowsKeyboardChanged")
 }
 
 /// Typed app settings. Production shares one instance; independent environments supply their own defaults and
@@ -79,6 +80,7 @@ package final class Prefs: PreviewTextSettings {
         static let lastLocation = "lastLocation"
         static let returnOpens = "returnOpens"
         static let doubleClickBackgroundOpensParent = "doubleClickBackgroundOpensParent"
+        static let windowsKeyboard = "windowsKeyboard"
         static let terminal = "terminalApp"
         static let newWindowsAtHome = "newWindowsAtHome"
         static let newWindowLocation = "newWindowLocation"
@@ -265,6 +267,13 @@ package final class Prefs: PreviewTextSettings {
     package var doubleClickBackgroundOpensParent: Bool {
         get { defaults.bool(forKey: Key.doubleClickBackgroundOpensParent) }
         set { defaults.set(newValue, forKey: Key.doubleClickBackgroundOpensParent) }
+    }
+
+    /// Coming from Windows: Return opens, F2 renames, ⌦ moves to the Trash and ⌫ goes back, as in File Explorer.
+    /// Return's own setting is kept, and applies again once this is off.
+    package var windowsKeyboard: Bool {
+        get { defaults.bool(forKey: Key.windowsKeyboard) }
+        set { defaults.set(newValue, forKey: Key.windowsKeyboard); notifications.post(name: .windowsKeyboardChanged, object: self) }
     }
 
     /// Bundle id of the terminal for "Open in Terminal"; nil picks the first installed of Ghostty, iTerm, Warp, Terminal.
