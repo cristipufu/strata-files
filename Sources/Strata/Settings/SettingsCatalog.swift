@@ -18,7 +18,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
 
 nonisolated enum SettingID: String, CaseIterable, Sendable {
     case tags
-    case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder, windowsKeyboard
+    case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder, windowsKeyboard, explorerLayout
     case newFileExtension, updates, verifyCopies, gitIntegration, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
     case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts
@@ -51,6 +51,7 @@ enum SettingsCatalog {
               "double click empty space background parent enclosing folder up mouse"),
         entry(.newWindowFolder, .general, "New windows open", "new windows folder home startup"),
         entry(.windowsKeyboard, .general, "Windows keyboard", "coming from windows explorer pc keyboard f2 rename delete trash backspace back return enter open"),
+        entry(.explorerLayout, .general, "Explorer layout", "coming from windows explorer pc layout list view columns date modified kind type size inspector preview pane details"),
         entry(.newFileExtension, .general, "Extension", "new file default extension txt markdown"),
         entry(.updates, .general, "Updates", "automatic updates download release"),
         entry(.verifyCopies, .general, "Verify copies", "verify copies checksum integrity copying"),
