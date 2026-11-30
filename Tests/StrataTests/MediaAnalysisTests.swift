@@ -5,6 +5,7 @@ import Testing
 import StrataMediaProtocol
 import StrataPreviews
 import os
+@testable import Strata
 @testable import StrataArchives
 @testable import StrataArchiveClient
 @testable import StrataModel
@@ -103,7 +104,50 @@ import os
         }
     }
 
-    @Test func nativePlayerNeverAutoplaysAndReleasesItsItemWhenTheWindowCloses() async throws {
+    @Test func autoplayUsesThePreviewWindowsPreferenceAndStopsThePreviousSilentMovie() async throws {
+        let tree = try TestTree("first.mov", "second.mov")
+        let movie = try #require(Data(base64Encoded: MediaFixtures.movie, options: .ignoreUnknownCharacters))
+        for name in ["first.mov", "second.mov"] { try movie.write(to: tree.url(name)) }
+        let environment = try PreviewEnvironment(tree)
+        let browser = BrowserViewController(services: environment.services)
+        let coordinator = environment.services.previews
+        defer { coordinator.close() }
+
+        func preview(_ name: String) async throws -> AVPlayer {
+            coordinator.show(try #require(FileEntry(url: tree.url(name))), from: browser, present: false)
+            let file = try #require(coordinator.content?.fileView)
+            let media = try #require(file.subviews.compactMap { $0 as? MediaPreviewView }.first)
+            await media.loadingTask?.value
+            let native = try #require(media.contentView.subviews.compactMap { $0 as? AVPlayerView }.first)
+            return try #require(native.player)
+        }
+
+        #expect(!environment.preferences.autoplayVideoPreviews)
+        let paused = try await preview("first.mov")
+        #expect(paused.rate == 0)
+        environment.preferences.autoplayVideoPreviews = true
+        let inspector = try #require(RichPreview.makeView(for: tree.url("first.mov"), contentType: .quickTimeMovie,
+            preferences: environment.preferences, clipboard: environment.services.clipboard) as? MediaPreviewView)
+        let hidden = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240), styleMask: [.titled],
+                              backing: .buffered, defer: true)
+        hidden.isReleasedWhenClosed = false
+        hidden.contentView = inspector
+        defer { inspector.stop(); hidden.contentView = nil; hidden.close() }
+        await inspector.loadingTask?.value
+        let inspectorVideo = try #require(inspector.contentView.subviews.compactMap { $0 as? AVPlayerView }.first)
+        let inspectorPlayer = try #require(inspectorVideo.player)
+        #expect(inspectorPlayer.rate == 0 && !hidden.isVisible)
+        let first = try await preview("second.mov")
+        #expect(paused.currentItem == nil && first.rate > 0)
+        let second = try await preview("first.mov")
+        #expect(first.currentItem == nil && first.rate == 0 && second.rate > 0)
+        second.pause()
+        #expect(second.rate == 0 && coordinator.panel?.isVisible == false)
+        coordinator.close()
+        #expect(second.currentItem == nil && second.rate == 0)
+    }
+
+    @Test func nativePlayerDefaultsToPausedAndReleasesItsItemWhenTheWindowCloses() async throws {
         let tree = try TestTree("video.mov")
         try #require(Data(base64Encoded: MediaFixtures.movie, options: .ignoreUnknownCharacters)).write(to: tree.url("video.mov"))
         let reader = MediaAnalysisReader(read: { _, _ in

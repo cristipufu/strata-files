@@ -189,6 +189,8 @@ private struct GeneralSettings: View {
                 PrefToggle(title: "Use macOS Quick Look",
                            caption: "Press Space to preview items with macOS and your installed Quick Look extensions.",
                            get: { preferences.useSystemQuickLook }, set: { preferences.useSystemQuickLook = $0 }).settingAnchor(.quickLook)
+                PrefToggle(title: "Autoplay videos in Strata Quick Look", caption: nil,
+                           get: { preferences.autoplayVideoPreviews }, set: { preferences.autoplayVideoPreviews = $0 }).settingAnchor(.autoplayVideoPreviews)
                 Picker("Return key", selection: Binding(get: { returnOpens }, set: { returnOpens = $0; preferences.returnOpens = $0 })) {
                     Text("Renames the selection (like Finder)").tag(false)
                     Text("Opens the selection").tag(true)

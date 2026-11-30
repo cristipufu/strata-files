@@ -14,7 +14,7 @@ package enum RichPreview {
     /// `fallback` runs if the file turns out not to suit a rich preview after all (a `.ts` video, a `.db` that isn't
     /// SQLite, binary data under a text extension); show Quick Look then. Without it, the view says "No Preview Available".
     package static func makeView(for url: URL, contentType: UTType?, preferences: any PreviewTextSettings, clipboard: Clipboard,
-                                 media: MediaAnalysisReader = MediaAnalysisReader(), fallback: (() -> Void)? = nil) -> NSView? {
+                                 media: MediaAnalysisReader = MediaAnalysisReader(), autoplayVideo: Bool = false, fallback: (() -> Void)? = nil) -> NSView? {
         guard let format = PreviewFormat(url: url, contentType: contentType) else { return nil }
         let view: PreviewView = switch format {
         case .code(let language): CodePreviewView(url: url, mode: .source(language), preferences: preferences)
@@ -37,7 +37,7 @@ package enum RichPreview {
         case .design: DesignPreviewView(url: url)
         case .geoTrack: GeoTrackPreviewView(url: url)
         case .archive(let kind): ArchivePreviewView(url: url, kind: kind)
-        case .video: MediaPreviewView(url: url, type: contentType ?? .movie, reader: media)
+        case .video: MediaPreviewView(url: url, type: contentType ?? .movie, reader: media, autoplay: autoplayVideo)
         case .audio: MediaPreviewView(url: url, type: contentType ?? .audio, reader: media)
         }
         view.fallback = fallback

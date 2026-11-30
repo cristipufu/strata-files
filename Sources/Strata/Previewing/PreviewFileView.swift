@@ -113,7 +113,7 @@ import VisionKit
             renderer = LiveTextImagePreview(url: url, analyzer: imageAnalyzer, fallback: fallback)
         } else {
             renderer = RichPreview.makeView(for: url, contentType: entry.contentType, preferences: preferences,
-                                            clipboard: clipboard, media: media, fallback: fallback)
+                                            clipboard: clipboard, media: media, autoplayVideo: preferences.autoplayVideoPreviews, fallback: fallback)
         }
         if let rich = renderer {
             self.rich = rich

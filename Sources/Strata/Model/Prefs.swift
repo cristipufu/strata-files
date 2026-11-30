@@ -89,6 +89,7 @@ package final class Prefs: PreviewTextSettings {
         static let favoritePaths = "favoritePaths"
         static let reopenWindows = "reopenWindows"
         static let openArchivesAsFolders = "openArchivesAsFolders"
+        static let autoplayVideoPreviews = "autoplayVideoPreviews"
         static let useSystemQuickLook = "useSystemQuickLook"
         static let theme = "theme"
         static let density = "density"
@@ -312,6 +313,11 @@ package final class Prefs: PreviewTextSettings {
     package var openArchivesAsFolders: Bool {
         get { defaults.object(forKey: Key.openArchivesAsFolders) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.openArchivesAsFolders) }
+    }
+
+    package var autoplayVideoPreviews: Bool {
+        get { defaults.bool(forKey: Key.autoplayVideoPreviews) }
+        set { defaults.set(newValue, forKey: Key.autoplayVideoPreviews) }
     }
 
     package var useSystemQuickLook: Bool {

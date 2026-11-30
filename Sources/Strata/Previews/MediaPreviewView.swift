@@ -6,6 +6,7 @@ import StrataTheme; import UniformTypeIdentifiers
 
 package final class MediaPreviewView: PreviewView {
     private let url: URL
+    private let autoplay: Bool
     private let type: UTType
     private let playerView = VideoPlayerView()
     package let storyboardView = MediaStoryboardView()
@@ -38,7 +39,8 @@ package final class MediaPreviewView: PreviewView {
     private var resumeAfterSeek = false; private var lastSeekWasCoarse = false
     private var revision = 0
 
-    package init(url: URL, type: UTType, reader: MediaAnalysisReader) {
+    package init(url: URL, type: UTType, reader: MediaAnalysisReader, autoplay: Bool = false) {
+        self.autoplay = autoplay
         self.url = url; self.type = type
         frameSession = MediaFrameSession(reader: reader)
         waveformSession = AudioWaveformSession(reader: reader)
@@ -195,6 +197,8 @@ package final class MediaPreviewView: PreviewView {
         }
         playerView.player = player
         observedPlayer = player
+        // AVPlayer queues play until ready. A manual pause or teardown cancels that same request.
+        if autoplay, !isAudio, details.video != nil { player.play() }
         updateTransportControls()
         navigation = details.navigation
         chapters.removeAllItems()
