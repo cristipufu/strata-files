@@ -901,6 +901,7 @@
     "Incoming": "传入项目",
     "Index": "索引",
     "Index files": "索引文件",
+    "Index Sheet": "索引表",
     "Index updates unavailable": "索引更新不可用",
     "Indexing %lld items…": {
       "other": "正在索引%lld个项目…"
@@ -1495,6 +1496,7 @@
     "Sizes unavailable": "大小不可用",
     "Skip": "跳过",
     "Slate": "岩灰",
+    "Slideshow": "幻灯片放映",
     "Smaller Icons": "缩小图标大小",
     "Smaller icons": "缩小图标大小",
     "Smaller Text": "缩小文字大小",

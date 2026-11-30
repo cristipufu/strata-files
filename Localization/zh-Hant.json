@@ -901,6 +901,7 @@
     "Incoming": "傳入項目",
     "Index": "索引",
     "Index files": "索引檔案",
+    "Index Sheet": "索引表",
     "Index updates unavailable": "無法更新索引",
     "Indexing %lld items…": {
       "other": "正在為%lld個項目建立索引⋯"
@@ -1495,6 +1496,7 @@
     "Sizes unavailable": "無法取得大小",
     "Skip": "略過",
     "Slate": "岩灰",
+    "Slideshow": "幻燈片秀",
     "Smaller Icons": "縮小圖像大小",
     "Smaller icons": "縮小圖像大小",
     "Smaller Text": "縮小文字大小",

@@ -1008,6 +1008,7 @@
     "Incoming": "Eingehend",
     "Index": "Index",
     "Index files": "Dateien indexieren",
+    "Index Sheet": "Indexübersicht",
     "Index updates unavailable": "Indexaktualisierungen nicht verfügbar",
     "Indexing %lld items…": {
       "one": "%lld Objekt wird indexiert …",
@@ -1623,6 +1624,7 @@
     "Sizes unavailable": "Größen nicht verfügbar",
     "Skip": "Überspringen",
     "Slate": "Schiefer",
+    "Slideshow": "Diashow",
     "Smaller Icons": "Kleinere Symbole",
     "Smaller icons": "Kleinere Symbole",
     "Smaller Text": "Kleinerer Text",

@@ -901,6 +901,7 @@
     "Incoming": "コピー/移動元",
     "Index": "インデックス",
     "Index files": "ファイルをインデックス化",
+    "Index Sheet": "インデックスシート",
     "Index updates unavailable": "インデックスの更新を利用できません",
     "Indexing %lld items…": {
       "other": "%lld項目をインデックス作成中…"
@@ -1495,6 +1496,7 @@
     "Sizes unavailable": "サイズを取得できません",
     "Skip": "スキップ",
     "Slate": "スレート",
+    "Slideshow": "スライドショー",
     "Smaller Icons": "アイコンを小さく",
     "Smaller icons": "アイコンを小さく",
     "Smaller Text": "テキストを小さく",

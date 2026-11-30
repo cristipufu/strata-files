@@ -1,5 +1,26 @@
 import AppKit
 
+/// Container nodes retain their tree identity. An index sheet creates a file row only when the collection asks for it.
+enum PreviewGridItems: @MainActor RandomAccessCollection {
+    case nodes([PreviewItem])
+    case files([FileEntry])
+
+    var startIndex: Int { 0 }
+    var endIndex: Int {
+        switch self {
+        case .nodes(let nodes): nodes.count
+        case .files(let files): files.count
+        }
+    }
+
+    subscript(position: Int) -> PreviewItem {
+        switch self {
+        case .nodes(let nodes): nodes[position]
+        case .files(let files): PreviewItem(.file(files[position]))
+        }
+    }
+}
+
 /// Native collection selection and scrolling, fed by the same ordered preview items as List.
 @MainActor final class PreviewGridController: NSViewController, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var archiveThumbnails: PreviewArchiveThumbnails?
@@ -9,7 +30,7 @@ import AppKit
     private let preferences: Prefs
     private let thumbnails: FileThumbnails
     private let requests: PreviewThumbnails
-    private(set) var items: [PreviewItem] = []
+    private(set) var items = PreviewGridItems.nodes([])
     private var applying = false
     private var isClosed = false
     private var isActive = false
@@ -55,6 +76,10 @@ import AppKit
     }
 
     func apply(_ items: [PreviewItem], selected: PreviewItem?, resetScroll: Bool = false) {
+        apply(.nodes(items), selection: selected.flatMap { chosen in items.firstIndex { $0 === chosen } }, resetScroll: resetScroll)
+    }
+
+    func apply(_ items: PreviewGridItems, selection: Int?, resetScroll: Bool = false) {
         guard !isClosed else { return }
         _ = view
         pause()
@@ -64,14 +89,18 @@ import AppKit
         layout.sections = [.init(kind: nil, files: items.indices)]
         collection.reloadData()
         applying = false
-        select(selected)
+        select(index: selection)
         if resetScroll { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
     }
 
     func select(_ selected: PreviewItem?) {
+        select(index: selected.flatMap { chosen in items.firstIndex { $0 === chosen } })
+    }
+
+    private func select(index: Int?) {
         guard !isClosed else { return }
         applying = true
-        if let index = items.firstIndex(where: { $0 === selected }) {
+        if let index, items.indices.contains(index) {
             collection.selectionIndexPaths = [IndexPath(item: index, section: 0)]
         } else { collection.selectionIndexPaths = [] }
         applying = false
@@ -98,7 +127,7 @@ import AppKit
         isActive = false
         requests.close()
         archiveThumbnails?.cancelAll()
-        items = []
+        items = .nodes([])
         applying = true
         layout.sections = [.init(kind: nil, files: items.indices)]
         collection.reloadData()
@@ -111,10 +140,14 @@ import AppKit
                        scale: view.window?.backingScaleFactor ?? 2, archiveRequests: archiveThumbnails)
     }
 
-    private func activate() {
+    var selectedIndex: Int? {
         guard let index = collection.selectionIndexPaths.first, index.count == 2, index.section == 0,
-              items.indices.contains(index.item) else { return }
-        onActivate?(items[index.item])
+              items.indices.contains(index.item) else { return nil }
+        return index.item
+    }
+
+    private func activate() {
+        if let selectedIndex { onActivate?(items[selectedIndex]) }
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { section == 0 ? items.count : 0 }

@@ -1008,6 +1008,7 @@
     "Incoming": "Entrante",
     "Index": "Índice",
     "Index files": "Indexar archivos",
+    "Index Sheet": "Hoja de índice",
     "Index updates unavailable": "Actualizaciones del índice no disponibles",
     "Indexing %lld items…": {
       "one": "Indexando %lld ítem…",
@@ -1623,6 +1624,7 @@
     "Sizes unavailable": "Tamaños no disponibles",
     "Skip": "Omitir",
     "Slate": "Pizarra",
+    "Slideshow": "Pase de diapositivas",
     "Smaller Icons": "Iconos más pequeños",
     "Smaller icons": "Iconos más pequeños",
     "Smaller Text": "Texto más pequeño",

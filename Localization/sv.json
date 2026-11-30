@@ -1008,6 +1008,7 @@
     "Incoming": "Inkommande",
     "Index": "Index",
     "Index files": "Indexera filer",
+    "Index Sheet": "Indexblad",
     "Index updates unavailable": "Indexuppdateringar är inte tillgängliga",
     "Indexing %lld items…": {
       "one": "Indexerar %lld objekt…",
@@ -1623,6 +1624,7 @@
     "Sizes unavailable": "Storlekar ej tillgängliga",
     "Skip": "Hoppa över",
     "Slate": "Skiffer",
+    "Slideshow": "Bildspel",
     "Smaller Icons": "Mindre symboler",
     "Smaller icons": "Mindre symboler",
     "Smaller Text": "Mindre text",

@@ -14,9 +14,9 @@ extension BrowserViewController {
         }
         let entries = selectedEntries
         guard !entries.isEmpty else { return }
-        if let entry = strataPreviewItem(in: entries) {
+        if !preferences.useSystemQuickLook {
             fetches.cancelAction()
-            services.previews.show(entry, from: self)
+            services.previews.show(entries, from: self)
         } else {
             openSystemQuickLook(for: entries)
         }
@@ -28,10 +28,6 @@ extension BrowserViewController {
         openSystemQuickLook(for: selectedEntries, explicitlyRequested: true)
     }
 
-    private func strataPreviewItem(in entries: [FileEntry]) -> FileEntry? {
-        !preferences.useSystemQuickLook && entries.count == 1 ? entries.first : nil
-    }
-
     private func openSystemQuickLook(for entries: [FileEntry], explicitlyRequested: Bool = false) {
         let selectedKeys = Set(entries.map { Self.key($0.url) })
         let source = viewIfLoaded?.window
@@ -40,7 +36,7 @@ extension BrowserViewController {
             guard let self, !hadWindow || canPresentSystemPreview(from: source) else { return }
             let current = selectedEntries
             guard Set(current.map { Self.key($0.url) }) == selectedKeys,
-                  explicitlyRequested || strataPreviewItem(in: current) == nil,
+                  explicitlyRequested || preferences.useSystemQuickLook,
                   !services.previews.isOpen, services.windows.visibleSystemPreview() == nil else { return }
             _ = services.windows.openSystemPreview(focusView)
         }

@@ -1222,6 +1222,7 @@
     "Incoming": "Вхідний",
     "Index": "Індекс",
     "Index files": "Індексувати файли",
+    "Index Sheet": "Індексний аркуш",
     "Index updates unavailable": "Оновлення індексу недоступні",
     "Indexing %lld items…": {
       "one": "Індексування %lld елемента…",
@@ -1879,6 +1880,7 @@
     "Sizes unavailable": "Розміри недоступні",
     "Skip": "Пропустити",
     "Slate": "Сланець",
+    "Slideshow": "Слайд-шоу",
     "Smaller Icons": "Менші іконки",
     "Smaller icons": "Менші іконки",
     "Smaller Text": "Менший текст",

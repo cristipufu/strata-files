@@ -1008,6 +1008,7 @@
     "Incoming": "Indkommende",
     "Index": "Indeks",
     "Index files": "Indekser arkiver",
+    "Index Sheet": "Oversigtsark",
     "Index updates unavailable": "Indeksopdateringer er utilgængelige",
     "Indexing %lld items…": {
       "one": "Indekserer %lld emne…",
@@ -1623,6 +1624,7 @@
     "Sizes unavailable": "Størrelser er ikke tilgængelige",
     "Skip": "Spring over",
     "Slate": "Skifer",
+    "Slideshow": "Lysbilledshow",
     "Smaller Icons": "Mindre symboler",
     "Smaller icons": "Mindre symboler",
     "Smaller Text": "Mindre tekst",

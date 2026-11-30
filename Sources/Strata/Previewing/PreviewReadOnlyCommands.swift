@@ -79,8 +79,8 @@ extension PreviewBrowserController: NSMenuItemValidation {
         case #selector(copyPath(_:)): action = .copyPath
         case #selector(previewWithMacOS(_:)): action = .systemQuickLook
         case #selector(openSelection(_:)): action = .open
-        case #selector(focusSearch(_:)): return controls.search.isEnabled
-        case #selector(toggleQuickLook(_:)): return !session.isClosed
+        case #selector(focusSearch(_:)): return !sequence.showsIndex && controls.search.isEnabled
+        case #selector(toggleQuickLook(_:)): return sequence.showsIndex || !session.isClosed
         case #selector(goToEnclosingFolder(_:)): return mode == .icons ? gridScope != nil : session.selected != nil
         case #selector(goBack(_:)): return mode == .icons && gridScope != nil
         case #selector(biggerIcons(_:)): return zoomsImage || mode == .icons && controls.sizeSlider.doubleValue < 256

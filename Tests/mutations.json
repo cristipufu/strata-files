@@ -3879,9 +3879,9 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+QuickLook.swift",
-    "find": "!preferences.useSystemQuickLook && entries.count == 1",
-    "replace": "entries.count == 1",
-    "rule": "System Quick Look preference applies to a single selected item",
+    "find": "if !preferences.useSystemQuickLook {",
+    "replace": "if !entries.isEmpty {",
+    "rule": "System Quick Look preference routes single and multiple selections",
     "tests": "QuickLookLifecycleTests/systemQuickLookPreferenceRoutesTheNextPreviewAndPersists"
   },
   {

@@ -17,6 +17,9 @@ import StrataPreviews
     private(set) var grid: PreviewGridController?
     private(set) var commandTarget: PreviewCommandTarget?
     let systemItem = SystemPreviewItem()
+    let sequence: PreviewSequence
+    private lazy var sequenceBar = PreviewSequenceBar(sequence)
+    private(set) var indexSheet: PreviewGridController?
     var onAction: ((PreviewAction, PreviewCommandTarget) -> Void)?
     private let preferences: Prefs
     private lazy var typography = FileViewTypography(preferences: preferences)
@@ -29,6 +32,8 @@ import StrataPreviews
     private let path = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let progress = NSProgressIndicator()
+    private lazy var footerBar = footer()
+    private let footerSeparator = NSBox()
     let measureButton = NSButton(title: String(localized: "Calculate Size"), target: nil, action: nil)
     let cancelButton = NSButton(title: String(localized: "Cancel"), target: nil, action: nil)
     private let nameColumn = NSTableColumn(identifier: .init("previewName"))
@@ -42,7 +47,8 @@ import StrataPreviews
     private var comicMode: PreviewViewMode?
     var focusView: NSView { if mode == .icons, let grid { return grid.collection }; return outline }
 
-    init(session: PreviewSession, preferences: Prefs, thumbnails: FileThumbnails, copies: CopyProviders, clipboard: Clipboard, media: MediaAnalysisReader = MediaAnalysisReader()) {
+    init(session: PreviewSession, preferences: Prefs, thumbnails: FileThumbnails, copies: CopyProviders, clipboard: Clipboard, media: MediaAnalysisReader = MediaAnalysisReader(), sequence: PreviewSequence = PreviewSequence()) {
+        self.sequence = sequence
         self.session = session
         self.preferences = preferences
         self.thumbnails = thumbnails
@@ -59,6 +65,7 @@ import StrataPreviews
         preview.view = fileView
         split = PreviewSplitViewController(browser: tree, detail: preview, preferences: preferences)
         super.init(nibName: nil, bundle: nil)
+        sequence.onChange = { [weak self] in self?.updateSequence() }
         treeHost.onLayout = { [weak self] in self?.fitColumns() }
         session.onChange = { [weak self] in self?.changed($0) }
         archiveContent.onChange = { [weak self] in self?.updateFooter() }
@@ -96,29 +103,87 @@ import StrataPreviews
         configureOutline()
         setUpTree()
         wireControls()
-        controls.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(controls)
+        let header = NSStackView(views: [sequenceBar, controls])
+        header.orientation = .vertical
+        header.alignment = .leading
+        header.spacing = 0
+        header.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(header)
         preferences.notifications.addObserver(self, selector: #selector(appearanceChanged), name: .appearanceChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(previewOptionsChanged), name: .previewOptionsChanged, object: nil)
         addChild(split)
         split.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(split.view)
-        let footer = footer()
-        let separator = NSBox()
+        let footer = footerBar
+        let separator = footerSeparator
         separator.boxType = .separator
         separator.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(footer)
         view.addSubview(separator)
         NSLayoutConstraint.activate([
             split.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), split.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            controls.topAnchor.constraint(equalTo: view.topAnchor), controls.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            controls.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            split.view.topAnchor.constraint(equalTo: controls.bottomAnchor), split.view.bottomAnchor.constraint(equalTo: separator.topAnchor),
+            header.topAnchor.constraint(equalTo: view.topAnchor), header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            controls.widthAnchor.constraint(equalTo: header.widthAnchor), sequenceBar.widthAnchor.constraint(equalTo: header.widthAnchor),
+            split.view.topAnchor.constraint(equalTo: header.bottomAnchor), split.view.bottomAnchor.constraint(equalTo: separator.topAnchor),
             separator.leadingAnchor.constraint(equalTo: view.leadingAnchor), separator.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             separator.bottomAnchor.constraint(equalTo: footer.topAnchor),
             footer.leadingAnchor.constraint(equalTo: view.leadingAnchor), footer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             footer.bottomAnchor.constraint(equalTo: view.bottomAnchor), footer.heightAnchor.constraint(equalToConstant: 28),
         ])
+    }
+
+    private func updateSequence() {
+        sequenceBar.update()
+        footerBar.isHidden = sequence.showsIndex
+        footerSeparator.isHidden = sequence.showsIndex
+        guard sequence.showsIndex else {
+            if let indexSheet {
+                indexSheet.close()
+                indexSheet.view.removeFromSuperview()
+                indexSheet.removeFromParent()
+                self.indexSheet = nil
+                view.window?.makeFirstResponder(nil)
+            }
+            controls.isHidden = false
+            split.view.isHidden = false
+            return
+        }
+        guard indexSheet == nil else { return }
+        systemItem.dismiss()
+        session.close()
+        providerContent.cancel()
+        archiveContent.select(in: session)
+        grid?.pause()
+        measurement.cancel()
+        fileView.show(nil, root: nil)
+        controls.isHidden = true
+        split.view.isHidden = true
+        let sheet = PreviewGridController(preferences: preferences, thumbnails: thumbnails)
+        sheet.onClose = { [weak self, weak sheet] in
+            guard let self, let sheet, indexSheet === sheet else { return }
+            sequence.toggleIndex()
+        }
+        sheet.onActivate = { [weak self, weak sheet] _ in
+            guard let self, let sheet, indexSheet === sheet, let index = sheet.selectedIndex else { return }
+            sequence.choose(index)
+        }
+        addChild(sheet)
+        sheet.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(sheet.view)
+        NSLayoutConstraint.activate([
+            sheet.view.topAnchor.constraint(equalTo: sequenceBar.bottomAnchor),
+            sheet.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            sheet.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            sheet.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        indexSheet = sheet
+        sheet.apply(.files(sequence.entries), selection: sequence.position)
+        if let selected = sheet.collection.selectionIndexPaths.first {
+            sheet.collection.scrollToItems(at: [selected], scrollPosition: .nearestVerticalEdge)
+        }
+        sheet.collection.setAccessibilityLabel(String(localized: "Index Sheet"))
+        view.window?.makeFirstResponder(sheet.collection)
     }
 
     /// The outline, scrolling in the tree's place.
@@ -225,6 +290,7 @@ import StrataPreviews
     @objc private func appearanceChanged() {
         typography = FileViewTypography(preferences: preferences)
         grid?.updateAppearance()
+        indexSheet?.updateAppearance()
         outline.rowHeight = FileViewStyle.listHeight(for: preferences)
         let visible = outline.rows(in: outline.visibleRect)
         guard visible.location != NSNotFound, visible.length > 0 else { return }
@@ -413,6 +479,11 @@ import StrataPreviews
     }
 
     func close() {
+        sequence.onItem = nil
+        sequence.onChange = nil
+        sequence.onFullScreen = nil
+        sequence.replace(with: [], preservingCurrent: false)
+        indexSheet?.close()
         systemItem.dismiss()
         session.close()
         fileView.close()

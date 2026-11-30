@@ -901,6 +901,7 @@
     "Incoming": "가져오는 항목",
     "Index": "인덱스",
     "Index files": "파일 인덱싱",
+    "Index Sheet": "인덱스 시트",
     "Index updates unavailable": "인덱스 업데이트를 사용할 수 없음",
     "Indexing %lld items…": {
       "other": "%lld개 항목 인덱싱 중…"
@@ -1495,6 +1496,7 @@
     "Sizes unavailable": "크기 확인 불가",
     "Skip": "건너뜀",
     "Slate": "슬레이트",
+    "Slideshow": "슬라이드쇼",
     "Smaller Icons": "아이콘 크기 감소",
     "Smaller icons": "아이콘 크기 감소",
     "Smaller Text": "텍스트 크기 감소",

@@ -1224,6 +1224,7 @@
     "Incoming": "Входящий",
     "Index": "Индекс",
     "Index files": "Индексировать файлы",
+    "Index Sheet": "Индексный лист",
     "Index updates unavailable": "Обновления индекса недоступны",
     "Indexing %lld items…": {
       "one": "Индексация %lld объекта…",
@@ -1881,6 +1882,7 @@
     "Sizes unavailable": "Размеры недоступны",
     "Skip": "Пропустить",
     "Slate": "Сланец",
+    "Slideshow": "Слайд-шоу",
     "Smaller Icons": "Мельче значки",
     "Smaller icons": "Мельче значки",
     "Smaller Text": "Мельче текст",

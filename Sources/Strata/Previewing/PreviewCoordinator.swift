@@ -15,7 +15,7 @@ import Quartz
     private weak var owner: BrowserViewController?
     private var ownerID: ObjectIdentifier?
     private var ownerRevision = 0
-    private var rootKey: String?
+    private var fullScreen = PreviewFullScreen()
     private let passwordPrompt = PreviewPasswordPrompt()
     private(set) var panel: NSPanel?
     private(set) var content: PreviewBrowserController?
@@ -38,6 +38,11 @@ import Quartz
     isolated deinit { close() }
 
     func show(_ entry: FileEntry, from browser: BrowserViewController, present: Bool = true) {
+        show([entry], from: browser, present: present)
+    }
+
+    func show(_ entries: [FileEntry], from browser: BrowserViewController, present: Bool = true) {
+        guard !entries.isEmpty else { return close() }
         if content == nil {
             let session = PreviewSession(reader: directories, isPlaceholder: { [copies] in copies.isPlaceholder($0) })
             session.archiveAccess.requestPassword = { [weak self] name in
@@ -48,6 +53,7 @@ import Quartz
             let content = PreviewBrowserController(session: session, preferences: preferences, thumbnails: thumbnails, copies: copies, clipboard: clipboard, media: media)
             let panel = PreviewPanel(contentRect: NSRect(origin: .zero, size: PreviewLayout.defaultSize),
                                      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            panel.collectionBehavior = [.fullScreenPrimary]
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = true
             panel.contentViewController = content
@@ -60,7 +66,19 @@ import Quartz
             }
             panel.systemItem = content.systemItem
             panel.delegate = self
-            panel.onClose = { [weak self] in self?.close() }
+            panel.onClose = { [weak self] in self?.dismiss() }
+            panel.onSpace = { [weak self] in self?.spacePressed() }
+            panel.documentHandlesSpace = { [weak content, weak panel] in
+                guard let content, content.sequence.hasMultipleItems, let responder = panel?.firstResponder as? NSView else { return false }
+                return responder.isDescendant(of: content.fileView)
+            }
+            panel.onIndex = { [weak content] in
+                guard let content, content.sequence.hasMultipleItems else { return false }
+                content.sequence.toggleIndex()
+                return true
+            }
+            content.sequence.onItem = { [weak self] in self?.display($0) }
+            content.sequence.onFullScreen = { [weak self] in self?.requestFullScreen($0) }
             panel.onNavigate = { [weak self] event in self?.handleNavigationKey(event) ?? false }
             panel.onTab = { [weak self] in self?.focusContainerBrowser() ?? false }
             content.outline.onClose = { [weak self] in self?.close() }
@@ -72,15 +90,62 @@ import Quartz
         owner = browser
         ownerID = ObjectIdentifier(browser)
         ownerRevision = browser.navigationRevision
-        rootKey = BrowserListing.key(entry.url)
-        content?.systemItem.dismiss()
-        content?.session.show(entry, showHidden: preferences.showHidden, applications: browser.applicationFolders)
-        panel?.makeFirstResponder(nil)
+        content?.sequence.replace(with: entries, preservingCurrent: false)
         if present {
             if let panel {
                 guard presentPanel(panel, browser.focusView) else { return close() }
             }
         }
+    }
+
+    private func display(_ entry: FileEntry) {
+        guard let browser = owner, browser.navigationRevision == ownerRevision else { return close() }
+        content?.systemItem.dismiss()
+        content?.session.show(entry, showHidden: preferences.showHidden, applications: browser.applicationFolders)
+        panel?.makeFirstResponder(nil)
+    }
+
+    private func spacePressed() {
+        if let sequence = content?.sequence, sequence.inSlideshow { sequence.togglePlayback() }
+        else { dismiss() }
+    }
+
+    private func dismiss() {
+        if let sequence = content?.sequence, sequence.showsIndex { sequence.toggleIndex() }
+        else if let sequence = content?.sequence, sequence.inSlideshow { sequence.endSlideshow() }
+        else { close() }
+    }
+
+    private func requestFullScreen(_ requested: Bool) {
+        guard let panel, fullScreen.request(requested, current: panel.styleMask.contains(.fullScreen)) else { return }
+        owner?.services.windows.togglePreviewFullScreen(panel)
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        if notification.object as? NSWindow === panel { fullScreen.willChange() }
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        if notification.object as? NSWindow === panel { fullScreen.willChange() }
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) { finishFullScreenTransition(notification, entered: true) }
+    func windowDidExitFullScreen(_ notification: Notification) { finishFullScreenTransition(notification, entered: false) }
+
+    private func finishFullScreenTransition(_ notification: Notification, entered: Bool) {
+        guard let panel, notification.object as? NSWindow === panel else { return }
+        if fullScreen.didChange(to: entered) { owner?.services.windows.togglePreviewFullScreen(panel) }
+        else if !entered { content?.sequence.endSlideshow() }
+    }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        guard window === panel else { return }
+        fullScreen = PreviewFullScreen()
+        content?.sequence.endSlideshow()
+    }
+
+    func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        if window === panel { fullScreen = PreviewFullScreen() }
     }
 
     func handleNavigationKey(_ event: NSEvent) -> Bool {
@@ -96,6 +161,17 @@ import Quartz
         }
         if let table = panel.firstResponder as? NSTableView, !table.selectedRowIndexes.isEmpty {
             return false
+        }
+        if content.sequence.hasMultipleItems {
+            guard !content.sequence.showsIndex, event.type == .keyDown,
+                  event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                  (panel.firstResponder as? NSView)?.isDescendant(of: content.fileView) != true else { return false }
+            switch event.specialKey {
+            case .leftArrow: content.sequence.choose(content.sequence.position - 1)
+            case .rightArrow: content.sequence.choose(content.sequence.position + 1)
+            default: return false
+            }
+            return true
         }
         return browser.handlePreviewKey(event, in: panel)
     }
@@ -118,9 +194,9 @@ import Quartz
     func selectionChanged(in browser: BrowserViewController) {
         guard isOpen, owner === browser else { return }
         let selected = browser.selectedEntries
-        guard ownerRevision == browser.navigationRevision, selected.count == 1, let entry = selected.first else { return close() }
-        guard BrowserListing.key(entry.url) != rootKey else { return }
-        show(entry, from: browser, present: false)
+        guard ownerRevision == browser.navigationRevision, !selected.isEmpty, let content else { return close() }
+        guard !content.sequence.hasSelection(selected) else { return }
+        content.sequence.replace(with: selected, preservingCurrent: true)
     }
 
     func perform(_ action: PreviewAction, target: PreviewCommandTarget) {
@@ -204,7 +280,7 @@ import Quartz
         let browser = owner
         owner = nil
         ownerID = nil
-        rootKey = nil
+        fullScreen = PreviewFullScreen()
         content?.close()
         content = nil
         let window = panel
@@ -245,15 +321,21 @@ import Quartz
     var onClose: (() -> Void)?
     var onNavigate: ((NSEvent) -> Bool)?
     var onTab: (() -> Bool)?
+    var onSpace: (() -> Void)?
+    var documentHandlesSpace: (() -> Bool)?
+    var onIndex: (() -> Bool)?
 
     override func cancelOperation(_ sender: Any?) { onClose?() }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown,
+        if event.type == .keyDown, attachedSheet == nil, (firstResponder as? NSText)?.isEditable != true,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           [KeyCode.returnKey, KeyCode.numpadEnter].contains(event.keyCode), onIndex?() == true { return }
+        if event.type == .keyDown, attachedSheet == nil,
            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
-            if event.charactersIgnoringModifiers == " ",
+            if event.charactersIgnoringModifiers == " ", documentHandlesSpace?() != true,
                (firstResponder as? NSTextView)?.isEditable != true {
-                if !event.isARepeat { onClose?() }
+                if !event.isARepeat { onSpace?() }
                 return
             }
             if event.keyCode == 48, onTab?() == true {

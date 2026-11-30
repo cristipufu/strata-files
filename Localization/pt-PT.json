@@ -1008,6 +1008,7 @@
     "Incoming": "Recebido",
     "Index": "Índice",
     "Index files": "Indexar ficheiros",
+    "Index Sheet": "Folha de índice",
     "Index updates unavailable": "Atualizações do índice indisponíveis",
     "Indexing %lld items…": {
       "one": "A indexar %lld elemento…",
@@ -1623,6 +1624,7 @@
     "Sizes unavailable": "Tamanhos indisponíveis",
     "Skip": "Ignorar",
     "Slate": "Ardósia",
+    "Slideshow": "Diaporama",
     "Smaller Icons": "Ícones mais pequenos",
     "Smaller icons": "Ícones mais pequenos",
     "Smaller Text": "Texto mais pequeno",

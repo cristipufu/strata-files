@@ -1115,6 +1115,7 @@
     "Incoming": "Příchozí",
     "Index": "Index",
     "Index files": "Indexovat soubory",
+    "Index Sheet": "Indexový list",
     "Index updates unavailable": "Aktualizace indexu nejsou dostupné",
     "Indexing %lld items…": {
       "one": "Indexování %lld položky…",
@@ -1751,6 +1752,7 @@
     "Sizes unavailable": "Velikosti nejsou dostupné",
     "Skip": "Přeskočit",
     "Slate": "Břidlice",
+    "Slideshow": "Prezentace",
     "Smaller Icons": "Menší ikony",
     "Smaller icons": "Menší ikony",
     "Smaller Text": "Menší text",

@@ -1008,6 +1008,7 @@
     "Incoming": "Innkommende",
     "Index": "Indeks",
     "Index files": "Indekser filer",
+    "Index Sheet": "Indeksark",
     "Index updates unavailable": "Indeksoppdateringer er utilgjengelige",
     "Indexing %lld items…": {
       "one": "Indekserer %lld objekt…",
@@ -1623,6 +1624,7 @@
     "Sizes unavailable": "Størrelser er utilgjengelige",
     "Skip": "Hopp over",
     "Slate": "Skifer",
+    "Slideshow": "Lysbildeserie",
     "Smaller Icons": "Mindre symboler",
     "Smaller icons": "Mindre symboler",
     "Smaller Text": "Mindre tekst",

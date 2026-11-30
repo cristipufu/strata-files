@@ -32,6 +32,7 @@ struct BrowserWindows {
     var controllers: () -> [BrowserWindowController]
     var present: (URL, URL?, Placement, SavedWindowFrame?) -> BrowserWindowController?
     var preview: (NSPanel, NSView) -> Bool = { _, _ in true }
+    var togglePreviewFullScreen: (NSWindow) -> Void = { _ in }
     var visibleSystemPreview: () -> QLPreviewPanel? = { nil }
     var openSystemPreview: (NSView) -> Bool = { _ in false }
     var openFile: (URL) -> Void = { _ in }
@@ -80,6 +81,7 @@ struct BrowserWindows {
             (NSApp.delegate as? AppDelegate)?.openBrowser(at: location, secondPane: second, placement: placement, frame: frame)
         },
         preview: { panel, source in presentPreview(panel, from: source) },
+        togglePreviewFullScreen: { $0.toggleFullScreen(nil) },
         visibleSystemPreview: {
             guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible else { return nil }
             return panel

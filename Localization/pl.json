@@ -1222,6 +1222,7 @@
     "Incoming": "Przychodząca",
     "Index": "Indeks",
     "Index files": "Indeksuj pliki",
+    "Index Sheet": "Arkusz indeksu",
     "Index updates unavailable": "Uaktualnienia indeksu są niedostępne",
     "Indexing %lld items…": {
       "one": "Indeksuję %lld rzecz…",
@@ -1879,6 +1880,7 @@
     "Sizes unavailable": "Rozmiary niedostępne",
     "Skip": "Pomiń",
     "Slate": "Łupek",
+    "Slideshow": "Pokaz slajdów",
     "Smaller Icons": "Mniejsze ikony",
     "Smaller icons": "Mniejsze ikony",
     "Smaller Text": "Mniejszy tekst",

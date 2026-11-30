@@ -5,6 +5,11 @@ scroll position or view mode. Folders and archives expose a list or thumbnail gr
 alongside the contents. Filtering and sorting affect the preview alone. Escape closes it and restores source focus;
 editable text keeps its normal keys.
 
+With multiple items selected, use the arrows in the preview to move through the selection in browser order.
+Command-Return opens the index sheet. Double-click a thumbnail or select it and press Return to view that item.
+Slideshow enters full screen and advances every four seconds. Space pauses or resumes it, and Escape leaves it.
+The browser keeps its selection throughout.
+
 ## Ownership and commands
 
 The preview uses the originating `BrowserServices` environment: settings, providers, clipboard, thumbnails and file

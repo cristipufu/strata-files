@@ -173,13 +173,15 @@ struct QuickLookLifecycleTests {
         }
         prefs.useSystemQuickLook = false
         browser.toggleQuickLook(nil)
-        #expect(!custom.isOpen && systemPresentations == 5)
+        #expect(custom.isOpen && systemPresentations == 4)
+        #expect(custom.content?.sequence.hasSelection(browser.selectedEntries) == true)
+        browser.toggleQuickLook(nil)
         browser.select([])
         browser.toggleQuickLook(nil)
-        #expect(!custom.isOpen && systemPresentations == 5)
+        #expect(!custom.isOpen && systemPresentations == 4)
         browser.select([folder])
         browser.toggleQuickLook(nil)
-        #expect(custom.isOpen && systemPresentations == 5)
+        #expect(custom.isOpen && systemPresentations == 4)
     }
 
     @Test func theNativePanelKeepsEditingShortcutsAndOnlyForwardsPlainArrowNavigation() async throws {
