@@ -43,6 +43,7 @@ extension PreviewBrowserController: NSMenuItemValidation {
         if !fileView.copySelectedImageText() { perform(.copy) }
     }
     @objc func copyPath(_ sender: Any?) { perform(.copyPath) }
+    @objc func previewWithMacOS(_ sender: Any?) { perform(.systemQuickLook) }
     @objc func openSelection(_ sender: Any?) { perform(.open) }
     @objc func focusSearch(_ sender: Any?) { view.window?.makeFirstResponder(controls.search) }
     @objc func toggleQuickLook(_ sender: Any?) { outline.onClose?() }
@@ -76,6 +77,7 @@ extension PreviewBrowserController: NSMenuItemValidation {
             if fileView.hasSelectedImageText { return true }
             action = .copy
         case #selector(copyPath(_:)): action = .copyPath
+        case #selector(previewWithMacOS(_:)): action = .systemQuickLook
         case #selector(openSelection(_:)): action = .open
         case #selector(focusSearch(_:)): return controls.search.isEnabled
         case #selector(toggleQuickLook(_:)): return !session.isClosed

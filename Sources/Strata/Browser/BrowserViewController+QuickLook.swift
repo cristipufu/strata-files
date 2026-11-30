@@ -4,12 +4,12 @@ import Quartz
 extension BrowserViewController {
     @objc func toggleQuickLook(_ sender: Any?) {
         guard !inlineRename.isEditing else { return }
-        if services.previews.isOpen {
-            services.previews.close()
-            return
-        }
         if let panel = services.windows.visibleSystemPreview() {
             panel.orderOut(nil)
+            return
+        }
+        if services.previews.isOpen {
+            services.previews.close()
             return
         }
         let entries = selectedEntries
@@ -22,20 +22,27 @@ extension BrowserViewController {
         }
     }
 
+    @objc func previewWithMacOS(_ sender: Any?) {
+        guard !inlineRename.isEditing, !selectedEntries.isEmpty else { return }
+        if services.previews.isOpen { services.previews.close() }
+        openSystemQuickLook(for: selectedEntries, explicitlyRequested: true)
+    }
+
     private func strataPreviewItem(in entries: [FileEntry]) -> FileEntry? {
         !preferences.useSystemQuickLook && entries.count == 1 ? entries.first : nil
     }
 
-    private func openSystemQuickLook(for entries: [FileEntry]) {
+    private func openSystemQuickLook(for entries: [FileEntry], explicitlyRequested: Bool = false) {
         let selectedKeys = Set(entries.map { Self.key($0.url) })
         let source = viewIfLoaded?.window
         let hadWindow = source != nil
         fetches.afterFetching(Self.quickLookItems(entries)) { [weak self, weak source] in
             guard let self, !hadWindow || canPresentSystemPreview(from: source) else { return }
             let current = selectedEntries
-            guard Set(current.map { Self.key($0.url) }) == selectedKeys, strataPreviewItem(in: current) == nil,
+            guard Set(current.map { Self.key($0.url) }) == selectedKeys,
+                  explicitlyRequested || strataPreviewItem(in: current) == nil,
                   !services.previews.isOpen, services.windows.visibleSystemPreview() == nil else { return }
-            services.windows.openSystemPreview(focusView)
+            _ = services.windows.openSystemPreview(focusView)
         }
     }
 

@@ -1290,6 +1290,7 @@
     "Open every “%@” with “%@”?": "Minden „%@” fájlt ezzel nyit meg: „%@”?",
     "Open folder": "Mappa megnyitása",
     "Open in Browser": "Megnyitás böngészőben",
+    "Open in macOS Quick Look": "Megnyitás a macOS Gyorsnézetében",
     "Open in Maps": "Megnyitás a Térképekben",
     "Open in New Tab": "Megnyitás új lapon",
     "Open in Terminal": "Megnyitás a Terminálban",

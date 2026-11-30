@@ -1290,6 +1290,7 @@
     "Open every “%@” with “%@”?": "¿Abrir todos los documentos de tipo «%@» con «%@»?",
     "Open folder": "Abrir carpeta",
     "Open in Browser": "Abrir en el navegador",
+    "Open in macOS Quick Look": "Abrir en Vista Rápida de macOS",
     "Open in Maps": "Abrir en Mapas",
     "Open in New Tab": "Abrir en una pestaña nueva",
     "Open in Terminal": "Abrir en Terminal",

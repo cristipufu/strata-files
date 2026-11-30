@@ -476,7 +476,7 @@ struct AsyncActionContextTests {
         let state3 = PlaceholderState([itemA, itemB])
         var quickLookShown = 0
         var windows = BrowserWindows.headless
-        windows.openSystemPreview = { _ in quickLookShown += 1 }
+        windows.openSystemPreview = { _ in quickLookShown += 1; return true }
         let env3 = try Environment(tree, folder: "env3", providers: [GatedProvider(root: tree.url("provider"), state: state3, gate: gate3)], windows: windows)
         env3.preferences.useSystemQuickLook = true
         let browser3 = BrowserViewController(services: env3.services)
@@ -508,6 +508,16 @@ struct AsyncActionContextTests {
         await gate3.started(3)
         await gate3.finish()
         await qlTask3.value
+        #expect(quickLookShown == 1)
+
+        env3.preferences.useSystemQuickLook = false
+        _ = state3.placeholders.withLock { $0.insert(itemB.standardizedFileURL.path) }
+        browser3.previewWithMacOS(nil)
+        let explicit = try #require(browser3.fetches.action)
+        await gate3.started(4)
+        browser3.select([itemA])
+        await gate3.finish()
+        await explicit.value
         #expect(quickLookShown == 1)
 
         withExtendedLifetime((env1, env2, env3, browser1, browser2, browser3)) {}

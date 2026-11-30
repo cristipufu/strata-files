@@ -16,6 +16,7 @@ import StrataPreviews
     private(set) var gridScope: PreviewItem?
     private(set) var grid: PreviewGridController?
     private(set) var commandTarget: PreviewCommandTarget?
+    let systemItem = SystemPreviewItem()
     var onAction: ((PreviewAction, PreviewCommandTarget) -> Void)?
     private let preferences: Prefs
     private lazy var typography = FileViewTypography(preferences: preferences)
@@ -292,6 +293,7 @@ import StrataPreviews
             }
             grid?.updateAppearance()
         case .selection:
+            systemItem.dismiss()
             fileView.show(session.selected, root: session.root)
             archiveContent.select(in: session)
             measurement.update(session)
@@ -411,6 +413,7 @@ import StrataPreviews
     }
 
     func close() {
+        systemItem.dismiss()
         session.close()
         fileView.close()
         archiveContent.close()

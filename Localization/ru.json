@@ -1522,6 +1522,7 @@
     "Open every “%@” with “%@”?": "Открывать все документы типа «%@» программой «%@»?",
     "Open folder": "Открыть папку",
     "Open in Browser": "Открыть в браузере",
+    "Open in macOS Quick Look": "Открыть в Быстром просмотре macOS",
     "Open in Maps": "Открыть в Картах",
     "Open in New Tab": "Открыть в новой вкладке",
     "Open in Terminal": "Открыть в Терминале",

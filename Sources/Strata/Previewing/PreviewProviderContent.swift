@@ -80,7 +80,7 @@ import Foundation
                 try Task.checkCancellation()
                 guard try await !copies.containsPlaceholderOffMain(in: [entry.url]) else { throw ContainerAPIError.notFound }
                 let fresh = try await Self.reread(entry.url, in: parent, copies: copies)
-                let lease = action == .copy ? try await PreviewArchiveLease.exporting(entry.url, in: copies.clipboardRoot) : nil
+                let lease = try await Self.export(for: action, entry: fresh, in: copies.clipboardRoot)
                 result = .success((fresh, lease))
             } catch { result = .failure(error) }
             guard let self, let session, !Task.isCancelled, request == id, !session.isClosed, target.isActive(in: session) else { return }
@@ -111,6 +111,16 @@ import Foundation
         error = nil
         onReady = nil
         onChange = nil
+    }
+
+    @concurrent private static func export(for action: PreviewAction, entry: FileEntry, in directory: URL) async throws -> PreviewArchiveLease? {
+        guard action == .copy || action == .systemQuickLook else { return nil }
+        if action == .systemQuickLook, !entry.isRegular || entry.isSymlink { throw ContainerAPIError.notFound }
+        let lease = try await PreviewArchiveLease.exporting(entry.url, in: directory)
+        if action == .systemQuickLook {
+            guard let copy = FileEntry(url: lease.url), copy.isRegular, !copy.isSymlink else { throw ContainerAPIError.notFound }
+        }
+        return lease
     }
 
     /// The folder `url` is in, taken before its item is fetched (nil when it can't be), away from the main thread.

@@ -1290,6 +1290,7 @@
     "Open every “%@” with “%@”?": "Vill du öppna alla ”%@” med ”%@”?",
     "Open folder": "Öppna mapp",
     "Open in Browser": "Öppna i webbläsare",
+    "Open in macOS Quick Look": "Öppna i macOS Överblick",
     "Open in Maps": "Öppna i Kartor",
     "Open in New Tab": "Öppna i ny flik",
     "Open in Terminal": "Öppna i Terminal",

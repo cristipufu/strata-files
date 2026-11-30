@@ -33,7 +33,7 @@ struct BrowserWindows {
     var present: (URL, URL?, Placement, SavedWindowFrame?) -> BrowserWindowController?
     var preview: (NSPanel, NSView) -> Bool = { _, _ in true }
     var visibleSystemPreview: () -> QLPreviewPanel? = { nil }
-    var openSystemPreview: (NSView) -> Void = { _ in }
+    var openSystemPreview: (NSView) -> Bool = { _ in false }
     var openFile: (URL) -> Void = { _ in }
     /// Brings a window to the front, out of the Dock if it's there: on screen only in the app, never in tests.
     var show: (NSWindow) -> Void = { _ in }
@@ -85,8 +85,10 @@ struct BrowserWindows {
             return panel
         },
         openSystemPreview: { source in
-            guard let panel = QLPreviewPanel.shared() else { return }
-            _ = presentPreview(panel, from: source)
+            guard let window = source.window, window.isVisible, window.isKeyWindow || window.isMainWindow,
+                  let panel = QLPreviewPanel.shared() else { return false }
+            panel.updateController()
+            return presentPreview(panel, from: source)
         },
         openFile: { NSWorkspace.shared.open($0) },
         show: { window in

@@ -17,6 +17,10 @@ captured items. File-editing commands and file Undo cannot fall through to the b
 text selection and Copy remain available. Deferred commands verify their session and file identity before acting.
 A preview never starts a recursive index scan or changes browser view settings.
 
+Choose **Open in macOS Quick Look** in the File menu, an item’s context menu or the preview’s Actions menu
+to use an installed Quick Look extension for that item. Space keeps the preference set in General.
+Inside an archive or provider preview, the native panel reads a temporary copy of the selected file.
+
 Local listings are bounded before allocating native rows. Provider previews list metadata first and fetch only a
 selected file through the owning provider. Opening or copying a folder is an explicit operation. Replacing a
 command waits for its predecessor to finish; repeated commands can retain an existing shared file read.

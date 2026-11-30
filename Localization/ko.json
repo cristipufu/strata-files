@@ -1175,6 +1175,7 @@
     "Open every “%@” with “%@”?": "모든 ‘%@’을(를) ‘%@’(으)로 열겠습니까?",
     "Open folder": "폴더 열기",
     "Open in Browser": "브라우저에서 열기",
+    "Open in macOS Quick Look": "macOS 훑어보기에서 열기",
     "Open in Maps": "지도에서 열기",
     "Open in New Tab": "새로운 탭에서 열기",
     "Open in Terminal": "터미널에서 열기",

@@ -1290,6 +1290,7 @@
     "Open every “%@” with “%@”?": "Tüm “%@” belgeleri “%@” ile açılsın mı?",
     "Open folder": "Klasörü aç",
     "Open in Browser": "Tarayıcıda aç",
+    "Open in macOS Quick Look": "macOS Göz At ile Aç",
     "Open in Maps": "Haritalar’da Aç",
     "Open in New Tab": "Yeni Sekmede Aç",
     "Open in Terminal": "Terminal’de Aç",

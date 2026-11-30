@@ -1405,6 +1405,7 @@
     "Open every “%@” with “%@”?": "Otevírat všechny dokumenty typu „%@“ v aplikaci „%@“?",
     "Open folder": "Otevřít složku",
     "Open in Browser": "Otevřít v prohlížeči",
+    "Open in macOS Quick Look": "Otevřít v Rychlém náhledu macOS",
     "Open in Maps": "Otevřít v Mapách",
     "Open in New Tab": "Otevřít na novém panelu",
     "Open in Terminal": "Otevřít v Terminálu",

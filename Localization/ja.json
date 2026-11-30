@@ -1175,6 +1175,7 @@
     "Open every “%@” with “%@”?": "すべての「%@」を「%@」で開きますか?",
     "Open folder": "フォルダを開く",
     "Open in Browser": "ブラウザで開く",
+    "Open in macOS Quick Look": "macOSのクイックルックで開く",
     "Open in Maps": "マップで開く",
     "Open in New Tab": "新規タブで開く",
     "Open in Terminal": "ターミナルで開く",

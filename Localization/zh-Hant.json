@@ -1175,6 +1175,7 @@
     "Open every “%@” with “%@”?": "要使用「%2$@」打開所有「%1$@」嗎？",
     "Open folder": "打開檔案夾",
     "Open in Browser": "在瀏覽器中打開",
+    "Open in macOS Quick Look": "在 macOS 快速查看中打開",
     "Open in Maps": "在地圖中打開",
     "Open in New Tab": "以新標籤頁打開",
     "Open in Terminal": "在終端機中打開",

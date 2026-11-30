@@ -1,10 +1,11 @@
 import AppKit
 
-enum PreviewAction: CaseIterable {
-    case open, showInStrata, copy, copyPath
+nonisolated enum PreviewAction: CaseIterable, Sendable {
+    case open, showInStrata, copy, copyPath, systemQuickLook
 
-    var title: String {
+    @MainActor var title: String {
         switch self {
+        case .systemQuickLook: StrataCommand.previewWithMacOS.title
         case .open: String(localized: "Open")
         case .showInStrata: String(localized: "Show in Strata", comment: "Preview action: reveal the chosen item in its originating Strata pane")
         case .copy: String(localized: "Copy")
@@ -50,6 +51,9 @@ enum PreviewAction: CaseIterable {
         switch action {
         case .copyPath: return path(copies: copies) != nil
         case .showInStrata: return entry != nil
+        case .systemQuickLook:
+            guard let entry else { return item?.isDirectory == false }
+            return !entry.isSymlink && (entry.isRegular || entry.isDirectory && !copies.contains(entry.url))
         case .copy: return entry.map { !copies.contains($0.url) || !$0.isSymlink } ?? (item != nil)
         case .open:
             return entry.map { !copies.contains($0.url) || !$0.isSymlink || $0.isFolder } ?? (item?.isDirectory == false)

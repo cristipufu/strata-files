@@ -58,6 +58,7 @@ import Quartz
             if let frame = screen?.visibleFrame {
                 panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.midY - panel.frame.height / 2))
             }
+            panel.systemItem = content.systemItem
             panel.delegate = self
             panel.onClose = { [weak self] in self?.close() }
             panel.onNavigate = { [weak self] event in self?.handleNavigationKey(event) ?? false }
@@ -72,6 +73,7 @@ import Quartz
         ownerID = ObjectIdentifier(browser)
         ownerRevision = browser.navigationRevision
         rootKey = BrowserListing.key(entry.url)
+        content?.systemItem.dismiss()
         content?.session.show(entry, showHidden: preferences.showHidden, applications: browser.applicationFolders)
         panel?.makeFirstResponder(nil)
         if present {
@@ -125,9 +127,9 @@ import Quartz
         guard let browser = owner, browser.navigationRevision == ownerRevision,
               let content, content.canPerform(action, target: target), target.matches(content.session) else { return }
         switch action {
-        case .copy where target.entry.map({ copies.contains($0.url) }) == true:
-            performProvider(action, target: target, browser: browser, content: content)
-        case .open where target.entry.map({ copies.contains($0.url) && !$0.isFolder }) == true:
+        case .copy where target.entry.map({ copies.contains($0.url) }) == true,
+             .systemQuickLook where target.entry.map({ copies.contains($0.url) }) == true,
+             .open where target.entry.map({ copies.contains($0.url) && !$0.isFolder }) == true:
             performProvider(action, target: target, browser: browser, content: content)
         case .copy where target.entry == nil:
             let clipboardChange = clipboard.pasteboard.changeCount
@@ -138,13 +140,17 @@ import Quartz
                 lease.keepForClipboard()
                 clipboard.write([lease.url], cut: false)
             }
-        case .open where target.entry == nil:
+        case .open where target.entry == nil, .systemQuickLook where target.entry == nil:
             content.openArchiveMember(target) { [weak self, weak content, weak browser] lease in
                 guard let self, let content, let browser, owner === browser,
                       browser.navigationRevision == ownerRevision, self.content === content,
                       target.matches(content.session) else { return }
-                lease.keepForClipboard()
-                openFile(lease.url)
+                if action == .systemQuickLook {
+                    content.systemItem.show(lease.url, retaining: lease, from: content.view, windows: browser.services.windows)
+                } else {
+                    lease.keepForClipboard()
+                    openFile(lease.url)
+                }
             }
         case .copy:
             guard let entry = target.entry else { return }
@@ -161,6 +167,9 @@ import Quartz
             } else {
                 openFile(entry.url)
             }
+        case .systemQuickLook:
+            guard let entry = target.entry else { return }
+            content.systemItem.show(entry.url, retaining: nil, from: content.view, windows: browser.services.windows)
         case .showInStrata:
             guard let entry = target.entry else { return }
             close()
@@ -178,8 +187,11 @@ import Quartz
                 guard clipboard.pasteboard.changeCount == clipboardChange, let lease else { return }
                 lease.keepForClipboard()
                 clipboard.write([lease.url], cut: false)
+            } else if action == .systemQuickLook {
+                guard let lease else { return }
+                content.systemItem.show(lease.url, retaining: lease, from: content.view, windows: browser.services.windows)
             } else { openFile(entry.url) }
-            content.session.fetched(entry)
+            if target.isActive(in: content.session) { content.session.fetched(entry) }
         }
     }
 
@@ -216,6 +228,20 @@ import Quartz
 }
 
 @MainActor private final class PreviewPanel: NSPanel {
+    weak var systemItem: SystemPreviewItem?
+
+    nonisolated override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        MainActor.assumeIsolated { systemItem?.url != nil }
+    }
+
+    nonisolated override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated { if let panel { systemItem?.begin(panel) } }
+    }
+
+    nonisolated override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated { if let panel { systemItem?.end(panel) } }
+    }
+
     var onClose: (() -> Void)?
     var onNavigate: ((NSEvent) -> Bool)?
     var onTab: (() -> Bool)?

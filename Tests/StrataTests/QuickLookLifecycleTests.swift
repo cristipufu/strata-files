@@ -142,7 +142,7 @@ struct QuickLookLifecycleTests {
         let tree = try TestTree("items/folder/", "items/image.png", "items/archive.zip")
         var systemPresentations = 0
         var windows = BrowserWindows.headless
-        windows.openSystemPreview = { _ in systemPresentations += 1 }
+        windows.openSystemPreview = { _ in systemPresentations += 1; return true }
         let environment = try PreviewEnvironment(tree, windows: windows)
         let browser = BrowserViewController(services: environment.services)
         _ = browser.view
