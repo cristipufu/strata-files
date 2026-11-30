@@ -2068,11 +2068,18 @@
     "tests": "WorkspaceOwnershipTests/failedTabCreationKeepsTheExistingWorkspaceWindow"
   },
   {
-    "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "services.windows.open(location, nil, window, services, nil)?.workspaceName = name",
-    "replace": "services.windows.open(location, nil, window, BrowserServices.shared, nil)?.workspaceName = name",
+    "file": "Strata/Window/BrowserWindows.swift",
+    "find": "present(location, secondPane, .tab(after: parent), frame)",
+    "replace": "present(location, secondPane, .separateWindow(BrowserServices.shared), frame)",
     "rule": "Workspace ownership keeps new tabs with their originating services",
     "tests": "WorkspaceOwnershipTests/newTabsKeepTheirWindowServicesAndWorkspace"
+  },
+  {
+    "file": "Strata/Window/BrowserWindows.swift",
+    "find": "_ = window.tabGroup",
+    "replace": "// Leave grouping to the system preference.",
+    "rule": "New Window stays separate even when macOS prefers tabs",
+    "tests": "BrowserWindowPlacementTests/separateWindowsEstablishTheirOwnNativeGroupsBeforePresentation"
   },
   {
     "file": "Strata/App/MainMenu.swift",

@@ -9,7 +9,7 @@ final class BrowserServices {
 
     private static func application() -> BrowserServices {
         let ejectFailures = EjectFailureAlerts()
-        return BrowserServices(transfers: .shared, visits: .shared, windows: .native, remote: .shared,
+        return BrowserServices(transfers: .shared, visits: .shared, windows: .native, windowTabbingIdentifier: "dev.strata.browser", remote: .shared,
                                containers: .shared, containerStore: .shared, clipboard: .shared,
                                unmount: VolumeEjector.unmountAndEject, ejectPatience: VolumeEjector.waitBeforeGivingUp,
                                ejectFailed: { ejectFailures.present($0, in: $1) },
@@ -125,6 +125,7 @@ final class BrowserServices {
     let itemInfo: ItemInfoLoader
     let volumeSpace: VolumeSpaceReader
     let windows: BrowserWindows
+    let windowTabbingIdentifier: NSWindow.TabbingIdentifier
     let tags: TagStore
     let cloud: CloudStore
     let git: GitStatusStore
@@ -133,7 +134,7 @@ final class BrowserServices {
     var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git) }
 
     private init(transfers: TransferQueue, visits: Frecency, directories: DirectoryReader? = nil, windows: BrowserWindows,
-                 volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
+                 windowTabbingIdentifier: NSWindow.TabbingIdentifier = UUID().uuidString, volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
                  remote: RemoteServices, remoteBrowsing: RemoteBrowsing? = nil,
                  containers: ContainerFiles, containerStore: ContainerStore, clipboard: Clipboard,
                  mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
@@ -187,6 +188,7 @@ final class BrowserServices {
         self.itemInfo = itemInfo ?? ItemInfoLoader(copies: self.copies, containerStore: containerStore, mediaReader: mediaReader)
         self.volumeSpace = volumeSpace
         self.windows = windows
+        self.windowTabbingIdentifier = windowTabbingIdentifier
         // An environment of its own reads its own: unstarted indexes in its History's storage, and stores no other window
         // shares.
         self.cloud = cloud ?? CloudStore()

@@ -55,7 +55,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         panes = [first]
         pane = first
         split = MainSplitViewController(firstPane: first.host)
-        let window = Self.makeWindow()
+        let window = Self.makeWindow(tabbingIdentifier: services.windowTabbingIdentifier)
         super.init(window: window)
         services.windowSession.cancelRestoration()
 
@@ -77,14 +77,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         remembersWindowFrame = true
     }
 
-    private static func makeWindow() -> BrowserWindow {
+    private static func makeWindow(tabbingIdentifier: NSWindow.TabbingIdentifier) -> BrowserWindow {
         let window = BrowserWindow(
             contentRect: NSRect(origin: .zero, size: defaultContentSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         window.titleVisibility = .hidden
         window.toolbarStyle = .unified
-        window.tabbingIdentifier = "dev.strata.browser"
+        window.tabbingIdentifier = tabbingIdentifier
         window.minSize = NSSize(width: 760, height: 420)
         window.isRestorable = false
         return window
@@ -695,10 +695,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     override func newWindowForTab(_ sender: Any?) { openTab(at: location) }
 
     private func openTab(at location: URL) {
-        guard !isClosed, let window else { return }
+        guard !isClosed else { return }
         // A new tab joins the window's workspace and services: updating it saves this tab too.
         let name = groupWorkspaceName
-        services.windows.open(location, nil, window, services, nil)?.workspaceName = name
+        services.windows.openTab(at: location, in: self)?.workspaceName = name
     }
 
     @objc func sidebarModeChanged(_ sender: NSToolbarItemGroup) {

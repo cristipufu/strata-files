@@ -17,13 +17,16 @@ import Testing
         private var selected: [ObjectIdentifier: NSWindow] = [:]
 
         var boundary: BrowserWindows {
-            BrowserWindows(controllers: { [weak self] in self?.opened ?? [] }, open: { [weak self] folder, second, parent, services, frame in
+            BrowserWindows(controllers: { [weak self] in self?.opened ?? [] }, present: { [weak self] folder, second, placement, frame in
                 guard let self else { return nil }
-                let owner = BrowserWindowController(location: folder, secondPane: second, services: services, frame: frame)
+                let owner = BrowserWindowController(location: folder, secondPane: second, services: placement.services, frame: frame)
                 owner.split.splitView.autosaveName = nil
                 if let window = owner.window {
                     window.isReleasedWhenClosed = false
-                    let group = parent.flatMap { groups[ObjectIdentifier($0)] } ?? []
+                    let group: [BrowserWindowController] = switch placement {
+                    case .separateWindow: []
+                    case .tab(let parent): parent.window.flatMap { groups[ObjectIdentifier($0)] } ?? []
+                    }
                     for member in group + [owner] {
                         if let window = member.window { groups[ObjectIdentifier(window)] = group + [owner] }
                     }
@@ -43,8 +46,8 @@ import Testing
             }, frameBounds: { [WindowSessionTests.availableFrame] })
         }
 
-        func open(_ folder: URL, services: BrowserServices, second: URL? = nil, parent: NSWindow? = nil) throws -> BrowserWindowController {
-            try #require(boundary.open(folder, second, parent, services, nil))
+        func open(_ folder: URL, services: BrowserServices, second: URL? = nil) throws -> BrowserWindowController {
+            try #require(boundary.openWindow(at: folder, secondPane: second, services: services))
         }
 
         func detach() {
@@ -144,7 +147,7 @@ import Testing
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let first = try windows.open(tree.url("left"), services: environment.services, second: tree.url("right"))
-        let second = try windows.open(tree.url("tab"), services: environment.services, parent: first.window)
+        let second = try #require(windows.boundary.openTab(at: tree.url("tab"), in: first))
         first.applyModes([BrowserViewMode.grid.rawValue, BrowserViewMode.list.rawValue])
         first.panes[1].history.back = [.recents]
         first.window?.makeFirstResponder(first.panes[1].browser.focusView)
@@ -190,6 +193,29 @@ import Testing
         environment.preferences.reopenWindows = false
         await environment.services.windowSession.reopen(at: tree.url("fallback"))?.value
         #expect(panePaths(of: windows.opened.last) == [tree.url("fallback").lexicallyStandardized.path])
+    }
+
+    @Test func reopeningTwoTabGroupsPreservesTheirMembershipOrderAndSelectedTabs() async throws {
+        let tree = try TestTree("a/", "b/", "c/", "d/"), windows = Windows()
+        let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
+        defer { withExtendedLifetime(tree) { windows.detach() } }
+        let left = try windows.open(tree.url("a"), services: environment.services)
+        let right = try windows.open(tree.url("c"), services: environment.services)
+        let leftTab = try #require(windows.boundary.openTab(at: tree.url("b"), in: left))
+        _ = try #require(windows.boundary.openTab(at: tree.url("d"), in: right))
+        windows.boundary.selectTab(try #require(leftTab.window))
+        windows.boundary.selectTab(try #require(right.window))
+        environment.services.windowSession.save()
+        windows.detach()
+
+        await environment.services.windowSession.reopen(at: tree.root)?.value
+        try #require(windows.opened.count == 4)
+        for (root, members, selected) in [("a", ["a", "b"], "b"), ("c", ["c", "d"], "c")] {
+            let window = try #require(windows.opened.first { $0.location.lastPathComponent == root }?.window)
+            #expect(windows.boundary.tabs(window).map { $0.location.lastPathComponent } == members)
+            let active = windows.boundary.selectedTab(window).windowController as? BrowserWindowController
+            #expect(active?.location.lastPathComponent == selected)
+        }
     }
 
     @Test func windowsAndSavedFramesStayWithTheirEnvironment() throws {
@@ -381,7 +407,7 @@ import Testing
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let first = try windows.open(tree.url("folder"), services: environment.services)
-        for _ in 0..<20 { _ = try windows.open(tree.url("folder"), services: environment.services, parent: first.window) }
+        for _ in 0..<20 { _ = try #require(windows.boundary.openTab(at: tree.url("folder"), in: first)) }
         let saved = Workspaces.workspace(named: "", of: windows.opened, includingNavigation: true)
         let persisted = try #require(SessionStorage.decode(try encodedSession(saved)))
         try #require(persisted.first?.tabs.count == 20)

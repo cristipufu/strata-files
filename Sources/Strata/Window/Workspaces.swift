@@ -361,7 +361,12 @@ final class Workspaces {
             let location = tab[0].waiting == nil && !tab[0].path.isEmpty ? URL(filePath: tab[0].path, directoryHint: .isDirectory) : Places.home
             let second = tab.count > 1 ? (tab[1].waiting == nil && !tab[1].path.isEmpty ? URL(filePath: tab[1].path, directoryHint: .isDirectory) : Places.home) : nil
             // Each tab goes after the one before, so they keep their order.
-            guard let controller = services.windows.open(location, second, controllers.last?.window, services, plan.frame),
+            let opened = if let previous = controllers.last {
+                windows.openTab(at: location, in: previous, secondPane: second, frame: plan.frame)
+            } else {
+                windows.openWindow(at: location, secondPane: second, services: services, frame: plan.frame)
+            }
+            guard let controller = opened,
                   controller.services === services, !controller.isClosed, controller.window != nil else {
                 controllers.forEach { $0.window?.close() }
                 return []

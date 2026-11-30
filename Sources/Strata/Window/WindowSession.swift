@@ -169,7 +169,7 @@ import AppKit
 
     private func openFallback(at location: URL) {
         guard let services else { return }
-        _ = windows.open(location, nil, nil, services, nil)
+        _ = windows.openWindow(at: location, services: services)
     }
 
     private func restore(at fallback: URL) -> Task<Void, Never>? {

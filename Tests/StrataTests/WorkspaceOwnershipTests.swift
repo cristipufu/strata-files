@@ -20,14 +20,17 @@ struct WorkspaceOwnershipTests {
         var shown: [NSWindow] = []
 
         var boundary: BrowserWindows {
-            BrowserWindows(controllers: { [weak self] in self?.visible ?? [] }, open: { [weak self] location, second, parent, services, frame in
+            BrowserWindows(controllers: { [weak self] in self?.visible ?? [] }, present: { [weak self] location, second, placement, frame in
                 guard let self, failAt != opened.count else { return nil }
                 _ = NSApplication.shared
-                let controller = BrowserWindowController(location: location, secondPane: second, services: services, frame: frame)
+                let controller = BrowserWindowController(location: location, secondPane: second, services: placement.services, frame: frame)
                 controller.split.splitView.autosaveName = nil
                 controller.window?.setFrameAutosaveName("")
                 opened.append(controller)
-                parents.append(parent)
+                switch placement {
+                case .separateWindow: parents.append(nil)
+                case .tab(let parent): parents.append(parent.window)
+                }
                 return controller
             }, show: { [weak self] window in self?.shown.append(window) })
         }

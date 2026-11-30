@@ -14,9 +14,9 @@ struct SessionNavigationTests {
     private final class Windows {
         var opened: [BrowserWindowController] = []
         var boundary: BrowserWindows {
-            BrowserWindows(controllers: { [weak self] in self?.opened ?? [] }, open: { [weak self] folder, second, _, services, frame in
+            BrowserWindows(controllers: { [weak self] in self?.opened ?? [] }, present: { [weak self] folder, second, placement, frame in
                 guard let self else { return nil }
-                let owner = BrowserWindowController(location: folder, secondPane: second, services: services, frame: frame)
+                let owner = BrowserWindowController(location: folder, secondPane: second, services: placement.services, frame: frame)
                 owner.window?.setFrameAutosaveName("")
                 owner.split.splitView.autosaveName = nil
                 opened.append(owner)
@@ -37,7 +37,7 @@ struct SessionNavigationTests {
         let state = try TestTree(), windows = Windows()
         let environment = try PreviewEnvironment(state, windows: windows.boundary)
         defer { windows.close() }
-        let owner = try #require(environment.services.windows.open(tree.url("left"), tree.url("right"), nil, environment.services, nil))
+        let owner = try #require(environment.services.windows.openWindow(at: tree.url("left"), secondPane: tree.url("right"), services: environment.services))
         for pane in owner.panes { await pane.browser.directoryReads.task?.value }
         for (index, side) in ["left", "right"].enumerated() {
             owner.panes[index].history.back = [.recents, .folder(tree.url(side + "/previous"))]
@@ -167,7 +167,7 @@ struct SessionNavigationTests {
         let tree = try TestTree("local/"), state = try TestTree(), windows = Windows()
         let environment = try PreviewEnvironment(state, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { windows.close() }
-        let owner = try #require(environment.services.windows.open(tree.url("local"), nil, nil, environment.services, nil))
+        let owner = try #require(environment.services.windows.openWindow(at: tree.url("local"), services: environment.services))
         for url in [environment.services.copies.clipboardRoot.appending(path: "staged"),
                     environment.services.copies.containerCopies.root.appending(path: "container/folder"),
                     environment.services.remote.copies.root.appending(path: UUID().uuidString + "/unknown")] {

@@ -319,11 +319,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browserServices.windowSession.cancelRestoration()
         Task {
             for (url, opening) in zip(files, await Self.openings(of: files, within: .seconds(2))) {
-                if opening == .folder {
-                    openWindow(at: url)
-                } else {
-                    openWindow(at: url.deletingLastPathComponent(), select: url)
-                }
+                let folder = opening == .folder ? url : url.deletingLastPathComponent()
+                openExternalFolder(folder, selecting: opening == .folder ? nil : url)
             }
             presentWelcome()
         }
@@ -379,9 +376,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func openBrowser(at url: URL, secondPane: URL?, placement: BrowserWindows.Placement, frame: SavedWindowFrame?) -> BrowserWindowController? {
+        switch placement {
+        case .separateWindow: openWindow(at: url, secondPane: secondPane, services: placement.services, frame: frame)
+        case .tab(let parent): openTab(at: url, in: parent, secondPane: secondPane, frame: frame)
+        }
+    }
+
     @discardableResult
-    func openWindow(at url: URL, select: URL? = nil, secondPane: URL? = nil, tabbedWith parent: NSWindow? = nil, services: BrowserServices? = nil, frame: SavedWindowFrame? = nil) -> BrowserWindowController {
-        let controller = BrowserWindowController(location: url, select: select, secondPane: secondPane, services: services ?? browserServices, frame: frame)
+    func openWindow(at url: URL, select: URL? = nil, secondPane: URL? = nil, services: BrowserServices? = nil, frame: SavedWindowFrame? = nil) -> BrowserWindowController {
+        let owner = services ?? browserServices
+        let controller = makeBrowser(at: url, select: select, secondPane: secondPane, services: owner, frame: frame)
+        show(controller, cascade: frame == nil, grouping: .separate)
+        return controller
+    }
+
+    @discardableResult
+    func openExternalFolder(_ folder: URL, selecting item: URL?) -> BrowserWindowController {
+        let controller = makeBrowser(at: folder, select: item, secondPane: nil, services: browserServices, frame: nil)
+        show(controller, cascade: true, grouping: .systemPreference)
+        return controller
+    }
+
+    private func show(_ controller: BrowserWindowController, cascade: Bool, grouping: BrowserWindows.InitialGrouping) {
+        guard !controller.isClosed, let window = controller.window else { return }
+        if cascade, let key = NSApp.keyWindow {
+            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: NSPoint(x: key.frame.minX, y: key.frame.maxY)))
+        }
+        guard !controller.isClosed else { return }
+        controller.services.windows.showNewWindow(window, grouping)
+    }
+
+    func openTab(at url: URL, in parent: BrowserWindowController, select: URL? = nil, secondPane: URL? = nil, frame: SavedWindowFrame? = nil) -> BrowserWindowController? {
+        guard !parent.isClosed, let parentWindow = parent.window else { return nil }
+        let controller = makeBrowser(at: url, select: select, secondPane: secondPane, services: parent.services, frame: frame)
+        guard !controller.isClosed else { return nil }
+        guard !parent.isClosed, parent.window === parentWindow, let window = controller.window else {
+            controller.close()
+            return nil
+        }
+        parentWindow.addTabbedWindow(window, ordered: .above)
+        guard !controller.isClosed else { return nil }
+        parent.services.windows.show(window)
+        return controller
+    }
+
+    private func makeBrowser(at url: URL, select: URL?, secondPane: URL?, services: BrowserServices, frame: SavedWindowFrame?) -> BrowserWindowController {
+        let controller = BrowserWindowController(location: url, select: select, secondPane: secondPane, services: services, frame: frame)
+        guard !controller.isClosed else { return controller }
         windowControllers.append(controller)
         controller.onClose = { [weak self, weak controller] in
             guard let self else { return }
@@ -393,15 +435,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.welcome = nil
                 DispatchQueue.main.async { [weak self] in self?.presentWelcome() }
             }
-        }
-        if let parent, let window = controller.window {
-            parent.addTabbedWindow(window, ordered: .above)
-            window.makeKeyAndOrderFront(nil)
-        } else {
-            if frame == nil, let key = NSApp.keyWindow, let window = controller.window {
-                window.setFrameTopLeftPoint(window.cascadeTopLeft(from: NSPoint(x: key.frame.minX, y: key.frame.maxY)))
-            }
-            controller.showWindow(nil)
         }
         return controller
     }

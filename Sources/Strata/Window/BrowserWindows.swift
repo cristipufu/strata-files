@@ -3,12 +3,38 @@ import AppKit
 /// Window creation stays at the application boundary. Workspaces supply their owner; AppKit still presents and tabs
 /// production windows, while headless tests can create unshown controllers without borrowing the app delegate.
 struct BrowserWindows {
+    enum InitialGrouping {
+        case separate, systemPreference
+
+        func present(_ window: NSWindow, using show: (NSWindow) -> Void) {
+            if self == .separate {
+                // AppKit lazily creates the window's own group. Establish it before presentation,
+                // when AppKit would otherwise choose a group using the macOS tab preference.
+                _ = window.tabGroup
+            }
+            show(window)
+        }
+    }
+
+    enum Placement {
+        case separateWindow(BrowserServices)
+        case tab(after: BrowserWindowController)
+
+        var services: BrowserServices {
+            switch self {
+            case .separateWindow(let services): services
+            case .tab(let parent): parent.services
+            }
+        }
+    }
+
     var controllers: () -> [BrowserWindowController]
-    var open: (URL, URL?, NSWindow?, BrowserServices, SavedWindowFrame?) -> BrowserWindowController?
+    var present: (URL, URL?, Placement, SavedWindowFrame?) -> BrowserWindowController?
     var preview: (NSPanel, NSView) -> Bool = { _, _ in true }
     var openFile: (URL) -> Void = { _ in }
     /// Brings a window to the front, out of the Dock if it's there: on screen only in the app, never in tests.
     var show: (NSWindow) -> Void = { _ in }
+    var showNewWindow: (NSWindow, InitialGrouping) -> Void = { _, _ in }
     var restoreLegacyFrame: (NSWindow) -> Bool = { _ in false }
     var tabs: (NSWindow) -> [BrowserWindowController] = { window in
         (window.tabbedWindows ?? [window]).compactMap { $0.windowController as? BrowserWindowController }
@@ -21,7 +47,16 @@ struct BrowserWindows {
         return [main] + screens.filter { $0 != main }
     }
 
-    static let headless = BrowserWindows(controllers: { [] }, open: { _, _, _, _, _ in nil })
+    func openWindow(at location: URL, secondPane: URL? = nil, services: BrowserServices, frame: SavedWindowFrame? = nil) -> BrowserWindowController? {
+        present(location, secondPane, .separateWindow(services), frame)
+    }
+
+    func openTab(at location: URL, in parent: BrowserWindowController, secondPane: URL? = nil, frame: SavedWindowFrame? = nil) -> BrowserWindowController? {
+        guard !parent.isClosed, parent.window != nil else { return nil }
+        return present(location, secondPane, .tab(after: parent), frame)
+    }
+
+    static let headless = BrowserWindows(controllers: { [] }, present: { _, _, _, _ in nil })
 
     static let native = BrowserWindows(
         controllers: {
@@ -32,8 +67,8 @@ struct BrowserWindows {
                 return owner
             }
         },
-        open: { location, second, parent, services, frame in
-            (NSApp.delegate as? AppDelegate)?.openWindow(at: location, secondPane: second, tabbedWith: parent, services: services, frame: frame)
+        present: { location, second, placement, frame in
+            (NSApp.delegate as? AppDelegate)?.openBrowser(at: location, secondPane: second, placement: placement, frame: frame)
         },
         preview: { panel, source in
             guard source.window?.isVisible == true else { return false }
@@ -44,6 +79,12 @@ struct BrowserWindows {
         show: { window in
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
+        },
+        showNewWindow: { window, grouping in
+            grouping.present(window) { window in
+                guard let browser = window.windowController as? BrowserWindowController, !browser.isClosed else { return }
+                browser.showWindow(nil)
+            }
         },
         restoreLegacyFrame: { $0.setFrameUsingName("StrataBrowserWindow") })
 }
