@@ -505,6 +505,16 @@ package enum FileOps {
         return TransferEngine.fitting(base, maxBytes: max(1, 255 - tail.utf8.count)) + tail
     }
 
+    /// Publishing an edited copy captures its identity from the open output before its new name is visible.
+    package static func recordExport(_ url: URL, identity: FileIdentity, undo: UndoManager?, copies: CopyProviders,
+                                     history: OperationLog) async {
+        let landed = LandedFiles()
+        landed.set(identity, at: url)
+        let keys = await landed.historyKeys(for: [url])
+        let entry = history.recordCreate("Copy", [url], fileIdentities: keys)
+        registerTrashUndo([url], "Copy", undo, entry: entry, landed: landed, copies: copies, history: history)
+    }
+
     /// Undo for something just made: it goes to the Trash; redoing brings it back. History follows both.
     private static func registerTrashUndo(_ created: [URL], _ actionName: String, _ undo: UndoManager?, entry: UUID?,
                                           landed: LandedFiles, copies: CopyProviders, history: OperationLog) {

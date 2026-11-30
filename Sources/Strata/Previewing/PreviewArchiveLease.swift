@@ -63,7 +63,7 @@ nonisolated final class PreviewArchiveLease: @unchecked Sendable {
         guard safe(member), let name = member.last else { throw ArchiveReadError.unsafe }
         let file = try source.open()
         defer { try? file.close() }
-        let quarantine = try quarantine(file.fileDescriptor)
+        let quarantine = try PreviewQuarantine.read(file.fileDescriptor)
         let target = StreamedCopy(base: base, name: name, cached: cached)
         try await copy(source, member, password) { try target.open(size: $0) }
         let lease = try target.finish(quarantine: quarantine)
@@ -134,7 +134,7 @@ nonisolated final class PreviewArchiveLease: @unchecked Sendable {
 
         func finish(quarantine: Data?) throws -> PreviewArchiveLease {
             guard let lease, written == size else { throw ArchiveReadError.unreadable }
-            try mark(fd, quarantine: quarantine)
+            try PreviewQuarantine.apply(fd, quarantine: quarantine)
             close(fd)
             fd = -1
             return lease
@@ -154,7 +154,7 @@ nonisolated final class PreviewArchiveLease: @unchecked Sendable {
         guard let name = member.last, !records.isEmpty else { throw ArchiveReadError.unreadable }
         let file = try source.open()
         defer { try? file.close() }
-        let quarantine = try quarantine(file.fileDescriptor)
+        let quarantine = try PreviewQuarantine.read(file.fileDescriptor)
         let lease = try PreviewArchiveLease(base: base, name: name)
         for record in records {
             try Task.checkCancellation()
@@ -314,7 +314,7 @@ nonisolated final class PreviewArchiveLease: @unchecked Sendable {
             var info = stat()
             guard fstat(fd, &info) == 0 else { throw POSIXError(.EIO) }
             receipts[key] = (.from(info), true)
-            try Self.mark(fd, quarantine: quarantine)
+            try PreviewQuarantine.apply(fd, quarantine: quarantine)
         }
     }
 
@@ -337,7 +337,7 @@ nonisolated final class PreviewArchiveLease: @unchecked Sendable {
         let fd = try create(path)
         defer { close(fd) }
         try data.withUnsafeBytes { try Self.write($0, to: fd) }
-        try Self.mark(fd, quarantine: quarantine)
+        try PreviewQuarantine.apply(fd, quarantine: quarantine)
     }
 
     private static func write(_ bytes: UnsafeRawBufferPointer, to fd: Int32) throws {
@@ -349,23 +349,6 @@ nonisolated final class PreviewArchiveLease: @unchecked Sendable {
             guard count > 0 else { throw POSIXError(count < 0 ? POSIXErrorCode(rawValue: errno) ?? .EIO : .EIO) }
             offset += count
         }
-    }
-
-    private static func quarantine(_ fd: Int32) throws -> Data? {
-        let count = fgetxattr(fd, "com.apple.quarantine", nil, 0, 0, 0)
-        if count < 0, errno == ENOATTR || errno == ENOTSUP { return nil }
-        guard count >= 0, count <= 4096 else { throw POSIXError(.EIO) }
-        guard count > 0 else { return nil }
-        var data = Data(count: count)
-        let read = data.withUnsafeMutableBytes { fgetxattr(fd, "com.apple.quarantine", $0.baseAddress, count, 0, 0) }
-        guard read == count else { throw POSIXError(.EIO) }
-        return data
-    }
-
-    private static func mark(_ fd: Int32, quarantine: Data?) throws {
-        guard let quarantine else { return }
-        let result = quarantine.withUnsafeBytes { fsetxattr(fd, "com.apple.quarantine", $0.baseAddress, quarantine.count, 0, 0) }
-        guard result == 0 || errno == ENOTSUP else { throw POSIXError(.EIO) }
     }
 
     private func clean() {

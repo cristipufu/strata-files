@@ -35,7 +35,9 @@ extension PreviewBrowserController: NSMenuItemValidation {
         if row >= 0 { outline.selectRowIndexes([row], byExtendingSelection: false) } else { outline.deselectAll(nil) }
     }
 
-    @objc func undo(_ sender: Any?) { editingText?.undoManager?.undo() }
+    @objc func undo(_ sender: Any?) {
+        if let editor { editor.undoLast() } else { editingText?.undoManager?.undo() }
+    }
     @objc func redo(_ sender: Any?) { editingText?.undoManager?.redo() }
     private var editingText: NSTextView? {
         guard let text = view.window?.firstResponder as? NSTextView, text.isEditable else { return nil }
@@ -75,6 +77,7 @@ extension PreviewBrowserController: NSMenuItemValidation {
     private static var sortKeys: [Int: PreviewListing.Key] { [0: .name, 1: .kind, 2: .modified, 4: .size] }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if let editor { return item.action == #selector(undo(_:)) && editor.canUndoStroke }
         let action: PreviewAction?
         switch item.action {
         case #selector(copy(_:)):

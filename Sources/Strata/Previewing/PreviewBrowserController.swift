@@ -17,6 +17,8 @@ import StrataPreviews
     private(set) var grid: PreviewGridController?
     private(set) var commandTarget: PreviewCommandTarget?
     let systemItem = SystemPreviewItem()
+    private(set) var editor: MarkupEditor?
+    private var coveredViews: [NSView] = []
     let sequence: PreviewSequence
     private lazy var sequenceBar = PreviewSequenceBar(sequence)
     private(set) var indexSheet: PreviewGridController?
@@ -333,6 +335,7 @@ import StrataPreviews
         case .order:
             refreshTree()
         case .root:
+            endEditing()
             if shownGeneration != session.generation {
                 shownGeneration = session.generation
                 comicMode = session.root.map { BookFormat.comics.contains($0.url.pathExtension.lowercased()) } == true ? .icons : nil
@@ -352,6 +355,7 @@ import StrataPreviews
         case .children:
             refreshTree()
         case .content:
+            endEditing()
             fileView.show(session.selected, root: session.root)
             commandTarget = nil
             if let item = session.selected {
@@ -360,6 +364,7 @@ import StrataPreviews
             }
             grid?.updateAppearance()
         case .selection:
+            endEditing()
             systemItem.dismiss()
             fileView.show(session.selected, root: session.root)
             archiveContent.select(in: session)
@@ -403,7 +408,8 @@ import StrataPreviews
     }
 
     func canPerform(_ action: PreviewAction, target: PreviewCommandTarget) -> Bool {
-        target.isActive(in: session) && target.permits(action, copies: copies)
+        guard editor == nil, target.isActive(in: session), target.permits(action, copies: copies) else { return false }
+        return action != .markup || fileView.shownURL != nil
     }
 
     func perform(_ action: PreviewAction) {
@@ -493,7 +499,37 @@ import StrataPreviews
         updateFooter()
     }
 
+    func edit(_ target: PreviewCommandTarget, saving output: PreviewEditSave) {
+        guard canPerform(.markup, target: target), let url = fileView.shownURL, let type = target.editType else { return }
+        let identity = target.entryIdentity, lease = archiveContent.lease
+        let editor = MarkupEditor(url: url, type: type, output: output) { source in
+            if let identity {
+                guard source.chosen.identity == identity else { throw POSIXError(.ESTALE) }
+            } else {
+                guard let lease, lease.url == url else { throw POSIXError(.ESTALE) }
+                try lease.verify()
+            }
+        }
+        self.editor = editor
+        coveredViews = view.subviews.filter { !$0.isHidden }
+        coveredViews.forEach { $0.isHidden = true }
+        editor.onClose = { [weak self] in self?.endEditing() }
+        editor.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(editor)
+        NSLayoutConstraint.activate(editor.fillingConstraints(in: view))
+        view.window?.makeFirstResponder(editor)
+    }
+
+    func endEditing() {
+        editor?.stop()
+        editor?.removeFromSuperview()
+        editor = nil
+        coveredViews.forEach { $0.isHidden = false }
+        coveredViews.removeAll()
+    }
+
     func close() {
+        endEditing()
         sequence.onItem = nil
         sequence.onChange = nil
         sequence.onFullScreen = nil

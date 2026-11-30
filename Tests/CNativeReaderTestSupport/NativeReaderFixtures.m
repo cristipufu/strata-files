@@ -19,6 +19,27 @@
     return page;
 }
 @end
+@interface STFailedEditDocument : STReaderTestDocument
+@end
+@implementation STFailedEditDocument
+- (BOOL)isEncrypted { return NO; }
+- (BOOL)allowsCommenting { return YES; }
+- (PDFPage *)pageAtIndex:(NSUInteger)index { [NSException raise:NSInternalInconsistencyException format:@"Controlled page failure"]; return nil; }
+- (NSData *)dataRepresentation { [NSException raise:NSInternalInconsistencyException format:@"Controlled export failure"]; return nil; }
+@end
+
+NSError *STTestPDFEditException(BOOL exportData) {
+    @try {
+        NSError *error = nil;
+        STPDFReader *reader = [STPDFReader openDocument:[STFailedEditDocument new] error:&error];
+        if (exportData) [reader editedDataWithError:&error];
+        else [reader addInk:@[[NSValue valueWithPoint:NSZeroPoint], [NSValue valueWithPoint:NSMakePoint(1,1)]]
+                      page:0 color:NSColor.redColor.CGColor error:&error];
+        return reader.failure == error ? error : nil;
+    } @catch (NSException *exception) {
+        return [NSError errorWithDomain:@"TestNativeExceptionEscaped" code:1 userInfo:nil];
+    }
+}
 @implementation STReaderTestPage
 - (NSString *)string {
     self.owner.textReads++;

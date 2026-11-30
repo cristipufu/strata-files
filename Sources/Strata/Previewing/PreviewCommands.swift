@@ -1,10 +1,13 @@
 import AppKit
+import StrataPreviews
+import UniformTypeIdentifiers
 
 nonisolated enum PreviewAction: CaseIterable, Sendable {
-    case open, showInStrata, copy, copyPath, systemQuickLook, compareImages
+    case open, showInStrata, copy, copyPath, systemQuickLook, compareImages, markup
 
     @MainActor var title: String {
         switch self {
+        case .markup: String(localized: "Markup")
         case .systemQuickLook: StrataCommand.previewWithMacOS.title
         case .compareImages: StrataCommand.compareImages.title
         case .open: String(localized: "Open")
@@ -50,8 +53,17 @@ nonisolated enum PreviewAction: CaseIterable, Sendable {
         return (try? chosen?.withParent { _, _, _ in true }) == true
     }
 
+    var editType: UTType? {
+        if let entry { return entry.isRegular && !entry.isSymlink ? entry.contentType : nil }
+        guard let item, case .member(let node, _) = item.source, !node.isDirectory else { return nil }
+        return node.contentType
+    }
+
+    var entryIdentity: FileIdentity? { chosen?.identity }
+
     func permits(_ action: PreviewAction, copies: CopyProviders) -> Bool {
         switch action {
+        case .markup: return MarkupDocument.supports(editType)
         case .compareImages: return imagePair != nil
         case .copyPath: return path(copies: copies) != nil
         case .showInStrata: return entry != nil

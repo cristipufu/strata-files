@@ -91,3 +91,5 @@ clipboards, storage and providers; they do not activate or drive the installed a
 
 File-changing paths and their mutation coverage are maintained in
 [Destructive actions and their tests](destructive-actions.md).
+
+**Markup** in the Actions menu lets you choose an ink color, draw freehand, add lines, outline rectangles and place text on still images and PDF pages. Undo removes the last stroke. Save a Copy asks for a folder and creates a uniquely named PNG or PDF there. PDF exports retain the document’s other pages and existing annotations. Cancel discards the draft. Saved copies appear in the originating window’s History.

@@ -67,7 +67,7 @@ import Quartz
                 return responder.isDescendant(of: content.fileView)
             }
             panel.onIndex = { [weak content] in
-                guard let content, content.sequence.hasMultipleItems else { return false }
+                guard let content, content.editor == nil, content.sequence.hasMultipleItems else { return false }
                 content.sequence.toggleIndex()
                 return true
             }
@@ -104,11 +104,13 @@ import Quartz
     }
 
     private func spacePressed() {
+        if content?.editor != nil { return }
         if let sequence = content?.sequence, sequence.inSlideshow { sequence.togglePlayback() }
         else { dismiss() }
     }
 
     private func dismiss() {
+        if content?.editor != nil { content?.endEditing(); return }
         if let sequence = content?.sequence, sequence.showsIndex { sequence.toggleIndex() }
         else if let sequence = content?.sequence, sequence.inSlideshow { sequence.endSlideshow() }
         else { close() }
@@ -148,7 +150,7 @@ import Quartz
 
     func handleNavigationKey(_ event: NSEvent) -> Bool {
         guard isOpen, let browser = owner, browser.navigationRevision == ownerRevision,
-              let panel, let content, panel.attachedSheet == nil,
+              let panel, let content, content.editor == nil, panel.attachedSheet == nil,
               (panel.firstResponder as? NSText)?.isEditable != true,
               ((panel.firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0,
               !content.fileView.hasSelectedImageText else { return false }
@@ -175,7 +177,7 @@ import Quartz
     }
 
     func focusContainerBrowser() -> Bool {
-        guard isOpen, let panel, let content, content.session.isContainer,
+        guard isOpen, let panel, let content, content.editor == nil, content.session.isContainer,
               (panel.firstResponder as? NSText)?.isEditable != true,
               panel.firstResponder !== content.focusView else { return false }
         panel.makeFirstResponder(content.focusView)
@@ -245,6 +247,16 @@ import Quartz
             } else {
                 openFile(entry.url)
             }
+        case .markup:
+            if content.sequence.inSlideshow { content.sequence.endSlideshow() }
+            let suggested = target.entry.flatMap { copies.contains($0.url) ? nil : $0.url.deletingLastPathComponent() }
+            let output = PreviewEditSave(files: browser.services.files, windows: browser.services.windows, undo: browser.undoManager,
+                                         suggestedFolder: suggested) { [weak self, weak content, weak browser] in
+                guard let self, let browser, let content, owner === browser, self.content === content,
+                      browser.navigationRevision == ownerRevision else { return false }
+                return target.matches(content.session)
+            }
+            content.edit(target, saving: output)
         case .compareImages:
             guard let pair = target.imagePair, let entry = target.entry,
                   let window = browser.viewIfLoaded?.window?.windowController as? BrowserWindowController,

@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface STDecodedImage : NSObject
+- (instancetype)initWithImage:(CGImageRef)image;
 @property(nonatomic, readonly) CGImageRef image;
 - (nullable NSData *)encodedAsJPEG:(BOOL)jpeg maximumBytes:(NSUInteger)maximumBytes error:(NSError **)error
     NS_SWIFT_NAME(encoded(jpeg:maximumBytes:));
@@ -67,6 +68,12 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface STPDFReader : NSObject
+@property(nonatomic, readonly) NSInteger pageCount;
+@property(nonatomic, readonly) BOOL allowsMarkup;
+- (BOOL)addInk:(NSArray<NSValue *> *)points page:(NSUInteger)index color:(CGColorRef)color error:(NSError **)error NS_SWIFT_NAME(addInk(_:page:color:));
+- (BOOL)addText:(NSString *)text at:(CGPoint)point page:(NSUInteger)index color:(CGColorRef)color error:(NSError **)error
+    NS_SWIFT_NAME(addText(_:at:page:color:));
+- (nullable NSData *)editedDataWithError:(NSError **)error NS_SWIFT_NAME(editedData());
 @property(nonatomic, readonly, nullable) NSError *failure;
 + (nullable instancetype)openData:(NSData *)data error:(NSError **)error NS_SWIFT_NAME(open(_:));
 + (nullable instancetype)openDocument:(PDFDocument *)document error:(NSError **)error NS_SWIFT_NAME(open(_:));

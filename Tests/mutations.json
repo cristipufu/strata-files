@@ -5109,7 +5109,7 @@
     "tests": "PreviewArchiveTests"
   },
   {
-    "file": "Strata/Previewing/PreviewArchiveLease.swift",
+    "file": "Strata/Previewing/PreviewQuarantine.swift",
     "find": "let result = quarantine.withUnsafeBytes { fsetxattr(fd, \"com.apple.quarantine\", $0.baseAddress, quarantine.count, 0, 0) }",
     "replace": "let result: Int32 = 0",
     "rule": "Space preview archives: copied members lose the archive quarantine",
@@ -6903,7 +6903,7 @@
   {
     "file": "Strata/Previewing/PreviewArchiveLease.swift",
     "rule": "Space preview archives: a streamed copy keeps the archive's quarantine",
-    "find": "            try mark(fd, quarantine: quarantine)\n            close(fd)\n",
+    "find": "            try PreviewQuarantine.apply(fd, quarantine: quarantine)\n            close(fd)\n",
     "replace": "            close(fd)\n",
     "tests": "PreviewArchiveStreamTests/aFileLargerThanACopyIntoMemoryArrivesWholeWithItsQuarantine"
   },
@@ -12126,5 +12126,40 @@
     "replace": "guard let self else { return }",
     "rule": "Automatic column widths accept an obsolete measurement",
     "tests": "ColumnWidthTests/lateMeasurementsCannotResizeAReplacedOrManuallySizedColumn"
+  },
+  {
+    "file": "Strata/Previewing/PreviewExportDestination.swift",
+    "find": "try source.verify(input)",
+    "replace": "/* publish after source replacement */",
+    "rule": "Quick Look edited copies: requires the original source through publication",
+    "tests": "MarkupEditorTests/exportRefusesStaleSourcesRedirectedFoldersAndPartialWrites"
+  },
+  {
+    "file": "Strata/Previewing/PreviewExportDestination.swift",
+    "find": "            try folder.withParent { _, _, _ in }",
+    "replace": "            /* publish after folder replacement */",
+    "rule": "Quick Look edited copies: requires the chosen destination through publication",
+    "tests": "MarkupEditorTests/exportRefusesStaleSourcesRedirectedFoldersAndPartialWrites"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "        landed.set(identity, at: url)\n        let keys = await landed.historyKeys(for: [url])",
+    "replace": "        landed.set(nil, at: url)\n        let keys = await landed.historyKeys(for: [url])",
+    "rule": "Quick Look edited copies: carries captured output ownership into History and Undo",
+    "tests": "MarkupEditorTests/previewSavesOnlyTheEditedCopyAndRecordsUndoInItsOwnHistory|MarkupEditorTests/nativeUndoAndRedoTrackTheExportAndRefuseAnUnrelatedReplacement"
+  },
+  {
+    "file": "Strata/Previewing/PreviewEditSave.swift",
+    "find": "        cancel?()",
+    "replace": "        _ = cancel",
+    "rule": "Quick Look edited copies: closing cancels an outstanding save choice",
+    "tests": "MarkupEditorTests/closingTheEditorInvalidatesALateFolderChoice"
+  },
+  {
+    "file": "Strata/Previewing/PreviewExportDestination.swift",
+    "find": "            try Task.checkCancellation()\n            try source.verify(input)",
+    "replace": "            /* ignore mid-write cancellation */\n            try source.verify(input)",
+    "rule": "Quick Look edited copies: cancellation during the write removes the partial output",
+    "tests": "MarkupEditorTests/aCancelledWriterAndAReadOnlyDestinationLeaveNoCopy"
   }
 ]

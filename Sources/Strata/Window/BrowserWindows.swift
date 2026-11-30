@@ -35,6 +35,7 @@ struct BrowserWindows {
     var togglePreviewFullScreen: (NSWindow) -> Void = { _ in }
     var visibleSystemPreview: () -> QLPreviewPanel? = { nil }
     var openSystemPreview: (NSView) -> Bool = { _ in false }
+    var chooseExportFolder: (NSWindow, URL?, @escaping (URL?) -> Void) -> () -> Void = { _, _, done in done(nil); return {} }
     var openFile: (URL) -> Void = { _ in }
     /// Brings a window to the front, out of the Dock if it's there: on screen only in the app, never in tests.
     var show: (NSWindow) -> Void = { _ in }
@@ -101,6 +102,18 @@ struct BrowserWindows {
                   let panel = QLPreviewPanel.shared() else { return false }
             panel.updateController()
             return presentPreview(panel, from: source)
+        },
+        chooseExportFolder: { window, initial, done in
+            guard window.isVisible, window.attachedSheet == nil else { done(nil); return {} }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.canCreateDirectories = false
+            panel.directoryURL = initial
+            panel.prompt = String(localized: "Save a Copy")
+            panel.beginSheetModal(for: window) { response in done(response == .OK ? panel.url : nil) }
+            return { [weak panel] in panel?.cancel(nil) }
         },
         openFile: { NSWorkspace.shared.open($0) },
         show: { window in
