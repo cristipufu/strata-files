@@ -94,7 +94,7 @@ import Quartz
         if let table = panel.firstResponder as? NSTableView, !table.selectedRowIndexes.isEmpty {
             return false
         }
-        return browser.handlePreviewNavigationKey(event, in: panel)
+        return browser.handlePreviewKey(event, in: panel)
     }
 
     func focusContainerBrowser() -> Bool {

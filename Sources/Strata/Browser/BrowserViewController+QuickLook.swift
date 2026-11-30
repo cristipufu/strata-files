@@ -66,18 +66,22 @@ extension BrowserViewController: QLPreviewPanelDataSource, QLPreviewPanelDelegat
     }
 
     func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
-        if let event, event.type == .keyDown, event.isARepeat, event.keyCode == KeyCode.space { return true }
-        return handlePreviewNavigationKey(event, in: panel)
+        handlePreviewKey(event, in: panel)
     }
 
-    func handlePreviewNavigationKey(_ event: NSEvent?, in previewWindow: NSWindow?) -> Bool {
-        guard let event, event.type == .keyDown, let key = event.specialKey,
-              [.leftArrow, .rightArrow, .downArrow, .upArrow].contains(key),
-              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-              !inlineRename.isEditing, viewIfLoaded?.window?.attachedSheet == nil,
-              previewWindow?.attachedSheet == nil,
-              (previewWindow?.firstResponder as? NSText)?.isEditable != true,
-              !(viewIfLoaded?.window?.firstResponder is NSText) else { return false }
+    func handlePreviewKey(_ event: NSEvent?, in previewWindow: NSWindow?) -> Bool {
+        let browserWindow = viewIfLoaded?.window
+        guard let event, event.type == .keyDown, !inlineRename.isEditing,
+              browserWindow?.attachedSheet == nil, previewWindow?.attachedSheet == nil,
+              !(browserWindow?.firstResponder is NSText),
+              (previewWindow?.firstResponder as? NSText)?.isEditable != true else { return false }
+
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.keyCode == KeyCode.space {
+            return event.isARepeat && modifiers.subtracting(.capsLock).isEmpty
+        }
+        guard modifiers.isDisjoint(with: [.command, .control, .option, .shift]),
+              let key = event.specialKey, [.leftArrow, .rightArrow, .downArrow, .upArrow].contains(key) else { return false }
         focusView.keyDown(with: event)
         return true
     }

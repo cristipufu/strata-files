@@ -172,4 +172,56 @@ struct QuickLookLifecycleTests {
         #expect(tree.snapshot() == ["a.pdf", "b.pdf"])
     }
 
+    @Test func theNativePanelOnlyConsumesPlainSpaceRepeatsWhileBrowsing() throws {
+        let browser = BrowserViewController(services: testEnvironment.services)
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        #expect(!browser.previewPanel(nil, handle: nil))
+        #expect(!browser.previewPanel(nil, handle: click))
+        #expect(browser.previewPanel(nil, handle: try space()))
+        #expect(browser.previewPanel(nil, handle: try space(.capsLock)))
+        #expect(!browser.previewPanel(nil, handle: try space(repeated: false)))
+        #expect(!browser.previewPanel(nil, handle: try space(repeated: false, type: .keyUp)))
+        for modifier: NSEvent.ModifierFlags in [.shift, .control, .option, .command, .function] {
+            #expect(!browser.previewPanel(nil, handle: try space(modifier)), "\(modifier)")
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func editorsAndSheetsKeepRepeatedSpace(inPreviewWindow: Bool) throws {
+        let browser = BrowserViewController(services: testEnvironment.services)
+        let browserWindow = PreviewKeyTestWindow(contentViewController: browser)
+        defer {
+            browserWindow.contentViewController = nil
+            browser.stopBackgroundWork()
+        }
+        let previewWindow = PreviewKeyTestWindow()
+        let window = inPreviewWindow ? previewWindow : browserWindow
+        let heldSpace = try space()
+        #expect(browser.handlePreviewKey(heldSpace, in: previewWindow))
+        let editor = NSTextView()
+        try #require(window.contentView).addSubview(editor)
+        try #require(window.makeFirstResponder(editor))
+        #expect(!browser.handlePreviewKey(heldSpace, in: previewWindow))
+        try #require(window.makeFirstResponder(nil))
+        #expect(browser.handlePreviewKey(heldSpace, in: previewWindow))
+
+        window.testSheet = NSPanel()
+        #expect(!browser.handlePreviewKey(heldSpace, in: previewWindow))
+        window.testSheet = nil
+        #expect(browser.handlePreviewKey(heldSpace, in: previewWindow))
+    }
+
+    private func space(_ modifiers: NSEvent.ModifierFlags = [], repeated: Bool = true,
+                       type: NSEvent.EventType = .keyDown) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                                      windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ",
+                                      isARepeat: repeated, keyCode: KeyCode.space))
+    }
+}
+
+/// AppKit orders the parent on screen when attaching a real sheet.
+private final class PreviewKeyTestWindow: NSWindow {
+    var testSheet: NSWindow?
+    override var attachedSheet: NSWindow? { testSheet }
 }
