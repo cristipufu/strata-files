@@ -8,31 +8,48 @@ extension BrowserViewController {
             services.previews.close()
             return
         }
-        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
+        if let panel = services.windows.visibleSystemPreview() {
             panel.orderOut(nil)
             return
         }
-        if selectedEntries.count == 1, let entry = selectedEntries.first {
+        let entries = selectedEntries
+        guard !entries.isEmpty else { return }
+        if let entry = strataPreviewItem(in: entries) {
+            fetches.cancelAction()
             services.previews.show(entry, from: self)
-        } else if let panel = QLPreviewPanel.shared() {
-            openQuickLook { [weak self] in
-                guard let self else { return }
-                _ = services.windows.preview(panel, focusView)
-            }
+        } else {
+            openSystemQuickLook(for: entries)
         }
     }
 
-    func openQuickLook(showPanel: @escaping () -> Void = { QLPreviewPanel.shared()?.makeKeyAndOrderFront(nil) }) {
-        let urls = Self.quickLookItems(selectedEntries)
-        let selectedKeys = Set(selectedURLs.map(Self.key))
-        guard !selectedKeys.isEmpty else { return }
-        let hadWindow = viewIfLoaded?.window != nil
-        // A container's file being fetched: show it once it's here.
-        fetches.afterFetching(urls) { [weak self] in
-            guard let self, (!hadWindow || viewIfLoaded?.window?.isVisible == true),
-                  !Set(selectedURLs.map(Self.key)).isDisjoint(with: selectedKeys) else { return }
-            showPanel()
+    private func strataPreviewItem(in entries: [FileEntry]) -> FileEntry? {
+        !preferences.useSystemQuickLook && entries.count == 1 ? entries.first : nil
+    }
+
+    private func openSystemQuickLook(for entries: [FileEntry]) {
+        let selectedKeys = Set(entries.map { Self.key($0.url) })
+        let source = viewIfLoaded?.window
+        let hadWindow = source != nil
+        fetches.afterFetching(Self.quickLookItems(entries)) { [weak self, weak source] in
+            guard let self, !hadWindow || canPresentSystemPreview(from: source) else { return }
+            let current = selectedEntries
+            guard Set(current.map { Self.key($0.url) }) == selectedKeys, strataPreviewItem(in: current) == nil,
+                  !services.previews.isOpen, services.windows.visibleSystemPreview() == nil else { return }
+            services.windows.openSystemPreview(focusView)
         }
+    }
+
+    // The native panel takes its data source from the responder chain when it opens, including after a download.
+    private func canPresentSystemPreview(from window: NSWindow?) -> Bool {
+        guard let window, window === viewIfLoaded?.window, window.isVisible,
+              window.isKeyWindow || window.isMainWindow else { return false }
+        guard let owner = window.windowController as? BrowserWindowController else { return true }
+        return owner.browser === self
+    }
+
+    var controlledSystemPreview: QLPreviewPanel? {
+        guard let panel = services.windows.visibleSystemPreview(), panel.dataSource === self else { return nil }
+        return panel
     }
 
     // Quick Look calls these on the main thread; the SDK just doesn't annotate them.
@@ -40,15 +57,16 @@ extension BrowserViewController {
 
     nonisolated override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
         MainActor.assumeIsolated {
-            panel.dataSource = self
-            panel.delegate = self
+            panel?.dataSource = self
+            panel?.delegate = self
         }
     }
 
     nonisolated override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
         MainActor.assumeIsolated {
-            panel.dataSource = nil
-            panel.delegate = nil
+            guard let panel else { return }
+            if panel.dataSource === self { panel.dataSource = nil }
+            if panel.delegate === self { panel.delegate = nil }
         }
     }
 }

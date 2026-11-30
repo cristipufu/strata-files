@@ -174,9 +174,7 @@ extension BrowserViewController: FileCollectionViewDelegate {
            Set(urls.map(\.fileViewKey)) != appliedSelection { pending.cancel() }
         delegate?.browserSelectionDidChange(self)
         prefetchSelection()
-        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
-            panel.reloadData()
-        }
+        controlledSystemPreview?.reloadData()
     }
 
     func fileView(_ view: NSViewController, menuFor entries: [FileEntry]) -> NSMenu? {

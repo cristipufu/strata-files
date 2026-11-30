@@ -40,7 +40,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
             return item
         }
-        tabs.addTabViewItem(pane(.general, "gearshape", GeneralSettings()))
+        tabs.addTabViewItem(pane(.general, "gearshape", GeneralSettings(preferences: preferences)))
         tabs.addTabViewItem(pane(.search, "magnifyingglass", IndexSettings()))
         tabs.addTabViewItem(pane(.terminal, "terminal", TerminalSettings()))
         tabs.addTabViewItem(pane(.appearance, "paintbrush", AppearanceSettings(themes: themeChoices, preferences: preferences)))
@@ -161,30 +161,39 @@ private struct PrefToggle: View {
 }
 
 private struct GeneralSettings: View {
-    @State private var returnOpens = Prefs.shared.returnOpens
+    let preferences: Prefs
+    @State private var returnOpens: Bool
     @State private var isFileViewer = FileViewer.isStrata
+
+    init(preferences: Prefs) {
+        self.preferences = preferences
+        _returnOpens = State(initialValue: preferences.returnOpens)
+    }
 
     var body: some View {
         Form {
             LanguageSection().settingAnchor(.language)
             Section("Browsing") {
                 PrefToggle(title: "Show hidden files", caption: "Also ⇧⌘. in any window.",
-                           get: { Prefs.shared.showHidden }, set: { Prefs.shared.showHidden = $0 }).settingAnchor(.hiddenFiles)
+                           get: { preferences.showHidden }, set: { preferences.showHidden = $0 }).settingAnchor(.hiddenFiles)
                 PrefToggle(title: "Keep folders on top", caption: nil,
-                           get: { Prefs.shared.foldersFirst }, set: { Prefs.shared.foldersFirst = $0 }).settingAnchor(.foldersFirst)
+                           get: { preferences.foldersFirst }, set: { preferences.foldersFirst = $0 }).settingAnchor(.foldersFirst)
                 PrefToggle(title: "Address bar in each pane",
                            caption: "In Dual Pane, each side has its own path bar instead of just the folder name.",
-                           get: { Prefs.shared.dualPaneAddressBars }, set: { Prefs.shared.dualPaneAddressBars = $0 }).settingAnchor(.addressBars)
+                           get: { preferences.dualPaneAddressBars }, set: { preferences.dualPaneAddressBars = $0 }).settingAnchor(.addressBars)
                 PrefToggle(title: "Reopen windows from last time", caption: "Windows, tabs and panes come back when Strata starts.",
-                           get: { Prefs.shared.reopenWindows }, set: { Prefs.shared.reopenWindows = $0 }).settingAnchor(.reopenWindows)
+                           get: { preferences.reopenWindows }, set: { preferences.reopenWindows = $0 }).settingAnchor(.reopenWindows)
                 PrefToggle(title: "Open archives like folders",
                            caption: "Opening a zip (or tar, 7z, rar…) shows what's inside; copy things out from there. Extract unpacks it.",
-                           get: { Prefs.shared.openArchivesAsFolders }, set: { Prefs.shared.openArchivesAsFolders = $0 }).settingAnchor(.archives)
-                Picker("Return key", selection: Binding(get: { returnOpens }, set: { returnOpens = $0; Prefs.shared.returnOpens = $0 })) {
+                           get: { preferences.openArchivesAsFolders }, set: { preferences.openArchivesAsFolders = $0 }).settingAnchor(.archives)
+                PrefToggle(title: "Use macOS Quick Look",
+                           caption: "Press Space to preview items with macOS and your installed Quick Look extensions.",
+                           get: { preferences.useSystemQuickLook }, set: { preferences.useSystemQuickLook = $0 }).settingAnchor(.quickLook)
+                Picker("Return key", selection: Binding(get: { returnOpens }, set: { returnOpens = $0; preferences.returnOpens = $0 })) {
                     Text("Renames the selection (like Finder)").tag(false)
                     Text("Opens the selection").tag(true)
                 }.settingAnchor(.returnKey)
-                NewWindowFolderSettings(preferences: .shared).settingAnchor(.newWindowFolder)
+                NewWindowFolderSettings(preferences: preferences).settingAnchor(.newWindowFolder)
             }
             Section("New Files") {
                 NewFileExtensionField().settingAnchor(.newFileExtension)

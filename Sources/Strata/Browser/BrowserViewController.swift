@@ -599,7 +599,7 @@ final class BrowserViewController: NSViewController {
     /// reached through a symlink doesn't spell them like the folder does ("/tmp/x" lists "/private/tmp/x/a").
     func rowURL(_ url: URL) -> URL { node(for: url)?.url ?? url }
 
-    /// What Quick Look shows of a selection: its files, and links (a link to a folder previews as the link).
+    /// Only files and links need fetching. The system panel also receives selected folders and packages as URLs.
     static func quickLookItems(_ entries: [FileEntry]) -> [URL] {
         entries.filter { !$0.isDirectory || $0.isSymlink }.map(\.url)
     }

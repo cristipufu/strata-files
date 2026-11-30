@@ -89,6 +89,7 @@ package final class Prefs: PreviewTextSettings {
         static let favoritePaths = "favoritePaths"
         static let reopenWindows = "reopenWindows"
         static let openArchivesAsFolders = "openArchivesAsFolders"
+        static let useSystemQuickLook = "useSystemQuickLook"
         static let theme = "theme"
         static let density = "density"
         static let nameTextSize = "nameTextSize"
@@ -311,6 +312,11 @@ package final class Prefs: PreviewTextSettings {
     package var openArchivesAsFolders: Bool {
         get { defaults.object(forKey: Key.openArchivesAsFolders) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.openArchivesAsFolders) }
+    }
+
+    package var useSystemQuickLook: Bool {
+        get { defaults.bool(forKey: Key.useSystemQuickLook) }
+        set { defaults.set(newValue, forKey: Key.useSystemQuickLook) }
     }
 
     /// 0 follows the system, 1 is always light, 2 always dark.

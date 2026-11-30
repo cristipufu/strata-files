@@ -18,7 +18,8 @@ import Testing
         ranker.source = rows
         let queries: [(String, SettingID)] = [("zebra", .alternatingRows), ("settings zebra", .alternatingRows),
             ("verify copies", .verifyCopies), ("filename extensions", .nameExtensions), ("font size", .textSize), ("auto fit width", .fitColumnWidths),
-            ("full disk access", .fullDiskAccess), ("settings terminal", .terminalApp), ("icon size", .iconSize)]
+            ("full disk access", .fullDiskAccess), ("settings terminal", .terminalApp), ("icon size", .iconSize),
+            ("quicklook", .quickLook)]
         for (query, expected) in queries {
             ranker.rank(query)
             #expect(ranker.results.contains { $0.item.settingID == expected }, "\(query)")
@@ -86,6 +87,21 @@ import Testing
         #expect(controller.settingsFocus.request == nil && browser.folderOptions == nil)
     }
 
+    @Test func quickLookSwitchWritesTheSettingsWindowsOwnPreference() async throws {
+        let environment = try IndependentEnvironment(), other = try IndependentEnvironment()
+        let settings = SettingsWindowController(preferences: environment.preferences, userThemes: .shared, tags: environment.services.tags)
+        let window = try #require(settings.window)
+        defer { window.close() }
+        settings.reveal(.quickLook, present: false)
+        let marker = try await anchor(.quickLook, in: window, focus: settings.settingsFocus)
+        let toggle = try toggle(at: marker, in: window)
+        try #require(!window.isVisible && toggle.state == .off)
+        toggle.performClick(nil)
+        #expect(environment.preferences.useSystemQuickLook && !other.preferences.useSystemQuickLook)
+        toggle.performClick(nil)
+        #expect(!environment.preferences.useSystemQuickLook && !window.isVisible)
+    }
+
     @Test func columnFitSwitchPersistsAndResizesOnlyWindowsSharingItsPreferences() async throws {
         let tree = try TestTree("folder/file")
         let environment = try IndependentEnvironment(), other = try IndependentEnvironment()
@@ -109,11 +125,7 @@ import Testing
         defer { window.close() }
         panel.reveal(.fitColumnWidths, for: owner, present: false)
         let marker = try await anchor(.fitColumnWidths, in: window, focus: panel.settingsFocus)
-        let content = try #require(window.contentView)
-        let bounds = marker.convert(marker.bounds, to: content)
-        let toggle = try #require(switches(in: content).first { control in
-            bounds.contains(content.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), from: control))
-        })
+        let toggle = try toggle(at: marker, in: window)
         #expect(toggle.state == .off)
         toggle.performClick(nil)
         for pane in roots { await pane.widthTask?.value }
@@ -122,6 +134,14 @@ import Testing
         #expect(roots[0].frame.width == roots[1].frame.width && roots[0].frame.width < roots[2].frame.width)
         #expect(roots[2].frame.width == isolated.columns.defaultColumnWidth)
         #expect(tree.snapshot() == ["folder/", "folder/file"])
+    }
+
+    private func toggle(at marker: NSView, in window: NSWindow) throws -> NSSwitch {
+        let content = try #require(window.contentView)
+        let bounds = marker.convert(marker.bounds, to: content)
+        return try #require(switches(in: content).first { control in
+            bounds.contains(content.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), from: control))
+        })
     }
 
     private func switches(in view: NSView) -> [NSSwitch] {

@@ -311,11 +311,12 @@ These apply everywhere below; the sections that follow add only what is specific
   still allows the new item's pending rename. Keep each view's selection policy, including Gallery's preview item.
   A listing deferred during inline editing must still match the current read generation.
 - **Pane actions** (`browseArchive`, `openArchiveAsFolder`, `open(_:fileOpener:)`, `open(_:withApplicationAt:opener:)`,
-  `openQuickLook`, and Connect to Server's `onConnected`/`onServer`) keep their pane and
+  `openSystemQuickLook`, and Connect to Server's `onConnected`/`onServer`) keep their pane and
   `BrowserViewController.navigationRevision`. Navigating away (even back to the same folder), entering a deeper column,
   showing results or messages, or closing the pane cancels its `PaneFetches` action and drops stale completions; deferred Quick
-  Look also checks window visibility and selection membership. Closing a pane (`stopBackgroundWork()`) stops active and
-  cached presentation work in `ColumnBrowserViewController` and `GalleryViewController`, directory watchers, git
+  Look also checks the originating window and pane, the full selection and the preview preference. Closing a pane
+  (`stopBackgroundWork()`) stops active and cached presentation work in `ColumnBrowserViewController` and
+  `GalleryViewController`, directory watchers, git
   observation and deferred resort work.
 - **Server and container navigation** belongs to the pane's `FolderOpenSession`: replacing its request, navigating
   (including deeper Columns) or closing the pane or window cancels it. Native Cancel buttons target their captured
@@ -508,6 +509,7 @@ a native call while cancelling and replacing its caller, without loading a live 
   decision (`FileOps.canTrash`, `Deletion.plan`), and pass `Trash.empty(_:)` a fake folder.
 - Tests never put a window on screen: bring windows forward through the window boundary (`BrowserWindows.show`), which
   headless environments leave empty, never with `makeKeyAndOrderFront` in code a test reaches.
+  System Quick Look tests use that boundary to record preview requests without accessing the shared macOS panel.
 - Strata's sounds stay silent until `main.swift` turns them on, so tests that refuse or trash things play none: play
   them through `Sounds`, never `NSSound`, `NSBeep` or `AudioServicesPlay…` (a Python check enforces this).
 - Your own color themes (`~/Library/Application Support/Strata/Themes/`) are read only once `main.swift` opts in
@@ -650,7 +652,7 @@ a native call while cancelling and replacing its caller, without loading a live 
 
 Prefer headless tests. Debug builds log every main-thread stall over a tenth of a second (`MainThreadWatchdog`):
 watch `log stream --predicate 'category == "stalls"'` while trying a change, and use Instruments' Hangs to see where.
-When a GUI check is needed: the debug build has the same bundle ID as an installed Strata, so
+Run interactive smoke checks in a separate macOS login session or on a hosted runner. The debug build has the same bundle ID as an installed Strata, so
 AppleScript `set frontmost` and keystrokes can land in the user's own copy. Activate the debug build by process ID
 (`NSRunningApplication(processIdentifier:)` from JXA), confirm it's frontmost, then post CGEvents; read a confirmation
 sheet's text before clicking a destructive button. Both builds share preferences: put back anything you change (view

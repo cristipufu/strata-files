@@ -22,8 +22,6 @@ extension BrowserViewController {
             }
         }
         reloadVisibleCells()
-        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
-            panel.refreshCurrentPreviewItem()
-        }
+        controlledSystemPreview?.refreshCurrentPreviewItem()
     }
 }

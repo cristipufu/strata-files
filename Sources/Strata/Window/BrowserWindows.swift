@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 
 /// Window creation stays at the application boundary. Workspaces supply their owner; AppKit still presents and tabs
 /// production windows, while headless tests can create unshown controllers without borrowing the app delegate.
@@ -31,6 +32,8 @@ struct BrowserWindows {
     var controllers: () -> [BrowserWindowController]
     var present: (URL, URL?, Placement, SavedWindowFrame?) -> BrowserWindowController?
     var preview: (NSPanel, NSView) -> Bool = { _, _ in true }
+    var visibleSystemPreview: () -> QLPreviewPanel? = { nil }
+    var openSystemPreview: (NSView) -> Void = { _ in }
     var openFile: (URL) -> Void = { _ in }
     /// Brings a window to the front, out of the Dock if it's there: on screen only in the app, never in tests.
     var show: (NSWindow) -> Void = { _ in }
@@ -58,6 +61,12 @@ struct BrowserWindows {
 
     static let headless = BrowserWindows(controllers: { [] }, present: { _, _, _, _ in nil })
 
+    private static func presentPreview(_ panel: NSPanel, from source: NSView) -> Bool {
+        guard source.window?.isVisible == true else { return false }
+        panel.makeKeyAndOrderFront(nil)
+        return true
+    }
+
     static let native = BrowserWindows(
         controllers: {
             var seen = Set<ObjectIdentifier>()
@@ -70,10 +79,14 @@ struct BrowserWindows {
         present: { location, second, placement, frame in
             (NSApp.delegate as? AppDelegate)?.openBrowser(at: location, secondPane: second, placement: placement, frame: frame)
         },
-        preview: { panel, source in
-            guard source.window?.isVisible == true else { return false }
-            panel.makeKeyAndOrderFront(nil)
-            return true
+        preview: { panel, source in presentPreview(panel, from: source) },
+        visibleSystemPreview: {
+            guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible else { return nil }
+            return panel
+        },
+        openSystemPreview: { source in
+            guard let panel = QLPreviewPanel.shared() else { return }
+            _ = presentPreview(panel, from: source)
         },
         openFile: { NSWorkspace.shared.open($0) },
         show: { window in

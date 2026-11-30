@@ -3879,9 +3879,16 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+QuickLook.swift",
-    "find": "            guard let self, (!hadWindow || viewIfLoaded?.window?.isVisible == true),\n                  !Set(selectedURLs.map(Self.key)).isDisjoint(with: selectedKeys) else { return }",
-    "replace": "            guard let self else { return }\n            _ = (hadWindow, selectedKeys)",
-    "rule": "Async action context ownership deferred Quick Look opens after its item is deselected",
+    "find": "!preferences.useSystemQuickLook && entries.count == 1",
+    "replace": "entries.count == 1",
+    "rule": "System Quick Look preference applies to a single selected item",
+    "tests": "QuickLookLifecycleTests/systemQuickLookPreferenceRoutesTheNextPreviewAndPersists"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+QuickLook.swift",
+    "find": "Set(current.map { Self.key($0.url) }) == selectedKeys",
+    "replace": "!Set(current.map { Self.key($0.url) }).isDisjoint(with: selectedKeys)",
+    "rule": "Async action context ownership deferred Quick Look needs the complete prepared selection",
     "tests": "AsyncActionContextTests/deferredOpenAndQuickLookActionsStopWhenNavigationOrSelectionChanges"
   },
   {

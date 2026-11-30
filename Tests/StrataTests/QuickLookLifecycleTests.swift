@@ -138,6 +138,50 @@ struct QuickLookLifecycleTests {
         #expect(try Data(contentsOf: tree.url("binary.swift")) == Data([0, 1, 0, 2]))
     }
 
+    @Test func systemQuickLookPreferenceRoutesTheNextPreviewAndPersists() async throws {
+        let tree = try TestTree("items/folder/", "items/image.png", "items/archive.zip")
+        var systemPresentations = 0
+        var windows = BrowserWindows.headless
+        windows.openSystemPreview = { _ in systemPresentations += 1 }
+        let environment = try PreviewEnvironment(tree, windows: windows)
+        let browser = BrowserViewController(services: environment.services)
+        _ = browser.view
+        defer { browser.stopBackgroundWork() }
+        browser.load(tree.url("items"))
+        await browser.directoryReads.task?.value
+        let prefs = environment.preferences, custom = environment.services.previews
+        let folder = tree.url("items/folder/"), image = tree.url("items/image.png"), archive = tree.url("items/archive.zip")
+        #expect(!prefs.useSystemQuickLook)
+        browser.select([folder])
+        browser.toggleQuickLook(nil)
+        try #require(custom.isOpen && systemPresentations == 0)
+        prefs.useSystemQuickLook = true
+        let reopened = Prefs(defaults: prefs.defaults, domainName: prefs.domainName)
+        #expect(reopened.useSystemQuickLook)
+        browser.toggleQuickLook(nil)
+        #expect(!custom.isOpen && systemPresentations == 0)
+
+        for (index, selection) in [[folder], [archive], [image], [folder, image]].enumerated() {
+            browser.select(selection)
+            browser.toggleQuickLook(nil)
+            #expect(!custom.isOpen && systemPresentations == index + 1)
+            let count = browser.numberOfPreviewItems(in: nil)
+            #expect(count == selection.count)
+            let urls = (0..<count).compactMap { browser.previewPanel(nil, previewItemAt: $0)?.previewItemURL }
+            #expect(Set(urls) == Set(selection))
+            #expect(browser.previewPanel(nil, previewItemAt: count) == nil)
+        }
+        prefs.useSystemQuickLook = false
+        browser.toggleQuickLook(nil)
+        #expect(!custom.isOpen && systemPresentations == 5)
+        browser.select([])
+        browser.toggleQuickLook(nil)
+        #expect(!custom.isOpen && systemPresentations == 5)
+        browser.select([folder])
+        browser.toggleQuickLook(nil)
+        #expect(custom.isOpen && systemPresentations == 5)
+    }
+
     @Test func theNativePanelKeepsEditingShortcutsAndOnlyForwardsPlainArrowNavigation() async throws {
         let tree = try TestTree("a.pdf", "b.pdf")
         let browser = BrowserViewController(services: testEnvironment.services)

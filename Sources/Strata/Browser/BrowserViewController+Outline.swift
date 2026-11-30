@@ -199,9 +199,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         if !isApplyingListing, loading.hasPartialListing || filtering.matching != nil { pending.cancel() }
         delegate?.browserSelectionDidChange(self)
         prefetchSelection()
-        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
-            panel.reloadData()
-        }
+        controlledSystemPreview?.reloadData()
     }
 
     func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {

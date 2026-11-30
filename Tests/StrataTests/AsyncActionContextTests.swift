@@ -112,7 +112,7 @@ struct AsyncActionContextTests {
         let containerStore: ContainerStore
         let services: BrowserServices
 
-        init(_ tree: TestTree, folder: String = "env", providers: [any CopyProvider] = [],
+        init(_ tree: TestTree, folder: String = "env", providers: [any CopyProvider] = [], windows: BrowserWindows = .headless,
              browsing: RemoteBrowsing? = nil, engine: ContainerEngine? = nil,
              containers: [ContainerInfo] = []) throws {
             preferences = try Prefs.isolated()
@@ -157,7 +157,7 @@ struct AsyncActionContextTests {
             services = BrowserServices.configured(
                 transfers: transfers,
                 visits: Frecency(preferences: preferences.defaults),
-                windows: .headless,
+                windows: windows,
                 remote: remote,
                 containers: containerFiles,
                 containerStore: containerStore,
@@ -471,30 +471,43 @@ struct AsyncActionContextTests {
         await archiveFetchTask.value
         #expect(env2.transfers.jobs.isEmpty)
 
-        // 3. `openQuickLook(showPanel:)` suppresses showing Quick Look when selection changes away from the fetched item, and runs when still selected.
+        // The system Quick Look panel only opens for the selection whose files finished downloading.
         let gate3 = Gate()
         let state3 = PlaceholderState([itemA, itemB])
-        let env3 = try Environment(tree, folder: "env3", providers: [GatedProvider(root: tree.url("provider"), state: state3, gate: gate3)])
+        var quickLookShown = 0
+        var windows = BrowserWindows.headless
+        windows.openSystemPreview = { _ in quickLookShown += 1 }
+        let env3 = try Environment(tree, folder: "env3", providers: [GatedProvider(root: tree.url("provider"), state: state3, gate: gate3)], windows: windows)
+        env3.preferences.useSystemQuickLook = true
         let browser3 = BrowserViewController(services: env3.services)
         _ = browser3.view
         browser3.load(tree.url("provider"))
         await browser3.directoryReads.task?.value
         browser3.select([itemA])
-        var quickLookShown = 0
-        browser3.openQuickLook { quickLookShown += 1 }
+        browser3.toggleQuickLook(nil)
         let qlTask1 = try #require(browser3.fetches.action)
         await gate3.started(1)
-        browser3.select([itemB])
+        browser3.select([itemA, itemB])
         await gate3.finish()
         await qlTask1.value
         #expect(quickLookShown == 0)
 
-        // When itemB stays selected and navigation does not change, `openQuickLook` invokes `showPanel`.
-        browser3.openQuickLook { quickLookShown += 1 }
+        browser3.select([itemB])
+        browser3.toggleQuickLook(nil)
         let qlTask2 = try #require(browser3.fetches.action)
         await gate3.started(2)
+        env3.preferences.useSystemQuickLook = false
         await gate3.finish()
         await qlTask2.value
+        #expect(quickLookShown == 0)
+
+        env3.preferences.useSystemQuickLook = true
+        _ = state3.placeholders.withLock { $0.insert(itemB.standardizedFileURL.path) }
+        browser3.toggleQuickLook(nil)
+        let qlTask3 = try #require(browser3.fetches.action)
+        await gate3.started(3)
+        await gate3.finish()
+        await qlTask3.value
         #expect(quickLookShown == 1)
 
         withExtendedLifetime((env1, env2, env3, browser1, browser2, browser3)) {}
