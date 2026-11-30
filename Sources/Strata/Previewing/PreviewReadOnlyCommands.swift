@@ -46,8 +46,19 @@ extension PreviewBrowserController: NSMenuItemValidation {
     @objc func openSelection(_ sender: Any?) { perform(.open) }
     @objc func focusSearch(_ sender: Any?) { view.window?.makeFirstResponder(controls.search) }
     @objc func toggleQuickLook(_ sender: Any?) { outline.onClose?() }
-    @objc func biggerIcons(_ sender: Any?) { chooseIconSize(controls.sizeSlider.doubleValue + 16) }
-    @objc func smallerIcons(_ sender: Any?) { chooseIconSize(controls.sizeSlider.doubleValue - 16) }
+    private var zoomsImage: Bool {
+        guard fileView.imagePreview?.canZoom == true else { return false }
+        guard session.isContainer else { return true }
+        return (view.window?.firstResponder as? NSView)?.isDescendant(of: fileView) == true
+    }
+
+    @objc func biggerIcons(_ sender: Any?) { resizePreview(larger: true) }
+    @objc func smallerIcons(_ sender: Any?) { resizePreview(larger: false) }
+
+    private func resizePreview(larger: Bool) {
+        if zoomsImage { fileView.imagePreview?.zoom(larger: larger) }
+        else { chooseIconSize(controls.sizeSlider.doubleValue + (larger ? 16 : -16)) }
+    }
     @objc func syncViewMode(_ sender: NSMenuItem) {
         guard let view = BrowserViewMode(rawValue: sender.tag), view == .list || view == .grid else { return }
         chooseMode(view == .grid ? .icons : .list)
@@ -70,8 +81,8 @@ extension PreviewBrowserController: NSMenuItemValidation {
         case #selector(toggleQuickLook(_:)): return !session.isClosed
         case #selector(goToEnclosingFolder(_:)): return mode == .icons ? gridScope != nil : session.selected != nil
         case #selector(goBack(_:)): return mode == .icons && gridScope != nil
-        case #selector(biggerIcons(_:)): return mode == .icons && controls.sizeSlider.doubleValue < 256
-        case #selector(smallerIcons(_:)): return mode == .icons && controls.sizeSlider.doubleValue > 32
+        case #selector(biggerIcons(_:)): return zoomsImage || mode == .icons && controls.sizeSlider.doubleValue < 256
+        case #selector(smallerIcons(_:)): return zoomsImage || mode == .icons && controls.sizeSlider.doubleValue > 32
         case #selector(syncViewMode(_:)):
             item.state = (mode == .icons ? BrowserViewMode.grid : .list).rawValue == item.tag ? .on : .off
             return session.isContainer && [BrowserViewMode.list.rawValue, BrowserViewMode.grid.rawValue].contains(item.tag)

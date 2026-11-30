@@ -21,6 +21,7 @@ import VisionKit
     private var rich: NSView?
     var onSearchAvailabilityChanged: (() -> Void)?
     var documentSearch: (any PreviewDocumentSearch)? { (rich as? PreviewView)?.documentSearch }
+    var imagePreview: LiveTextImagePreview? { rich as? LiveTextImagePreview }
     var hasSelectedImageText: Bool { (rich as? LiveTextImagePreview)?.hasFocusedTextSelection == true }
     private(set) var shownURL: URL?
     private var generation = 0

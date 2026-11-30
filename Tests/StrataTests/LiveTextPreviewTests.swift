@@ -11,18 +11,14 @@ import VisionKit
 @Suite(.archiveWorkerApp)
 struct LiveTextPreviewTests {
     private func displayedImage(in preview: LiveTextImagePreview) throws -> NSImageView {
-        try #require(preview.contentView.subviews.compactMap { $0 as? NSImageView }.first)
+        try #require(preview.viewport.documentView as? NSImageView)
     }
 
-    private func textOverlay(on image: NSImageView) throws -> ImageAnalysisOverlayView {
-        try #require(image.subviews.compactMap { $0 as? ImageAnalysisOverlayView }.first)
-    }
-
-    private func imageData(type: UTType = .png, frames: Int = 1, orientation: Int = 1) throws -> Data {
-        let context = try #require(CGContext(data: nil, width: 640, height: 160, bitsPerComponent: 8,
+    private func imageData(type: UTType = .png, frames: Int = 1, orientation: Int = 1, width: Int = 640) throws -> Data {
+        let context = try #require(CGContext(data: nil, width: width, height: 160, bitsPerComponent: 8,
             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.setFillColor(CGColor.white)
-        context.fill(CGRect(x: 0, y: 0, width: 640, height: 160))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: 160))
         let line = NSAttributedString(string: "Invoice number 7421", attributes: [
             .font: CTFontCreateWithName("Helvetica" as CFString, 44, nil), .foregroundColor: CGColor.black,
         ])
@@ -38,10 +34,56 @@ struct LiveTextPreviewTests {
         return data as Data
     }
 
+    @Test func zoomKeepsOriginalPixelsAndTheOverlayAlignedWhilePanningAndRefitting() async throws {
+        let tree = try TestTree()
+        let url = tree.url("wide.png")
+        try imageData(width: 6200).write(to: url)
+        let document = try await StillImageReader.read(url)
+        #expect(document.overview.width == 4096 && document.pixelSize.width == 6200)
+        let environment = try PreviewEnvironment(tree)
+        let browser = BrowserViewController(services: environment.services)
+        let coordinator = environment.services.previews
+        coordinator.show(try #require(FileEntry(url: url)), from: browser, present: false)
+        defer { coordinator.close() }
+        let content = try #require(coordinator.content)
+        let photo = try #require(content.fileView.imagePreview)
+        let viewport = photo.viewport
+        let panel = try #require(coordinator.panel)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        await photo.loadingTask?.value
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let fitted = viewport.magnification
+        #expect(fitted > 0 && fitted < 1 && viewport.fitsWindow)
+        content.biggerIcons(nil)
+        #expect(viewport.magnification > fitted && !viewport.fitsWindow)
+        content.smallerIcons(nil)
+        #expect(abs(viewport.magnification - fitted) < 0.001)
+        await photo.recognition?.value
+        viewport.actualSize()
+        await photo.detailRequest?.value
+        let image = viewport.imageView
+        let overlay = photo.overlay
+        let original = try #require(image.image?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        #expect(original.width == 6200)
+        #expect(viewport.magnification * viewport.screenScale == 1)
+        let clip = viewport.contentView
+        clip.scroll(to: NSPoint(x: 3000, y: clip.bounds.minY))
+        viewport.reflectScrolledClipView(clip)
+        #expect(viewport.documentVisibleRect.minX > 0)
+        #expect(overlay.frame == viewport.bounds)
+        #expect(photo.contentsRect(for: overlay).minX < 0)
+        if ImageAnalyzer.isSupported {
+            #expect(!overlay.analysisHasText(at: CGPoint(x: 56, y: overlay.bounds.midY)))
+        }
+        viewport.fit()
+        #expect(viewport.fitsWindow && abs(viewport.magnification - fitted) < 0.001)
+        #expect(!panel.isVisible)
+    }
+
     @Test func decoderAppliesOrientationAndRejectsMultipleFramesCorruptFilesAndLinks() async throws {
         let tree = try TestTree("corrupt.png", "alias.png -> rotated.jpg", "oversize.png")
         try imageData(type: .jpeg, orientation: 6).write(to: tree.url("rotated.jpg"))
-        let image = try await StillImageReader.read(tree.url("rotated.jpg"))
+        let image = try await StillImageReader.read(tree.url("rotated.jpg")).overview
         #expect(image.width == 160 && image.height == 640)
         try imageData(type: .tiff, frames: 2).write(to: tree.url("pages.tiff"))
         try #require(truncate(tree.url("oversize.png").path, 81 << 20) == 0)
@@ -82,7 +124,7 @@ struct LiveTextPreviewTests {
         let tree = try TestTree()
         let url = tree.url("receipt.png")
         try imageData().write(to: url)
-        let image = try await StillImageReader.read(url)
+        let image = try await StillImageReader.read(url).overview
         let analysis = try await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init(.text))
         try #require(analysis.hasResults(for: .text))
         let gate = PreviewReadGate<Void>()
@@ -97,7 +139,7 @@ struct LiveTextPreviewTests {
         gate.finish(.success(()))
         await task.value
         let imageView = try displayedImage(in: preview)
-        let overlay = try textOverlay(on: imageView)
+        let overlay = preview.overlay
         #expect(imageView.image == nil && overlay.analysis == nil)
     }
 
@@ -129,7 +171,7 @@ struct LiveTextPreviewTests {
         await preview.loadingTask?.value
         await preview.recognition?.value
         let image = try displayedImage(in: preview)
-        let overlay = try textOverlay(on: image)
+        let overlay = preview.overlay
         #expect(image.image != nil && overlay.analysis == nil && fallbacks == 0)
         let broken = LiveTextImagePreview(url: tree.url("broken.png"), fallback: { fallbacks += 1 }) { _ in
             Issue.record("Recognition ran on an undecodable image")
@@ -164,9 +206,14 @@ struct LiveTextPreviewTests {
             await photo.loadingTask?.value
             await photo.recognition?.value
             panel.contentView?.layoutSubtreeIfNeeded()
-            let image = try displayedImage(in: photo)
-            let overlay = try textOverlay(on: image)
-            #expect(overlay.trackingImageView === image && image.bounds == overlay.frame)
+            let overlay = photo.overlay
+            #expect(overlay.frame == photo.viewport.bounds)
+            #expect(overlay.contentsRect.width > 0)
+            let glyph = NSPoint(x: 56, y: 78)
+            let image = photo.viewport.imageView
+            #expect(overlay.analysisHasText(at: overlay.convert(glyph, from: image)))
+            photo.zoom(larger: true)
+            #expect(overlay.analysisHasText(at: overlay.convert(glyph, from: image)))
             let range = try #require(overlay.text.range(of: "7421"))
             overlay.selectedRanges = [range]
             try #require(panel.makeFirstResponder(overlay))

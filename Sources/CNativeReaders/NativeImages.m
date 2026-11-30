@@ -188,13 +188,18 @@ static STImageMetadata *STReadImageMetadata(CGImageSourceRef source) {
             (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(side)});
 }
 
-- (STDecodedImage *)thumbnailWithMaximumSide:(NSUInteger)side error:(NSError **)error {
+- (STDecodedImage *)decodeWithMaximumSide:(NSUInteger)side pixelLimit:(NSUInteger)pixels error:(NSError **)error {
     if (_failure) { if (error) *error = _failure; return nil; }
     @try {
-        side = MIN(STMaximumImageSide, MAX(1, side));
         CGImageRef image = [self copyThumbnailWithMaximumSide:side];
         if (!image) { [self stopWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil]]; if (error) *error = _failure; return nil; }
         @try {
+            size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+            if (!height || width > pixels / height) {
+                [self stopWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadTooLargeError userInfo:nil]];
+                if (error) *error = _failure;
+                return nil;
+            }
             CGImageRef bitmap = STCopyReadBitmap(image, side);
             if (!bitmap) { [self stopWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil]]; if (error) *error = _failure; return nil; }
             @try { return [[STDecodedImage alloc] initWithImage:bitmap]; }
@@ -205,6 +210,17 @@ static STImageMetadata *STReadImageMetadata(CGImageSourceRef source) {
         if (error) *error = _failure;
         return nil;
     }
+}
+
+- (STDecodedImage *)thumbnailWithMaximumSide:(NSUInteger)side error:(NSError **)error {
+    return [self decodeWithMaximumSide:MIN(STMaximumImageSide, MAX(1, side))
+                            pixelLimit:STMaximumImageSide * STMaximumImageSide error:error];
+}
+
+- (STDecodedImage *)originalWithError:(NSError **)error {
+    // The source was dimension-checked at open. Bound both the request and the resulting upright bitmap.
+    NSUInteger width = _metadata.width, height = _metadata.height;
+    return [self decodeWithMaximumSide:MAX(width, height) pixelLimit:width * height error:error];
 }
 @end
 

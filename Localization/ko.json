@@ -331,6 +331,7 @@
     "Access for %@": "%@의 권한",
     "Access Key ID": "액세스 키 ID",
     "Actions": "동작",
+    "Actual Size": "실제 크기",
     "Add Comments": "설명 추가",
     "Add Folder…": "폴더 추가…",
     "Add Tags": "태그 추가",
@@ -795,6 +796,7 @@
     "first %lld shown": {
       "other": "처음 %lld개 표시"
     },
+    "Fit to Window": "윈도우에 맞추기",
     "Focal length": "초점 거리",
     "Focus Other Pane": "다른 패널로 포커스 이동",
     "Folder": "폴더",
@@ -1898,6 +1900,8 @@
     "Your workspaces are in the sidebar and in Window ▸ Workspaces.": "작업 공간은 사이드바와 윈도우 ▸ 작업 공간에 있습니다.",
     "You’re offline.": "오프라인 상태입니다.",
     "Zoom": "확대/축소",
+    "Zoom In": "확대",
+    "Zoom Out": "축소",
     "{name} the current name · {n} a number · {date} {time} {year} {month} {day} when it was taken or made · {camera} · {kind} · {parent} its folder": "{name} 현재 이름 · {n} 번호 · {date} {time} {year} {month} {day} 촬영 또는 생성 시점 · {camera} · {kind} · {parent} 상위 폴더",
     "“%@”": "‘%@’",
     "“%@” (%@)": "‘%@’(%@)",

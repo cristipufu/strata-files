@@ -331,6 +331,7 @@
     "Access for %@": "%@のアクセス権",
     "Access Key ID": "アクセスキーID",
     "Actions": "操作",
+    "Actual Size": "実際のサイズ",
     "Add Comments": "コメントを追加",
     "Add Folder…": "フォルダを追加…",
     "Add Tags": "タグを追加",
@@ -795,6 +796,7 @@
     "first %lld shown": {
       "other": "最初の%lld件を表示"
     },
+    "Fit to Window": "ウインドウに合わせる",
     "Focal length": "焦点距離",
     "Focus Other Pane": "もう一方のペインにフォーカス",
     "Folder": "フォルダ",
@@ -1898,6 +1900,8 @@
     "Your workspaces are in the sidebar and in Window ▸ Workspaces.": "ワークスペースはサイドバーと「ウインドウ」▸「ワークスペース」にあります。",
     "You’re offline.": "オフラインです。",
     "Zoom": "拡大/縮小",
+    "Zoom In": "拡大",
+    "Zoom Out": "縮小",
     "{name} the current name · {n} a number · {date} {time} {year} {month} {day} when it was taken or made · {camera} · {kind} · {parent} its folder": "{name} 現在の名前 · {n} 番号 · {date} {time} {year} {month} {day} 撮影日時または作成日時 · {camera} · {kind} · {parent} 親フォルダ",
     "“%@”": "「%@」",
     "“%@” (%@)": "「%@」（%@）",

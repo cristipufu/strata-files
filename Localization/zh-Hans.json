@@ -331,6 +331,7 @@
     "Access for %@": "%@的权限",
     "Access Key ID": "访问密钥ID",
     "Actions": "操作",
+    "Actual Size": "实际大小",
     "Add Comments": "添加注释",
     "Add Folder…": "添加文件夹…",
     "Add Tags": "添加标签",
@@ -795,6 +796,7 @@
     "first %lld shown": {
       "other": "显示前%lld个"
     },
+    "Fit to Window": "适合窗口",
     "Focal length": "焦距",
     "Focus Other Pane": "将焦点移到另一窗格",
     "Folder": "文件夹",
@@ -1898,6 +1900,8 @@
     "Your workspaces are in the sidebar and in Window ▸ Workspaces.": "你的工作区位于边栏和“窗口”▸“工作区”中。",
     "You’re offline.": "你已离线。",
     "Zoom": "缩放",
+    "Zoom In": "放大",
+    "Zoom Out": "缩小",
     "{name} the current name · {n} a number · {date} {time} {year} {month} {day} when it was taken or made · {camera} · {kind} · {parent} its folder": "{name} 当前名称 · {n} 编号 · {date} {time} {year} {month} {day} 拍摄或创建时间 · {camera} · {kind} · {parent} 所在文件夹",
     "“%@”": "“%@”",
     "“%@” (%@)": "“%@”（%@）",

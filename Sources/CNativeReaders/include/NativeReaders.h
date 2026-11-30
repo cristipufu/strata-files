@@ -45,6 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable STImageMetadata *)metadataAtURL:(NSURL *)url error:(NSError **)error NS_SWIFT_NAME(metadata(at:));
 - (nullable STDecodedImage *)thumbnailWithMaximumSide:(NSUInteger)maximumSide error:(NSError **)error
     NS_SWIFT_NAME(thumbnail(maximumSide:));
+- (nullable STDecodedImage *)originalWithError:(NSError **)error NS_SWIFT_NAME(original());
 @end
 
 @interface STExtractedDocument : NSObject
