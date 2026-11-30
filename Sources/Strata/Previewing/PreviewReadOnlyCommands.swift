@@ -1,7 +1,7 @@
 import AppKit
 
 /// Stop file-editing actions here, before AppKit looks in the main browser window behind this read-only panel.
-extension PreviewBrowserController: NSMenuItemValidation {
+class ReadOnlyPreviewController: NSViewController {
     @objc func cut(_ sender: Any?) {}
     @objc func paste(_ sender: Any?) {}
     @objc func pasteAndMove(_ sender: Any?) {}
@@ -23,6 +23,9 @@ extension PreviewBrowserController: NSMenuItemValidation {
     @objc func showInFinder(_ sender: Any?) {}
     @objc func openInTerminal(_ sender: Any?) {}
     @objc func showCommandPalette(_ sender: Any?) {}
+}
+
+extension PreviewBrowserController: NSMenuItemValidation {
     @objc func goBack(_ sender: Any?) { if mode == .icons { goToPreviewParent() } }
     @objc func goForward(_ sender: Any?) {}
 
@@ -43,6 +46,7 @@ extension PreviewBrowserController: NSMenuItemValidation {
         if !fileView.copySelectedImageText() { perform(.copy) }
     }
     @objc func copyPath(_ sender: Any?) { perform(.copyPath) }
+    @objc func compareImages(_ sender: Any?) { perform(.compareImages) }
     @objc func previewWithMacOS(_ sender: Any?) { perform(.systemQuickLook) }
     @objc func openSelection(_ sender: Any?) { perform(.open) }
     @objc func focusSearch(_ sender: Any?) { view.window?.makeFirstResponder(controls.search) }
@@ -78,6 +82,7 @@ extension PreviewBrowserController: NSMenuItemValidation {
             action = .copy
         case #selector(copyPath(_:)): action = .copyPath
         case #selector(previewWithMacOS(_:)): action = .systemQuickLook
+        case #selector(compareImages(_:)): action = .compareImages
         case #selector(openSelection(_:)): action = .open
         case #selector(focusSearch(_:)): return !sequence.showsIndex && controls.search.isEnabled
         case #selector(toggleQuickLook(_:)): return sequence.showsIndex || !session.isClosed

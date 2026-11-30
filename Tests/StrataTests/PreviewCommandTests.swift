@@ -320,7 +320,7 @@ private final class PreviewTypingField: NSTextView {
     override func keyDown(with event: NSEvent) { insertText(event.characters ?? "", replacementRange: selectedRange()) }
 }
 
-private final class PreviewEditingSpy: NSResponder {
+final class PreviewEditingSpy: NSResponder {
     var calls = 0
     @objc func moveToTrash(_ sender: Any?) { calls += 1 }
     @objc func deleteImmediately(_ sender: Any?) { calls += 1 }

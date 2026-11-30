@@ -3,7 +3,7 @@ import StrataModel
 import StrataPreviews
 
 /// Independent browsing inside a Space preview, with native expansion and selection and an owned pane layout.
-@MainActor final class PreviewBrowserController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
+@MainActor final class PreviewBrowserController: ReadOnlyPreviewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
     let session: PreviewSession
     let outline = PreviewOutlineView()
     let providerContent: PreviewProviderContent
@@ -20,6 +20,7 @@ import StrataPreviews
     let sequence: PreviewSequence
     private lazy var sequenceBar = PreviewSequenceBar(sequence)
     private(set) var indexSheet: PreviewGridController?
+    var comparisonForEntry: ((FileEntry) -> ImageComparisonPanel.Pair?)?
     var onAction: ((PreviewAction, PreviewCommandTarget) -> Void)?
     private let preferences: Prefs
     private lazy var typography = FileViewTypography(preferences: preferences)
@@ -367,11 +368,25 @@ import StrataPreviews
             if mode == .icons { grid?.select(session.selected) }
         }
         if commandTarget?.isActive(in: session) != true {
-            commandTarget = PreviewCommandTarget(session: session)
+            commandTarget = PreviewCommandTarget(session: session, imagePair: currentImagePair())
         }
         controls.update(commandTarget)
         updateViewControls()
         updateFooter()
+    }
+
+    private func currentImagePair() -> ImageComparisonPanel.Pair? {
+        guard let entry = session.selected?.entry ?? (session.selected == nil ? session.root : nil),
+              LiveTextImagePreview.supports(entry.contentType) else { return nil }
+        return comparisonForEntry?(entry)
+    }
+
+    func refreshImageComparison() {
+        guard let target = commandTarget, target.isActive(in: session) else { return }
+        let pair = currentImagePair()
+        guard target.imagePair != pair else { return }
+        commandTarget = PreviewCommandTarget(session: session, imagePair: pair)
+        controls.update(commandTarget)
     }
 
     func updateSearch() {

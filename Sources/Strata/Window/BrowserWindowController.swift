@@ -15,6 +15,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     static let largeFilesQuery = "kind:file size:>500mb"
     private static let defaultContentSize = NSSize(width: 1240, height: 780)
 
+    let imageComparison = ImageComparisonPanel()
     let services: BrowserServices
     private(set) lazy var navigationGestures = BrowserNavigation(owner: self)
     private(set) var panes: [Pane]
@@ -229,6 +230,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             closing.stopBackgroundWork()
             split.panes.remove(closing.host)
             panes.removeAll { $0 === closing }
+            imageComparison.close()
         } else {
             let second = Pane(location: url ?? pane.location, services: services)
             configure(second)
@@ -259,6 +261,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard !ReadOnlyCopies.contains(left, copies: services.copies), !ReadOnlyCopies.contains(right, copies: services.copies) else { return nil }
         guard !FolderCompare.nested(PathSpelling.short(left), PathSpelling.short(right)) else { return nil }
         return (left, right)
+    }
+
+    func comparisonPair(for entry: FileEntry, in browser: BrowserViewController) -> ImageComparisonPanel.Pair? {
+        guard let position = panes.firstIndex(where: { $0.browser === browser }), let pair = ImageComparisonPanel.Pair(panes: panes),
+              entry.url == (position == 0 ? pair.left : pair.right) else { return nil }
+        return pair
+    }
+
+    @objc func compareImages(_ sender: Any?) {
+        guard !isClosed, window?.attachedSheet == nil, let pair = ImageComparisonPanel.Pair(panes: panes) else { return }
+        imageComparison.show(pair, from: browser.focusView, services: services)
+    }
+
+    func invalidateImageComparisonIfNeeded() {
+        guard let pair = imageComparison.pair, pair != ImageComparisonPanel.Pair(panes: panes) else { return }
+        imageComparison.close()
     }
 
     /// View ▸ Compare with Other Pane: what differs between the two folders, and a sync.
@@ -759,6 +777,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        imageComparison.close()
         guard !isClosed else { return }
         services.windowSession.windowWillClose(self)
         navigationGestures.cancel()
@@ -904,6 +923,8 @@ extension BrowserWindowController: NSMenuItemValidation {
             return true
         case #selector(focusOtherPane(_:)):
             return isDualPane
+        case #selector(compareImages(_:)):
+            return !isClosed && window?.attachedSheet == nil && ImageComparisonPanel.Pair(panes: panes) != nil
         case #selector(compareWithOtherPane(_:)):
             return paneFolders != nil
         case #selector(ejectVolume(_:)):

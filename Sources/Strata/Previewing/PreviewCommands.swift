@@ -1,11 +1,12 @@
 import AppKit
 
 nonisolated enum PreviewAction: CaseIterable, Sendable {
-    case open, showInStrata, copy, copyPath, systemQuickLook
+    case open, showInStrata, copy, copyPath, systemQuickLook, compareImages
 
     @MainActor var title: String {
         switch self {
         case .systemQuickLook: StrataCommand.previewWithMacOS.title
+        case .compareImages: StrataCommand.compareImages.title
         case .open: String(localized: "Open")
         case .showInStrata: String(localized: "Show in Strata", comment: "Preview action: reveal the chosen item in its originating Strata pane")
         case .copy: String(localized: "Copy")
@@ -20,11 +21,13 @@ nonisolated enum PreviewAction: CaseIterable, Sendable {
     let root: FileEntry
     let item: PreviewItem?
     let entry: FileEntry?
+    let imagePair: ImageComparisonPanel.Pair?
     private weak var owner: PreviewSession?
     private let chosen: ChosenFile?
     private let rootIdentity: FileIdentity?
 
-    init?(session: PreviewSession) {
+    init?(session: PreviewSession, imagePair: ImageComparisonPanel.Pair? = nil) {
+        self.imagePair = imagePair
         guard !session.isClosed, let root = session.root else { return nil }
         generation = session.generation
         owner = session
@@ -49,6 +52,7 @@ nonisolated enum PreviewAction: CaseIterable, Sendable {
 
     func permits(_ action: PreviewAction, copies: CopyProviders) -> Bool {
         switch action {
+        case .compareImages: return imagePair != nil
         case .copyPath: return path(copies: copies) != nil
         case .showInStrata: return entry != nil
         case .systemQuickLook:

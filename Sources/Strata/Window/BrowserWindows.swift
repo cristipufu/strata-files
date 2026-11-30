@@ -62,6 +62,16 @@ struct BrowserWindows {
 
     static let headless = BrowserWindows(controllers: { [] }, present: { _, _, _, _ in nil })
 
+    static func positionPreview(_ panel: NSPanel, from source: NSView?, requested: NSSize?) {
+        let screen = source?.window?.screen ?? NSScreen.main
+        let available = screen.map { panel.contentRect(forFrameRect: $0.visibleFrame).size } ?? PreviewLayout.defaultSize
+        panel.contentMinSize = PreviewLayout.contentSize(PreviewLayout.minimumSize, available: available)
+        panel.setContentSize(PreviewLayout.contentSize(requested, available: available))
+        if let frame = screen?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.midY - panel.frame.height / 2))
+        }
+    }
+
     private static func presentPreview(_ panel: NSPanel, from source: NSView) -> Bool {
         guard source.window?.isVisible == true else { return false }
         panel.makeKeyAndOrderFront(nil)

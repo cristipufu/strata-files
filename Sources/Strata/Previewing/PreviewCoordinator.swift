@@ -57,13 +57,7 @@ import Quartz
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = true
             panel.contentViewController = content
-            let screen = browser.viewIfLoaded?.window?.screen ?? NSScreen.main
-            let available = screen.map { panel.contentRect(forFrameRect: $0.visibleFrame).size } ?? PreviewLayout.defaultSize
-            panel.contentMinSize = PreviewLayout.contentSize(PreviewLayout.minimumSize, available: available)
-            panel.setContentSize(PreviewLayout.contentSize(preferences.previewWindowSize, available: available))
-            if let frame = screen?.visibleFrame {
-                panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.midY - panel.frame.height / 2))
-            }
+            BrowserWindows.positionPreview(panel, from: browser.viewIfLoaded, requested: preferences.previewWindowSize)
             panel.systemItem = content.systemItem
             panel.delegate = self
             panel.onClose = { [weak self] in self?.dismiss() }
@@ -82,6 +76,10 @@ import Quartz
             panel.onNavigate = { [weak self] event in self?.handleNavigationKey(event) ?? false }
             panel.onTab = { [weak self] in self?.focusContainerBrowser() ?? false }
             content.outline.onClose = { [weak self] in self?.close() }
+            content.comparisonForEntry = { [weak self] entry in
+                guard let browser = self?.owner, let window = browser.viewIfLoaded?.window?.windowController as? BrowserWindowController else { return nil }
+                return window.comparisonPair(for: entry, in: browser)
+            }
             content.onAction = { [weak self] action, target in self?.perform(action, target: target) }
             ThemeStyle.bind(panel)
             self.content = content
@@ -192,10 +190,14 @@ import Quartz
     }
 
     func selectionChanged(in browser: BrowserViewController) {
-        guard isOpen, owner === browser else { return }
+        guard isOpen else { return }
+        guard owner === browser else {
+            if let window = browser.viewIfLoaded?.window, window === owner?.viewIfLoaded?.window { content?.refreshImageComparison() }
+            return
+        }
         let selected = browser.selectedEntries
         guard ownerRevision == browser.navigationRevision, !selected.isEmpty, let content else { return close() }
-        guard !content.sequence.hasSelection(selected) else { return }
+        guard !content.sequence.hasSelection(selected) else { content.refreshImageComparison(); return }
         content.sequence.replace(with: selected, preservingCurrent: true)
     }
 
@@ -243,6 +245,11 @@ import Quartz
             } else {
                 openFile(entry.url)
             }
+        case .compareImages:
+            guard let pair = target.imagePair, let entry = target.entry,
+                  let window = browser.viewIfLoaded?.window?.windowController as? BrowserWindowController,
+                  window.comparisonPair(for: entry, in: browser) == pair else { return }
+            window.compareImages(nil)
         case .systemQuickLook:
             guard let entry = target.entry else { return }
             content.systemItem.show(entry.url, retaining: nil, from: content.view, windows: browser.services.windows)

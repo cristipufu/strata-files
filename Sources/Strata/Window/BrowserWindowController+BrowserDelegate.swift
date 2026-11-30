@@ -72,6 +72,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
     }
 
     func browserSelectionDidChange(_ browser: BrowserViewController) {
+        invalidateImageComparisonIfNeeded()
         if browser === pane.browser { refreshPanels() }
     }
 
@@ -80,6 +81,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
     }
 
     func browserContentDidChange(_ browser: BrowserViewController) {
+        invalidateImageComparisonIfNeeded()
         if browser === pane.browser {
             refreshPanels()
         } else if let owner = panes.first(where: { $0.browser === browser }) {

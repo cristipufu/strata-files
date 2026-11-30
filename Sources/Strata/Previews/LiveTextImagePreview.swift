@@ -20,14 +20,17 @@ package final class LiveTextImagePreview: PreviewView, ImageAnalysisOverlayViewD
         StillImageReader.supports(type)
     }
 
-    package convenience init(url: URL, analyzer: ImageAnalyzer, fallback: @escaping () -> Void) {
-        self.init(url: url, fallback: fallback) { image in
+    typealias Prepare = @Sendable (URL) async throws -> Void
+
+    package convenience init(url: URL, analyzer: ImageAnalyzer, prepare: @escaping @Sendable (URL) async throws -> Void = { _ in },
+                             fallback: (() -> Void)? = nil) {
+        self.init(url: url, prepare: prepare, fallback: fallback) { image in
             guard ImageAnalyzer.isSupported else { throw PreviewError.unsupported }
             return try await analyzer.analyze(image, orientation: .up, configuration: .init(.text))
         }
     }
 
-    init(url: URL, fallback: @escaping () -> Void, recognize: @escaping Recognize) {
+    init(url: URL, prepare: @escaping Prepare = { _ in }, fallback: (() -> Void)?, recognize: @escaping Recognize) {
         super.init(frame: .zero)
         self.fallback = fallback
         footer.collapse(true)
@@ -60,7 +63,11 @@ package final class LiveTextImagePreview: PreviewView, ImageAnalysisOverlayViewD
         overlay.autoresizingMask = [.width, .height]
         viewport.addSubview(overlay)
 
-        load({ try await StillImageReader.read(url) }) { [weak self] bitmap in
+        load({
+            try await prepare(url)
+            try Task.checkCancellation()
+            return try await StillImageReader.read(url)
+        }) { [weak self] bitmap in
             self?.display(bitmap, recognize: recognize)
         }
     }

@@ -5004,6 +5004,13 @@
     "tests": "PreviewCommandTests/replacementsAndRedirectedParentsRefuseOldCopyAndOpenRequests"
   },
   {
+    "file": "Strata/Previewing/ImageComparisonPanel.swift",
+    "find": "final class ImageComparisonController: ReadOnlyPreviewController, NSMenuItemValidation",
+    "replace": "final class ImageComparisonController: NSViewController, NSMenuItemValidation",
+    "rule": "Quick Look image comparison prevents file commands from reaching the browser",
+    "tests": "ImageComparisonTests/comparisonRefusesFileCommandsBeforeTheBrowserReceivesThem"
+  },
+  {
     "file": "Strata/Previewing/PreviewReadOnlyCommands.swift",
     "find": "@objc func moveToTrash(_ sender: Any?) {}",
     "replace": "@objc func moveToTrash(_ sender: Any?) { _ = nextResponder?.tryToPerform(#selector(BrowserViewController.moveToTrash(_:)), with: sender) }",

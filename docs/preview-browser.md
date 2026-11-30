@@ -10,6 +10,10 @@ Command-Return opens the index sheet. Double-click a thumbnail or select it and 
 Slideshow enters full screen and advances every four seconds. Space pauses or resumes it, and Escape leaves it.
 The browser keeps its selection throughout.
 
+In Dual Pane, select one still image in each pane and choose **View → Compare Images** or **Compare Images** in Quick Look’s Actions menu. Zoom or scroll either
+image to see the corresponding region in the other, including when their pixel dimensions differ. Changing the
+selection in either pane closes the comparison. A remote image downloads through the pane’s own connection.
+
 ## Ownership and commands
 
 The preview uses the originating `BrowserServices` environment: settings, providers, clipboard, thumbnails and file
