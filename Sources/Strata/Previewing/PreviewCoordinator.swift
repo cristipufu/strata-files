@@ -85,7 +85,8 @@ import Quartz
         guard isOpen, let browser = owner, browser.navigationRevision == ownerRevision,
               let panel, let content, panel.attachedSheet == nil,
               (panel.firstResponder as? NSText)?.isEditable != true,
-              ((panel.firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0 else { return false }
+              ((panel.firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0,
+              !content.fileView.hasSelectedImageText else { return false }
         if content.session.isContainer {
             if panel.firstResponder === content.focusView || content.session.selected != nil {
                 return false

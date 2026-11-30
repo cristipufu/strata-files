@@ -2,6 +2,7 @@ import StrataArchives
 import AppKit
 import StrataModel
 import StrataPreviews
+import VisionKit
 
 /// The same native and rich file renderers used by Get Info, owned by this preview window's lifetime.
 @MainActor final class PreviewFileView: NSView {
@@ -10,6 +11,7 @@ import StrataPreviews
     private let preferences: Prefs
     private let clipboard: Clipboard
     private let media: MediaAnalysisReader
+    private lazy var imageAnalyzer = ImageAnalyzer()
     private let native = QuickLookPreviewView(frame: .zero, style: .normal)
     private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "")
@@ -19,6 +21,7 @@ import StrataPreviews
     private var rich: NSView?
     var onSearchAvailabilityChanged: (() -> Void)?
     var documentSearch: (any PreviewDocumentSearch)? { (rich as? PreviewView)?.documentSearch }
+    var hasSelectedImageText: Bool { (rich as? LiveTextImagePreview)?.hasFocusedTextSelection == true }
     private(set) var shownURL: URL?
     private var generation = 0
     private var isClosed = false
@@ -67,6 +70,12 @@ import StrataPreviews
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    func copySelectedImageText() -> Bool {
+        guard let text = (rich as? LiveTextImagePreview)?.selectedText else { return false }
+        clipboard.copyText(text)
+        return true
+    }
+
     func show(_ item: PreviewItem?, root: FileEntry?, materialized: URL? = nil) {
         guard !isClosed else { return }
         defer { onSearchAvailabilityChanged?() }
@@ -90,14 +99,22 @@ import StrataPreviews
         guard item != nil || ArchiveKind(fileName: entry.name) == nil else { return }
         let url = entry.url
         shownURL = url
-        if let rich = RichPreview.makeView(for: url, contentType: entry.contentType, preferences: preferences, clipboard: clipboard, media: media, fallback: { [weak self] in
+        let fallback = { [weak self] in
             guard let self, self.generation == generation, shownURL == url else { return }
             (self.rich as? PreviewView)?.stop()
             self.rich?.removeFromSuperview()
             self.rich = nil
             showNative(url)
             onSearchAvailabilityChanged?()
-        }) {
+        }
+        let renderer: NSView?
+        if LiveTextImagePreview.supports(entry.contentType) {
+            renderer = LiveTextImagePreview(url: url, analyzer: imageAnalyzer, fallback: fallback)
+        } else {
+            renderer = RichPreview.makeView(for: url, contentType: entry.contentType, preferences: preferences,
+                                            clipboard: clipboard, media: media, fallback: fallback)
+        }
+        if let rich = renderer {
             self.rich = rich
             rich.translatesAutoresizingMaskIntoConstraints = false
             addSubview(rich)
@@ -125,7 +142,7 @@ import StrataPreviews
     }
 
     private func showNative(_ url: URL) {
-        guard Self.isStillRegular(url), native.show(url) else {
+        guard !copies.isPlaceholder(url), Self.isStillRegular(url), native.show(url) else {
             shownURL = nil
             summary.isHidden = false
             return

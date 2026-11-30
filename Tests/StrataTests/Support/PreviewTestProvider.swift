@@ -32,6 +32,7 @@ nonisolated final class PreviewTestProvider: CopyProvider, Sendable {
     }
     func contains(_ url: URL) -> Bool { url.path == root.path || url.path.hasPrefix(root.path+"/") }
     func isPlaceholder(_ url: URL) -> Bool { state.withLock { $0.missing.contains(url.path) } }
+    func markPlaceholder(_ url: URL) { state.withLock { _ = $0.missing.insert(url.path) } }
     func refresh(_ folder: URL) async { state.withLock { $0.listed.append(folder) } }
     func previewFolder(_ folder: URL) async throws { await refresh(folder) }
     func invalidate(_ folder: URL) async {}

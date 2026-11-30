@@ -39,7 +39,9 @@ extension PreviewBrowserController: NSMenuItemValidation {
         return text
     }
 
-    @objc func copy(_ sender: Any?) { perform(.copy) }
+    @objc func copy(_ sender: Any?) {
+        if !fileView.copySelectedImageText() { perform(.copy) }
+    }
     @objc func copyPath(_ sender: Any?) { perform(.copyPath) }
     @objc func openSelection(_ sender: Any?) { perform(.open) }
     @objc func focusSearch(_ sender: Any?) { view.window?.makeFirstResponder(controls.search) }
@@ -59,7 +61,9 @@ extension PreviewBrowserController: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let action: PreviewAction?
         switch item.action {
-        case #selector(copy(_:)): action = .copy
+        case #selector(copy(_:)):
+            if fileView.hasSelectedImageText { return true }
+            action = .copy
         case #selector(copyPath(_:)): action = .copyPath
         case #selector(openSelection(_:)): action = .open
         case #selector(focusSearch(_:)): return controls.search.isEnabled
