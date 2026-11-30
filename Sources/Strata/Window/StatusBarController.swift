@@ -2,10 +2,6 @@ import AppKit
 
 /// Item count, selection size and free space, attached under the file list.
 final class StatusBarController: NSSplitViewItemAccessoryViewController {
-    var details: String? {
-        get { status.label.toolTip }
-        set { status.label.toolTip = newValue }
-    }
     private let status: BrowserStatusView
 
     init(clipboard: Clipboard) {
@@ -33,5 +29,9 @@ final class StatusBarController: NSSplitViewItemAccessoryViewController {
     var text: String {
         get { status.label.stringValue }
         set { status.label.stringValue = newValue }
+    }
+
+    func show(_ text: String, for browser: BrowserViewController?) {
+        status.show(text, for: browser)
     }
 }

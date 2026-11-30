@@ -786,6 +786,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         panes.forEach { $0.browser.refreshVolumeSpaceIfVisible() }
     }
 
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard !isClosed else { return }
+        panes.forEach { $0.browser.refreshVolumeSpaceIfVisible() }
+    }
+
     func windowDidResignKey(_ notification: Notification) {
         navigationGestures.cancel()
         stopClipboardMonitoring()
@@ -857,11 +862,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if case .scanning(let items) = services.index.phase {
             status += (status.isEmpty ? "" : "  ·  ") + String(localized: "Indexing \(items) items…", comment: "plural")
         }
-        split.status.text = status
-        split.status.details = browser.volumeSpaceDescription
+        split.status.show(status, for: isDualPane ? nil : browser)
         // Two panes: each shows its own counts under its list; the shared bar would sit across both.
         split.status.isHidden = isDualPane
-        for p in panes { p.host.setStatus(isDualPane ? p.browser.statusText : nil, details: p.browser.volumeSpaceDescription) }
+        for p in panes { p.host.setStatus(isDualPane ? p.browser.statusText : nil) }
     }
 
     private func refreshInspector() {

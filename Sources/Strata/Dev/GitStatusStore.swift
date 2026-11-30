@@ -372,7 +372,7 @@ package nonisolated struct GitEventFilter: Sendable {
 /// `onChange` on the main thread for changes git status could notice: work tree edits outside ignored paths, and
 /// index, HEAD, ref and merge-state changes. Filtering happens on a background queue.
 @MainActor package final class GitRepoWatcher {
-    private var stream: FSEventStreamRef?
+    private let subscription: FileEventSubscription
     private let context: GitWatcherContext
 
     /// `filter`: `repository`'s (`GitEventFilter.read`).
@@ -389,27 +389,12 @@ package nonisolated struct GitEventFilter: Sendable {
         let gitDir = repository.gitDirectory.lexicallyStandardized.path
         if !gitDir.hasPrefix(repository.rootPath + "/") { watched.append(gitDir) }
 
-        // The stream owns one reference to the context and releases it when the stream is freed, so a callback that's
-        // already running on the queue can never see a dead context.
-        var streamContext = FSEventStreamContext(version: 0, info: Unmanaged.passRetained(context).toOpaque(),
-                                                 retain: nil, release: gitWatcherContextRelease, copyDescription: nil)
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot)
-        guard let stream = FSEventStreamCreate(nil, gitWatcherCallback, &streamContext, watched as CFArray,
-                                               FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, flags) else {
-            Unmanaged.passUnretained(context).release()
-            return nil
-        }
-        self.stream = stream
-        FSEventStreamSetDispatchQueue(stream, GitWatcherContext.queue)
-        FSEventStreamStart(stream)
-    }
-
-    isolated deinit {
-        if let stream {
-            FSEventStreamStop(stream)
-            FSEventStreamInvalidate(stream)
-            FSEventStreamRelease(stream)
-        }
+        guard let subscription = FileEventSubscription(owner: context, queue: GitWatcherContext.queue, create: { streamContext in
+            FSEventStreamCreate(nil, gitWatcherCallback, streamContext, watched as CFArray,
+                                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, flags)
+        }) else { return nil }
+        self.subscription = subscription
     }
 
     /// New ignore lists from a fresh snapshot.
@@ -456,11 +441,6 @@ nonisolated private func gitWatcherCallback(_ stream: ConstFSEventStreamRef, _ i
     let cPaths = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
     let list = (0..<count).map { String(cString: cPaths[$0]) }
     Unmanaged<GitWatcherContext>.fromOpaque(info).takeUnretainedValue().handle(list)
-}
-
-nonisolated private func gitWatcherContextRelease(_ info: UnsafeRawPointer?) {
-    guard let info else { return }
-    Unmanaged<GitWatcherContext>.fromOpaque(info).release()
 }
 
 // MARK: - Display

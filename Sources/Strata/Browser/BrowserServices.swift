@@ -58,7 +58,7 @@ final class BrowserServices {
     static func configured(transfers: TransferQueue, visits: Frecency, windows: BrowserWindows,
                            remote: RemoteServices, containers: ContainerFiles, containerStore: ContainerStore,
                            clipboard: Clipboard, directories: DirectoryReader? = nil,
-                           volumeSpace: @escaping @Sendable (URL) async -> VolumeSpace? = BrowserLoading.readVolumeSpace,
+                           volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
                            remoteBrowsing: RemoteBrowsing? = nil,
                            mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
                            mediaDetailsReader: @escaping MediaDetails.Reader = ArchiveMetadata.readDetails,
@@ -123,7 +123,7 @@ final class BrowserServices {
     let folderSizes: FolderSizer.Reader
     let thumbnails: FileThumbnails
     let itemInfo: ItemInfoLoader
-    let volumeSpace: @Sendable (URL) async -> VolumeSpace?
+    let volumeSpace: VolumeSpaceReader
     let windows: BrowserWindows
     let tags: TagStore
     let cloud: CloudStore
@@ -133,7 +133,7 @@ final class BrowserServices {
     var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git) }
 
     private init(transfers: TransferQueue, visits: Frecency, directories: DirectoryReader? = nil, windows: BrowserWindows,
-                 volumeSpace: @escaping @Sendable (URL) async -> VolumeSpace? = BrowserLoading.readVolumeSpace,
+                 volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
                  remote: RemoteServices, remoteBrowsing: RemoteBrowsing? = nil,
                  containers: ContainerFiles, containerStore: ContainerStore, clipboard: Clipboard,
                  mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,

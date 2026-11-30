@@ -400,12 +400,23 @@ extension BrowserViewController {
         return selected.contains { changes.affects($0.url.path) }
     }
 
+    private var showsVolumeSpace: Bool {
+        guard !isShowingResults, let view = viewIfLoaded, let window = view.window else { return false }
+        return window.isVisible && window.occlusionState.contains(.visible) && !view.isHiddenOrHasHiddenAncestor
+    }
+
     func refreshVolumeSpaceIfVisible() {
-        guard let view = viewIfLoaded, view.window?.isVisible == true, !view.isHiddenOrHasHiddenAncestor else { return }
-        loading.refreshVolumeSpace { [weak self] in
-            guard let self else { return }
-            delegate?.browserCapacityDidChange(self)
-        }
+        guard showsVolumeSpace else { loading.space.cancelReads(); return }
+        loading.space.refresh { [weak self] in self?.volumeSpaceChanged() }
+    }
+
+    func requestVolumeSpaceDetails() {
+        guard showsVolumeSpace else { return }
+        loading.space.requestDetails { [weak self] in self?.volumeSpaceChanged() }
+    }
+
+    private func volumeSpaceChanged() {
+        delegate?.browserCapacityDidChange(self)
     }
 
     /// Status arrived or changed: redraw visible rows (badges and ignored-dimming).

@@ -17,6 +17,13 @@ struct BrowserLoadingTests {
         }
         var requests: [Request] = []
         var started: CheckedContinuation<Request, Never>?
+
+        var reader: VolumeSpaceReader {
+            VolumeSpaceReader(capacity: { folder in
+                await self.read(folder).map { VolumeSpace(free: $0) }
+            })
+        }
+
         func read(_ folder: URL) async -> Int64? {
             await withCheckedContinuation { reply in
                 let request = Request(folder: folder, reply: reply)
@@ -32,47 +39,133 @@ struct BrowserLoadingTests {
 
     private func reload(_ loading: BrowserLoading, capacityChanged: @escaping () -> Void = {}, receive: @escaping @MainActor @Sendable (Result<BrowserLoading.Delivery, Error>) -> Void = { _ in }) {
         loading.reload(showHidden: false, applications: .standard, scrollToTop: false, sortedBy: nil, receive: receive,
-                       capacityChanged: capacityChanged)
+                       refreshCapacity: { [weak loading] in loading?.space.refresh(changed: capacityChanged) })
     }
 
     @Test func freeSpaceRefreshesAreCoalescedAndUseTheInjectedClock() async throws {
         let tree = try TestTree("a/")
         let reads = ControlledDirectoryReads(), capacity = CapacityReads(), clock = TestClock()
         let loading = BrowserLoading(reader: reads.reader,
-            capacity: { (await capacity.read($0)).map { VolumeSpace(free: $0) } }, now: clock.now)
+            volumeSpace: capacity.reader, now: clock.now)
         var changes = 0
         loading.navigate(to: tree.url("a"), newFolder: true)
         reload(loading, capacityChanged: { changes += 1 })
         let listing = try #require(loading.reads.task)
         try await reads.request(0).finish(.success([]))
         await listing.value
-        let firstWork = try #require(loading.capacityTask), first = await capacity.next()
-        for _ in 0..<1000 { loading.refreshVolumeSpace { changes += 1 } }
+        let firstWork = try #require(loading.space.capacityTask), first = await capacity.next()
+        for _ in 0..<1000 { loading.space.refresh { changes += 1 } }
+        reload(loading)
+        let refresh = try #require(loading.reads.task)
+        try await reads.request(1).finish(.success([]))
+        await refresh.value
+        #expect(loading.space.capacityTask == firstWork && !firstWork.isCancelled)
         #expect(capacity.requests.isEmpty)
         first.reply.resume(returning: 100)
         await firstWork.value
-        loading.refreshVolumeSpace { changes += 1 }
-        #expect(loading.capacityTask == nil)
-        clock.advance(by: 5)
-        loading.refreshVolumeSpace { changes += 1 }
-        let unchangedWork = try #require(loading.capacityTask), unchanged = await capacity.next()
+        reload(loading)
+        let next = try #require(loading.reads.task)
+        try await reads.request(2).finish(.success([]))
+        await next.value
+        loading.space.refresh { changes += 1 }
+        #expect(loading.space.capacityTask == nil)
+        clock.advance(by: BrowserVolumeSpace.refreshInterval)
+        loading.space.refresh { changes += 1 }
+        let unchangedWork = try #require(loading.space.capacityTask), unchanged = await capacity.next()
         unchanged.reply.resume(returning: 100)
         await unchangedWork.value
-        #expect(loading.volumeSpace?.free == 100 && changes == 1)
-        clock.advance(by: 5)
-        loading.refreshVolumeSpace { changes += 1 }
-        let secondWork = try #require(loading.capacityTask), second = await capacity.next()
+        #expect(loading.space.value?.free == 100 && changes == 1)
+        clock.advance(by: BrowserVolumeSpace.refreshInterval)
+        loading.space.refresh { changes += 1 }
+        let secondWork = try #require(loading.space.capacityTask), second = await capacity.next()
         second.reply.resume(returning: 200)
         await secondWork.value
-        #expect(loading.volumeSpace?.free == 200 && changes == 2)
+        #expect(loading.space.value?.free == 200 && changes == 2)
         #expect(tree.snapshot() == ["a/"])
+    }
+
+    @Test func tooltipEstimatesAreRequestedOncePerVolumeAndExpireIncludingUnavailableAnswers() async throws {
+        let tree = try TestTree("first/", "second/", "other/")
+        let other = tree.url("other")
+        let clock = TestClock()
+        var requests: [URL] = []
+        let estimate: @MainActor (URL) -> Int64? = { folder in
+            requests.append(folder)
+            if folder != other { return 300 }
+            return requests.filter { $0 == other }.count == 1 ? nil : 200
+        }
+        let space = BrowserVolumeSpace(reader: VolumeSpaceReader(
+            capacity: { VolumeSpace(free: 100, volumeID: $0 == other ? "other" : "same") },
+            includingReclaimable: { await estimate($0) }), now: clock.now)
+        let first = tree.url("first")
+        space.show(first)
+        space.refresh {}
+        await space.capacityTask?.value
+        #expect(requests.isEmpty && space.availableIncludingReclaimable == nil)
+        space.requestDetails {}
+        await space.detailsTask?.value
+        #expect(requests == [first] && space.availableIncludingReclaimable == 300)
+
+        space.show(tree.url("second"))
+        space.refresh {}
+        await space.capacityTask?.value
+        #expect(space.availableIncludingReclaimable == 300)
+        space.requestDetails {}
+        await space.detailsTask?.value
+        #expect(requests == [first])
+
+        space.show(other)
+        space.requestDetails {}
+        await space.detailsTask?.value
+        #expect(requests == [first, other] && space.availableIncludingReclaimable == nil)
+        space.requestDetails {}
+        await space.detailsTask?.value
+        #expect(requests == [first, other])
+        clock.advance(by: 61)
+        space.requestDetails {}
+        await space.detailsTask?.value
+        #expect(requests == [first, other, other] && space.availableIncludingReclaimable == 200)
+    }
+
+    @Test func lateTooltipAnswersCannotUpdateAReplacementFolderOrRetainAClosedPane() async throws {
+        let tree = try TestTree("first/", "second/")
+        let estimates = CapacityReads()
+        var space: BrowserVolumeSpace? = BrowserVolumeSpace(reader: VolumeSpaceReader(
+            capacity: { VolumeSpace(free: 100, volumeID: $0.path) },
+            includingReclaimable: { await estimates.read($0) }))
+        weak let owner = space
+        var changed = 0
+        space?.show(tree.url("first"))
+        space?.refresh {}
+        await space?.capacityTask?.value
+        space?.requestDetails { changed += 1 }
+        let oldTask = try #require(space?.detailsTask)
+        let old = await estimates.next()
+        for _ in 0..<10 { space?.requestDetails {} }
+        #expect(space?.detailsTask == oldTask)
+
+        space?.show(tree.url("second"))
+        space?.refresh {}
+        await space?.capacityTask?.value
+        space?.requestDetails { changed += 1 }
+        let currentTask = try #require(space?.detailsTask)
+        let current = await estimates.next()
+        old.reply.resume(returning: 300)
+        await oldTask.value
+        #expect(oldTask.isCancelled && space?.availableIncludingReclaimable == nil)
+        #expect(space?.detailsTask == currentTask && changed == 0)
+        space = nil
+        #expect(owner == nil && currentTask.isCancelled)
+        current.reply.resume(returning: 400)
+        await currentTask.value
+        #expect(changed == 0)
     }
 
     @Test func refreshedFirstLoadsStillStartAtTopAndApplyingBelongsToThePresentation() async throws {
         let tree = try TestTree("a/one.txt", "b/two.txt")
         let reads = ControlledDirectoryReads()
         defer { reads.stop() }
-        let loading = BrowserLoading(reader: reads.reader, capacity: { _ in nil })
+        let loading = BrowserLoading(reader: reads.reader, volumeSpace: VolumeSpaceReader(capacity: { _ in nil }))
         let entry = try #require(FileEntry(url: tree.url("a/one.txt")))
         var delivered: [BrowserLoading.Delivery] = []
         loading.navigate(to: tree.url("a"), newFolder: true)
@@ -117,32 +210,32 @@ struct BrowserLoadingTests {
             let reads = ControlledDirectoryReads(), capacity = CapacityReads()
             defer { reads.stop() }
             var changes = 0
-            let loading = BrowserLoading(reader: reads.reader, capacity: { (await capacity.read($0)).map { VolumeSpace(free: $0) } })
+            let loading = BrowserLoading(reader: reads.reader, volumeSpace: capacity.reader)
             loading.navigate(to: tree.url("a"), newFolder: true)
             reload(loading, capacityChanged: { changes += 1 })
             let first = try #require(loading.reads.task)
             try await reads.request(0).finish(.success([]))
             await first.value
-            let oldWork = try #require(loading.capacityTask), old = await capacity.next()
+            let oldWork = try #require(loading.space.capacityTask), old = await capacity.next()
             #expect(old.folder == tree.url("a"))
             loading.navigate(to: tree.url("b"), newFolder: true)
             reload(loading, capacityChanged: { changes += 1 })
             let second = try #require(loading.reads.task)
             try await reads.request(1).finish(.success([]))
             await second.value
-            let newWork = try #require(loading.capacityTask), current = await capacity.next()
+            let newWork = try #require(loading.space.capacityTask), current = await capacity.next()
             #expect(current.folder == tree.url("b"))
             if oldFirst {
                 old.reply.resume(returning: 100)
                 await oldWork.value
-                #expect(loading.volumeSpace == nil && loading.capacityTask != nil)
+                #expect(loading.space.value == nil && loading.space.capacityTask != nil)
             }
             current.reply.resume(returning: 200)
             await newWork.value
             if !oldFirst { old.reply.resume(returning: 100); await oldWork.value }
-            #expect(loading.volumeSpace?.free == 200 && loading.capacityTask == nil && changes == 1)
+            #expect(loading.space.value?.free == 200 && loading.space.capacityTask == nil && changes == 1)
             loading.navigate(to: tree.url("a"), newFolder: true)
-            #expect(loading.volumeSpace == nil)
+            #expect(loading.space.value == nil)
         }
         #expect(tree.snapshot() == ["a/", "b/"])
     }
@@ -152,13 +245,14 @@ struct BrowserLoadingTests {
         let reads = ControlledDirectoryReads()
         defer { reads.stop() }
         let capacity = CapacityReads()
-        let loading = BrowserLoading(reader: reads.reader, capacity: { (await capacity.read($0)).map { VolumeSpace(free: $0) } })
+        let loading = BrowserLoading(reader: reads.reader, volumeSpace: capacity.reader)
         loading.navigate(to: tree.root, newFolder: true)
-        reload(loading, receive: { _ in loading.showResults() })
+        loading.reload(showHidden: false, applications: .standard, scrollToTop: false, sortedBy: nil,
+                       receive: { _ in loading.showResults() }, refreshCapacity: { Issue.record("Obsolete footer refresh") })
         let task = try #require(loading.reads.task)
         try await reads.request(0).finish(.success([]))
         await task.value
-        let obsolete = loading.capacityTask
+        let obsolete = loading.space.capacityTask
         #expect(obsolete == nil && loading.reads.task == nil)
         if let obsolete {
             let request = await capacity.next()
@@ -172,7 +266,7 @@ struct BrowserLoadingTests {
         let tree = try TestTree("folder/old.txt", "folder/new.txt")
         let reads = ControlledDirectoryReads()
         defer { reads.stop() }
-        let loading = BrowserLoading(reader: reads.reader, capacity: { _ in nil })
+        let loading = BrowserLoading(reader: reads.reader, volumeSpace: VolumeSpaceReader(capacity: { _ in nil }))
         loading.navigate(to: tree.root, newFolder: true)
         let node = FileNode(entry: try #require(FileEntry(url: tree.url("folder"))))
         let entry = try #require(FileEntry(url: tree.url("folder/new.txt")))
@@ -213,7 +307,7 @@ struct BrowserLoadingTests {
         let tree = try TestTree("folder/")
         let reads = ControlledDirectoryReads(), capacity = CapacityReads()
         defer { reads.stop() }
-        var loading: BrowserLoading? = BrowserLoading(reader: reads.reader, capacity: { (await capacity.read($0)).map { VolumeSpace(free: $0) } })
+        var loading: BrowserLoading? = BrowserLoading(reader: reads.reader, volumeSpace: capacity.reader)
         weak let owner = loading
         loading?.navigate(to: tree.root, newFolder: true)
         var changes = 0
@@ -221,7 +315,7 @@ struct BrowserLoadingTests {
         let root = try #require(loading?.reads.task)
         try await reads.request(0).finish(.success([]))
         await root.value
-        let capacityWork = try #require(loading?.capacityTask)
+        let capacityWork = try #require(loading?.space.capacityTask)
         let capacityRequest = await capacity.next()
         let node = FileNode(entry: try #require(FileEntry(url: tree.url("folder"))))
         let child = try #require(loading).loadChildren(of: node, showHidden: false, applications: .standard) { _ in changes += 1 }
@@ -241,7 +335,7 @@ struct BrowserLoadingTests {
         for action in 0..<4 {
             let reads = ControlledDirectoryReads()
             defer { reads.stop() }
-            var loading: BrowserLoading? = BrowserLoading(reader: reads.reader, capacity: { _ in nil })
+            var loading: BrowserLoading? = BrowserLoading(reader: reads.reader, volumeSpace: VolumeSpaceReader(capacity: { _ in nil }))
             weak let owner = loading
             let node = FileNode(entry: try #require(FileEntry(url: tree.url("folder"))))
             var completions = 0

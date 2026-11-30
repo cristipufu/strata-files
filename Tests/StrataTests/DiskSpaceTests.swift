@@ -70,6 +70,10 @@ struct DiskSpaceTests {
         #expect(tree.snapshot() == ["index.sealed", "large.raw"])
     }
 
+    @Test func ordinaryFooterReadsRequestOnlyFreeSpaceTotalCapacityAndVolumeIdentity() {
+        #expect(VolumeSpace.resourceKeys == [.volumeAvailableCapacityKey, .volumeTotalCapacityKey, .volumeUUIDStringKey])
+    }
+
     @Test func freeSpaceAndReclaimableAvailabilityRemainDistinctInTheFooter() async throws {
         let tree = try TestTree()
         let environment = try IndependentEnvironment()
@@ -80,18 +84,44 @@ struct DiskSpaceTests {
         let services = BrowserServices.configured(transfers: owner.transfers, visits: owner.visits,
             windows: .headless, remote: owner.remote, containers: owner.containers, containerStore: owner.containerStore,
             clipboard: owner.clipboard, directories: reads.reader,
-            volumeSpace: { _ in VolumeSpace(free: 100, total: 1000, availableIncludingReclaimable: 300) })
+            volumeSpace: VolumeSpaceReader(capacity: { _ in VolumeSpace(free: 100, total: 1000, volumeID: "disk") },
+                                           includingReclaimable: { _ in 300 }))
         let browser = BrowserViewController(services: services)
-        _ = browser.view
+        let window = FooterTestWindow(browser: browser)
+        let footer = BrowserStatusView(clipboard: services.clipboard)
+        let hover = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        window.unobscured = false
         browser.load(tree.root)
         let work = browser.directoryReads.task
         try await reads.request(0).finish(.success([]))
         await work?.value
-        await browser.loading.capacityTask?.value
-        #expect(browser.statusText.contains(String(localized: "\(Format.bytes(100)) free")))
-        #expect(browser.volumeSpaceDescription?.contains(Format.bytes(900)) == true)
-        #expect(browser.volumeSpaceDescription?.contains(Format.bytes(300)) == true)
-        #expect(browser.volumeSpaceDescription?.contains(Format.bytes(1000)) == true)
+        browser.indexChanged()
+        footer.show(browser.statusText, for: browser)
+        footer.mouseEntered(with: hover)
+        #expect(browser.loading.space.capacityTask == nil && browser.loading.space.detailsTask == nil)
+        #expect(browser.volumeSpace == nil)
+
+        window.unobscured = true
+        browser.refreshVolumeSpaceIfVisible()
+        await browser.loading.space.capacityTask?.value
+        for _ in 0..<10 { browser.indexChanged() }
+        #expect(browser.loading.space.capacityTask == nil && browser.loading.space.detailsTask == nil)
+        footer.show(browser.statusText, for: browser)
+        #expect(footer.label.toolTip?.contains(Format.bytes(300)) == false)
+        footer.mouseEntered(with: hover)
+        await browser.loading.space.detailsTask?.value
+        footer.show(browser.statusText, for: browser)
+        #expect(footer.label.stringValue.contains(String(localized: "\(Format.bytes(100)) free")))
+        #expect(footer.label.toolTip?.contains(Format.bytes(900)) == true)
+        #expect(footer.label.toolTip?.contains(Format.bytes(300)) == true)
+        #expect(footer.label.toolTip?.contains(Format.bytes(1000)) == true)
+
+        browser.showResults([], total: 0)
+        browser.indexChanged()
+        footer.mouseEntered(with: hover)
+        #expect(browser.loading.space.capacityTask == nil && browser.loading.space.detailsTask == nil)
+        #expect(browser.volumeSpaceDescription == nil)
         browser.stopBackgroundWork()
         #expect(tree.snapshot().isEmpty)
     }

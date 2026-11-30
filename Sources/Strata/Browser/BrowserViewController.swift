@@ -51,7 +51,7 @@ final class BrowserViewController: NSViewController {
         self.services = services
         mode = BrowserViewMode(rawValue: services.preferences.viewMode) ?? .list
         iconSize = services.preferences.gridIconSize
-        loading = BrowserLoading(reader: services.directories, capacity: services.volumeSpace)
+        loading = BrowserLoading(reader: services.directories, volumeSpace: services.volumeSpace)
         mediaInfo = MediaInfoLoader(copies: services.copies, reader: services.mediaReader)
         outlineView = FileOutlineView(copies: services.copies)
         sizer = FolderSizer(reader: services.folderSizes)
@@ -104,7 +104,7 @@ final class BrowserViewController: NSViewController {
     private(set) lazy var filtering = BrowserFiltering(listing: listing, canPublish: { [weak self] in self?.inlineRename.isEditing != true }) {
         [weak self] in self?.showFilter($0, preservingSelection: $1)
     }
-    var volumeSpace: VolumeSpace? { loading.volumeSpace }
+    var volumeSpace: VolumeSpace? { loading.space.value }
 
     let outlineView: FileOutlineView
     private let scrollView = NSScrollView()
@@ -438,9 +438,8 @@ final class BrowserViewController: NSViewController {
                     delegate?.browserContentDidChange(self)
                 } else { showLoadError() }
             }
-        } capacityChanged: { [weak self] in
-            guard let self else { return }
-            delegate?.browserCapacityDidChange(self)
+        } refreshCapacity: { [weak self] in
+            self?.refreshVolumeSpaceIfVisible()
         }
     }
 
@@ -934,7 +933,7 @@ final class BrowserViewController: NSViewController {
             lines.append(String(localized: "\(Format.bytes(total - space.free)) used of \(Format.bytes(total))", comment: "Drive storage: actual occupied space and capacity"))
         }
         lines.append(String(localized: "\(Format.bytes(space.free)) physically free", comment: "Drive storage: unallocated space"))
-        if let available = space.availableIncludingReclaimable {
+        if let available = loading.space.availableIncludingReclaimable {
             lines.append(String(localized: "\(Format.bytes(available)) available including reclaimable space", comment: "Drive storage: macOS availability includes purgeable files"))
         }
         return lines.joined(separator: "\n")

@@ -45,14 +45,15 @@ struct DirectoryReadSessionTests {
             containerStore: testEnvironment.services.containerStore,
             clipboard: testEnvironment.services.clipboard,
             directories: reads.reader,
-            volumeSpace: { _ in VolumeSpace(free: 123) })
+            volumeSpace: VolumeSpaceReader(capacity: { _ in VolumeSpace(free: 123) }))
         let browser = BrowserViewController(services: services)
-        _ = browser.view
+        let window = FooterTestWindow(browser: browser)
+        defer { withExtendedLifetime(window) {} }
         browser.load(tree.url("a"))
         let first = try #require(browser.directoryReads.task)
         try await reads.request(0).finish(.success([]))
         await first.value
-        await browser.loading.capacityTask?.value
+        await browser.loading.space.capacityTask?.value
         #expect(browser.volumeSpace?.free == 123)
         browser.load(tree.url("b"))
         #expect(browser.volumeSpace == nil)

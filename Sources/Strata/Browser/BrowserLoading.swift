@@ -1,17 +1,5 @@
 import Foundation
 
-nonisolated struct VolumeSpace: Sendable, Equatable {
-    let free: Int64
-    let total: Int64?
-    let availableIncludingReclaimable: Int64?
-
-    init(free: Int64, total: Int64? = nil, availableIncludingReclaimable: Int64? = nil) {
-        self.free = max(0, free)
-        self.total = total
-        self.availableIncludingReclaimable = availableIncludingReclaimable
-    }
-}
-
 /// Owns a browser's folder reads and their lifetime. AppKit decides when to apply a delivered listing, including
 /// deferring it while a native name editor is open; a read completing does not mean those entries are on screen.
 @MainActor final class BrowserLoading {
@@ -30,10 +18,7 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
 
     let reads: DirectoryReadSession
     private let reader: DirectoryReader
-    private let capacity: @Sendable (URL) async -> VolumeSpace?
-    private let now: @Sendable () -> Date
-    private var capacityReadAt: Date?
-    private(set) var capacityTask: Task<Void, Never>?
+    let space: BrowserVolumeSpace
     private struct ChildRead {
         let node: FileNode
         let session: DirectoryReadSession
@@ -45,20 +30,17 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
     private(set) var error: Error?
     private(set) var isLoaded = false
     private(set) var isLoadingFolder = false
-    private(set) var volumeSpace: VolumeSpace?
     private(set) var hasPartialListing = false
 
-    init(reader: DirectoryReader, capacity: @escaping @Sendable (URL) async -> VolumeSpace? = BrowserLoading.readVolumeSpace,
+    init(reader: DirectoryReader, volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
          now: @escaping @Sendable () -> Date = Date.init) {
         self.reader = reader
-        self.capacity = capacity
-        self.now = now
+        space = BrowserVolumeSpace(reader: volumeSpace, now: now)
         reads = DirectoryReadSession(reader: reader)
     }
 
     isolated deinit {
         reads.invalidate()
-        capacityTask?.cancel()
         for child in children.values { child.session.invalidate() }
     }
 
@@ -70,16 +52,15 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
             error = nil
             opensAtTop = true
             isLoadingFolder = true
-            volumeSpace = nil
-            capacityReadAt = nil
+            space.show(nil)
         }
     }
 
     func reload(showHidden: Bool, applications: ApplicationsFolders, scrollToTop: Bool, invalidateCopy: Bool = false,
                 sortedBy: BrowserOrdering.Snapshot?, after: Task<Void, Never>? = nil,
-                receive: @escaping @MainActor @Sendable (Result<Delivery, Error>) -> Void, capacityChanged: @escaping () -> Void) {
+                receive: @escaping @MainActor @Sendable (Result<Delivery, Error>) -> Void, refreshCapacity: @escaping () -> Void) {
         guard let directory else { return }
-        cancelAuxiliaryReads()
+        cancelChildren()
         let progressive = opensAtTop
         reads.load(directory, showHidden: showHidden, applications: applications, invalidateCopy: invalidateCopy,
                    sortedBy: sortedBy, after: after, progressive: progressive,
@@ -98,7 +79,7 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
             }
             // Applying entries can synchronously navigate or replace the folder with results.
             guard reads.generation == generation else { return }
-            refreshVolumeSpace(force: true, changed: capacityChanged)
+            refreshCapacity()
         }
     }
 
@@ -106,35 +87,13 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
                          receive: (Result<Delivery, Error>) -> Void) {
         error = nil
         directory = listing.folder
+        space.show(listing.folder)
         isLoadingFolder = false
         let landed = opensAtTop, fromTop = opensAtTop || (scrollToTop && !hasPartialListing)
         opensAtTop = false
         if !complete { hasPartialListing = true }
         receive(.success(Delivery(folder: listing.folder, entries: listing.entries, landed: landed,
                                   fromTop: fromTop, sortedBy: sortedBy, complete: complete, progressive: progressive)))
-    }
-
-    func refreshVolumeSpace(force: Bool = false, changed: @escaping () -> Void) {
-        guard let directory else { return }
-        let instant = now()
-        if !force {
-            guard capacityTask == nil else { return }
-            if let capacityReadAt {
-                let elapsed = instant.timeIntervalSince(capacityReadAt)
-                if elapsed >= 0, elapsed < 5 { return }
-            }
-        }
-        capacityTask?.cancel()
-        capacityReadAt = instant
-        let generation = reads.generation, capacity = capacity
-        capacityTask = Task { [weak self] in
-            let value = await capacity(directory)
-            guard let self, !Task.isCancelled, reads.generation == generation, self.directory == directory else { return }
-            let didChange = volumeSpace != value
-            volumeSpace = value
-            capacityTask = nil
-            if didChange || force { changed() }
-        }
     }
 
     func applied(preservingChildren: Bool = false, complete: Bool = true) {
@@ -153,13 +112,7 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
 
     func invalidate() {
         reads.invalidate()
-        cancelAuxiliaryReads()
-    }
-
-    private func cancelAuxiliaryReads() {
-        if capacityTask != nil { capacityReadAt = nil }
-        capacityTask?.cancel()
-        capacityTask = nil
+        space.show(nil)
         cancelChildren()
     }
 
@@ -193,15 +146,5 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
             children.removeValue(forKey: key)
             receive((try? result.get())?.entries ?? [])
         }
-    }
-
-    @concurrent
-    nonisolated static func readVolumeSpace(_ url: URL) async -> VolumeSpace? {
-        let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [
-            .volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
-        ])
-        guard let free = values?.volumeAvailableCapacity else { return nil }
-        return VolumeSpace(free: Int64(free), total: values?.volumeTotalCapacity.map(Int64.init),
-                           availableIncludingReclaimable: values?.volumeAvailableCapacityForImportantUsage)
     }
 }

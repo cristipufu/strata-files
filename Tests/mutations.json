@@ -2691,16 +2691,16 @@
     "tests": "BrowserLoadingTests/refreshedFirstLoadsStillStartAtTopAndApplyingBelongsToThePresentation"
   },
   {
-    "file": "Strata/Browser/BrowserLoading.swift",
-    "find": "            volumeSpace = nil",
-    "replace": "            // Retain the previous capacity.",
+    "file": "Strata/Browser/BrowserVolumeSpace.swift",
+    "find": "        value = nil\n        capacityReadAt = nil",
+    "replace": "        capacityReadAt = nil",
     "rule": "Browser loading new folders retain the previous volumes free space",
     "tests": "BrowserLoadingTests/freeSpaceBelongsToTheCurrentFolderAndLateReadsCannotClearNewWork"
   },
   {
-    "file": "Strata/Browser/BrowserLoading.swift",
-    "find": "guard let self, !Task.isCancelled, reads.generation == generation, self.directory == directory else { return }",
-    "replace": "guard let self else { return }",
+    "file": "Strata/Browser/BrowserVolumeSpace.swift",
+    "find": "            guard let self, !Task.isCancelled else { return }",
+    "replace": "            guard let self else { return }",
     "rule": "Browser loading obsolete free space overwrites the current folder",
     "tests": "BrowserLoadingTests/freeSpaceBelongsToTheCurrentFolderAndLateReadsCannotClearNewWork"
   },
@@ -2720,7 +2720,7 @@
   },
   {
     "file": "Strata/Browser/BrowserLoading.swift",
-    "find": "        cancelAuxiliaryReads()\n        let progressive = opensAtTop",
+    "find": "        cancelChildren()\n        let progressive = opensAtTop",
     "replace": "        let progressive = opensAtTop",
     "rule": "Browser loading root refresh leaves earlier expanded reads active",
     "tests": "BrowserLoadingTests/childReadsCoalesceByNodeAndRootRefreshCancelsTheirOwnership"
@@ -2740,9 +2740,9 @@
     "tests": "BrowserLoadingTests/applyingResultsOrReleasingTheOwnerCancelsExpandedReads"
   },
   {
-    "file": "Strata/Browser/BrowserLoading.swift",
-    "find": "capacityTask = Task { [weak self] in\n            let value = await capacity(directory)\n            guard let self, !Task.isCancelled, reads.generation == generation, self.directory == directory else { return }",
-    "replace": "capacityTask = Task { [self] in\n            let value = await capacity(directory)\n            guard !Task.isCancelled, reads.generation == generation, self.directory == directory else { return }",
+    "file": "Strata/Browser/BrowserVolumeSpace.swift",
+    "find": "capacityTask = Task { [weak self] in\n            guard !Task.isCancelled else { return }\n            let capacity = await read(folder)\n            guard let self, !Task.isCancelled else { return }",
+    "replace": "capacityTask = Task { [self] in\n            guard !Task.isCancelled else { return }\n            let capacity = await read(folder)\n            guard !Task.isCancelled else { return }",
     "rule": "Browser loading capacity work retains a closed browser",
     "tests": "BrowserLoadingTests/outstandingCapacityAndChildWorkDoNotRetainTheOwner"
   },
@@ -8622,7 +8622,7 @@
   {
     "file": "Strata/Browser/BrowserViewController.swift",
     "find": "Format.bytes(volumeSpace.free)",
-    "replace": "Format.bytes(volumeSpace.availableIncludingReclaimable ?? volumeSpace.free)",
+    "replace": "Format.bytes(loading.space.availableIncludingReclaimable ?? volumeSpace.free)",
     "rule": "Storage measurement the footer mistakes reclaimable availability for physically free space",
     "tests": "DiskSpaceTests/freeSpaceAndReclaimableAvailabilityRemainDistinctInTheFooter"
   },
@@ -9542,9 +9542,16 @@
     "tests": "IndexWorkerTests/changeNotificationsNameChangedItems"
   },
   {
-    "file": "Strata/Browser/BrowserLoading.swift",
-    "find": "if didChange || force { changed() }",
-    "replace": "changed()",
+    "file": "Strata/Browser/BrowserVolumeSpace.swift",
+    "find": ".volumeTotalCapacityKey, .volumeUUIDStringKey]",
+    "replace": ".volumeTotalCapacityKey, .volumeUUIDStringKey, .volumeAvailableCapacityForImportantUsageKey]",
+    "rule": "Routine footer reads must never ask CacheDelete for reclaimable space",
+    "tests": "DiskSpaceTests/ordinaryFooterReadsRequestOnlyFreeSpaceTotalCapacityAndVolumeIdentity"
+  },
+  {
+    "file": "Strata/Browser/BrowserVolumeSpace.swift",
+    "find": "            guard capacity != value else { return }",
+    "replace": "            // Notify even when the value didn't change.",
     "rule": "Unchanged background volume capacity reads do not notify the browser",
     "tests": "BrowserLoadingTests/freeSpaceRefreshesAreCoalescedAndUseTheInjectedClock"
   },
