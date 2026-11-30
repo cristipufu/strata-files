@@ -69,24 +69,18 @@ package nonisolated struct MarkupDocument: Sendable {
     }
 
     @concurrent package static func open(_ url: URL, type: UTType) async throws -> Self {
-        guard supports(type), let source = await FileReadSource.opening(url),
-              source.size > 0, source.size <= byteLimit else { throw PreviewError.unsupported }
-        let bytes = try await source.read { file in
-            try DatalessFile.withoutMaterializing {
-                guard let data = try FileRead.chunk(file, upToCount: Int(source.size)), data.count == source.size
-                else { throw CocoaError(.fileReadCorruptFile) }
-                return data
-            }
-        }
+        guard supports(type) else { throw PreviewError.unsupported }
+        let snapshot = try await PreviewFileSnapshot.read(url, limit: byteLimit)
+        let bytes = snapshot.bytes
         try Task.checkCancellation()
         if type.conforms(to: .pdf) {
             let pdf = try STPDFReader.open(bytes)
             guard pdf.allowsMarkup, (1...2048).contains(pdf.pageCount) else { throw PreviewError.unsupported }
-            return Self(contents: .pdf(bytes), source: source, pages: pdf.pageCount)
+            return Self(contents: .pdf(bytes), source: snapshot.source, pages: pdf.pageCount)
         }
         let reader = try STImageReader.open(bytes, byteLimit: UInt(byteLimit), pixelLimit: 32_000_000, frameLimit: 1)
         guard StillImageReader.supports(UTType(reader.metadata.typeIdentifier)) else { throw PreviewError.unsupported }
-        return try Self(contents: .image(reader.original().image), source: source, pages: 1)
+        return try Self(contents: .image(reader.original().image), source: snapshot.source, pages: 1)
     }
 
     @concurrent package func image(on page: Int) async throws -> CGImage {

@@ -2,7 +2,7 @@ import AppKit
 import StrataModel
 
 /// One editor owns its folder chooser and export. A committed copy always receives its original window's Undo and History.
-final class PreviewEditSave {
+@MainActor final class PreviewEditSave {
     typealias Render = @Sendable () async throws -> Data
     private let files: FileCommands
     private let windows: BrowserWindows
@@ -32,35 +32,33 @@ final class PreviewEditSave {
         let cancel = windows.chooseExportFolder(window, suggestedFolder) { [weak self] directory in
             guard let self, request == id, task == nil else { return }
             cancelChooser = nil
-            guard let directory, isCurrent() else { request = nil; completion(.success(nil)); return }
-            let files = files, undo = undo
-            task = Task { [weak self] in
-                let result: Result<URL?, Error>
-                do {
-                    let destination = try await Self.destination(directory, source: source, extension: fileExtension, copies: files.copies)
-                    try Task.checkCancellation()
-                    let bytes = try await render()
-                    try Task.checkCancellation()
-                    guard self?.isCurrent() == true else { throw CancellationError() }
-                    let receipt = try await destination.publish(from: source) { output in
-                        var offset = 0
-                        while offset < bytes.count {
-                            try Task.checkCancellation()
-                            let end = offset + min(bytes.count - offset, 1 << 20)
-                            try output.write(contentsOf: bytes[offset..<end])
-                            offset = end
-                        }
-                    }
-                    await FileOps.recordExport(receipt.url, identity: receipt.identity, undo: undo, copies: files.copies, history: files.history)
-                    result = .success(receipt.url)
-                } catch { result = .failure(error) }
-                guard let self, request == id else { return }
-                request = nil
-                task = nil
-                completion(result)
-            }
+            guard let directory else { request = nil; completion(.success(nil)); return }
+            guard isCurrent() else { request = nil; completion(.failure(POSIXError(.ESTALE))); return }
+            save(in: directory, source: source, extension: fileExtension, render: render, request: id, completion: completion)
         }
         if request == id, task == nil { cancelChooser = cancel }
+    }
+
+    private func save(in directory: URL, source: FileReadSource, extension fileExtension: String, render: @escaping Render,
+                      request id: UUID, completion: @escaping (Result<URL?, Error>) -> Void) {
+        let files = files, undo = undo
+        task = Task { [weak self] in
+            let result: Result<URL?, Error>
+            do {
+                let destination = try await Self.destination(directory, source: source, extension: fileExtension, copies: files.copies)
+                try Task.checkCancellation()
+                let bytes = try await render()
+                try Task.checkCancellation()
+                guard self?.isCurrent() == true else { throw POSIXError(.ESTALE) }
+                let receipt = try await destination.publish(from: source, bytes: bytes)
+                await FileOps.recordExport(receipt.url, identity: receipt.identity, undo: undo, copies: files.copies, history: files.history)
+                result = .success(receipt.url)
+            } catch { result = .failure(error) }
+            guard let self, request == id else { return }
+            request = nil
+            task = nil
+            completion(result)
+        }
     }
 
     @concurrent private static func destination(_ directory: URL, source: FileReadSource, extension fileExtension: String,

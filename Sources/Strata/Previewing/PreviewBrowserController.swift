@@ -18,6 +18,7 @@ import StrataPreviews
     private(set) var commandTarget: PreviewCommandTarget?
     let systemItem = SystemPreviewItem()
     private(set) var editor: MarkupEditor?
+    private var deferredProviderRefresh: URL?
     private var coveredViews: [NSView] = []
     let sequence: PreviewSequence
     private lazy var sequenceBar = PreviewSequenceBar(sequence)
@@ -95,8 +96,16 @@ import StrataPreviews
         guard !session.isClosed, !providerContent.isLoading, providerContent.commandTask == nil,
               let urls = notification.object as? [URL],
               let entry = session.selected?.entry ?? (session.selected == nil ? session.root : nil),
-              copies.contains(entry.url), urls.contains(where: { $0.path.utf8.elementsEqual(entry.url.path.utf8) }),
-              !copies.isPlaceholder(entry.url), let fresh = FileEntry(url: entry.url) else { return }
+              copies.contains(entry.url), urls.contains(where: { $0.path.utf8.elementsEqual(entry.url.path.utf8) }) else { return }
+        if editor != nil {
+            deferredProviderRefresh = entry.url
+        } else {
+            refreshProviderEntry(at: entry.url)
+        }
+    }
+
+    private func refreshProviderEntry(at url: URL) {
+        guard !copies.isPlaceholder(url), let fresh = FileEntry(url: url) else { return }
         session.fetched(fresh)
     }
 
@@ -335,7 +344,7 @@ import StrataPreviews
         case .order:
             refreshTree()
         case .root:
-            endEditing()
+            removeEditor()
             if shownGeneration != session.generation {
                 shownGeneration = session.generation
                 comicMode = session.root.map { BookFormat.comics.contains($0.url.pathExtension.lowercased()) } == true ? .icons : nil
@@ -355,7 +364,7 @@ import StrataPreviews
         case .children:
             refreshTree()
         case .content:
-            endEditing()
+            removeEditor()
             fileView.show(session.selected, root: session.root)
             commandTarget = nil
             if let item = session.selected {
@@ -364,7 +373,7 @@ import StrataPreviews
             }
             grid?.updateAppearance()
         case .selection:
-            endEditing()
+            removeEditor()
             systemItem.dismiss()
             fileView.show(session.selected, root: session.root)
             archiveContent.select(in: session)
@@ -409,7 +418,11 @@ import StrataPreviews
 
     func canPerform(_ action: PreviewAction, target: PreviewCommandTarget) -> Bool {
         guard editor == nil, target.isActive(in: session), target.permits(action, copies: copies) else { return false }
-        return action != .markup || fileView.shownURL != nil
+        switch action {
+        case .markup: return fileView.shownURL != nil
+        case .compareImages: return target === commandTarget
+        default: return true
+        }
     }
 
     func perform(_ action: PreviewAction) {
@@ -521,6 +534,13 @@ import StrataPreviews
     }
 
     func endEditing() {
+        let refresh = deferredProviderRefresh
+        removeEditor()
+        if let refresh { refreshProviderEntry(at: refresh) }
+    }
+
+    private func removeEditor() {
+        deferredProviderRefresh = nil
         editor?.stop()
         editor?.removeFromSuperview()
         editor = nil
@@ -529,7 +549,7 @@ import StrataPreviews
     }
 
     func close() {
-        endEditing()
+        removeEditor()
         sequence.onItem = nil
         sequence.onChange = nil
         sequence.onFullScreen = nil

@@ -44,6 +44,19 @@ nonisolated final class PreviewExportDestination: Sendable {
         return path != preview && !path.hasPrefix(preview + "/") && !ReadOnlyCopies.contains(url, copies: copies)
     }
 
+    func publish(from source: FileReadSource, bytes: Data) async throws -> Receipt {
+        try await publish(from: source) { output in
+            let chunkSize = 1 << 20
+            var start = bytes.startIndex
+            while start < bytes.endIndex {
+                try Task.checkCancellation()
+                let end = bytes.index(start, offsetBy: chunkSize, limitedBy: bytes.endIndex) ?? bytes.endIndex
+                try output.write(contentsOf: bytes[start..<end])
+                start = end
+            }
+        }
+    }
+
     @concurrent func publish(from source: FileReadSource, write: @escaping @Sendable (FileHandle) throws -> Void) async throws -> Receipt {
         try Task.checkCancellation()
         let input = try source.open()

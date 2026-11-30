@@ -34,10 +34,7 @@ nonisolated struct StillImageReader: Sendable {
     }
 
     @concurrent static func read(_ url: URL) async throws -> Self {
-        guard let result = await OwnThread.runUnlessCancelled({ Result { try bytes(at: url) } }) else {
-            throw CancellationError()
-        }
-        let data = try result.get()
+        let data = try await PreviewFileSnapshot.read(url, limit: byteLimit).bytes
         try Task.checkCancellation()
         // A GIF, PNG, HEIF or TIFF can contain multiple frames. Preserve native playback and paging.
         let reader = try open(data)
@@ -56,20 +53,5 @@ nonisolated struct StillImageReader: Sendable {
         guard let reader = try? STImageReader.open(data, byteLimit: UInt(byteLimit), pixelLimit: pixelLimit, frameLimit: 1)
         else { throw PreviewError.unsupported }
         return reader
-    }
-
-    private static func bytes(at url: URL) throws -> Data {
-        try DatalessFile.withoutMaterializing {
-            let source = try FileReadSource(url)
-            guard source.size > 0, source.size <= byteLimit else { throw PreviewError.unsupported }
-            let file = try source.open()
-            defer { try? file.close() }
-            let count = Int(source.size)
-            guard let data = try FileRead.chunk(file, upToCount: count), data.count == count else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            try source.verify(file)
-            return data
-        }
     }
 }

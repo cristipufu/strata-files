@@ -89,10 +89,9 @@ import Quartz
         ownerID = ObjectIdentifier(browser)
         ownerRevision = browser.navigationRevision
         content?.sequence.replace(with: entries, preservingCurrent: false)
-        if present {
-            if let panel {
-                guard presentPanel(panel, browser.focusView) else { return close() }
-            }
+        if present, let panel, let session = content?.session {
+            let generation = session.generation
+            if !presentPanel(panel, browser.focusView), self.panel === panel, session.generation == generation { close() }
         }
     }
 
@@ -346,14 +345,17 @@ import Quartz
 
     override func cancelOperation(_ sender: Any?) { onClose?() }
 
+    private var focusedControlHandlesSpace: Bool {
+        firstResponder is NSButton || firstResponder is NSSegmentedControl || (firstResponder as? NSTextView)?.isEditable == true
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, attachedSheet == nil, (firstResponder as? NSText)?.isEditable != true,
            event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
            [KeyCode.returnKey, KeyCode.numpadEnter].contains(event.keyCode), onIndex?() == true { return }
         if event.type == .keyDown, attachedSheet == nil,
            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
-            if event.charactersIgnoringModifiers == " ", documentHandlesSpace?() != true,
-               (firstResponder as? NSTextView)?.isEditable != true {
+            if event.charactersIgnoringModifiers == " ", !focusedControlHandlesSpace, documentHandlesSpace?() != true {
                 if !event.isARepeat { onSpace?() }
                 return
             }

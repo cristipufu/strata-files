@@ -2,6 +2,10 @@ import AppKit
 
 /// Stop file-editing actions here, before AppKit looks in the main browser window behind this read-only panel.
 class ReadOnlyPreviewController: NSViewController {
+    @objc func containerAction(_ sender: Any?) {}
+    @objc func ejectVolume(_ sender: Any?) {}
+    @objc func compareWithOtherPane(_ sender: Any?) {}
+    @objc func askStrata(_ sender: Any?) {}
     @objc func cut(_ sender: Any?) {}
     @objc func paste(_ sender: Any?) {}
     @objc func pasteAndMove(_ sender: Any?) {}

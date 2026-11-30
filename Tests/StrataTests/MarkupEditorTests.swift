@@ -248,6 +248,67 @@ struct MarkupEditorTests {
         #expect(MarkupAnnotation(page: 0, text: "note", at: CGPoint(x: -1, y: 1)) == nil)
     }
 
+    @Test func providerRefreshPreservesMarkupUntilTheEditorCloses() async throws {
+        let tree = try TestTree("copy/note.png")
+        let url = tree.url("copy/note.png"), bytes = try Self.picture()
+        let provider = PreviewTestProvider(root: tree.url("copy"), files: ["note.png": bytes])
+        let environment = try PreviewEnvironment(tree, providers: [provider])
+        let browser = BrowserViewController(services: environment.services), coordinator = environment.services.previews
+        defer { coordinator.close() }
+        coordinator.show(try #require(FileEntry(url: url)), from: browser, present: false)
+        let content = try #require(coordinator.content)
+        await content.providerContent.task?.value
+        content.perform(.markup)
+        let editor = try #require(content.editor)
+        await editor.loadingTask?.value
+        editor.append([.zero, CGPoint(x: 1, y: 1)])
+        let generation = content.session.generation
+        for _ in 0..<2 { NotificationCenter.default.post(name: .containerFilesFetched, object: [url]) }
+        #expect(content.editor === editor && editor.canUndoStroke && content.session.generation == generation)
+        content.endEditing()
+        #expect(content.editor == nil && content.session.generation == generation + 1)
+        #expect(content.fileView.shownURL == url && environment.services.files.history.entries.isEmpty)
+        #expect(try Data(contentsOf: url) == bytes)
+    }
+
+    @Test func savingASliceWritesExactlyItsSelectedBytesAcrossChunkBoundaries() async throws {
+        let tree = try TestTree("original", "out/sibling")
+        let env = try PreviewEnvironment(tree)
+        let source = try FileReadSource(tree.url("original"))
+        let destination = try PreviewExportDestination(folder: tree.url("out"), name: "original", extension: "png", copies: env.services.copies)
+        var buffer = Data([99, 98])
+        buffer.append(Data(repeating: 42, count: 1 << 20))
+        buffer.append(contentsOf: [1, 2, 3])
+        let bytes = buffer.dropFirst(2).dropLast()
+        try #require(bytes.startIndex != 0)
+        let receipt = try await destination.publish(from: source, bytes: bytes)
+        #expect(try Data(contentsOf: receipt.url) == bytes)
+        #expect(tree.text("original") == "original" && tree.text("out/sibling") == "out/sibling")
+    }
+
+    @Test func choosingADestinationForAReplacedSourceReturnsAnErrorAndKeepsTheFolderEmpty() throws {
+        let tree = try TestTree("original", "out/")
+        var windows = BrowserWindows.headless
+        var choose: ((URL?) -> Void)?
+        windows.chooseExportFolder = { _, _, done in choose = done; return {} }
+        let env = try PreviewEnvironment(tree, windows: windows)
+        let source = try FileReadSource(tree.url("original"))
+        let window = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        let save = PreviewEditSave(files: env.services.files, windows: windows, undo: nil, suggestedFolder: nil) {
+            (try? source.chosen.withParent { _, _, _ in true }) == true
+        }
+        var result: Result<URL?, Error>?
+        save.choose(in: window, source: source, extension: "png", render: { Data([7]) }) { result = $0 }
+        try FileManager.default.moveItem(at: source.chosen.url, to: tree.url("parked"))
+        try Data("replacement".utf8).write(to: source.chosen.url)
+        let finishChoosing = try #require(choose)
+        finishChoosing(tree.url("out"))
+        let reply = try #require(result)
+        #expect(throws: POSIXError(.ESTALE)) { try reply.get() }
+        #expect(save.task == nil && TestTree.listing(of: tree.url("out")).isEmpty)
+        #expect(tree.text("parked") == "original" && tree.text("original") == "replacement")
+    }
+
     @Test func closingTheEditorInvalidatesALateFolderChoice() async throws {
         let tree = try TestTree("out/")
         let url = tree.url("picture.png")

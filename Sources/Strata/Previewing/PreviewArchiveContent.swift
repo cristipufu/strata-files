@@ -89,20 +89,26 @@ import Foundation
                     result = .success(try await access.copy(member: path, into: root, cached: false))
                 }
             } catch { result = .failure(error) }
-            guard let self, let session, !Task.isCancelled, commandID == id, target.matches(session) else { return }
+            guard let self, commandID == id else { return }
             commandTask = nil
             archiveAccess = nil
             isLoading = false
+            defer { if commandID == id { onChange?() } }
+            guard let session, !Task.isCancelled, target.isActive(in: session) else { return }
+            guard target.matches(session) else {
+                lease = nil
+                self.error = POSIXError(.ESTALE)
+                return
+            }
             switch result {
             case .success(let lease):
                 completion(lease)
                 if commandID == id, target.matches(session), !directory, let item = target.item {
-                    onReady?(item, lease)
                     self.lease = lease
+                    onReady?(item, lease)
                 }
             case .failure(let error): if !(error is CancellationError) { self.error = error }
             }
-            onChange?()
         }
         onChange?()
     }

@@ -2,7 +2,7 @@ import AppKit
 import StrataPreviews
 
 /// One browser window owns the pair, its native panel and both outstanding reads.
-final class ImageComparisonPanel: NSObject, NSWindowDelegate {
+@MainActor final class ImageComparisonPanel: NSObject, NSWindowDelegate {
     struct Pair: Equatable {
         let left: URL
         let right: URL
@@ -52,7 +52,7 @@ final class ImageComparisonPanel: NSObject, NSWindowDelegate {
         self.comparison = comparison
         self.pair = pair
         self.panel = panel
-        if !services.windows.preview(panel, source) { close() }
+        if !services.windows.preview(panel, source), self.panel === panel { close() }
     }
 
     func close() {

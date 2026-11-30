@@ -214,7 +214,9 @@ struct PreviewCommandTests {
         let actions: [Selector] = [#selector(BrowserViewController.moveToTrash(_:)), #selector(BrowserViewController.deleteImmediately(_:)),
                                    #selector(BrowserViewController.paste(_:)), #selector(BrowserViewController.renameSelection(_:)),
                                    #selector(BrowserViewController.newFolder(_:)), #selector(BrowserWindowController.moveToOtherPane(_:)),
-                                   #selector(BrowserWindowController.showCommandPalette(_:))]
+                                   #selector(BrowserWindowController.showCommandPalette(_:)), #selector(BrowserViewController.containerAction(_:)),
+                                   #selector(BrowserWindowController.ejectVolume(_:)), #selector(BrowserWindowController.askStrata(_:)),
+                                   #selector(BrowserWindowController.compareWithOtherPane(_:))]
         for action in actions {
             #expect(!content.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: "")))
             #expect(content.tryToPerform(action, with: nil))
@@ -241,7 +243,13 @@ struct PreviewCommandTests {
                                                 charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
         panel.sendEvent(event)
         #expect(field.string == " " && coordinator.isOpen)
+        let button = PreviewKeyButton()
+        content.view.addSubview(button)
+        try #require(panel.makeFirstResponder(button))
+        panel.sendEvent(event)
+        #expect(button.receivedSpace && coordinator.isOpen)
         field.isEditable = false
+        try #require(panel.makeFirstResponder(field))
         panel.sendEvent(event)
         #expect(!coordinator.isOpen && content.session.isClosed && content.outline.numberOfRows == 0 && content.listing.roots.isEmpty)
         #expect(tree.snapshot() == before)
@@ -316,12 +324,22 @@ struct PreviewCommandTests {
     }
 }
 
+private final class PreviewKeyButton: NSButton {
+    var receivedSpace = false
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) { receivedSpace = event.charactersIgnoringModifiers == " " }
+}
+
 private final class PreviewTypingField: NSTextView {
     override func keyDown(with event: NSEvent) { insertText(event.characters ?? "", replacementRange: selectedRange()) }
 }
 
 final class PreviewEditingSpy: NSResponder {
     var calls = 0
+    @objc func containerAction(_ sender: Any?) { calls += 1 }
+    @objc func ejectVolume(_ sender: Any?) { calls += 1 }
+    @objc func askStrata(_ sender: Any?) { calls += 1 }
+    @objc func compareWithOtherPane(_ sender: Any?) { calls += 1 }
     @objc func moveToTrash(_ sender: Any?) { calls += 1 }
     @objc func deleteImmediately(_ sender: Any?) { calls += 1 }
     @objc func paste(_ sender: Any?) { calls += 1 }

@@ -12161,5 +12161,33 @@
     "replace": "            /* ignore mid-write cancellation */\n            try source.verify(input)",
     "rule": "Quick Look edited copies: cancellation during the write removes the partial output",
     "tests": "MarkupEditorTests/aCancelledWriterAndAReadOnlyDestinationLeaveNoCopy"
+  },
+  {
+    "file": "Strata/Previewing/PreviewExportDestination.swift",
+    "find": "var start = bytes.startIndex",
+    "replace": "var start = bytes.endIndex",
+    "rule": "Quick Look ownership audit: a rendered slice is written completely",
+    "tests": "MarkupEditorTests/savingASliceWritesExactlyItsSelectedBytesAcrossChunkBoundaries"
+  },
+  {
+    "file": "Strata/Previewing/PreviewArchiveContent.swift",
+    "find": "guard let self, commandID == id else { return }",
+    "replace": "guard let self, commandID == id, let current = session, target.matches(current) else { return }",
+    "rule": "Quick Look ownership audit: a replaced archive releases its pending export",
+    "tests": "SystemPreviewActionTests/archiveExportReleasesItsWorkAfterReplacementOrAReentrantClose"
+  },
+  {
+    "file": "Strata/Previewing/PreviewReadOnlyCommands.swift",
+    "find": "    @objc func ejectVolume(_ sender: Any?) {}",
+    "replace": "    @objc func ejectVolume(_ sender: Any?) { _ = nextResponder?.tryToPerform(#selector(ejectVolume(_:)), with: sender) }",
+    "rule": "Quick Look ownership audit: a read-only preview consumes Eject",
+    "tests": "PreviewCommandTests/fileEditingCommandsStopAtThePreviewInsteadOfReachingABrowserBehindIt|ImageComparisonTests/comparisonRefusesFileCommandsBeforeTheBrowserReceivesThem"
+  },
+  {
+    "file": "Strata/Previewing/PreviewEditSave.swift",
+    "find": "guard isCurrent() else { request = nil; completion(.failure(POSIXError(.ESTALE))); return }",
+    "replace": "guard isCurrent() else { request = nil; completion(.success(nil)); return }",
+    "rule": "Quick Look ownership audit: a stale save choice reports the source replacement",
+    "tests": "MarkupEditorTests/choosingADestinationForAReplacedSourceReturnsAnErrorAndKeepsTheFolderEmpty"
   }
 ]

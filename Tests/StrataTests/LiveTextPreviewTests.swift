@@ -5,11 +5,28 @@ import Testing
 import UniformTypeIdentifiers
 import VisionKit
 @testable import Strata
+import StrataSupport
 @testable import StrataModel
 @testable import StrataPreviews
 
 @Suite(.archiveWorkerApp)
 struct LiveTextPreviewTests {
+    @Test func boundedSnapshotReadsShortChunksWithoutMaterializingAndRefusesEarlyEOF() async throws {
+        let tree = try TestTree("file")
+        let url = tree.url("file"), bytes = Data("a short file".utf8)
+        try bytes.write(to: url)
+        let snapshot = try await PreviewFileSnapshot.read(url, limit: bytes.count) { handle, count in
+            guard DatalessFile.materializesNothing, !Thread.isMainThread else { throw POSIXError(.EINVAL) }
+            return try handle.read(upToCount: min(2, count))
+        }
+        #expect(snapshot.bytes == bytes && snapshot.source.chosen.url == url)
+        await #expect(throws: CocoaError.self) {
+            try await PreviewFileSnapshot.read(url, limit: bytes.count) { _, _ in Data() }
+        }
+        await #expect(throws: (any Error).self) { try await PreviewFileSnapshot.read(url, limit: bytes.count - 1) }
+        #expect(try Data(contentsOf: url) == bytes)
+    }
+
     private func displayedImage(in preview: LiveTextImagePreview) throws -> NSImageView {
         try #require(preview.viewport.documentView as? NSImageView)
     }

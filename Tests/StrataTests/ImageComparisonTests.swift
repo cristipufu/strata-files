@@ -58,7 +58,7 @@ struct ImageComparisonTests {
         let controller = ImageComparisonController(view, clipboard: environment.services.clipboard)
         let browser = PreviewEditingSpy()
         controller.nextResponder = browser
-        for command in [StrataCommand.moveToTrash, .renameSelection, .moveToOtherPane] {
+        for command in [StrataCommand.moveToTrash, .renameSelection, .moveToOtherPane, .ejectVolume, .askStrata, .compareWithOtherPane, .container(.stop)] {
             #expect(!controller.validateMenuItem(command.menuItem()))
             #expect(controller.tryToPerform(command.action, with: nil))
         }
@@ -171,7 +171,37 @@ struct ImageComparisonTests {
         right.select([tree.url("b/two.png")])
         content.controls.run(old)
         #expect(owner.imageComparison.panel == nil)
+        right.select([tree.url("b/one.png")])
+        content.controls.run(old)
+        #expect(owner.imageComparison.panel == nil)
         content.compareImages(nil)
+        #expect(owner.imageComparison.pair?.right == tree.url("b/one.png"))
+        #expect(owner.imageComparison.panel?.isVisible == false)
+    }
+
+    @Test func aDeclinedComparisonCannotCloseOneOpenedDuringPresentation() async throws {
+        let tree = try TestTree("a/left.png", "b/one.png", "b/two.png")
+        var windows = BrowserWindows.headless
+        var replace: (() -> Void)?
+        windows.preview = { _, _ in
+            guard let replacement = replace else { return true }
+            replace = nil
+            replacement()
+            return false
+        }
+        let env = try PreviewEnvironment(tree, windows: windows)
+        let owner = BrowserWindowController(location: tree.url("a"), secondPane: tree.url("b"), services: env.services)
+        defer { owner.window?.close() }
+        let left = owner.panes[0].browser, right = owner.panes[1].browser
+        await left.directoryReads.task?.value
+        await right.directoryReads.task?.value
+        left.select([tree.url("a/left.png")])
+        right.select([tree.url("b/one.png")])
+        replace = {
+            right.select([tree.url("b/two.png")])
+            owner.compareImages(nil)
+        }
+        owner.compareImages(nil)
         #expect(owner.imageComparison.pair?.right == tree.url("b/two.png"))
         #expect(owner.imageComparison.panel?.isVisible == false)
     }
