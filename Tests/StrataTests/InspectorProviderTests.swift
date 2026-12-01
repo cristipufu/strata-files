@@ -225,6 +225,7 @@ struct InspectorProviderTests {
             controller.window?.contentViewController = nil
         }
         await controller.browser.directoryReads.task?.value
+        await controller.pane.folderEntryRead?.value
         #expect(controller.split.inspector.services === first.services)
         #expect(rowText(controller.split.inspector, String(localized: "Logical size", comment: "Inspector row: file lengths before compression, sparse allocation or shared storage")) == "—")
         #expect(locationRow(controller.split.inspector)?.nameText == "First Cloud")
@@ -236,6 +237,7 @@ struct InspectorProviderTests {
         #expect(controller.split.inspector.composeView.isHidden)
         controller.navigate(to: URL(fileURLWithPath: "/"))
         await controller.browser.directoryReads.task?.value
+        await controller.pane.folderEntryRead?.value
         #expect(rowText(controller.split.inspector, String(localized: "Logical size", comment: "Inspector row: file lengths before compression, sparse allocation or shared storage")) == "—")
 
         // Deeper item in environment A: Where shows "app" in "First Cloud:/srv".

@@ -25,7 +25,7 @@ final class Pane {
     var springDrag: Int?
     /// The folder on show, for the Inspector when nothing's selected; read away from the main thread.
     private(set) var folderEntry: FileEntry?
-    private var folderEntryRead: Task<Void, Never>?
+    private(set) var folderEntryRead: Task<Void, Never>?
     /// In column view, the folder of the focused column (deeper than `location`).
     var columnLocation: URL?
     lazy var search = PaneSearch(pane: self, services: browser.services)
