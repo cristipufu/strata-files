@@ -398,11 +398,9 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
             iconView.image = nil
             return
         }
-        // The same file, changed: Quick Look reads it again.
-        if sameItem, !preview.isHidden, canThumbnail {
-            preview.refreshPreviewItem()
-            return
-        }
+        // The same file, changed: Quick Look reads it again, if it may still show it.
+        if sameItem, !preview.isHidden, canThumbnail,
+           preview.refreshPreviewItem(size: entry.size, contentType: entry.contentType) { return }
         let scale = view.window?.backingScaleFactor ?? 2
         let cached = canThumbnail ? thumbnails.cached(entry, size: 256, scale: scale)
             ?? thumbnails.cached(entry, size: Self.thumbnailSize, scale: scale) : nil
@@ -422,7 +420,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.previewed == entry, self.thumbnails.canThumbnail(entry) else { return }
-                guard self.preview.show(entry.url) else { return }
+                guard self.preview.show(entry.url, size: entry.size, contentType: entry.contentType) else { return }
                 self.preview.isHidden = false
                 self.iconView.isHidden = true
             }

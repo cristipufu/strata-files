@@ -571,18 +571,21 @@ final class InspectorViewController: NSViewController {
                 let rich = entry.isDirectory ? nil : self.makePreview(entry, { [weak self] in
                     guard let self, self.previewRevision == revision, self.shownURLs == [entry.url], self.canPreview(entry) else { return }
                     self.removeRichPreview()
-                    self.showQuickLook(entry.url)
+                    self.showQuickLook(entry)
                 })
                 guard self.previewRevision == revision, !self.previewingStopped else { Self.discard(rich); return }
-                if let rich { self.showRich(rich) } else { self.showQuickLook(entry.url) }
+                if let rich { self.showRich(rich) } else { self.showQuickLook(entry) }
             }
         }
         previewWork = work
         previewScheduler(work)
     }
 
-    private func showQuickLook(_ url: URL) {
-        guard preview.show(url) else { return }
+    private func showQuickLook(_ entry: FileEntry) {
+        guard preview.show(entry.url, size: entry.size, contentType: entry.contentType) else {
+            iconView.isHidden = false
+            return
+        }
         preview.isHidden = false
         iconView.isHidden = true
     }

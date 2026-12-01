@@ -61,22 +61,22 @@ struct QuickLookLifecycleTests {
         window.isReleasedWhenClosed = false
         window.contentView = preview
         defer { window.contentView = nil }
-        #expect(preview.show(tree.url("folder")))
+        #expect(preview.show(tree.url("folder"), size: nil, contentType: .folder))
         #expect(preview.previewItem?.previewItemURL == tree.url("folder"))
         let native = try #require(preview.subviews.first as? QLPreviewView)
         window.close()
         #expect(preview.isClosed)
         #expect(native.previewItem == nil)
-        #expect(!preview.show(tree.root))
-        preview.refreshPreviewItem()
+        #expect(!preview.show(tree.root, size: nil, contentType: .folder))
+        #expect(!preview.refreshPreviewItem(size: nil, contentType: .folder))
         preview.close()
         #expect(preview.previewItem == nil)
         let replacement = QuickLookPreviewView(frame: .zero, style: .compact)
-        #expect(!replacement.show(tree.url("folder")))
+        #expect(!replacement.show(tree.url("folder"), size: nil, contentType: .folder))
         let nextWindow = NSWindow(contentRect: window.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         nextWindow.isReleasedWhenClosed = false
         nextWindow.contentView = replacement
-        #expect(replacement.show(tree.url("folder")))
+        #expect(replacement.show(tree.url("folder"), size: nil, contentType: .folder))
         nextWindow.close()
         nextWindow.contentView = nil
         #expect(tree.snapshot() == ["folder/"])
@@ -92,7 +92,7 @@ struct QuickLookLifecycleTests {
         second.isReleasedWhenClosed = false
         let preview = QuickLookPreviewView(frame: NSRect(x: 0, y: 0, width: 300, height: 200), style: .compact)
         first.contentView = preview
-        #expect(preview.show(tree.url("folder")))
+        #expect(preview.show(tree.url("folder"), size: nil, contentType: .folder))
         let original = try #require(preview.subviews.first as? QLPreviewView)
         first.contentView = nil
         second.contentView = preview
@@ -102,7 +102,7 @@ struct QuickLookLifecycleTests {
         #expect(preview.previewItem?.previewItemURL == tree.url("folder"))
         first.close()
         #expect(!preview.isClosed)
-        #expect(preview.show(tree.root))
+        #expect(preview.show(tree.root, size: nil, contentType: .folder))
         second.close()
         #expect(preview.isClosed)
         second.contentView = nil

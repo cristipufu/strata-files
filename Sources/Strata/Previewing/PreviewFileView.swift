@@ -105,7 +105,7 @@ import VisionKit
             (self.rich as? PreviewView)?.stop()
             self.rich?.removeFromSuperview()
             self.rich = nil
-            showNative(url)
+            showNative(entry)
             onSearchAvailabilityChanged?()
         }
         let renderer: NSView?
@@ -122,7 +122,7 @@ import VisionKit
             NSLayoutConstraint.activate(rich.fillingConstraints(in: self))
             summary.isHidden = true
         } else {
-            showNative(url)
+            showNative(entry)
         }
     }
 
@@ -142,8 +142,9 @@ import VisionKit
         native.close()
     }
 
-    private func showNative(_ url: URL) {
-        guard !copies.isPlaceholder(url), Self.isStillRegular(url), native.show(url) else {
+    private func showNative(_ entry: FileEntry) {
+        guard !copies.isPlaceholder(entry.url), Self.isStillRegular(entry.url),
+              native.show(entry.url, size: entry.size, contentType: entry.contentType) else {
             shownURL = nil
             summary.isHidden = false
             return
