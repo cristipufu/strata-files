@@ -57,8 +57,8 @@ env:
 jobs:
   build:
     runs-on: macos-26
-    # Normal, optimized and sanitizer suites all finish before signing and notarization begin.
-    timeout-minutes: 180
+    # The three serial test suites share this job's deadline with signing and notarization.
+    timeout-minutes: 240
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       source_sha: ${{ steps.version.outputs.source_sha }}
