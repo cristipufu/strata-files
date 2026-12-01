@@ -34,7 +34,7 @@ nonisolated struct StillImageReader: Sendable {
     }
 
     @concurrent static func read(_ url: URL) async throws -> Self {
-        let data = try await PreviewFileSnapshot.read(url, limit: byteLimit).bytes
+        guard let data = try await FileSnapshot.read(url, limit: byteLimit)?.bytes else { throw PreviewError.unsupported }
         try Task.checkCancellation()
         // A GIF, PNG, HEIF or TIFF can contain multiple frames. Preserve native playback and paging.
         let reader = try open(data)

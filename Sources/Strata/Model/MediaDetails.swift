@@ -165,7 +165,7 @@ nonisolated package struct MediaDetails: Equatable, Sendable {
             return Task.isCancelled ? Self() : result
         }
         if contentType?.conforms(to: .image) == true {
-            let result = await OwnThread.run { image(url) }
+            let result = await image(url, contentType: contentType)
             return Task.isCancelled ? Self() : result
         }
         guard contentType?.conforms(to: .audiovisualContent) == true,
@@ -181,9 +181,8 @@ nonisolated package struct MediaDetails: Equatable, Sendable {
         } onCancel: { asset.cancelLoading() }
     }
 
-    private static func image(_ url: URL) -> Self {
-        guard let metadata = DatalessFile.withoutMaterializing({ try? STImageReader.metadata(at: url) }),
-              !Task.isCancelled else { return Self() }
+    private static func image(_ url: URL, contentType: UTType?) async -> Self {
+        guard let metadata = await ImageFileMetadata.read(url, contentType: contentType), !Task.isCancelled else { return Self() }
         let make = cleaned(metadata.cameraMake), model = cleaned(metadata.cameraModel)
         let camera: String?
         if let make, let model, !model.lowercased().hasPrefix(make.lowercased()) { camera = make + " " + model }

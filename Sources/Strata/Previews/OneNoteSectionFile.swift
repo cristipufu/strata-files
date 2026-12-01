@@ -63,7 +63,7 @@ package actor OneNoteSectionFile {
     private func readsAsRaster(_ data: OneNoteData) -> Bool {
         let prefix = OneNoteData(offset: data.offset, count: min(data.count, 64 << 10))
         guard let bytes = try? reader.bytes(of: prefix),
-              let metadata = try? STImageReader.metadata(from: bytes)
+              let metadata = try? STImageReader.metadata(from: bytes, typeHint: nil)
         else { return false }
         guard metadata.width > 0, metadata.height > 0 else { return true }
         return metadata.width <= PreviewPicture.pixelLimit / metadata.height

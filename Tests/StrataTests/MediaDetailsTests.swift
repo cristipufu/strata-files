@@ -69,7 +69,7 @@ import os
         #expect(abs((details.photo?.exposure ?? 0) - 0.004) < 0.000001)
         let taken = ISO8601DateFormatter().date(from: "2026-05-01T10:34:56Z")
         #expect(details.photo?.taken == taken)
-        #expect(PlanItem.exif(tree.url("photo.jpg")).0 == taken)
+        #expect(await PlanItem.exif(tree.url("photo.jpg"), contentType: .jpeg).0 == taken)
         #expect(try Data(contentsOf: tree.url("photo.jpg")) == bytes)
         #expect(tree.snapshot() == ["photo.jpg"])
     }

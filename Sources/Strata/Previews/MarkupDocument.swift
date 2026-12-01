@@ -70,7 +70,7 @@ package nonisolated struct MarkupDocument: Sendable {
 
     @concurrent package static func open(_ url: URL, type: UTType) async throws -> Self {
         guard supports(type) else { throw PreviewError.unsupported }
-        let snapshot = try await PreviewFileSnapshot.read(url, limit: byteLimit)
+        guard let snapshot = try await FileSnapshot.read(url, limit: byteLimit) else { throw PreviewError.unsupported }
         let bytes = snapshot.bytes
         try Task.checkCancellation()
         if type.conforms(to: .pdf) {

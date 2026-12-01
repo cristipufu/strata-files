@@ -39,7 +39,7 @@ class MainThreadAuditTests(unittest.TestCase):
         self.assertEqual(self.check("func draw() { _ = pthread_rwlock_tryrdlock(lock) }"), [])
 
     def test_native_readers_still_count_as_blocking_through_swift_helpers(self):
-        for call in ["STImageReader.open(data)", "STImageReader.metadata(at: url)",
+        for call in ["STImageReader.open(data)", "STImageReader.metadata(from: data, typeHint: nil)",
                      "STPDFReader.open(data)", "STDocumentReader.richText(data)"]:
             self.assertTrue(self.check(f"func show() {{ _ = {call} }}"), call)
             helper = f"nonisolated enum Reader {{ static func read() {{ _ = {call} }} }}"

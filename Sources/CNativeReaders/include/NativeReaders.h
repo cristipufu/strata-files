@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
     NS_SWIFT_NAME(encoded(jpeg:maximumBytes:));
 @end
 
+NS_SWIFT_SENDABLE
 @interface STImageMetadata : NSObject
 @property(nonatomic, readonly) NSInteger width;
 @property(nonatomic, readonly) NSInteger height;
@@ -42,8 +43,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly, nullable) NSError *failure;
 + (nullable instancetype)openData:(NSData *)data byteLimit:(NSUInteger)byteLimit pixelLimit:(NSUInteger)pixelLimit
     frameLimit:(NSUInteger)frameLimit error:(NSError **)error NS_SWIFT_NAME(open(_:byteLimit:pixelLimit:frameLimit:));
-+ (nullable STImageMetadata *)metadataFromData:(NSData *)data error:(NSError **)error NS_SWIFT_NAME(metadata(from:));
-+ (nullable STImageMetadata *)metadataAtURL:(NSURL *)url error:(NSError **)error NS_SWIFT_NAME(metadata(at:));
+// ImageIO tells a camera's RAW file from the TIFF it is built on (a Sony ARW, a Nikon NEF) only with its type.
++ (nullable STImageMetadata *)metadataFromData:(NSData *)data typeHint:(nullable NSString *)typeHint error:(NSError **)error
+    NS_SWIFT_NAME(metadata(from:typeHint:));
 - (nullable STDecodedImage *)thumbnailWithMaximumSide:(NSUInteger)maximumSide error:(NSError **)error
     NS_SWIFT_NAME(thumbnail(maximumSide:));
 - (nullable STDecodedImage *)originalWithError:(NSError **)error NS_SWIFT_NAME(original());

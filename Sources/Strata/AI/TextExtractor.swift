@@ -180,7 +180,7 @@ package nonisolated enum TextExtractor {
     }
 
     @concurrent package static func pdf(_ url: URL, options: Options) async -> ExtractedText? {
-        guard !Task.isCancelled, let data = boundedData(url, limit: options.maxFileBytes),
+        guard !Task.isCancelled, let data = try? await FileSnapshot.read(url, limit: Int(clamping: options.maxFileBytes))?.bytes,
               !Task.isCancelled, let reader = try? STPDFReader.open(data), !Task.isCancelled,
               let document = try? reader.read(maxCharacters: UInt(max(0, options.maxCharacters)),
                   maxPages: UInt(max(0, options.maxPDFPages)), cancelled: { Task.isCancelled }), !Task.isCancelled else { return nil }
@@ -311,36 +311,12 @@ package nonisolated enum TextExtractor {
         return ExtractedText(text: joined, title: headings.first, source: .markdown)
     }
 
-    private static func boundedData(_ url: URL, limit: Int64) -> Data? {
-        guard limit >= 0, limit < Int64(Int.max), !DatalessFile.isDataless(url.path) else { return nil }
-        return DatalessFile.withoutMaterializing {
-            let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
-            guard fd >= 0 else { return nil }
-            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            defer { try? file.close() }
-            var info = stat()
-            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, !DatalessFile.isDataless(info),
-                  info.st_size >= 0, info.st_size <= limit else { return nil }
-            var data = Data()
-            data.reserveCapacity(Int(info.st_size))
-            let chunkSize = 64 * 1024
-            do {
-                while !Task.isCancelled {
-                    let remaining = Int(limit) - data.count
-                    guard let chunk = try FileRead.chunk(file, upToCount: min(chunkSize, remaining + 1)), !chunk.isEmpty else { return data }
-                    guard chunk.count <= remaining else { return nil }
-                    data.append(chunk)
-                }
-            } catch { return nil }
-            return nil
-        }
-    }
-
     private static let ocrPixelLimit: UInt = 120_000_000
     private static let ocrMaximumSide: UInt = 4096
 
     package static func ocrImage(_ url: URL, maxBytes: Int64 = 80 << 20) async -> String? {
-        guard !Task.isCancelled, let data = boundedData(url, limit: maxBytes), !Task.isCancelled,
+        guard !Task.isCancelled, let data = try? await FileSnapshot.read(url, limit: Int(clamping: maxBytes))?.bytes,
+              !Task.isCancelled,
               let reader = try? STImageReader.open(data, byteLimit: UInt(max(0, maxBytes)),
                   pixelLimit: ocrPixelLimit, frameLimit: 256),
               let image = try? reader.thumbnail(maximumSide: ocrMaximumSide), !Task.isCancelled else { return nil }

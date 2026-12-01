@@ -222,7 +222,7 @@ nonisolated package enum ArchiveMetadata {
 
         var basic = MediaInfo()
         if let previewData = try? await designPreviewImage(source, records: records, ext: ext),
-           let metadata = try? STImageReader.metadata(from: previewData),
+           let metadata = try? STImageReader.metadata(from: previewData, typeHint: nil),
            metadata.width > 0, metadata.height > 0 {
             basic = MediaInfo(imageMetadata: metadata)
         }
@@ -328,7 +328,7 @@ nonisolated package enum ArchiveMetadata {
 
     private static func isValidPreviewImage(_ data: Data) -> Bool {
         guard data.count <= previewImageByteLimit,
-              let metadata = try? STImageReader.metadata(from: data),
+              let metadata = try? STImageReader.metadata(from: data, typeHint: nil),
               metadata.width > 0, metadata.height > 0,
               Int64(metadata.width) * Int64(metadata.height) <= Int64(previewImagePixelLimit) else {
             return false

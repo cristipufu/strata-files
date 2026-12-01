@@ -39,7 +39,7 @@ nonisolated package struct MediaInfo: Equatable, Sendable {
     package static func read(_ url: URL, contentType: UTType?) async -> Self {
         guard !Task.isCancelled else { return Self() }
         if contentType?.conforms(to: .image) == true {
-            guard let metadata = try? STImageReader.metadata(at: url), !Task.isCancelled,
+            guard let metadata = await ImageFileMetadata.read(url, contentType: contentType), !Task.isCancelled,
                   metadata.width > 0, metadata.height > 0 else { return Self() }
             return Self(imageMetadata: metadata)
         }

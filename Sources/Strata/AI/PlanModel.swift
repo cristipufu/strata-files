@@ -50,19 +50,21 @@ package nonisolated struct PlanItem: Sendable, Hashable, Identifiable {
     /// Reads metadata (and EXIF for images) off the main thread.
     @concurrent
     package static func load(_ urls: [URL]) async -> [PlanItem] {
-        urls.compactMap { url in
-            guard let entry = FileEntry(url: url) else { return nil }
+        var items: [PlanItem] = []
+        for url in urls {
+            guard let entry = FileEntry(url: url) else { continue }
             var capture: (Date?, String?) = (nil, nil)
-            if entry.contentType?.conforms(to: .image) == true { capture = exif(url) }
-            return PlanItem(url: url, name: entry.name, isFolder: entry.isFolder, kind: entry.kind, contentType: entry.contentType,
-                            size: entry.size, created: entry.created, modified: entry.modified, captureDate: capture.0,
-                            cameraModel: capture.1)
+            if entry.contentType?.conforms(to: .image) == true { capture = await exif(url, contentType: entry.contentType) }
+            items.append(PlanItem(url: url, name: entry.name, isFolder: entry.isFolder, kind: entry.kind, contentType: entry.contentType,
+                                  size: entry.size, created: entry.created, modified: entry.modified, captureDate: capture.0,
+                                  cameraModel: capture.1))
         }
+        return items
     }
 
     /// Date taken and camera model from the image header (no pixel decoding).
-    package static func exif(_ url: URL) -> (Date?, String?) {
-        guard let metadata = try? STImageReader.metadata(at: url) else { return (nil, nil) }
+    package static func exif(_ url: URL, contentType: UTType?) async -> (Date?, String?) {
+        guard let metadata = await ImageFileMetadata.read(url, contentType: contentType) else { return (nil, nil) }
         let model = metadata.cameraModel?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let raw = metadata.captureDate else {
             return (nil, model)

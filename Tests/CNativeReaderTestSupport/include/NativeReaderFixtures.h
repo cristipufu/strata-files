@@ -18,6 +18,4 @@ FOUNDATION_EXPORT NSError *_Nullable STTestPDFEditException(BOOL exportData);
 FOUNDATION_EXPORT NSError *_Nullable STTestXMLBoundary(void (NS_NOESCAPE ^operation)(NSXMLParser *parser));
 FOUNDATION_EXPORT NSError *_Nullable STTestImageOpenException(void);
 FOUNDATION_EXPORT NSError *_Nullable STTestImageMetadataException(void);
-FOUNDATION_EXPORT NSData *_Nullable STTestImageFileRead(int descriptor, off_t capturedSize, off_t position,
-                                                      NSUInteger requested, NSError **error);
 NS_ASSUME_NONNULL_END

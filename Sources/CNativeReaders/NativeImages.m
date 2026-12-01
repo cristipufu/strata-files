@@ -1,7 +1,6 @@
 #import "NativeReadersInternal.h"
 #import "NativeReadError.h"
 #import "NativeBitmap.h"
-#import "NativeImageFile.h"
 #import <ImageIO/ImageIO.h>
 
 @interface STImageMetadata ()
@@ -142,10 +141,12 @@ static STImageMetadata *STReadImageMetadata(CGImageSourceRef source) {
     } @finally { if (source) CFRelease(source); }
 }
 
-+ (STImageMetadata *)metadataFromData:(NSData *)data error:(NSError **)error {
++ (STImageMetadata *)metadataFromData:(NSData *)data typeHint:(NSString *)typeHint error:(NSError **)error {
     CGImageSourceRef source = NULL;
     @try {
-        source = CGImageSourceCreateWithData((__bridge CFDataRef)data, (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageSourceShouldCache: @NO});
+        NSMutableDictionary *options = [@{(__bridge NSString *)kCGImageSourceShouldCache: @NO} mutableCopy];
+        if (typeHint) options[(__bridge NSString *)kCGImageSourceTypeIdentifierHint] = typeHint;
+        source = CGImageSourceCreateWithData((__bridge CFDataRef)data, (__bridge CFDictionaryRef)options);
         STImageMetadata *metadata = source ? STReadImageMetadata(source) : nil;
         if (metadata && data.length <= (2u << 20)) {
             size_t count = CGImageSourceGetCount(source);
@@ -157,27 +158,6 @@ static STImageMetadata *STReadImageMetadata(CGImageSourceRef source) {
         if (error) *error = STNativeReadFailure(@"image metadata", exception);
         return nil;
     } @finally { if (source) CFRelease(source); }
-}
-
-+ (STImageMetadata *)metadataAtURL:(NSURL *)url error:(NSError **)error {
-    CGImageSourceRef source = NULL;
-    CGDataProviderRef provider = NULL;
-    @try {
-        STImageFile *file = NULL;
-        source = STCreateFileImageSource(url, &file, &provider, error);
-        if (!source) return nil;
-        STImageMetadata *metadata = STReadImageMetadata(source);
-        if (metadata && file->size <= (1 << 20)) {
-            size_t count = CGImageSourceGetCount(source);
-            metadata.frameCount = count <= (size_t)NSIntegerMax ? (NSInteger)count : 0;
-        }
-        if (atomic_load(&file->error)) { if (error) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:atomic_load(&file->error) userInfo:nil]; return nil; }
-        if (!metadata && error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
-        return metadata;
-    } @catch (NSException *exception) {
-        if (error) *error = STNativeReadFailure(@"image file metadata", exception);
-        return nil;
-    } @finally { if (source) CFRelease(source); if (provider) CGDataProviderRelease(provider); }
 }
 
 - (CGImageRef)copyThumbnailWithMaximumSide:(NSUInteger)side {

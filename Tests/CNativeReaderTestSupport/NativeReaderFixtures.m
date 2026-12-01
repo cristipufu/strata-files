@@ -1,5 +1,4 @@
 #import "NativeReaderFixtures.h"
-#import "../../Sources/CNativeReaders/NativeImageFile.h"
 
 @interface STReaderTestPage : PDFPage
 @property(nonatomic, weak) STReaderTestDocument *owner;
@@ -91,23 +90,11 @@ NSError *STTestImageOpenException(void) {
 NSError *STTestImageMetadataException(void) {
     @try {
         NSError *error;
-        [STImageReader metadataFromData:[STReaderFailingData new] error:&error];
+        [STImageReader metadataFromData:[STReaderFailingData new] typeHint:nil error:&error];
         return error;
     } @catch (NSException *exception) {
         return [NSError errorWithDomain:@"TestNativeExceptionEscaped" code:1 userInfo:nil];
     }
-}
-
-NSData *STTestImageFileRead(int descriptor, off_t capturedSize, off_t position, NSUInteger requested, NSError **error) {
-    STImageFile file = {.descriptor = descriptor, .size = capturedSize};
-    atomic_init(&file.error, 0);
-    NSMutableData *data = [NSMutableData dataWithLength:MIN(requested, 1024)];
-    data.length = STReadImageFileAtPosition(&file, data.mutableBytes, position, data.length);
-    if (atomic_load(&file.error)) {
-        if (error) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:atomic_load(&file.error) userInfo:nil];
-        return nil;
-    }
-    return data;
 }
 
 @interface STReaderFailingXML : NSXMLParser

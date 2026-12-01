@@ -6629,8 +6629,8 @@
   {
     "file": "Strata/Previews/OneNoteSectionFile.swift",
     "rule": "OneNote: every picture ImageIO decodes is shown",
-    "find": "let metadata = try? STImageReader.metadata(from: bytes)",
-    "replace": "let metadata = try? STImageReader.metadata(from: bytes), metadata.typeIdentifier == \"public.png\"",
+    "find": "let metadata = try? STImageReader.metadata(from: bytes, typeHint: nil)",
+    "replace": "let metadata = try? STImageReader.metadata(from: bytes, typeHint: nil), metadata.typeIdentifier == \"public.png\"",
     "tests": "OneNotePreviewTests/picturesImageIODecodesShowAndAnythingElseIsAChip"
   },
   {
@@ -8909,11 +8909,46 @@
     "tests": "NativeImageReaderTests/thumbnailRequestsKeepTheirAbsoluteSideLimit"
   },
   {
-    "file": "CNativeReaders/NativeImageFile.m",
-    "rule": "Native images: a file truncated during a read is an error",
-    "find": "atomic_store(&file->error, received < 0 ? errno : EIO);",
-    "replace": "if (received < 0) atomic_store(&file->error, errno);",
-    "tests": "NativeImageReaderTests/imageFileReadsStayWithTheirDescriptorAndRejectTruncation"
+    "file": "Strata/Model/FileSnapshot.swift",
+    "rule": "Snapshots: a read that comes back empty before the file's end is an error",
+    "find": "!part.isEmpty, part.count <= count",
+    "replace": "part.count <= count",
+    "tests": "NativeImageReaderTests/boundedSnapshotReadsShortChunksWithoutMaterializingAndRefusesEarlyEOF"
+  },
+  {
+    "file": "Strata/Model/FileSnapshot.swift",
+    "rule": "Snapshots: a file larger than the limit is never read",
+    "find": "guard source.size > 0, source.size <= limit else { return nil }",
+    "replace": "guard source.size > 0 else { return nil }",
+    "tests": "NativeImageReaderTests/imageDetailsComeOnlyFromFilesWithinTheLimitWhateverTheyHold"
+  },
+  {
+    "file": "Strata/Model/FileSnapshot.swift",
+    "rule": "Snapshots: a file that changes while it's read gives nothing",
+    "find": "        try source.verify(file)\n",
+    "replace": "",
+    "tests": "NativeImageReaderTests/aFileThatChangesWhileItIsReadGivesNothingAndIsNeverReadPastItsSize"
+  },
+  {
+    "file": "Strata/Model/FileSnapshot.swift",
+    "rule": "Snapshots: a read whose requester left stops before its next chunk",
+    "find": "            try checkCancellation()\n",
+    "replace": "",
+    "tests": "NativeImageReaderTests/aReadWhoseRequesterLeavesStopsBeforeItsNextChunk"
+  },
+  {
+    "file": "Strata/Model/ImageFileMetadata.swift",
+    "rule": "Image details: the list's columns, the Inspector and plans read pictures through one bounded reader",
+    "find": "package static let byteLimit = 256 << 20",
+    "replace": "package static let byteLimit = 0",
+    "tests": "MediaColumnsTests/readsImageDimensionsInDisplayOrientation|MediaDetailsTests/photoDetailsKeepOrientationEXIFAndOriginalBytes|NativeImageReaderTests/bothMediaReadersGiveRealPicturesOfEveryFormatTheirDetails"
+  },
+  {
+    "file": "CNativeReaders/NativeImages.m",
+    "rule": "Image details: ImageIO is told the file's type, so a camera's RAW file isn't read as its TIFF preview",
+    "find": "if (typeHint) options[(__bridge NSString *)kCGImageSourceTypeIdentifierHint] = typeHint;",
+    "replace": "(void)typeHint;",
+    "tests": "NativeImageReaderTests/theFilesTypeTellsImageIOWhichCameraFormatItReads"
   },
   {
     "file": "CNativeReaders/NativeImages.m",
