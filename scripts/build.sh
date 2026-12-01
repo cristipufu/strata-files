@@ -37,6 +37,10 @@ app=build/Strata.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
 cp "$bins/Strata" "$app/Contents/MacOS/Strata"
+# The encrypted index uses SQLCipher in both the build tree and the signed application.
+mkdir -p "$app/Contents/Frameworks"
+ditto "$bins/SQLCipher.framework" "$app/Contents/Frameworks/SQLCipher.framework"
+
 # Sparkle (updates) travels in Frameworks; the binary looks for it there.
 sparkle=$(find .build/artifacts -path "*Sparkle.xcframework/macos-*/Sparkle.framework" -maxdepth 6 -type d 2>/dev/null | head -1)
 if [[ -n "$sparkle" ]]; then
@@ -86,6 +90,7 @@ if [[ -n "${STRATA_KEYCHAIN:-}" ]]; then sign+=(--keychain "$STRATA_KEYCHAIN"); 
 if [[ "${STRATA_TIMESTAMP:-}" == 1 && -n "$identity" ]]; then sign+=(--timestamp); fi
 # Inside out: Sparkle's helpers, then the framework, the command-line helper, the archive service, and the bundle that
 # seals them all.
+codesign "${sign[@]}" "$app/Contents/Frameworks/SQLCipher.framework" >/dev/null
 framework="$app/Contents/Frameworks/Sparkle.framework"
 if [[ -d "$framework" ]]; then
   codesign "${sign[@]}" "$framework/Versions/B/Autoupdate" >/dev/null

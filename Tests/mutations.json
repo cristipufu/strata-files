@@ -1030,8 +1030,8 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "initialized = count",
-    "replace": "initialized = count + headroom",
+    "find": "initialized += elements",
+    "replace": "initialized += elements + headroom",
     "rule": "Memory: spare index capacity is never treated as file entries",
     "tests": "IndexGrowthTests/reservedCapacityIsNeverReadOrSavedAsFileEntries"
   },
@@ -9613,7 +9613,7 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "store.recountDeletedEntries()",
+    "find": "columns.recountDeletedEntries()",
     "replace": "",
     "rule": "Loaded indexes recount deleted entries so incremental compaction counts stay accurate",
     "tests": "IndexPersistenceSafetyTests/unlinkedDeletedEntriesStillLoad"
@@ -10166,8 +10166,8 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "            guard journalCount <= 10_000 else { throw Corrupt() }",
-    "replace": "            // Any number of journals is read.",
+    "find": "journal.count <= 10_000",
+    "replace": "journal.count <= 10_001",
     "rule": "The saved index: a header naming more journals than its limit is rejected",
     "tests": "IndexPersistenceSafetyTests/theJournalAnIndexFollowedIsSavedWithItAndTooManyAreRejected"
   },
@@ -10418,15 +10418,15 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "            guard excludedCount <= 1_024 else { throw Corrupt() }",
-    "replace": "            guard excludedCount <= 1_025 else { throw Corrupt() }",
+    "find": "excluded.count <= 1_024",
+    "replace": "excluded.count <= 1_025",
     "rule": "The saved index: a header naming more excluded folders than a configuration can hold is rejected",
     "tests": "IndexPersistenceSafetyTests/excludedFoldersAreSavedWithTheIndexAndTooManyOrOverlongOnesAreRejected"
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "header.excluded.append(try string(atMost: Int(PATH_MAX)))",
-    "replace": "header.excluded.append(try string())",
+    "find": "excluded.allSatisfy({ $0.utf8.count <= Int(PATH_MAX) })",
+    "replace": "excluded.allSatisfy({ $0.utf8.count <= Int(PATH_MAX) + 1 })",
     "rule": "The saved index: a header naming an excluded folder longer than a path can be is rejected",
     "tests": "IndexPersistenceSafetyTests/excludedFoldersAreSavedWithTheIndexAndTooManyOrOverlongOnesAreRejected"
   },
@@ -12287,5 +12287,33 @@
     "replace": "            if node.children == nil {",
     "rule": "A refresh of the folder shown leaves its expanded folders as last read, a failed read included",
     "tests": "FolderChangeReadsTests/aWatchersRefreshReadsEveryExpandedFolderAgain"
+  },
+  {
+    "file": "Strata/Index/IndexPersistence.swift",
+    "find": "for suffix in IndexDatabase.recoverySuffixes { unlink(file.path + suffix) }",
+    "replace": "// Leave the SQLite recovery files in place.",
+    "rule": "Index retirement removes only its private database recovery files",
+    "tests": "IndexSwitchTests/retiringAWorkerRemovesItsSavedIndexWithItsStaleTemporariesAndNothingBesideThem"
+  },
+  {
+    "file": "Strata/Index/IndexColumn.swift",
+    "find": "if !all {\n                for number in modified",
+    "replace": "if false {\n                for number in modified",
+    "rule": "Index transactions persist a changed block with its event checkpoint",
+    "tests": "IndexTransactionTests/oneEditAndRepeatedRewindsHaveBoundedWriteVolume"
+  },
+  {
+    "file": "Strata/Index/IndexPersistence.swift",
+    "find": "let complete = needsSnapshot || columns.databaseRevision != previous?.revision",
+    "replace": "let complete = true",
+    "rule": "Index transactions never rewrite unrelated blocks or the whole database for recovery",
+    "tests": "IndexTransactionTests/oneEditAndRepeatedRewindsHaveBoundedWriteVolume"
+  },
+  {
+    "file": "Strata/Index/IndexDatabase.swift",
+    "find": "guard FileIdentity.read(url.path) == expected else { throw Failure.unsafeFile }",
+    "replace": "// Publish even if another item arrived.",
+    "rule": "Index publication preserves a replacement that arrived while its database was built",
+    "tests": "IndexTransactionTests/aRebuildCannotPublishOverAnItemThatArrivedDuringItsFirstSave"
   }
 ]

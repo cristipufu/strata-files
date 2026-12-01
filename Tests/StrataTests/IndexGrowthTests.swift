@@ -37,7 +37,7 @@ struct IndexGrowthTests {
     }
 
     private func addresses(_ store: IndexStore) -> [UInt] {
-        func address<T>(_ column: ContiguousArray<T>) -> UInt {
+        func address<T>(_ column: IndexColumn<T>) -> UInt {
             column.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
         }
         return store.read { store in
@@ -105,9 +105,8 @@ struct IndexGrowthTests {
         #expect(loaded.read { $0.flags } == original.read { $0.flags })
         #expect(loaded.read { $0.fileCount } == original.read { $0.fileCount })
         try IndexPersistence.save(loaded, eventID: 42, excluded: header.excluded, to: tree.url("state/reopened.sealed"), storage: .shared)
-        let before = try #require(SecureStorage.Context.shared.read(tree.url("state/index.sealed")))
-        let after = try #require(SecureStorage.Context.shared.read(tree.url("state/reopened.sealed")))
-        #expect(before == after)
+        let (resaved, _) = try IndexPersistence.load(from: tree.url("state/reopened.sealed"), storage: .shared)
+        expectSameColumns(resaved, original)
         #expect(tree.snapshot() == ["state/", "state/index.sealed", "state/reopened.sealed"])
     }
 
@@ -122,9 +121,8 @@ struct IndexGrowthTests {
         #expect(header.eventID == 42 && header.excluded == ["/private"])
         #expect(header.roots.map(\.path) == original.read { $0.roots }.map(\.path))
         try IndexPersistence.save(loaded, eventID: header.eventID, excluded: header.excluded, to: tree.url("state/reopened.sealed"), storage: .shared)
-        let before = try #require(SecureStorage.Context.shared.read(tree.url("state/index.sealed")))
-        let after = try #require(SecureStorage.Context.shared.read(tree.url("state/reopened.sealed")))
-        #expect(before == after)
+        let (resaved, _) = try IndexPersistence.load(from: tree.url("state/reopened.sealed"), storage: .shared)
+        expectSameColumns(resaved, original)
         #expect(tree.snapshot() == ["state/", "state/index.sealed", "state/reopened.sealed"])
     }
 
@@ -150,7 +148,7 @@ struct IndexGrowthTests {
     func truncatedAndUnauthenticatedIndexesAreRefusedWithoutChangingFiles(_ damage: String) throws {
         let tree = try TestTree("state/", "kept.txt")
         let file = tree.url("state/index.sealed")
-        try IndexPersistence.save(fixture(files: 10_000), eventID: 1, excluded: [], to: file, storage: .shared)
+        try LegacyIndexWriter.save(fixture(files: 10_000), eventID: 1, excluded: [], to: file, storage: .shared)
         if damage == "shortColumn" {
             // An authenticated but incomplete last column reaches the buffer's partial-read failure path.
             let plain = try #require(SecureStorage.Context.shared.read(file))
@@ -162,7 +160,7 @@ struct IndexGrowthTests {
             try encrypted.write(to: file)
         }
         let before = try Data(contentsOf: file)
-        #expect(throws: (any Error).self) { _ = try IndexPersistence.load(from: file, storage: .shared) }
+        #expect(throws: (any Error).self) { _ = try LegacyIndexSnapshot.load(from: file, storage: .shared) }
         #expect(try Data(contentsOf: file) == before)
         #expect(tree.text("kept.txt") == "kept.txt")
         #expect(tree.snapshot() == ["kept.txt", "state/", "state/index.sealed"])
@@ -172,14 +170,14 @@ struct IndexGrowthTests {
     func unrepresentableAndOversizedColumnLengthsAreRefusedBeforeAllocation(_ length: UInt64) throws {
         let tree = try TestTree("state/", "kept.txt")
         let file = tree.url("state/index.sealed")
-        try IndexPersistence.save(IndexStore(), eventID: 1, excluded: [], to: file, storage: .shared)
+        try LegacyIndexWriter.save(IndexStore(), eventID: 1, excluded: [], to: file, storage: .shared)
         var plain = try #require(SecureStorage.Context.shared.read(file))
         // With no roots or exclusions, the first column's count follows the 24-byte version-6 header.
         try #require(plain.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 24, as: UInt64.self) } == 0)
         withUnsafeBytes(of: length.littleEndian) { plain.replaceSubrange(24..<32, with: $0) }
         try SecureStorage.Context.shared.write(plain, to: file)
         let before = try Data(contentsOf: file)
-        #expect(throws: (any Error).self) { _ = try IndexPersistence.load(from: file, storage: .shared) }
+        #expect(throws: (any Error).self) { _ = try LegacyIndexSnapshot.load(from: file, storage: .shared) }
         #expect(try Data(contentsOf: file) == before)
         #expect(tree.text("kept.txt") == "kept.txt")
         #expect(tree.snapshot() == ["kept.txt", "state/", "state/index.sealed"])

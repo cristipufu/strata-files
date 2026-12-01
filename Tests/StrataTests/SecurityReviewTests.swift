@@ -1,7 +1,7 @@
 @testable import StrataArchives
 import AppKit
 import CryptoKit
-import SQLite3
+import SQLCipher
 import Testing
 @testable import Strata
 @testable import StrataAI

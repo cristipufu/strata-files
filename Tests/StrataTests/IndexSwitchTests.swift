@@ -35,7 +35,8 @@ import os
         // copy of Strata is making, names that only look alike, another format's file and the content index.
         let kept = [".state/index.sealed.22222222-2222-2222-2222-222222222222.tmp", ".state/index.sealed.kept",
                     ".state/index.sealed2", ".state/index-v7.sealed", ".state/semantic/index.sealed"]
-        try tree.add([".state/index.sealed.tmp", stale] + kept)
+        try tree.add([".state/index.sealed.tmp", stale, ".state/index.sealed-journal -> ../kept.txt",
+                      ".state/index.sealed-wal", ".state/index.sealed-shm"] + kept)
         let longAgo = Date().addingTimeInterval(-3600)
         try FileManager.default.setAttributes([.modificationDate: longAgo], ofItemAtPath: tree.url(stale).path)
         try #require(tree.snapshot().contains(".state/index.sealed"))

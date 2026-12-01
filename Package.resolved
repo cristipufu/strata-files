@@ -1,5 +1,5 @@
 {
-  "originHash" : "1a3cac313b28f3ed1dc2f0a97d32fc01f68bead70b8cfca8a8d817a338de7e8a",
+  "originHash" : "3a78f33cd5bb09cc63d5a6170d06da1762e5236935a8ee2bd52a79cc44b5e61a",
   "pins" : [
     {
       "identity" : "sparkle",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "eef1a539a373c1f1a320624b1130fc5de7b2e100",
         "version" : "2.10.0"
+      }
+    },
+    {
+      "identity" : "sqlcipher.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sqlcipher/SQLCipher.swift",
+      "state" : {
+        "revision" : "3e5fff3f81d21f5605270454482c14ac512eb54e",
+        "version" : "4.21.0"
       }
     }
   ],

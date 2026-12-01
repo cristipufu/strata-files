@@ -54,6 +54,8 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         package static let unreadDirectory: UInt16 = 1 << 8
     }
 
+    private let persistenceLock = NSLock()
+    private var editRevision: UInt64 = 0
     private var storage: Storage
     private let lock = UnsafeMutablePointer<pthread_rwlock_t>.allocate(capacity: 1)
 
@@ -88,7 +90,21 @@ nonisolated package final class IndexStore: @unchecked Sendable {
     package func write<T>(_ body: (inout Storage) throws -> T) rethrows -> T {
         pthread_rwlock_wrlock(lock)
         defer { pthread_rwlock_unlock(lock) }
+        editRevision &+= 1
         return try body(&storage)
+    }
+
+    /// Searches can borrow the same columns throughout a disk transaction. Between releasing that
+    /// read lock and acknowledging the commit, a writer may arrive: keep its dirty blocks for retry.
+    func persist(_ transaction: (borrowing Storage) throws -> IndexPersistence.Commit) throws -> Int {
+        try persistenceLock.withLock {
+            let (commit, revision) = try read { (try transaction($0), editRevision) }
+            pthread_rwlock_wrlock(lock)
+            defer { pthread_rwlock_unlock(lock) }
+            storage.databaseRevision = commit.revision
+            if editRevision == revision { storage.clearCommittedBlocks() }
+            return commit.columnBytes
+        }
     }
 
     package static func estimatedEntries(under paths: [String]) -> Int { Storage.estimatedEntries(under: paths) }
@@ -100,21 +116,21 @@ nonisolated package final class IndexStore: @unchecked Sendable {
     /// The store never hands out its storage by value. Returning an individual column makes an explicit, safe
     /// copy-on-write snapshot; ordinary reads and writes borrow the original buffers without retaining a snapshot.
     package struct Storage: ~Copyable {
-        package var parent = ContiguousArray<Int32>()
-        package var firstChild = ContiguousArray<Int32>()
-        package var nextSibling = ContiguousArray<Int32>()
-        package var nameStart = ContiguousArray<UInt32>()
-        package var nameLength = ContiguousArray<UInt16>()
+        package var parent = IndexColumn<Int32>()
+        package var firstChild = IndexColumn<Int32>()
+        package var nextSibling = IndexColumn<Int32>()
+        package var nameStart = IndexColumn<UInt32>()
+        package var nameLength = IndexColumn<UInt16>()
         /// Files: logical size. Folders: total of everything inside (after `aggregate`).
-        package var size = ContiguousArray<Int64>()
-        package var allocated = ContiguousArray<Int64>()
+        package var size = IndexColumn<Int64>()
+        package var allocated = IndexColumn<Int64>()
         /// Files: 1. Folders: number of files inside.
-        package var fileCount = ContiguousArray<UInt32>()
-        package var mtime = ContiguousArray<UInt32>()
+        package var fileCount = IndexColumn<UInt32>()
+        package var mtime = IndexColumn<UInt32>()
         /// `ScannedItem.fileKey` (0 for roots and unknown).
-        package var fileKey = ContiguousArray<UInt32>()
-        package var flags = ContiguousArray<UInt16>()
-        package var names = ContiguousArray<UInt8>()
+        package var fileKey = IndexColumn<UInt32>()
+        package var flags = IndexColumn<UInt16>()
+        package var names = IndexColumn<UInt8>()
         /// Root entries and their absolute paths.
         package var roots: [(id: Int32, path: String)] = []
 
@@ -124,6 +140,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         package var capacityExceeded = false
         // Derived from the live child lists; loaded and compacted stores populate these lazily.
         private var unknownChildCounts: [Int32: Int] = [:]
+        var databaseRevision: UUID?
         private var deletedEntries = 0
 
         package func canAppend(entries: Int, nameBytes: Int) -> Bool {

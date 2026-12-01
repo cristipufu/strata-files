@@ -69,7 +69,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     /// The journal the event IDs here belong to: nil when the volume of a watched folder has none.
     private var followedJournal: [String]?
     private let schedule: Schedule?
-    package static let defaultSaveInterval: TimeInterval = 1800
+    package static let defaultSaveInterval: TimeInterval = 10
     package static let defaultFastFlushInterval: TimeInterval = 0.25
     package static let compactionDelay: TimeInterval = 1
     package static let defaultDeferredFlushInterval: TimeInterval = 2.0
@@ -286,6 +286,10 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
             startWatching(config)
             // Also when the saved exclusions are the ones wanted: a folder among them may still hold entries.
             reconfigure(config, previous: savedExcluded)
+            if loaded.read({ $0.databaseRevision == nil }) {
+                dirty = true
+                save()
+            }
         } else {
             rebuild()
         }
@@ -294,7 +298,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     /// The saved index, when it is one to go on from. One that is not is let go here, before everything is read
     /// again, so the two are never held together.
     private func savedIndex(_ config: IndexConfig) -> (IndexStore, IndexPersistence.Header)? {
-        let loadResult = Result { try IndexPersistence.load(from: config.file, storage: config.storage) }
+        let loadResult = Result { try IndexPersistence.loadForStartup(from: config.file, storage: config.storage) }
         guard case .success(let (loaded, header)) = loadResult, header.roots.map(\.path) == config.roots else {
             log.info("Full scan: \(String(describing: loadResult.map { $0.1.roots.map(\.path) }))")
             return nil
@@ -488,7 +492,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         guard !rescanNeeded, let config, let store, dirty || !FileManager.default.fileExists(atPath: config.file.path) else { return }
         do {
             try IndexPersistence.save(store, eventID: lastEventID, journal: followedJournal ?? [],
-                                      excluded: Array(savedExcluded), to: config.file, storage: config.storage)
+                                      excluded: savedExcluded.sorted(), to: config.file, storage: config.storage)
             dirty = false
         } catch {
             log.error("Could not save index: \(error.localizedDescription)")
@@ -590,7 +594,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
             rebuildInstead()
             return
         }
-        // The saved index may claim more than this, so it is written again now even when nothing else changed.
+        // Commit the rewind with any outstanding changes. A checkpoint alone touches no column blocks.
         dirty = true
         save()
     }

@@ -1,5 +1,5 @@
 import AppKit
-import SQLite3
+import SQLCipher
 import Testing
 import os
 @testable import Strata

@@ -94,6 +94,16 @@ nonisolated package enum SecureStorage {
             }
         }
 
+        /// A domain-separated key for this encrypted database. Like sealed streams, its identity travels
+        /// with the storage directory but cannot be transplanted to another store name.
+        package func databaseKey(for url: URL) throws -> Data {
+            guard let key else { throw Failure() }
+            let name = SecureStorage.storeName(url, directory: directory)
+            let derived = HKDF<SHA256>.deriveKey(inputKeyMaterial: key, salt: Data("Strata SQLCipher".utf8),
+                                                  info: name, outputByteCount: 32)
+            return derived.withUnsafeBytes { Data($0) }
+        }
+
         /// A file or folder inside this context. Subfolders are created owner-only.
         package func url(_ relative: String, isDirectory: Bool = false) -> URL {
             let url = directory.appending(path: relative, directoryHint: isDirectory ? .isDirectory : .notDirectory)
@@ -209,7 +219,7 @@ nonisolated package enum SecureStorage {
     }
 
     /// Temporary files a crash left behind (`<name>.<uuid>.tmp`), once they're clearly not a save in progress.
-    private static func sweepStaleTemporaries(of url: URL) {
+    package static func sweepStaleTemporaries(of url: URL) {
         let folder = url.deletingLastPathComponent()
         let prefix = url.lastPathComponent + "."
         let cutoff = Date().addingTimeInterval(-600)

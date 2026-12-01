@@ -17,6 +17,10 @@ let strataSwiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("InferIsolatedConformances"),
 ] + compilerWorkarounds
 
+// The app and its tests use one SQLite implementation. Mixing libsqlite3 and SQLCipher in a
+// binary can bind sqlite3_open and sqlite3_key to different libraries. The table worker is separate.
+let sqlCipher = Target.Dependency.product(name: "SQLCipher", package: "SQLCipher.swift")
+
 let appOnlySources = [
     "AppDelegate+Trash.swift",
     "AppDelegate.swift",
@@ -105,6 +109,8 @@ let indexSources = [
     "DuplicateFinder.swift",
     "FSEventsStream.swift",
     "IndexChanges.swift",
+    "IndexColumn.swift",
+    "IndexDatabase.swift",
     "IndexEventInbox.swift",
     "IndexFolderReads.swift",
     "IndexMountedVolumes.swift",
@@ -121,6 +127,7 @@ let indexSources = [
     "IndexWaitingTrees.swift",
     "IndexWorker.swift",
     "SpotlightSearch.swift",
+    "LegacyIndexSnapshot.swift",
     "SearchTerms.swift",
 ]
 
@@ -128,7 +135,8 @@ let package = Package(
     name: "Strata",
     platforms: [.macOS(.v26)],
     dependencies: [
-        // Updates (Check for Updates…, automatic checks), pinned to a release and verified by its checksum.
+        // Both binary packages pin their framework archives by checksum.
+        .package(url: "https://github.com/sqlcipher/SQLCipher.swift", exact: "4.21.0"),
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"),
     ],
     targets: [
@@ -200,11 +208,11 @@ let package = Package(
         ),
         .target(
             name: "StrataIndex",
-            dependencies: ["StrataSupport", "StrataModel"],
+            dependencies: ["StrataSupport", "StrataModel", sqlCipher],
             path: "Sources/Strata/Index",
             exclude: ["FileIndex.swift", "FolderSearch.swift", "NaturalQuery.swift", "LayerImports.swift"],
             sources: indexSources,
-            swiftSettings: strataSwiftSettings
+            swiftSettings: strataSwiftSettings + [.unsafeFlags(["-Xcc", "-DSQLITE_HAS_CODEC"])]
         ),
         // The transfer queue and its jobs (copies, moves, uploads, archives, fetches), one disk at a time and journaled
         // for History, and the window's file command owner: above the file layer they run.
@@ -247,7 +255,7 @@ let package = Package(
         .target(
             name: "StrataFiles",
             dependencies: ["StrataSupport", "StrataModel", "StrataArchives", "StrataIndex",
-                           "StrataArchiveClient", "StrataConnections", "CNativeReaders"],
+                           "StrataArchiveClient", "StrataConnections", "CNativeReaders", sqlCipher],
             path: "Sources/Strata",
             exclude: ["Archives", "AI", "App", "AppUpdates", "Browser", "Connections", "Dev", "Dock", "Index", "Inspector", "main.swift",
                       "Palette", "Queue",
@@ -330,6 +338,7 @@ let package = Package(
                 "StrataDev",
                 "StrataSearch",
                 "StrataArchiveClient",
+                sqlCipher,
                 "StrataResourceCheck",
             ],
             path: "Tests/StrataTests",
