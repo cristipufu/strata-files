@@ -107,10 +107,14 @@ struct IndexTransactionTests {
     @Test func aSmallerRebuiltIndexReturnsUnusedPagesToTheFilesystem() throws {
         let tree = try TestTree("state/")
         let storage = context(tree, "state"), file = storage.url(IndexPersistence.cacheName)
+        try IndexPersistence.save(index(entries: 10), eventID: 0, excluded: [], to: file, storage: storage)
+        // The URL remembers its old size even after a later transaction grows the database.
+        _ = try file.resourceValues(forKeys: [.fileSizeKey])
         try IndexPersistence.save(index(entries: 12_000), eventID: 1, excluded: [], to: file, storage: storage)
-        let before = try #require(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        #expect(try IndexPersistence.load(from: file, storage: storage).0.read { $0.count } == 12_001)
+        let before = try Data(contentsOf: file).count
         try IndexPersistence.save(index(entries: 10), eventID: 2, excluded: [], to: file, storage: storage)
-        let after = try #require(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let after = try Data(contentsOf: file).count
         #expect(after < before / 4)
         #expect(try IndexPersistence.load(from: file, storage: storage).0.read { $0.count } == 11)
     }

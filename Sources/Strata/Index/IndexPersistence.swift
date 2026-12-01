@@ -149,8 +149,7 @@ nonisolated package enum IndexPersistence {
             let metadata = try read(Metadata.self, .configuration, in: database)
             let checkpoint = try read(Checkpoint.self, .checkpoint, in: database)
             let header = metadata.header(at: checkpoint.eventID)
-            let fileBytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            try metadata.validate(fileBytes: fileBytes)
+            try metadata.validate(fileBytes: database.fileSize())
             let store = IndexStore()
             try store.write { columns in
                 try database.statement("SELECT col, part, data FROM blocks ORDER BY col, part") { blocks in

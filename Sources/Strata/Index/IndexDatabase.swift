@@ -42,6 +42,18 @@ nonisolated final class IndexDatabase {
 
     deinit { sqlite3_close(handle) }
 
+    /// The length of the same file the read transaction holds. A reused Foundation URL can cache a
+    /// size from before a commit, and the pathname can be replaced while this database is open.
+    func fileSize() throws -> Int {
+        var file: UnsafeMutablePointer<sqlite3_file>?
+        try check(sqlite3_file_control(handle, "main", SQLITE_FCNTL_FILE_POINTER, &file))
+        guard let file, let getSize = file.pointee.pMethods?.pointee.xFileSize else { throw Failure.invalidIndex }
+        var bytes: sqlite3_int64 = 0
+        try check(getSize(file, &bytes))
+        guard let length = Int(exactly: bytes), length >= 0 else { throw Failure.invalidIndex }
+        return length
+    }
+
     func transaction<T>(writing: Bool, _ work: () throws -> T) throws -> T {
         try execute(writing ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
