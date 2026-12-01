@@ -10173,7 +10173,7 @@
   },
   {
     "file": "Strata/Index/FileIndex.swift",
-    "find": "        for name in IndexPersistence.supersededCacheNames { SecureStorage.removeSuperseded(storage.url(name)) }",
+    "find": "        IndexPersistence.removeSuperseded(in: storage)",
     "replace": "        // The files of earlier formats stay.",
     "rule": "The saved index: the files of formats no copy still reads are removed",
     "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse|IndexWorkerTests/removingAnEarlierFormatsFileNeverRemovesWhatALinkInItsPlacePointsTo"
@@ -10186,9 +10186,9 @@
     "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse|IndexPersistenceSafetyTests/eachFormatChangeRetiresTheFilesFromBeforeThePreviousFormatAndKeepsThatOne"
   },
   {
-    "file": "Strata/Model/SecureStorage.swift",
-    "find": "        removeLegacy(url)\n        sweepStaleTemporaries(of: url)",
-    "replace": "        removeLegacy(url)",
+    "file": "Strata/Index/IndexDatabaseFiles.swift",
+    "find": "if format != .plain { try sweepStaleTemporaries() }",
+    "replace": "if format == .database { try sweepStaleTemporaries() }",
     "rule": "The saved index: the temporary files an earlier format's saves left behind go with it",
     "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse"
   },
@@ -12350,5 +12350,12 @@
     "replace": "",
     "rule": "Index audit: diverged writers preserve identical database pages",
     "tests": "IndexTransactionTests/divergedWritersOnlyChangeTheDatabasePagesThatDiffer"
+  },
+  {
+    "file": "Strata/Index/IndexDatabaseFiles.swift",
+    "find": "if format == .database {",
+    "replace": "if format != .plain {",
+    "rule": "Index audit: retired stream formats leave unrelated SQLite sidecar names alone",
+    "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse"
   }
 ]

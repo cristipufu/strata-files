@@ -644,7 +644,7 @@ struct IndexWorkerTests {
         // Beside the retired files and their temporaries: the previous format's file, which an older copy may still
         // use, a temporary file written minutes ago, which may be a save still going on, names that only look
         // alike, and the same name in another folder.
-        let kept = [current, previous, recent, "state/index.sealed.kept", "state/index.sealed2", "state/semantic/index.sealed"]
+        let kept = [current, previous, recent, "state/index-v7.sealed-journal", "state/index.sealed.kept", "state/index.sealed2", "state/semantic/index.sealed"]
         let folders = ["Caches/", "Clipboard/", "Containers/", "Servers/", "state/", "state/semantic/"]
         let tree = try TestTree("Caches/", "Servers/", "Containers/", "Clipboard/", "state/")
         try tree.add(retired + ["state/index.sealed.tmp", stale] + kept)

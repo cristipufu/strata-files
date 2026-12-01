@@ -60,9 +60,11 @@ import os
 
     @Test func retirementLeavesFilesAloneWhenTheStateDirectoryIsALink() throws {
         let tree = try TestTree("kept/index.sealed", "kept/index.sealed-journal", "kept/index.sealed.tmp",
-                                "state -> kept")
+                                "kept/index.bin", "kept/index-v7.sealed", "state -> kept", "cache/")
         let expected = tree.snapshot()
+        let storage = SecureStorage.Context(directory: tree.url("state"), caches: tree.url("cache"), key: nil)
         IndexPersistence.remove(tree.url("state/index.sealed"))
+        IndexPersistence.removeSuperseded(in: storage)
         #expect(tree.snapshot() == expected)
     }
 

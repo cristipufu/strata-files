@@ -35,10 +35,24 @@ nonisolated package enum IndexPersistence {
         package var excluded: [String]
     }
 
+    /// The unnumbered format and versions 7 and 8 were sealed streams. Only database formats have SQLite sidecars.
+    private static let snapshotNames = Set(["index.sealed", fileName(forVersion: 7), fileName(forVersion: 8)])
+
+    package static func removeSuperseded(in storage: SecureStorage.Context) {
+        remove(storage.url("index.bin"), format: .plain)
+        for name in supersededCacheNames {
+            remove(storage.url(name), format: snapshotNames.contains(name) ? .sealedSnapshot : .database)
+        }
+    }
+
     /// Remove the current format and its temporary and recovery files when indexing is disabled.
     package static func remove(_ file: URL) {
+        remove(file, format: .database)
+    }
+
+    private static func remove(_ file: URL, format: IndexDatabaseFiles.Format) {
         do {
-            try IndexDatabaseFiles.withAccess(to: file, .exclusive) { try $0.remove() }
+            try IndexDatabaseFiles.withAccess(to: file, .exclusive) { try $0.remove(format: format) }
         } catch let error as POSIXError where error.code == .ENOENT {
             // The private directory is already gone.
         } catch {

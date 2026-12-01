@@ -6,6 +6,7 @@ import StrataSupport
 /// times when the database has no inode, including first publication and removal of the recovery files.
 nonisolated final class IndexDatabaseFiles {
     enum Access { case shared, exclusive }
+    enum Format { case plain, sealedSnapshot, database }
     private static let lockRetryInterval: TimeInterval = 0.05
     private static let staleTemporaryAge: TimeInterval = 600
     private let directory: Int32
@@ -47,12 +48,14 @@ nonisolated final class IndexDatabaseFiles {
         if unlinkat(directory, name, 0) < 0, errno != ENOENT { throw Self.posixError() }
     }
 
-    func remove() throws {
+    func remove(format: Format) throws {
         let name = url.lastPathComponent
         try unlinkIfPresent(name)
-        for suffix in IndexDatabase.recoverySuffixes { try unlinkIfPresent(name + suffix) }
+        if format == .database {
+            for suffix in IndexDatabase.recoverySuffixes { try unlinkIfPresent(name + suffix) }
+        }
         try unlinkIfPresent(name + ".tmp")
-        try sweepStaleTemporaries()
+        if format != .plain { try sweepStaleTemporaries() }
     }
 
     func sweepStaleTemporaries() throws {

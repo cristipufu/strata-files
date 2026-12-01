@@ -136,12 +136,6 @@ nonisolated package enum SecureStorage {
         }
     }
 
-    /// Deletes a store no copy of Strata still in use reads, with the temporary files its saves left behind.
-    package static func removeSuperseded(_ url: URL) {
-        removeLegacy(url)
-        sweepStaleTemporaries(of: url)
-    }
-
     // MARK: Key
 
     private static let service = "Strata Safe Storage"
@@ -219,7 +213,7 @@ nonisolated package enum SecureStorage {
     }
 
     /// Temporary files a crash left behind (`<name>.<uuid>.tmp`), once they're clearly not a save in progress.
-    package static func sweepStaleTemporaries(of url: URL) {
+    private static func sweepStaleTemporaries(of url: URL) {
         let folder = url.deletingLastPathComponent()
         let prefix = url.lastPathComponent + "."
         let cutoff = Date().addingTimeInterval(-600)
