@@ -202,11 +202,19 @@ struct IndexTransactionTests {
         let (second, _) = try IndexPersistence.load(from: file, storage: storage)
         first.write { $0.mtime[1] = 8 }
         try IndexPersistence.save(first, eventID: 2, excluded: [], to: file, storage: storage)
+        let observer = try IndexDatabase(file: file, key: storage.databaseKey(for: file))
+        // SQLite can elide identical page bytes even when SQL issued an UPDATE. Observe both.
+        try observer.execute("CREATE TABLE updated_blocks(col INTEGER, part INTEGER)")
+        try observer.execute("CREATE TRIGGER observe_updates AFTER UPDATE ON blocks BEGIN INSERT INTO updated_blocks VALUES (NEW.col, NEW.part); END")
         let before = try Data(contentsOf: file)
         second.write { $0.size[5] = 33 }
         try IndexPersistence.save(second, eventID: 3, excluded: [], to: file, storage: storage)
         let after = try Data(contentsOf: file)
         #expect(changedBytes(before, after) <= 128 * 1024)
+        let updates = try observer.prepare("SELECT count(*) FROM updated_blocks")
+        let counted = try updates.next()
+        try #require(counted)
+        #expect(try updates.integer(at: 0) == 2)
         let (loaded, header) = try IndexPersistence.load(from: file, storage: storage)
         #expect(header.eventID == 3 && loaded.read { $0.mtime[1] == 1 && $0.size[5] == 33 })
     }
