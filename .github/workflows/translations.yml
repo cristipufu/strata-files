@@ -5,10 +5,10 @@ name: Translations
 on:
   push:
     branches: [main]
-    paths: ["Localization/**", "Sources/**", "scripts/localize.py", "Tests/test_localization.py",
+    paths: ["Localization/**", "Sources/**", "scripts/localize.py", "scripts/resolve-packages.py", "Tests/test_localization.py",
             ".github/workflows/translations.yml", ".github/workflows/release.yml"]
   pull_request:
-    paths: ["Localization/**", "Sources/**", "scripts/localize.py", "Tests/test_localization.py",
+    paths: ["Localization/**", "Sources/**", "scripts/localize.py", "scripts/resolve-packages.py", "Tests/test_localization.py",
             ".github/workflows/translations.yml", ".github/workflows/release.yml"]
 
 permissions:

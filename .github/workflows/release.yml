@@ -96,11 +96,17 @@ jobs:
           fi
           python3 scripts/localize.py check --all --complete
 
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py
+
       - name: Run all app regressions before signing
         run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- swift test --no-parallel
 
       - name: Run optimized app regressions before signing
         run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/release" -- swift test -c release --no-parallel --disable-automatic-resolution --jobs 4
+
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py --scratch-path .build/sanitizers/address
 
       - name: Run memory safety checks before signing
         env:

@@ -170,7 +170,10 @@ def extract():
     with tempfile.TemporaryDirectory() as scratch:
         out = Path(scratch) / "strings"
         out.mkdir()
-        command = ["swift", "build", "--product", "Strata", "--scratch-path", str(Path(scratch) / "build"),
+        workspace = str(Path(scratch) / "build")
+        subprocess.run([sys.executable, str(ROOT / "scripts/resolve-packages.py"), "--scratch-path", workspace],
+                       cwd=ROOT, check=True)
+        command = ["swift", "build", "--disable-automatic-resolution", "--product", "Strata", "--scratch-path", workspace,
                    "-Xswiftc", "-emit-localized-strings", "-Xswiftc", "-emit-localized-strings-path", "-Xswiftc", str(out)]
         print("Building to find every string (a minute or two)…", file=sys.stderr)
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)

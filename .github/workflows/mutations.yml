@@ -44,6 +44,9 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
           swift --version
 
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py
+
       - name: Build once, so each mutation rebuilds only what it changed
         run: swift build --build-tests
 

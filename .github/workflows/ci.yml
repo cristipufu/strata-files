@@ -7,10 +7,10 @@ on:
   push:
     branches: [main]
     paths: ["Sources/**", "Tests/**", "Resources/**", "Package.swift", "Package.resolved", "docs/destructive-actions.md", "scripts/audit-destructive.py",
-            "scripts/mutate.py", "scripts/build.sh", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/release.yml"]
+            "scripts/mutate.py", "scripts/build.sh", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "scripts/resolve-packages.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/release.yml"]
   pull_request:
     paths: ["Sources/**", "Tests/**", "Resources/**", "Package.swift", "Package.resolved", "docs/destructive-actions.md", "scripts/audit-destructive.py",
-            "scripts/mutate.py", "scripts/build.sh", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/release.yml"]
+            "scripts/mutate.py", "scripts/build.sh", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "scripts/resolve-packages.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/release.yml"]
 
 permissions:
   contents: read
@@ -48,11 +48,14 @@ jobs:
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
           swift --version
 
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py
+
       - name: Build tooling and safety checks
         run: python3 -m unittest discover -s Tests -p 'test_*.py'
 
       - name: Build
-        run: swift build --product Strata
+        run: swift build --product Strata --disable-automatic-resolution
 
       - name: Test
         run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- swift test --no-parallel
@@ -81,6 +84,9 @@ jobs:
           set -euo pipefail
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
           swift --version
+
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py
 
       - name: Build optimized app
         run: swift build -c release --product Strata --disable-automatic-resolution --jobs 4
@@ -113,6 +119,9 @@ jobs:
           set -euo pipefail
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
           swift --version
+
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py --scratch-path .build/sanitizers/address
 
       - name: Test with Address Sanitizer
         env:
