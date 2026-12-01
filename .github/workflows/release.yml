@@ -279,8 +279,8 @@ jobs:
           [ "$HAS_UPDATE_KEY" = true ] || { echo "::error::SPARKLE_ED_PRIVATE_KEY is not set: installed copies couldn't verify this update."; exit 1; }
           tools="$RUNNER_TEMP/sparkle"
           mkdir -p "$tools"
-          curl -fsSL -o "$tools/sparkle.tar.xz" \
-            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
+          curl -fsSL --retry 2 -o "$tools/sparkle.tar.xz" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "$SPARKLE_SHA256  $tools/sparkle.tar.xz" | shasum -a 256 -c -
           tar -xf "$tools/sparkle.tar.xz" -C "$tools" ./bin/sign_update
           key="$RUNNER_TEMP/update.key"
