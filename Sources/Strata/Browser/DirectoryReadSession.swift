@@ -61,6 +61,7 @@ nonisolated struct DirectoryReader: Sendable {
 @MainActor final class DirectoryReadSession {
     private let reader: DirectoryReader
     private var pendingFileEdits: [String: FileEntry] = [:]
+    private var readAgain: (() -> Void)?
     private(set) var generation = 0
     private(set) var task: Task<Void, Never>?
 
@@ -71,8 +72,17 @@ nonisolated struct DirectoryReader: Sendable {
     func invalidate() {
         generation += 1
         pendingFileEdits.removeAll()
+        readAgain = nil
         task?.cancel()
         task = nil
+    }
+
+    /// The folder's watcher saw it change: `read` it again now or, while a read is under way, once that read has been
+    /// delivered. The read under way is left to finish; the changes arriving meanwhile share the one read that follows
+    /// it, which goes with it if it's replaced or invalidated.
+    func folderChanged(read: @escaping () -> Void) {
+        guard task != nil else { return read() }
+        readAgain = read
     }
 
     /// Compare edits with the rows actually displayed. Edits received during a read or a held inline
@@ -115,6 +125,8 @@ nonisolated struct DirectoryReader: Sendable {
             guard let self, generation == self.generation, !Task.isCancelled else { return }
             task = nil
             receive(result, generation)
+            // A read started while delivering has dropped it: that read answers the change.
+            readAgain.take()?()
         }
         task = work
         return work
@@ -124,7 +136,7 @@ nonisolated struct DirectoryReader: Sendable {
                                          applications: ApplicationsFolders, sortedBy: BrowserOrdering.Snapshot?) async throws -> Listing {
         let listing = try await reader.load(folder, showHidden: showHidden, applications: applications)
         if let sortedBy {
-            return Listing(folder: listing.folder, entries: await BrowserOrdering.sorted(listing.entries, by: sortedBy))
+            return Listing(folder: listing.folder, entries: try await BrowserOrdering.sorted(listing.entries, by: sortedBy))
         }
         return listing
     }

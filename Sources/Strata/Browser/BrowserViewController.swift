@@ -415,6 +415,11 @@ final class BrowserViewController: NSViewController {
         reload(scrollToTop: false, invalidateCopy: invalidateCopy)
     }
 
+    /// The folder's watcher saw it change: it's read again once the read under way is shown.
+    func folderChanged() {
+        directoryReads.folderChanged { [weak self] in self?.refresh() }
+    }
+
     private func reload(scrollToTop: Bool, invalidateCopy: Bool = false, after watched: Task<Void, Never>? = nil) {
         guard let url = directory else { return }
         // A read of the watched folder waits for its watchers, however it was asked for.
@@ -469,7 +474,7 @@ final class BrowserViewController: NSViewController {
     /// thread: the watchers are open when the task it returns ends.
     private func watch(_ folder: URL) -> Task<Void, Never> {
         watching.watch(applicationFolders.directories(for: folder), repositoryOf: folder, in: services.git,
-                       changed: { [weak self] in self?.refresh() },
+                       changed: { [weak self] in self?.folderChanged() },
                        poll: { [weak self] in
                            guard let self, directoryReads.task == nil, !inlineRename.isEditing else { return }
                            refresh()

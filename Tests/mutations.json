@@ -938,9 +938,9 @@
     "tests": "LocalizedNamesTests"
   },
   {
-    "file": "Strata/Model/FileEntry.swift",
-    "find": "            let entry = FileEntry(url: url, values: values)",
-    "replace": "            let entry = FileEntry(url: directory.appending(path: url.lastPathComponent), values: values)",
+    "file": "Strata/Model/DirectoryEnumeration.swift",
+    "find": "                return (true, describe(url))",
+    "replace": "                return (true, describe(folder.appending(path: url.lastPathComponent)))",
     "rule": "Applications entries retain each app’s physical URL",
     "tests": "ApplicationsFoldersTests"
   },
@@ -3197,8 +3197,8 @@
   },
   {
     "file": "Strata/Model/FileEntry.swift",
-    "find": "        if copies.contains(requested) { await copies.refresh(requested) }\n        // Follow a symlink or Finder alias.",
-    "replace": "        // Follow a symlink or Finder alias.",
+    "find": "        if copies.contains(requested) { await copies.refresh(requested) }\n        let containers",
+    "replace": "        let containers",
     "rule": "Provider directory ownership directory reading skips provider preparation",
     "tests": "InspectorFolderOpeningTests/independentDirectoryReadersUseTheirOwnProvidersAndKeepNativeHiddenFileFiltering"
   },
@@ -4983,7 +4983,7 @@
     "tests": "PreviewSessionTests/providerBatchesAreValidatedBeforeAnyRowsArePublished"
   },
   {
-    "file": "Strata/Model/FileEntry.swift",
+    "file": "Strata/Model/DirectoryEnumeration.swift",
     "find": "guard examined < limit else { throw CocoaError(.fileReadTooLarge) }",
     "replace": "guard limit >= 0 else { throw CocoaError(.fileReadTooLarge) }",
     "rule": "Space preview foundation: bound directory enumeration before building its rows",
@@ -12189,5 +12189,68 @@
     "replace": "guard isCurrent() else { request = nil; completion(.success(nil)); return }",
     "rule": "Quick Look ownership audit: a stale save choice reports the source replacement",
     "tests": "MarkupEditorTests/choosingADestinationForAReplacedSourceReturnsAnErrorAndKeepsTheFolderEmpty"
+  },
+  {
+    "file": "Strata/Browser/DirectoryReadSession.swift",
+    "find": "        guard task != nil else { return read() }\n        readAgain = read",
+    "replace": "        read()",
+    "rule": "A change a folder's watcher reports replaces the read under way, so a folder that keeps changing isn't shown",
+    "tests": "FolderChangeReadsTests/changesDuringAReadWaitForItAndShareOneReadAfterIt|FolderChangeReadsTests/aDeeperColumnsChangesDuringItsReadShareOneReadAfterIt"
+  },
+  {
+    "file": "Strata/Browser/DirectoryReadSession.swift",
+    "find": "            readAgain.take()?()\n",
+    "replace": "",
+    "rule": "A change a folder's watcher reports while it's read is never read",
+    "tests": "FolderChangeReadsTests/changesDuringAReadWaitForItAndShareOneReadAfterIt|FolderChangeReadsTests/aDeeperColumnsChangesDuringItsReadShareOneReadAfterIt|FolderChangeReadsTests/anExpandedFoldersChangesDuringItsReadShareOneReadAfterIt"
+  },
+  {
+    "file": "Strata/Browser/DirectoryReadSession.swift",
+    "find": "        readAgain = nil\n",
+    "replace": "",
+    "rule": "A read replaced or invalidated still has the folder read again after the read that replaced it",
+    "tests": "FolderChangeReadsTests/whatFollowsAReadBelongsToThatRead|FolderChangeReadsTests/aDeeperColumnsChangesDuringItsReadShareOneReadAfterIt"
+  },
+  {
+    "file": "Strata/Browser/BrowserLoading.swift",
+    "find": "        guard let session = children[ObjectIdentifier(node)]?.session else { return read() }\n        session.folderChanged(read: read)",
+    "replace": "        read()",
+    "rule": "A change an expanded folder's watcher reports while it's read is lost",
+    "tests": "FolderChangeReadsTests/anExpandedFoldersChangesDuringItsReadShareOneReadAfterIt"
+  },
+  {
+    "file": "Strata/Model/DirectoryEnumeration.swift",
+    "find": "            if isCancelled { throw CancellationError() }\n",
+    "replace": "",
+    "rule": "A cancelled folder listing goes on reading every item",
+    "tests": "DirectoryListingTests/aCancelledEnumerationStopsBeforeItsNextItem"
+  },
+  {
+    "file": "Strata/Model/FileEntry.swift",
+    "find": "        } onCancel: { cursor.cancel() }",
+    "replace": "        } onCancel: {}",
+    "rule": "Cancelling a folder read leaves its listing reading",
+    "tests": "DirectoryListingTests/cancellingAReadCancelsItsEnumerationWhileAnItemIsRead"
+  },
+  {
+    "file": "Strata/Browser/BrowserOrdering.swift",
+    "find": "        try Task.checkCancellation()\n        return merged([], adding: entries, by: snapshot)",
+    "replace": "        return merged([], adding: entries, by: snapshot)",
+    "rule": "A cancelled read's entries are still sorted",
+    "tests": "DirectoryListingTests/aCancelledReadsEntriesAreNeverSorted"
+  },
+  {
+    "file": "Strata/Model/FileEntry.swift",
+    "find": "applications: applications) { describe($0, in: containers) }",
+    "replace": "applications: applications)",
+    "rule": "A container copy lists its containers and Compose projects as plain folders",
+    "tests": "DirectoryListingTests/containerFoldersListThroughTheirProviderAsContainersAndStacks"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "            if !progressive || node.children == nil {",
+    "replace": "            if node.children == nil {",
+    "rule": "A refresh of the folder shown leaves its expanded folders as last read, a failed read included",
+    "tests": "FolderChangeReadsTests/aWatchersRefreshReadsEveryExpandedFolderAgain"
   }
 ]

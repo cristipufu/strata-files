@@ -32,9 +32,16 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard watching.folder != nil, effectiveMode == .list, !isShowingResults, filter.isEmpty,
               expandedNodes.contains(node), self.node(for: node.url) === node else { return nil }
         return expandedWatches.watch(node.url, replacingOldest: false) { [weak self, weak node] in
+            guard let node else { return }
+            self?.expandedFolderChanged(node)
+        }
+    }
+
+    /// Read again once its read under way, if any, is delivered: still shown expanded then.
+    func expandedFolderChanged(_ node: FileNode) {
+        loading.folderChanged(node) { [weak self, weak node] in
             guard let self, let node, self.node(for: node.url) === node, outlineView.isItemExpanded(node),
                   outlineView.row(forItem: node) >= 0 else { return }
-            loading.invalidateChildren(of: node)
             loadChildren(of: node)
         }
     }

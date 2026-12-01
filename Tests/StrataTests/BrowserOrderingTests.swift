@@ -335,7 +335,7 @@ struct BrowserOrderingTests {
                     var nodes = entries.map { FileNode(entry: $0) }
                     ordering.sort(&nodes)
                     let snapshot = try #require(ordering.snapshot)
-                    let sorted = await BrowserOrdering.sorted(entries, by: snapshot)
+                    let sorted = try await BrowserOrdering.sorted(entries, by: snapshot)
                     #expect(sorted.map(\.url) == nodes.map(\.url), "\(key) \(ascending) \(foldersFirst)")
                 }
             }

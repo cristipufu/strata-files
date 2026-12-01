@@ -20,8 +20,10 @@ final class BrowserOrdering {
         return Snapshot(choice: choice, foldersFirst: foldersFirst())
     }
 
-    @concurrent static func sorted(_ entries: [FileEntry], by snapshot: Snapshot) async -> [FileEntry] {
-        merged([], adding: entries, by: snapshot)
+    /// A read cancelled meanwhile has entries nobody takes: they're not sorted.
+    @concurrent static func sorted(_ entries: [FileEntry], by snapshot: Snapshot) async throws -> [FileEntry] {
+        try Task.checkCancellation()
+        return merged([], adding: entries, by: snapshot)
     }
 
     nonisolated static func merged(_ existing: [FileEntry], adding incoming: [FileEntry], by snapshot: Snapshot) -> [FileEntry] {

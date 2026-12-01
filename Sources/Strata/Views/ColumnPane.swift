@@ -197,13 +197,18 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private func watch(_ watched: URL) -> Task<Void, Never> {
         watchedFolder = watched
         let directories = (controller?.applicationFolders ?? .standard).directories(for: watched)
-        let watch = ListingWatch(directories, changed: { [weak self] in self?.reload() },
+        let watch = ListingWatch(directories, changed: { [weak self] in self?.folderChanged() },
                                  poll: { [weak self] in
                                      guard let self, directoryReads.task == nil, renamingRow == nil else { return }
                                      reload()
                                  }, filesChanged: { [weak self] in self?.reloadChangedFiles($0) })
         listingWatch = watch
         return watch.ready
+    }
+
+    /// The column's folder changed: it's read again once the read under way is shown.
+    func folderChanged() {
+        directoryReads.folderChanged { [weak self] in self?.reload() }
     }
 
     func reloadChangedFiles(_ current: [FileEntry]) {

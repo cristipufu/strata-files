@@ -254,17 +254,7 @@ package nonisolated enum DirectoryLoader {
             try await receive(Batch(folder: listing.folder, entries: listing.entries, complete: true))
             return
         }
-        guard let cursor = await OwnThread.runUnlessCancelled({ DirectoryEnumeration(requested, showHidden: showHidden, applications: applications) }) else { throw CancellationError() }
-        try await withTaskCancellationHandler {
-            while true {
-                try Task.checkCancellation()
-                guard let result = await OwnThread.runUnlessCancelled({ Result { try cursor.next() } }) else { throw CancellationError() }
-                let batch = try result.get()
-                try Task.checkCancellation()
-                try await receive(batch)
-                if batch.complete { return }
-            }
-        } onCancel: { cursor.cancel() }
+        try await read({ DirectoryEnumeration(requested, showHidden: showHidden, applications: applications) }, each: receive)
     }
 
     /// A preview reads one level and stops before allocating an unbounded URL array. Expanded children have their
@@ -275,34 +265,7 @@ package nonisolated enum DirectoryLoader {
         try Task.checkCancellation()
         if copies.contains(directory) { try await copies.previewFolder(directory) }
         try Task.checkCancellation()
-        let folder = FileEntry.openedFolder(directory)
-        return Listing(folder: folder, entries: try previewEntries(folder, showHidden: showHidden, applications: applications,
-                                                                   limit: limit))
-    }
-
-    private static func previewEntries(_ directory: URL, showHidden: Bool, applications: ApplicationsFolders,
-                                       limit: Int) throws -> [FileEntry] {
-        let options: FileManager.DirectoryEnumerationOptions = showHidden
-            ? [.skipsSubdirectoryDescendants, .skipsPackageDescendants]
-            : [.skipsSubdirectoryDescendants, .skipsPackageDescendants, .skipsHiddenFiles]
-        var entries: [FileEntry] = []
-        var examined = 0
-        for (index, folder) in applications.directories(for: directory).enumerated() {
-            var failure: Error?
-            guard let iterator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: FileEntry.resourceKeys,
-                                                               options: options, errorHandler: { _, error in failure = error; return false }) else {
-                if index == 0 { throw CocoaError(.fileReadNoPermission) }
-                continue
-            }
-            for case let url as URL in iterator {
-                try Task.checkCancellation()
-                guard examined < limit else { throw CocoaError(.fileReadTooLarge) }
-                examined += 1
-                if let entry = FileEntry(url: url) { entries.append(entry) }
-            }
-            if let failure, index == 0 { throw failure }
-        }
-        return entries
+        return try await listing { DirectoryEnumeration(directory, showHidden: showHidden, applications: applications, limit: limit) }
     }
 
     @concurrent
@@ -310,26 +273,45 @@ package nonisolated enum DirectoryLoader {
                      copies: CopyProviders) async throws -> Listing {
         // A container's files: list the folder from the container first (every view loads folders here).
         if copies.contains(requested) { await copies.refresh(requested) }
-        // Follow a symlink or Finder alias. FileManager will not list the link itself.
-        let directory = FileEntry.openedFolder(requested)
-        return Listing(folder: directory, entries: try entries(of: directory, showHidden: showHidden,
-                                                               applications: applications, copies: copies))
+        let containers = copies.containerCopies
+        return try await listing {
+            DirectoryEnumeration(requested, showHidden: showHidden, applications: applications) { describe($0, in: containers) }
+        }
     }
 
-    private static func entries(of directory: URL, showHidden: Bool, applications: ApplicationsFolders,
-                                copies: CopyProviders) throws -> [FileEntry] {
-        let isContainersFolder = copies.containerCopies.engineFolder(directory) != nil
-        let keys = FileEntry.resourceKeys
-        let urls = try applications.contents(of: directory, keys: keys, options: showHidden ? [] : [.skipsHiddenFiles])
-        let keySet = Set(keys)
-        let containerKind = String(localized: "Container", comment: "Kind of item: a Docker container's files")
-        let stackKind = String(localized: "Stack", comment: "Kind of item: a Compose project's containers")
-        return urls.compactMap { url in
-            guard let values = try? url.resourceValues(forKeys: keySet) else { return nil }
-            let entry = FileEntry(url: url, values: values)
-            if copies.containerCopies.isContainerTop(url) { return entry.with(kind: containerKind) }
-            if isContainersFolder, copies.containerCopies.isStack(url) { return entry.with(kind: stackKind) }
-            return entry
+    /// A container copy's folders are listed as what they are: a container's files, or a Compose project's containers.
+    private static func describe(_ url: URL, in containers: ContainerCopyStore) -> FileEntry? {
+        guard let entry = FileEntry(url: url) else { return nil }
+        if containers.isContainerTop(url) {
+            return entry.with(kind: String(localized: "Container", comment: "Kind of item: a Docker container's files"))
         }
+        if containers.isStack(url) {
+            return entry.with(kind: String(localized: "Stack", comment: "Kind of item: a Compose project's containers"))
+        }
+        return entry
+    }
+
+    private static func listing(_ enumeration: @escaping @Sendable () -> DirectoryEnumeration) async throws -> Listing {
+        var entries: [FileEntry] = []
+        let folder = try await read(enumeration) { entries.append(contentsOf: $0.entries) }
+        return Listing(folder: folder, entries: entries)
+    }
+
+    /// Reads what `enumeration` lists a batch at a time, each on a thread of its own: a folder that stopped answering
+    /// holds only that thread. Cancelling stops it between items. Returns the folder listed.
+    @discardableResult
+    static func read(_ enumeration: @escaping @Sendable () -> DirectoryEnumeration,
+                     each receive: (Batch) async throws -> Void) async throws -> URL {
+        guard let cursor = await OwnThread.runUnlessCancelled(enumeration) else { throw CancellationError() }
+        return try await withTaskCancellationHandler {
+            while true {
+                try Task.checkCancellation()
+                guard let result = await OwnThread.runUnlessCancelled({ Result { try cursor.next() } }) else { throw CancellationError() }
+                let batch = try result.get()
+                try Task.checkCancellation()
+                try await receive(batch)
+                if batch.complete { return batch.folder }
+            }
+        } onCancel: { cursor.cancel() }
     }
 }

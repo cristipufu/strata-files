@@ -132,6 +132,12 @@ import Foundation
         children.removeValue(forKey: ObjectIdentifier(node))?.session.invalidate()
     }
 
+    /// An expanded folder's watcher saw it change: `read` it again now, or once its read under way is delivered.
+    func folderChanged(_ node: FileNode, read: @escaping () -> Void) {
+        guard let session = children[ObjectIdentifier(node)]?.session else { return read() }
+        session.folderChanged(read: read)
+    }
+
     /// Coalesce native outline requests by row identity, not path. A replaced row can use the same path while an
     /// earlier read finishes. Root refreshes invalidate every child session before reusing any surviving rows.
     @discardableResult
