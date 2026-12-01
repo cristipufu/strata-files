@@ -108,9 +108,9 @@ struct IndexTransactionTests {
         let tree = try TestTree("state/")
         let storage = context(tree, "state"), file = storage.url(IndexPersistence.cacheName)
         try IndexPersistence.save(index(entries: 12_000), eventID: 1, excluded: [], to: file, storage: storage)
-        let before = try #require(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let before = try #require(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         try IndexPersistence.save(index(entries: 10), eventID: 2, excluded: [], to: file, storage: storage)
-        let after = try #require(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let after = try #require(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         #expect(after < before / 4)
         #expect(try IndexPersistence.load(from: file, storage: storage).0.read { $0.count } == 11)
     }
@@ -153,10 +153,11 @@ struct IndexTransactionTests {
         try IndexPersistence.save(index(entries: 5), eventID: 1, excluded: [], to: file, storage: storage)
         let database = try IndexDatabase(file: file, key: storage.databaseKey(for: file))
         let encoded = try database.statement("SELECT data FROM metadata WHERE id = 1") { query in
-            try #require(query.next())
+            let found = try query.next()
+            try #require(found)
             return Data(try query.bytes(at: 0))
         }
-        var configuration = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var configuration = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         configuration["entries"] = count
         let malformed = try JSONSerialization.data(withJSONObject: configuration)
         try database.statement("UPDATE metadata SET data = ? WHERE id = 1") { statement in

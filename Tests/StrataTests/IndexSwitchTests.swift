@@ -152,9 +152,9 @@ import os
     @Test func turningIndexingBackOnScansChangesMadeWhileOffEvenWithAValidV8Snapshot() async throws {
         let tree = try TestTree(Self.homeTree)
         let key = SymmetricKey(size: .bits256)
-        let index = FileIndex.over(tree, following: try Prefs.isolated(), key: key) {
+        let index = FileIndex.over(tree, following: try Prefs.isolated(), key: key, makeWorker: {
             IndexWorker(watchesChanges: false)
-        }
+        })
         let storage = SecureStorage.Context(directory: tree.url("state"), caches: tree.url("Caches"), key: key)
         index.start()
         try await ready(index, savedIn: tree)
