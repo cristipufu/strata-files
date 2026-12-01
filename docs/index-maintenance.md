@@ -13,9 +13,17 @@ system says the history is complete. So at launch the index replays what changed
 when every watched folder's volume still keeps the journal the index was saved with, and scans everything
 otherwise. Recovering lost events makes the same check before it replays.
 
-A change of the saved format starts a new file, which the first launch fills with a scan. The file of the format
-before it stays, so an older copy of Strata running beside this one keeps its index; files of formats older than
-that are removed with the temporary files their saves left behind.
+## How changes reach disk
+
+Search and folder-size lookups use compact columns in memory. SQLCipher stores those columns in 16 KiB blocks.
+Each committed transaction saves the changed blocks and the event position they cover. A recovery that only
+rewinds the position updates a small checkpoint record. A repeated checkpoint with identical data writes nothing.
+Ordinary edits share a ten-second save timer. Sleep and quit can also commit outstanding changes. A rebuild or
+compaction that renumbers entries writes a complete set of blocks.
+
+On upgrade, Strata can seed the database from the previous v8 snapshot and replay subsequent changes. A missing
+or unusable snapshot, different roots, or a different filesystem journal requires a scan. The v8 file stays
+available to older copies. Turning indexing off and on starts a fresh scan.
 
 ## Lost events
 

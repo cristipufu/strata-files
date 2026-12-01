@@ -7,9 +7,9 @@ import StrataSupport
 
 /// Strata's saved state (the file index, the content index, the operation history) reveals what is inside folders that
 /// macOS guards with privacy prompts, like Documents, Desktop and Downloads. A plain copy would let anything running as
-/// you read it without ever asking. So every store is encrypted (AES-GCM) with a key kept in your login keychain, which
-/// only Strata can read without asking you, in a folder private to your account. Files are written to a fresh
-/// temporary name (never following a planted symlink) and swapped in atomically.
+/// you read it without ever asking. The login keychain holds the encryption key. Stream stores use AES-GCM and
+/// publish completed temporary files atomically. The file index derives a key for its transactional database.
+/// The context owns the key provider and private storage directories for both.
 nonisolated package enum SecureStorage {
     private static let log = Logger(subsystem: "dev.strata.app", category: "storage")
 

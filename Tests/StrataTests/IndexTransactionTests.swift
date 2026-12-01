@@ -135,6 +135,25 @@ struct IndexTransactionTests {
         }
     }
 
+    @Test(arguments: [-1, 65_536, Int.max])
+    func declaredColumnLengthsMustFitTheDatabaseBeforeAllocation(_ count: Int) throws {
+        let tree = try TestTree("state/")
+        let storage = context(tree, "state"), file = storage.url(IndexPersistence.cacheName)
+        try IndexPersistence.save(index(entries: 5), eventID: 1, excluded: [], to: file, storage: storage)
+        let database = try IndexDatabase(file: file, key: storage.databaseKey(for: file))
+        let encoded = try database.statement("SELECT data FROM metadata WHERE id = 1") { query in
+            try #require(query.next())
+            return Data(try query.bytes(at: 0))
+        }
+        var configuration = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        configuration["entries"] = count
+        let malformed = try JSONSerialization.data(withJSONObject: configuration)
+        try database.statement("UPDATE metadata SET data = ? WHERE id = 1") { statement in
+            try malformed.withUnsafeBytes { try statement.write(bytes: $0, at: 1) }
+        }
+        #expect(throws: (any Error).self) { try IndexPersistence.load(from: file, storage: storage) }
+    }
+
     @Test(arguments: ["DELETE FROM blocks WHERE col = 5", "UPDATE blocks SET data = substr(data, 1, 3) WHERE col = 2",
                       "UPDATE blocks SET part = -1 WHERE col = 9", "INSERT INTO blocks VALUES(99, 0, x'01')"])
     func incompleteOrUnexpectedAuthenticatedBlocksRefuseTheWholeIndex(damage: String) throws {

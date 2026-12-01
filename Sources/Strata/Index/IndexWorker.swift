@@ -142,9 +142,9 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         self.schedule = schedule
     }
 
-    package func start(_ config: IndexConfig, completion: @escaping @Sendable () -> Void = {}) {
+    package func start(_ config: IndexConfig, importingPreviousIndex: Bool = true, completion: @escaping @Sendable () -> Void = {}) {
         queue.async {
-            self.boot(config)
+            self.boot(config, importingPreviousIndex: importingPreviousIndex)
             completion()
         }
     }
@@ -267,13 +267,13 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         reconfigure(leavingOutMountedVolumes(given))
     }
 
-    private func boot(_ given: IndexConfig) {
+    private func boot(_ given: IndexConfig, importingPreviousIndex: Bool) {
         lookUpMountedVolumes(for: given)
         let config = leavingOutMountedVolumes(given)
         self.config = config
         discardQueuedWork()
         publish(.loading)
-        if let (loaded, header) = savedIndex(config) {
+        if let (loaded, header) = savedIndex(config, importingPreviousIndex: importingPreviousIndex) {
             log.info("Loaded \(loaded.read { $0.count }) entries, replaying events since \(header.eventID)")
             store = loaded
             onStore?(loaded)
@@ -297,8 +297,10 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
 
     /// The saved index, when it is one to go on from. One that is not is let go here, before everything is read
     /// again, so the two are never held together.
-    private func savedIndex(_ config: IndexConfig) -> (IndexStore, IndexPersistence.Header)? {
-        let loadResult = Result { try IndexPersistence.loadForStartup(from: config.file, storage: config.storage) }
+    private func savedIndex(_ config: IndexConfig, importingPreviousIndex: Bool) -> (IndexStore, IndexPersistence.Header)? {
+        let loadResult = Result {
+            try IndexPersistence.loadForStartup(from: config.file, storage: config.storage, importingPreviousIndex: importingPreviousIndex)
+        }
         guard case .success(let (loaded, header)) = loadResult, header.roots.map(\.path) == config.roots else {
             log.info("Full scan: \(String(describing: loadResult.map { $0.1.roots.map(\.path) }))")
             return nil

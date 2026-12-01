@@ -71,6 +71,7 @@ extension Notification.Name {
         self.mountedVolumes = mountedVolumes
         self.makeWorker = makeWorker
         isOn = preferences.indexesFiles
+        canImportPreviousIndex = isOn
         chosen = IndexExcludedFolders(spelledChoices())
         resolveChosen()
         // Preferences post on the main actor; answering at once keeps sizes in step with the list.
@@ -95,6 +96,7 @@ extension Notification.Name {
     /// The worker of the index now: made when first needed, and let go for good when the index is turned off.
     private var worker: IndexWorker?
     private var started = false
+    private var canImportPreviousIndex: Bool
     /// The configuration being worked out away from the main thread, before the worker starts or takes it.
     private var configuring: Task<Void, Never>?
     private var pendingConfigCount = 0
@@ -159,7 +161,7 @@ extension Notification.Name {
             let config = await currentConfig()
             guard self.run == run else { return }
             adopt(config)
-            worker.start(config) { [weak self] in
+            worker.start(config, importingPreviousIndex: canImportPreviousIndex) { [weak self] in
                 DispatchQueue.main.async { self?.finishConfigUpdate(of: run) }
             }
         }
@@ -224,6 +226,7 @@ extension Notification.Name {
         let wasOn = isOn
         isOn = preferences.indexesFiles
         guard isOn != wasOn else { return }
+        canImportPreviousIndex = false
         if !isOn { end() } else if wanted { begin() }
         NotificationCenter.default.post(name: .indexPhaseDidChange, object: self)
         publishChangesNow(.all)

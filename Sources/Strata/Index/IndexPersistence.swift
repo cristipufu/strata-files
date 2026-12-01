@@ -133,10 +133,10 @@ nonisolated package enum IndexPersistence {
         }
     }
 
-    static func loadForStartup(from url: URL, storage: SecureStorage.Context) throws -> (IndexStore, Header) {
+    static func loadForStartup(from url: URL, storage: SecureStorage.Context, importingPreviousIndex: Bool) throws -> (IndexStore, Header) {
         SecureStorage.sweepStaleTemporaries(of: url)
         var info = stat()
-        if url.lastPathComponent == cacheName, lstat(url.path, &info) < 0, errno == ENOENT {
+        if importingPreviousIndex, url.lastPathComponent == cacheName, lstat(url.path, &info) < 0, errno == ENOENT {
             let previous = url.deletingLastPathComponent().appending(path: fileName(forVersion: 8))
             return try LegacyIndexSnapshot.load(from: previous, storage: storage)
         }
