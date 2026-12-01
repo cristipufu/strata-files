@@ -141,6 +141,8 @@ nonisolated final class IndexDatabase {
             let database = try IndexDatabase(file: URL(fileURLWithPath: temporary), key: key)
             // A crash discards this unpublished file. It needs no recovery file of its own.
             try database.execute("PRAGMA journal_mode = MEMORY")
+            // Return pages freed by a rebuilt or compacted index to the filesystem at commit.
+            try database.execute("PRAGMA auto_vacuum = FULL")
             result = try build(database)
         }
         // A live writer or interrupted SQLite transaction must finish on its own database.

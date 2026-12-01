@@ -104,6 +104,17 @@ struct IndexTransactionTests {
         #expect(recovered.read { $0.lookup("/project/file-11999.swift") } == 12_000)
     }
 
+    @Test func aSmallerRebuiltIndexReturnsUnusedPagesToTheFilesystem() throws {
+        let tree = try TestTree("state/")
+        let storage = context(tree, "state"), file = storage.url(IndexPersistence.cacheName)
+        try IndexPersistence.save(index(entries: 12_000), eventID: 1, excluded: [], to: file, storage: storage)
+        let before = try #require(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        try IndexPersistence.save(index(entries: 10), eventID: 2, excluded: [], to: file, storage: storage)
+        let after = try #require(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        #expect(after < before / 4)
+        #expect(try IndexPersistence.load(from: file, storage: storage).0.read { $0.count } == 11)
+    }
+
     @Test func competingWritersCannotMixColumnBlocksFromDifferentRevisions() throws {
         let tree = try TestTree("state/")
         let storage = context(tree, "state"), file = storage.url(IndexPersistence.cacheName)
