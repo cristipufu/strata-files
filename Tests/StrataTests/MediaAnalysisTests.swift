@@ -121,6 +121,12 @@ import os
             let native = try #require(media.contentView.subviews.compactMap { $0 as? AVPlayerView }.first)
             return try #require(native.player)
         }
+        // AVPlayer lets go of its item a moment after it is asked to, so a stopped player is waited for.
+        func stopped(_ player: AVPlayer) async throws -> Bool {
+            func isStopped() -> Bool { player.currentItem == nil && player.rate == 0 }
+            for _ in 0..<500 where !isStopped() { try await Task.sleep(for: .milliseconds(10)) }
+            return isStopped()
+        }
 
         #expect(!environment.preferences.autoplayVideoPreviews)
         let paused = try await preview("first.mov")
@@ -138,13 +144,15 @@ import os
         let inspectorPlayer = try #require(inspectorVideo.player)
         #expect(inspectorPlayer.rate == 0 && !hidden.isVisible)
         let first = try await preview("second.mov")
-        #expect(paused.currentItem == nil && first.rate > 0)
+        #expect(first.rate > 0)
+        #expect(try await stopped(paused))
         let second = try await preview("first.mov")
-        #expect(first.currentItem == nil && first.rate == 0 && second.rate > 0)
+        #expect(second.rate > 0)
+        #expect(try await stopped(first))
         second.pause()
         #expect(second.rate == 0 && coordinator.panel?.isVisible == false)
         coordinator.close()
-        #expect(second.currentItem == nil && second.rate == 0)
+        #expect(try await stopped(second))
     }
 
     @Test func nativePlayerDefaultsToPausedAndReleasesItsItemWhenTheWindowCloses() async throws {
