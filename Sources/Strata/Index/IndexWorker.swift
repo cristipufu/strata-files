@@ -70,6 +70,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     private var followedJournal: [String]?
     private let schedule: Schedule?
     package static let defaultSaveInterval: TimeInterval = 10
+    private static let minimumSaveRetryInterval: TimeInterval = 1
     package static let defaultFastFlushInterval: TimeInterval = 0.25
     package static let compactionDelay: TimeInterval = 1
     package static let defaultDeferredFlushInterval: TimeInterval = 2.0
@@ -299,7 +300,9 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     /// again, so the two are never held together.
     private func savedIndex(_ config: IndexConfig, importingPreviousIndex: Bool) -> (IndexStore, IndexPersistence.Header)? {
         let loadResult = Result {
-            try IndexPersistence.loadForStartup(from: config.file, storage: config.storage, importingPreviousIndex: importingPreviousIndex)
+            try IndexPersistence.loadForStartup(from: config.file, storage: config.storage, importingPreviousIndex: importingPreviousIndex) {
+                if self.pastQuitDeadline { throw CancellationError() }
+            }
         }
         guard case .success(let (loaded, header)) = loadResult, header.roots.map(\.path) == config.roots else {
             log.info("Full scan: \(String(describing: loadResult.map { $0.1.roots.map(\.path) }))")
@@ -494,8 +497,15 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         guard !rescanNeeded, let config, let store, dirty || !FileManager.default.fileExists(atPath: config.file.path) else { return }
         do {
             try IndexPersistence.save(store, eventID: lastEventID, journal: followedJournal ?? [],
-                                      excluded: savedExcluded.sorted(), to: config.file, storage: config.storage)
+                                      excluded: savedExcluded.sorted(), to: config.file, storage: config.storage) {
+                if self.quitDeadline.withLock({ $0 == 0 }) { throw CancellationError() }
+            }
             dirty = false
+        } catch is CancellationError {
+            // Retirement owns cleanup. The transaction has rolled back.
+        } catch let failure as IndexDatabase.Failure where failure.isBusy {
+            dirty = true
+            schedulePendingSave(after: max(Self.minimumSaveRetryInterval, saveInterval))
         } catch {
             log.error("Could not save index: \(error.localizedDescription)")
         }
@@ -886,9 +896,13 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     private func markChanged(_ changes: IndexChanges = .all, scheduleSave: Bool = true) {
         dirty = true
         onChange?(changes)
-        guard scheduleSave, !saveScheduled, saveInterval < .infinity else { return }
+        if scheduleSave { schedulePendingSave(after: saveInterval) }
+    }
+
+    private func schedulePendingSave(after delay: TimeInterval) {
+        guard !saveScheduled, delay.isFinite, quitDeadline.withLock({ $0 == nil }) else { return }
         saveScheduled = true
-        queue.asyncAfter(deadline: .now() + max(0, saveInterval)) { [weak self] in
+        after(IndexQuietWait.nanoseconds(max(0, delay))) { [weak self] in
             guard let self else { return }
             self.saveScheduled = false
             self.compactIfNeeded()

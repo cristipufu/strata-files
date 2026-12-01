@@ -1,12 +1,21 @@
 import Foundation
 import SQLCipher
-import StrataModel
 
 /// Short-lived connections keep the cache replaceable when the index is rebuilt or switched off.
 /// SQLite owns locking, rollback after interruption, and the atomic commit of blocks with their checkpoint.
 nonisolated final class IndexDatabase {
     enum Failure: Error {
         case unsafeFile, invalidIndex, sqlite(Int32, String)
+
+        var isBusy: Bool {
+            guard case .sqlite(let code, _) = self else { return false }
+            return code == SQLITE_BUSY || code == SQLITE_LOCKED
+        }
+
+        var unreadableDatabase: Bool {
+            guard case .sqlite(let code, _) = self else { return false }
+            return [SQLITE_NOTADB, SQLITE_CORRUPT, SQLITE_ERROR].contains(code)
+        }
     }
 
     private static let maximumValueBytes: Int32 = 32 * 1024 * 1024
@@ -14,6 +23,7 @@ nonisolated final class IndexDatabase {
     private let handle: OpaquePointer
 
     init(file: URL, key: Data) throws {
+        guard key.count == 32 else { throw Failure.invalidIndex }
         // Existing stores and rollback journals are never opened through links or special files.
         for suffix in [""] + Self.recoverySuffixes {
             var info = stat()
@@ -74,17 +84,24 @@ nonisolated final class IndexDatabase {
         guard result == SQLITE_OK else { throw Failure.sqlite(result, String(cString: sqlite3_errmsg(handle))) }
     }
 
-    func statement<T>(_ sql: String, _ body: (Statement) throws -> T) throws -> T {
+    func prepare(_ sql: String) throws -> Statement {
         var prepared: OpaquePointer?
         try check(sqlite3_prepare_v2(handle, sql, -1, &prepared, nil))
         guard let prepared else { throw Failure.invalidIndex }
-        defer { sqlite3_finalize(prepared) }
-        return try body(Statement(database: self, handle: prepared))
+        return Statement(database: self, handle: prepared)
     }
 
-    struct Statement {
-        fileprivate let database: IndexDatabase
-        fileprivate let handle: OpaquePointer
+    /// Finalize before releasing the connection. A cursor can safely outlive the scope that prepared it.
+    final class Statement {
+        private let database: IndexDatabase
+        private let handle: OpaquePointer
+
+        fileprivate init(database: IndexDatabase, handle: OpaquePointer) {
+            self.database = database
+            self.handle = handle
+        }
+
+        deinit { sqlite3_finalize(handle) }
 
         func integer(_ value: Int, at index: Int32) throws {
             try database.check(sqlite3_bind_int64(handle, index, Int64(value)))
@@ -94,6 +111,10 @@ nonisolated final class IndexDatabase {
             // The borrowed bytes cover this step only. Reset and release the binding before returning.
             guard let count = Int32(exactly: bytes.count), count <= maximumValueBytes else { throw Failure.invalidIndex }
             try database.check(sqlite3_bind_blob(handle, index, bytes.baseAddress, count, nil))
+            try run()
+        }
+
+        func run() throws {
             defer {
                 sqlite3_reset(handle)
                 sqlite3_clear_bindings(handle)
@@ -114,57 +135,19 @@ nonisolated final class IndexDatabase {
             return Int(sqlite3_column_int64(handle, index))
         }
 
-        func bytes(at index: Int32) throws -> UnsafeRawBufferPointer {
+        func data(at index: Int32) throws -> Data { Data(try bytes(at: index)) }
+
+        func copyBytes(at index: Int32, into destination: UnsafeMutableRawBufferPointer) throws {
+            let source = try bytes(at: index)
+            guard source.count == destination.count else { throw Failure.invalidIndex }
+            destination.copyMemory(from: source)
+        }
+
+        private func bytes(at index: Int32) throws -> UnsafeRawBufferPointer {
             guard sqlite3_column_type(handle, index) == SQLITE_BLOB else { throw Failure.invalidIndex }
             let count = Int(sqlite3_column_bytes(handle, index))
             guard let base = sqlite3_column_blob(handle, index), count > 0 else { throw Failure.invalidIndex }
             return UnsafeRawBufferPointer(start: base, count: count)
         }
-    }
-
-    /// Rebuild a readable database under SQLite's writer lock as another process may still have it
-    /// open. Only a fresh snapshot may replace an unreadable format. Busy and I/O errors propagate.
-    static func write<T>(at url: URL, key: Data, rebuilding: Bool,
-                         _ work: (IndexDatabase, _ creating: Bool) throws -> T) throws -> T {
-        var info = stat()
-        let exists = lstat(url.path, &info) == 0
-        guard exists || errno == ENOENT else { throw Failure.unsafeFile }
-        if exists, !rebuilding || info.st_mode & S_IFMT != S_IFLNK {
-            do {
-                return try work(IndexDatabase(file: url, key: key), false)
-            } catch Failure.sqlite(let code, _) where rebuilding && [SQLITE_NOTADB, SQLITE_CORRUPT, SQLITE_ERROR].contains(code) {
-                // A completed rebuild can replace a cache whose database or schema is unreadable.
-            }
-        }
-        let expected = exists ? FileIdentity.from(info) : nil
-        return try replace(at: url, key: key, replacing: expected) { try work($0, true) }
-    }
-
-    /// Build new databases privately. A failed build never replaces the last usable cache or follows
-    /// a symlink at the destination. Subsequent commits update the published database in place.
-    static func replace<T>(at url: URL, key: Data, replacing expected: FileIdentity?, build: (IndexDatabase) throws -> T) throws -> T {
-        let temporary = url.path + "." + UUID().uuidString + ".tmp"
-        let fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        close(fd)
-        defer { unlink(temporary) }
-        let result: T
-        do {
-            let database = try IndexDatabase(file: URL(fileURLWithPath: temporary), key: key)
-            // A crash discards this unpublished file. It needs no recovery file of its own.
-            try database.execute("PRAGMA journal_mode = MEMORY")
-            // Return pages freed by a rebuilt or compacted index to the filesystem at commit.
-            try database.execute("PRAGMA auto_vacuum = FULL")
-            result = try build(database)
-        }
-        // A live writer or interrupted SQLite transaction must finish on its own database.
-        for suffix in recoverySuffixes {
-            var info = stat()
-            guard lstat(url.path + suffix, &info) < 0, errno == ENOENT else { throw Failure.unsafeFile }
-        }
-        guard FileIdentity.read(url.path) == expected else { throw Failure.unsafeFile }
-        let flags = expected == nil ? UInt32(RENAME_EXCL) : 0
-        guard renamex_np(temporary, url.path, flags) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        return result
     }
 }

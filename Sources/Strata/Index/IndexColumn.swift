@@ -7,8 +7,15 @@ nonisolated package struct IndexColumn<Element: FixedWidthInteger & Sendable>: R
     private var values: ContiguousArray<Element>
     private var savedCount = 0
     private var modified = Set<Int>()
-    // Keep an edit to a single value bounded even on a multi-million-entry index.
+    // The v9 storage format assigns 16 KiB to each block; its size is part of the on-disk layout.
     static var blockCapacity: Int { (16 * 1024) / MemoryLayout<Element>.stride }
+
+    var blockCount: Int { (count + Self.blockCapacity - 1) / Self.blockCapacity }
+
+    /// Leave room for the first burst of file events after a cold load.
+    static func growthHeadroom(for count: Int) -> Int {
+        count < 4096 ? 0 : Swift.min(Swift.max(1024, count / 8), (16 * 1024 * 1024) / MemoryLayout<Element>.stride)
+    }
 
     init(_ values: ContiguousArray<Element> = []) { self.values = values }
     package init(arrayLiteral elements: Element...) { values = ContiguousArray(elements) }
@@ -53,7 +60,7 @@ nonisolated package struct IndexColumn<Element: FixedWidthInteger & Sendable>: R
                 for number in modified where count == savedCount || number < first { try block(number) }
             }
             if all || count > savedCount {
-                for number in first..<((count + capacity - 1) / capacity) { try block(number) }
+                for number in first..<blockCount { try block(number) }
             }
         }
     }

@@ -94,9 +94,11 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         return try body(&storage)
     }
 
+    struct Commit { let revision: UUID; let columnBytes: Int }
+
     /// Searches can borrow the same columns throughout a disk transaction. Between releasing that
     /// read lock and acknowledging the commit, a writer may arrive: keep its dirty blocks for retry.
-    func persist(_ transaction: (borrowing Storage) throws -> IndexPersistence.Commit) throws -> Int {
+    func persist(_ transaction: (borrowing Storage) throws -> Commit) throws -> Int {
         try persistenceLock.withLock {
             let (commit, revision) = try read { (try transaction($0), editRevision) }
             pthread_rwlock_wrlock(lock)

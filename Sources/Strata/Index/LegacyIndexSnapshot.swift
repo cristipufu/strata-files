@@ -6,15 +6,17 @@ nonisolated package enum LegacyIndexSnapshot {
     private static let magic: UInt32 = 0x5354_5258
     private static let version: UInt32 = 8
     package typealias Header = IndexPersistence.Header
-    package static func load(from url: URL, storage: SecureStorage.Context) throws -> (IndexStore, Header) {
-        let file = IndexFile(reader: try SecureStorage.Reader(url: url, storage: storage))
+    package static func load(from url: URL, storage: SecureStorage.Context,
+                             checkCancellation: @escaping () throws -> Void = {}) throws -> (IndexStore, Header) {
+        try checkCancellation()
+        let file = IndexFile(reader: try SecureStorage.Reader(url: url, storage: storage), checkCancellation: checkCancellation)
         let header = try file.header()
         let store = IndexStore()
         try store.write { store in
             try file.readColumns(into: &store)
             store.roots = header.roots
             try file.reader.finish()
-            guard IndexPersistence.validStructure(store) else { throw IndexFile.Corrupt() }
+            guard try IndexPersistence.validStructure(store, checkCancellation: checkCancellation) else { throw IndexFile.Corrupt() }
             store.recountDeletedEntries()
         }
         return (store, header)
@@ -25,6 +27,7 @@ nonisolated package enum LegacyIndexSnapshot {
     private struct IndexFile {
         struct Corrupt: Error {}
         let reader: SecureStorage.Reader
+        let checkCancellation: () throws -> Void
 
         func value<T>(_: T.Type) throws -> T {
             try withUnsafeTemporaryAllocation(of: T.self, capacity: 1) { buffer in
@@ -44,21 +47,18 @@ nonisolated package enum LegacyIndexSnapshot {
         func column<T>(_: T.Type) throws -> IndexColumn<T> {
             guard let count = Int(exactly: try value(UInt64.self)),
                   count <= reader.maximumLength / MemoryLayout<T>.stride else { throw Corrupt() }
-            var failure: Error?
-            // Leave modest, untouched growth room so a burst of new files after loading doesn't copy every column.
-            let headroom = count < 4096 ? 0 : min(max(1024, count / 8), (16 * 1024 * 1024) / MemoryLayout<T>.stride)
+            let headroom = IndexColumn<T>.growthHeadroom(for: count)
             guard count <= Int.max - headroom else { throw Corrupt() }
-            let column = ContiguousArray<T>(unsafeUninitializedCapacity: count + headroom) { buffer, initialized in
-                do {
-                    try reader.read(into: UnsafeMutableRawBufferPointer(start: buffer.baseAddress,
-                                                                       count: count * MemoryLayout<T>.stride))
-                    initialized = count
-                } catch {
-                    failure = error
-                    initialized = 0
+            let column = try ContiguousArray<T>(unsafeUninitializedCapacity: count + headroom) { buffer, initialized in
+                let batch = (1024 * 1024) / MemoryLayout<T>.stride
+                while initialized < count {
+                    try checkCancellation()
+                    let elements = min(batch, count - initialized)
+                    let slice = buffer[initialized..<(initialized + elements)]
+                    try reader.read(into: UnsafeMutableRawBufferPointer(UnsafeMutableBufferPointer(rebasing: slice)))
+                    initialized += elements
                 }
             }
-            if let failure { throw failure }
             return IndexColumn(column)
         }
 

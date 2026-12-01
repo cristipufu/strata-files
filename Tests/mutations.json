@@ -4390,8 +4390,8 @@
     "file": "Strata/Index/IndexPersistence.swift",
     "rule": "Security review: duplicate persisted siblings are refused",
     "tests": "IndexPersistenceSafetyTests",
-    "find": "guard names.insert(ContiguousArray(store.names[start..<(start + length)])).inserted else { return false }",
-    "replace": "_ = names.insert(ContiguousArray(store.names[start..<(start + length)]))"
+    "find": "names.insert(name).inserted else { return false }",
+    "replace": "true else { return false }"
   },
   {
     "file": "Strata/Index/IndexScanner.swift",
@@ -12289,8 +12289,8 @@
     "tests": "FolderChangeReadsTests/aWatchersRefreshReadsEveryExpandedFolderAgain"
   },
   {
-    "file": "Strata/Index/IndexPersistence.swift",
-    "find": "for suffix in IndexDatabase.recoverySuffixes { unlink(file.path + suffix) }",
+    "file": "Strata/Index/IndexDatabaseFiles.swift",
+    "find": "for suffix in IndexDatabase.recoverySuffixes { try unlinkIfPresent(name + suffix) }",
     "replace": "// Leave the SQLite recovery files in place.",
     "rule": "Index retirement removes only its private database recovery files",
     "tests": "IndexSwitchTests/retiringAWorkerRemovesItsSavedIndexWithItsStaleTemporariesAndNothingBesideThem"
@@ -12304,16 +12304,51 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "let complete = needsSnapshot || columns.databaseRevision != previous?.revision",
-    "replace": "let complete = true",
+    "find": "columns.writeBlocks(all: snapshot || diverged,",
+    "replace": "columns.writeBlocks(all: true,",
     "rule": "Index transactions never rewrite unrelated blocks or the whole database for recovery",
     "tests": "IndexTransactionTests/oneEditAndRepeatedRewindsHaveBoundedWriteVolume"
   },
   {
-    "file": "Strata/Index/IndexDatabase.swift",
-    "find": "guard FileIdentity.read(url.path) == expected else { throw Failure.unsafeFile }",
-    "replace": "// Publish even if another item arrived.",
+    "file": "Strata/Index/IndexDatabaseFiles.swift",
+    "find": "try identity(of: temporary) == owned, try identity(of: name) == expected",
+    "replace": "try identity(of: temporary) == owned",
     "rule": "Index publication preserves a replacement that arrived while its database was built",
     "tests": "IndexTransactionTests/aRebuildCannotPublishOverAnItemThatArrivedDuringItsFirstSave"
+  },
+  {
+    "file": "Strata/Index/IndexDatabaseFiles.swift",
+    "find": "if unlinkat(directory, name, 0) < 0, errno != ENOENT",
+    "replace": "if unlinkat(directory, name + \".tmp\", 0) < 0, errno != ENOENT",
+    "rule": "Index audit: retirement unlinks the selected name inside its open directory",
+    "tests": "IndexSwitchTests/retiringAWorkerRemovesItsSavedIndexWithItsStaleTemporariesAndNothingBesideThem"
+  },
+  {
+    "file": "Strata/Index/IndexDatabaseFiles.swift",
+    "find": "O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC",
+    "replace": "O_DIRECTORY | O_CLOEXEC",
+    "rule": "Index audit: retirement refuses a redirected state directory",
+    "tests": "IndexSwitchTests/retirementLeavesFilesAloneWhenTheStateDirectoryIsALink"
+  },
+  {
+    "file": "Strata/Index/IndexDatabaseFiles.swift",
+    "find": "guard UUID(uuidString: String(name.dropFirst(prefix.count).dropLast(4))) != nil else { continue }",
+    "replace": "// Treat every suffix as a temporary index.",
+    "rule": "Index audit: temporary cleanup keeps files with look-alike names",
+    "tests": "IndexSwitchTests/retiringAWorkerRemovesItsSavedIndexWithItsStaleTemporariesAndNothingBesideThem"
+  },
+  {
+    "file": "Strata/Index/IndexDatabaseFiles.swift",
+    "find": "if (try? identity(of: temporary)) == owned { try? unlinkIfPresent(temporary) }",
+    "replace": "try? unlinkIfPresent(temporary)",
+    "rule": "Index audit: cleanup preserves a substituted private build file",
+    "tests": "IndexTransactionTests/publicationAndCleanupLeaveAReplacedTemporaryAlone"
+  },
+  {
+    "file": "Strata/Index/IndexPersistence.swift",
+    "find": "WHERE data <> excluded.data",
+    "replace": "",
+    "rule": "Index audit: diverged writers preserve identical database pages",
+    "tests": "IndexTransactionTests/divergedWritersOnlyChangeTheDatabasePagesThatDiffer"
   }
 ]

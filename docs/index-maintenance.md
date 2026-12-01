@@ -21,6 +21,11 @@ rewinds the position updates a small checkpoint record. A repeated checkpoint wi
 Ordinary edits share a ten-second save timer. Sleep and quit can also commit outstanding changes. A rebuild or
 compaction that renumbers entries writes a complete set of blocks.
 
+When two copies save different revisions, the later writer compares its blocks with the committed database and
+updates the differences, including any blocks it trimmed. An interrupted write rolls back its checkpoint and
+data together. If another SQLite connection is busy, the worker schedules a retry. A directory lock coordinates
+loading, publishing, and removing the database and its recovery files across running copies.
+
 On upgrade, Strata can seed the database from the previous v8 snapshot and replay subsequent changes. A missing
 or unusable snapshot, different roots, or a different filesystem journal requires a scan. The v8 file stays
 available to older copies. Turning indexing off and on starts a fresh scan.

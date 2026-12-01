@@ -44,11 +44,9 @@ ditto "$bins/SQLCipher.framework" "$app/Contents/Frameworks/SQLCipher.framework"
 # Sparkle (updates) travels in Frameworks; the binary looks for it there.
 sparkle=$(find .build/artifacts -path "*Sparkle.xcframework/macos-*/Sparkle.framework" -maxdepth 6 -type d 2>/dev/null | head -1)
 if [[ -n "$sparkle" ]]; then
-  mkdir -p "$app/Contents/Frameworks"
   ditto "$sparkle" "$app/Contents/Frameworks/Sparkle.framework"
   # The XPC services are for sandboxed apps; Strata isn't one.
   rm -rf "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$app/Contents/Frameworks/Sparkle.framework/XPCServices"
-  install_name_tool -add_rpath "@executable_path/../Frameworks" "$app/Contents/MacOS/Strata" 2>/dev/null || true
 fi
 # The command-line tool lives in Helpers: "strata" would clash with "Strata" in MacOS on a case-insensitive disk.
 cp "$bins/StrataCLI" "$app/Contents/Helpers/strata"

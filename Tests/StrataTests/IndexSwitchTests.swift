@@ -34,11 +34,12 @@ import os
         // Beside the saved index and its temporaries: a temporary written minutes ago, which may be a save another
         // copy of Strata is making, names that only look alike, another format's file and the content index.
         let kept = [".state/index.sealed.22222222-2222-2222-2222-222222222222.tmp", ".state/index.sealed.kept",
-                    ".state/index.sealed2", ".state/index-v7.sealed", ".state/semantic/index.sealed"]
+                    ".state/index.sealed2", ".state/index.sealed.notes.tmp", ".state/index-v7.sealed", ".state/semantic/index.sealed"]
         try tree.add([".state/index.sealed.tmp", stale, ".state/index.sealed-journal -> ../kept.txt",
                       ".state/index.sealed-wal", ".state/index.sealed-shm"] + kept)
         let longAgo = Date().addingTimeInterval(-3600)
         try FileManager.default.setAttributes([.modificationDate: longAgo], ofItemAtPath: tree.url(stale).path)
+        try FileManager.default.setAttributes([.modificationDate: longAgo], ofItemAtPath: tree.url(".state/index.sealed.notes.tmp").path)
         try #require(tree.snapshot().contains(".state/index.sealed"))
         await retire(fixture)
         #expect(tree.snapshot().filter { $0.hasPrefix(".state/") && !$0.hasPrefix(".state/cache") }
@@ -55,6 +56,14 @@ import os
         #expect(!tree.snapshot().contains { $0.hasPrefix(".state/index.sealed") })
         #expect(tree.text(".state/kept.sealed") == ".state/kept.sealed")
         #expect(listing(tree) == Self.workerListing)
+    }
+
+    @Test func retirementLeavesFilesAloneWhenTheStateDirectoryIsALink() throws {
+        let tree = try TestTree("kept/index.sealed", "kept/index.sealed-journal", "kept/index.sealed.tmp",
+                                "state -> kept")
+        let expected = tree.snapshot()
+        IndexPersistence.remove(tree.url("state/index.sealed"))
+        #expect(tree.snapshot() == expected)
     }
 
     @Test func aRetiredWorkerReadsNothingAndSavesNothingWhateverReachesIt() async throws {

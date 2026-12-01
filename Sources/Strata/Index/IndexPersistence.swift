@@ -1,11 +1,13 @@
 import Foundation
+import os
 #if canImport(StrataModel)
 import StrataModel
 #endif
 
 /// Stable identifiers in the on-disk block table.
 nonisolated private enum IndexField: Int {
-    case parent, firstChild, nextSibling, nameStart, nameLength, size, allocated, fileCount, mtime, fileKey, flags, names
+    case parent = 0, firstChild = 1, nextSibling = 2, nameStart = 3, nameLength = 4, size = 5
+    case allocated = 6, fileCount = 7, mtime = 8, fileKey = 9, flags = 10, names = 11
 }
 
 /// The durable search index. Each committed revision owns its columns and replay checkpoint together.
@@ -35,11 +37,14 @@ nonisolated package enum IndexPersistence {
 
     /// Remove the current format and its temporary and recovery files when indexing is disabled.
     package static func remove(_ file: URL) {
-        SecureStorage.removeSuperseded(file)
-        for suffix in IndexDatabase.recoverySuffixes { unlink(file.path + suffix) }
+        do {
+            try IndexDatabaseFiles.withAccess(to: file, .exclusive) { try $0.remove() }
+        } catch let error as POSIXError where error.code == .ENOENT {
+            // The private directory is already gone.
+        } catch {
+            Logger(subsystem: "dev.strata.app", category: "index").error("Could not remove saved index: \(error)")
+        }
     }
-
-    struct Commit { let revision: UUID; let columnBytes: Int }
 
     private struct Root: Codable, Equatable { let id: Int32; let path: String }
 
@@ -71,79 +76,112 @@ nonisolated package enum IndexPersistence {
     }
 
     private static func read<T: Decodable>(_ type: T.Type, _ record: Record, in database: IndexDatabase) throws -> T {
-        try database.statement("SELECT data FROM metadata WHERE id = ?") { query in
-            try query.integer(record.rawValue, at: 1)
-            guard try query.next() else { throw IndexDatabase.Failure.invalidIndex }
-            return try JSONDecoder().decode(type, from: Data(try query.bytes(at: 0)))
-        }
+        let query = try database.prepare("SELECT data FROM metadata WHERE id = ?")
+        try query.integer(record.rawValue, at: 1)
+        guard try query.next() else { throw IndexDatabase.Failure.invalidIndex }
+        return try JSONDecoder().decode(type, from: query.data(at: 0))
     }
 
     private static func write<T: Encodable>(_ value: T, _ record: Record, in database: IndexDatabase) throws {
+        let statement = try database.prepare("INSERT OR REPLACE INTO metadata VALUES(?, ?)")
         let encoded = try JSONEncoder().encode(value)
-        try database.statement("INSERT OR REPLACE INTO metadata VALUES(?, ?)") { statement in
-            try statement.integer(record.rawValue, at: 1)
-            try encoded.withUnsafeBytes { try statement.write(bytes: $0, at: 2) }
-        }
+        try statement.integer(record.rawValue, at: 1)
+        try encoded.withUnsafeBytes { try statement.write(bytes: $0, at: 2) }
     }
 
     /// The returned byte count is the actual column payload submitted to SQLite. Checkpoint-only
     /// transactions submit zero column bytes. SQLite journals and metadata have their own bounded overhead.
     @discardableResult
     package static func save(_ store: IndexStore, eventID: UInt64, journal: [String] = [], excluded: [String], to url: URL,
-                             storage: SecureStorage.Context) throws -> Int {
+                             storage: SecureStorage.Context, checkCancellation: () throws -> Void = {}) throws -> Int {
+        try checkCancellation()
         let key = try storage.databaseKey(for: url)
-        return try store.persist { columns in
-            let metadata = Metadata(journal: journal,
-                                    roots: columns.roots.map { Root(id: $0.id, path: $0.path) }, excluded: excluded,
-                                    entries: columns.count, nameBytes: columns.names.count)
-            return try IndexDatabase.write(at: url, key: key, rebuilding: columns.databaseRevision == nil) { database, creating in
-                try commit(columns, metadata: metadata, eventID: eventID, in: database, creating: creating)
+        return try IndexDatabaseFiles.withAccess(to: url, .exclusive, checkCancellation: checkCancellation) { files in
+            try store.persist { columns in
+                let metadata = Metadata(journal: journal, roots: columns.roots.map { Root(id: $0.id, path: $0.path) },
+                                        excluded: excluded, entries: columns.count, nameBytes: columns.names.count)
+                return try files.write(key: key, rebuilding: columns.databaseRevision == nil) { database, creating in
+                    try commit(columns, metadata: metadata, eventID: eventID, in: database, creating: creating,
+                               checkCancellation: checkCancellation)
+                }
             }
         }
     }
 
     private static func commit(_ columns: borrowing IndexStore.Storage, metadata: Metadata, eventID: UInt64,
-                               in database: IndexDatabase, creating: Bool) throws -> Commit {
+                               in database: IndexDatabase, creating: Bool, checkCancellation: () throws -> Void) throws -> IndexStore.Commit {
         try database.transaction(writing: true) {
+            try checkCancellation()
             if creating {
                 try database.execute("CREATE TABLE metadata(id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
                 try database.execute("CREATE TABLE blocks(col INTEGER, part INTEGER, data BLOB NOT NULL, PRIMARY KEY(col, part)) WITHOUT ROWID")
             }
             let needsSnapshot = creating || columns.databaseRevision == nil
             let previous = needsSnapshot ? nil : try read(Checkpoint.self, .checkpoint, in: database)
-            let complete = needsSnapshot || columns.databaseRevision != previous?.revision
-            // A concurrently saved cache may have different row IDs. Never apply our deltas to its columns.
-            if complete && !creating { try database.execute("DELETE FROM blocks") }
-            let submitted = try database.statement("INSERT OR REPLACE INTO blocks VALUES(?, ?, ?)") { statement in
-                try columns.writeBlocks(all: complete) { column, part, bytes in
-                    try statement.integer(column, at: 1)
-                    try statement.integer(part, at: 2)
-                    try statement.write(bytes: bytes, at: 3)
-                }
-            }
-            let previousConfiguration = complete ? nil : try read(Metadata.self, .configuration, in: database)
+            let diverged = !needsSnapshot && columns.databaseRevision != previous?.revision
+            if needsSnapshot && !creating { try database.execute("DELETE FROM blocks") }
+            let submitted = try writeColumns(columns, in: database, snapshot: needsSnapshot, diverged: diverged,
+                                             checkCancellation: checkCancellation)
+            try checkCancellation()
+            let previousConfiguration = needsSnapshot ? nil : try read(Metadata.self, .configuration, in: database)
             let configurationChanged = metadata != previousConfiguration
-            if !complete, submitted == 0, !configurationChanged, let previous, previous.eventID == eventID {
-                return Commit(revision: previous.revision, columnBytes: 0)
+            if !needsSnapshot, !diverged, submitted == 0, !configurationChanged, let previous, previous.eventID == eventID {
+                return IndexStore.Commit(revision: previous.revision, columnBytes: 0)
             }
             if configurationChanged { try write(metadata, .configuration, in: database) }
             let checkpoint = Checkpoint(revision: UUID(), eventID: eventID)
             try write(checkpoint, .checkpoint, in: database)
-            return Commit(revision: checkpoint.revision, columnBytes: submitted)
+            return IndexStore.Commit(revision: checkpoint.revision, columnBytes: submitted)
         }
     }
 
-    static func loadForStartup(from url: URL, storage: SecureStorage.Context, importingPreviousIndex: Bool) throws -> (IndexStore, Header) {
-        SecureStorage.sweepStaleTemporaries(of: url)
-        var info = stat()
-        if importingPreviousIndex, url.lastPathComponent == cacheName, lstat(url.path, &info) < 0, errno == ENOENT {
-            let previous = url.deletingLastPathComponent().appending(path: fileName(forVersion: 8))
-            return try LegacyIndexSnapshot.load(from: previous, storage: storage)
+    /// Two running copies can have different row IDs. Reconcile all blocks on a revision conflict,
+    /// including obsolete tails, but let SQLite retain every identical block in place.
+    private static func writeColumns(_ columns: borrowing IndexStore.Storage, in database: IndexDatabase,
+                                     snapshot: Bool, diverged: Bool, checkCancellation: () throws -> Void) throws -> Int {
+        let sql = diverged
+            ? "INSERT INTO blocks VALUES(?, ?, ?) ON CONFLICT(col, part) DO UPDATE SET data = excluded.data WHERE data <> excluded.data"
+            : "INSERT OR REPLACE INTO blocks VALUES(?, ?, ?)"
+        let update = try database.prepare(sql)
+        let trim = diverged ? try database.prepare("DELETE FROM blocks WHERE col = ? AND part >= ?") : nil
+        return try columns.writeBlocks(all: snapshot || diverged, trim: { column, blockCount in
+            guard let trim else { return }
+            try trim.integer(column, at: 1)
+            try trim.integer(blockCount, at: 2)
+            try trim.run()
+        }) { column, part, bytes in
+            try checkCancellation()
+            try update.integer(column, at: 1)
+            try update.integer(part, at: 2)
+            try update.write(bytes: bytes, at: 3)
         }
-        return try load(from: url, storage: storage)
     }
 
-    package static func load(from url: URL, storage: SecureStorage.Context) throws -> (IndexStore, Header) {
+    static func loadForStartup(from url: URL, storage: SecureStorage.Context, importingPreviousIndex: Bool,
+                               checkCancellation: @escaping () throws -> Void = {}) throws -> (IndexStore, Header) {
+        try checkCancellation()
+        return try IndexDatabaseFiles.withAccess(to: url, .exclusive, checkCancellation: checkCancellation) { files in
+            try files.sweepStaleTemporaries()
+            var info = stat()
+            if importingPreviousIndex, url.lastPathComponent == cacheName, lstat(url.path, &info) < 0, errno == ENOENT {
+                let previous = url.deletingLastPathComponent().appending(path: fileName(forVersion: 8))
+                return try LegacyIndexSnapshot.load(from: previous, storage: storage, checkCancellation: checkCancellation)
+            }
+            return try loadDatabase(from: url, storage: storage, checkCancellation: checkCancellation)
+        }
+    }
+
+    package static func load(from url: URL, storage: SecureStorage.Context,
+                             checkCancellation: @escaping () throws -> Void = {}) throws -> (IndexStore, Header) {
+        try checkCancellation()
+        return try IndexDatabaseFiles.withAccess(to: url, .shared, checkCancellation: checkCancellation) { _ in
+            try loadDatabase(from: url, storage: storage, checkCancellation: checkCancellation)
+        }
+    }
+
+    private static func loadDatabase(from url: URL, storage: SecureStorage.Context,
+                                     checkCancellation: @escaping () throws -> Void) throws -> (IndexStore, Header) {
+        try checkCancellation()
         let database = try IndexDatabase(file: url, key: storage.databaseKey(for: url))
         return try database.transaction(writing: false) {
             let metadata = try read(Metadata.self, .configuration, in: database)
@@ -152,24 +190,23 @@ nonisolated package enum IndexPersistence {
             try metadata.validate(fileBytes: database.fileSize())
             let store = IndexStore()
             try store.write { columns in
-                try database.statement("SELECT col, part, data FROM blocks ORDER BY col, part") { blocks in
-                    var reader = try BlockReader(blocks)
-                    columns.parent = try reader.load(.parent, count: metadata.entries)
-                    columns.firstChild = try reader.load(.firstChild, count: metadata.entries)
-                    columns.nextSibling = try reader.load(.nextSibling, count: metadata.entries)
-                    columns.nameStart = try reader.load(.nameStart, count: metadata.entries)
-                    columns.nameLength = try reader.load(.nameLength, count: metadata.entries)
-                    columns.size = try reader.load(.size, count: metadata.entries)
-                    columns.allocated = try reader.load(.allocated, count: metadata.entries)
-                    columns.fileCount = try reader.load(.fileCount, count: metadata.entries)
-                    columns.mtime = try reader.load(.mtime, count: metadata.entries)
-                    columns.fileKey = try reader.load(.fileKey, count: metadata.entries)
-                    columns.flags = try reader.load(.flags, count: metadata.entries)
-                    columns.names = try reader.load(.names, count: metadata.nameBytes)
-                    guard reader.finished else { throw IndexDatabase.Failure.invalidIndex }
-                }
+                let query = try database.prepare("SELECT col, part, data FROM blocks ORDER BY col, part")
+                var reader = try BlockReader(query, checkCancellation: checkCancellation)
+                columns.parent = try reader.load(.parent, count: metadata.entries)
+                columns.firstChild = try reader.load(.firstChild, count: metadata.entries)
+                columns.nextSibling = try reader.load(.nextSibling, count: metadata.entries)
+                columns.nameStart = try reader.load(.nameStart, count: metadata.entries)
+                columns.nameLength = try reader.load(.nameLength, count: metadata.entries)
+                columns.size = try reader.load(.size, count: metadata.entries)
+                columns.allocated = try reader.load(.allocated, count: metadata.entries)
+                columns.fileCount = try reader.load(.fileCount, count: metadata.entries)
+                columns.mtime = try reader.load(.mtime, count: metadata.entries)
+                columns.fileKey = try reader.load(.fileKey, count: metadata.entries)
+                columns.flags = try reader.load(.flags, count: metadata.entries)
+                columns.names = try reader.load(.names, count: metadata.nameBytes)
+                guard reader.finished else { throw IndexDatabase.Failure.invalidIndex }
                 columns.roots = header.roots
-                guard validStructure(columns) else { throw IndexDatabase.Failure.invalidIndex }
+                guard try validStructure(columns, checkCancellation: checkCancellation) else { throw IndexDatabase.Failure.invalidIndex }
                 columns.recountDeletedEntries()
                 columns.databaseRevision = checkpoint.revision
                 columns.clearCommittedBlocks()
@@ -180,26 +217,28 @@ nonisolated package enum IndexPersistence {
 
     private struct BlockReader {
         let blocks: IndexDatabase.Statement
+        let checkCancellation: () throws -> Void
         private var hasRow: Bool
         var finished: Bool { !hasRow }
 
-        init(_ blocks: IndexDatabase.Statement) throws {
+        init(_ blocks: IndexDatabase.Statement, checkCancellation: @escaping () throws -> Void) throws {
+            self.checkCancellation = checkCancellation
             self.blocks = blocks
             hasRow = try blocks.next()
         }
 
         mutating func load<T>(_ column: IndexField, count: Int) throws -> IndexColumn<T> {
-            let headroom = count < 4096 ? 0 : min(max(1024, count / 8), (16 * 1024 * 1024) / MemoryLayout<T>.stride)
+            let headroom = IndexColumn<T>.growthHeadroom(for: count)
             let values = try ContiguousArray<T>(unsafeUninitializedCapacity: count + headroom) { buffer, initialized in
                 let capacity = IndexColumn<T>.blockCapacity
                 while initialized < count {
+                    try checkCancellation()
                     let elements = min(capacity, count - initialized)
                     guard hasRow, try blocks.integer(at: 0) == column.rawValue, try blocks.integer(at: 1) == initialized / capacity
                     else { throw IndexDatabase.Failure.invalidIndex }
-                    let bytes = try blocks.bytes(at: 2)
-                    guard bytes.count == elements * MemoryLayout<T>.stride, let source = bytes.baseAddress,
-                          let base = buffer.baseAddress else { throw IndexDatabase.Failure.invalidIndex }
-                    UnsafeMutableRawPointer(base + initialized).copyMemory(from: source, byteCount: bytes.count)
+                    guard let base = buffer.baseAddress else { throw IndexDatabase.Failure.invalidIndex }
+                    try blocks.copyBytes(at: 2, into: UnsafeMutableRawBufferPointer(start: base + initialized,
+                                                                                    count: elements * MemoryLayout<T>.stride))
                     initialized += elements
                     hasRow = try blocks.next()
                 }
@@ -210,7 +249,7 @@ nonisolated package enum IndexPersistence {
 
     /// Authentication protects bytes, not the invariants of an index saved by an earlier build.
     /// Check offsets and links before search can dereference them or walk an ancestor chain.
-    static func validStructure(_ store: borrowing IndexStore.Storage) -> Bool {
+    static func validStructure(_ store: borrowing IndexStore.Storage, checkCancellation: () throws -> Void) throws -> Bool {
         let count = store.count
         guard count <= Int32.max else { return false }
         func validLink(_ id: Int32) -> Bool { id == -1 || (id >= 0 && Int(id) < count) }
@@ -220,37 +259,61 @@ nonisolated package enum IndexPersistence {
                   store.parent[Int(root.id)] == -1,
                   store.flags[Int(root.id)] & IndexStore.Flag.directory != 0 else { return false }
         }
+        var nameEnd = 0
         for i in 0..<count {
+            if i.isMultiple(of: validationBatchSize) { try checkCancellation() }
             let parent = store.parent[i]
             guard (parent == -1 && roots.contains(Int32(i))) || (parent >= 0 && Int(parent) < i),
                   validLink(store.firstChild[i]), validLink(store.nextSibling[i]),
-                  Int(store.nameStart[i]) + Int(store.nameLength[i]) <= store.names.count,
+                  Int(store.nameStart[i]) == nameEnd,
                   store.size[i] >= 0, store.allocated[i] >= 0 else { return false }
-            if parent >= 0, store.flags[Int(parent)] & IndexStore.Flag.directory == 0 { return false }
+            nameEnd += Int(store.nameLength[i])
+            guard nameEnd <= store.names.count else { return false }
+            if parent >= 0, !store.isDirectory(parent) { return false }
         }
-        var linked = [Bool](repeating: false, count: count)
-        for i in 0..<count where store.flags[i] & IndexStore.Flag.deleted == 0 {
+        guard nameEnd == store.names.count, store.roots.allSatisfy({ root in
+            let i = Int(root.id), start = Int(store.nameStart[i])
+            return root.path.utf8.elementsEqual(store.names[start..<(start + Int(store.nameLength[i]))])
+        }) else { return false }
+        return try validChildLists(store, checkCancellation: checkCancellation)
+    }
+
+    private static let validationBatchSize = 4096
+
+    private static func validChildLists(_ store: borrowing IndexStore.Storage, checkCancellation: () throws -> Void) throws -> Bool {
+        var linked = [Bool](repeating: false, count: store.count)
+        var visited = 0
+        for i in 0..<store.count {
+            if i.isMultiple(of: validationBatchSize) { try checkCancellation() }
+            guard store.firstChild[i] >= 0 else { continue }
             var child = store.firstChild[i]
             var names = Set<ContiguousArray<UInt8>>()
             while child >= 0 {
+                visited += 1
+                if visited.isMultiple(of: validationBatchSize) { try checkCancellation() }
                 let id = Int(child)
-                guard !linked[id], store.flags[id] & IndexStore.Flag.deleted == 0, store.parent[id] == Int32(i) else { return false }
+                guard !linked[id], store.isLive(child) == store.isLive(Int32(i)), store.parent[id] == Int32(i) else { return false }
                 let start = Int(store.nameStart[id]), length = Int(store.nameLength[id])
-                guard names.insert(ContiguousArray(store.names[start..<(start + length)])).inserted else { return false }
+                let name = ContiguousArray(store.names[start..<(start + length)])
+                guard !name.isEmpty, !name.contains(0), !name.contains(UInt8(ascii: "/")),
+                      !name.elementsEqual(".".utf8), !name.elementsEqual("..".utf8),
+                      names.insert(name).inserted else { return false }
                 linked[id] = true
                 child = store.nextSibling[id]
             }
         }
-        return (0..<count).allSatisfy {
+        return (0..<store.count).allSatisfy {
             store.parent[$0] == -1 || linked[$0] || store.flags[$0] & IndexStore.Flag.deleted != 0
         }
     }
 }
 
 nonisolated extension IndexStore.Storage {
-    fileprivate func writeBlocks(all: Bool, _ write: (Int, Int, UnsafeRawBufferPointer) throws -> Void) throws -> Int {
+    fileprivate func writeBlocks(all: Bool, trim: (Int, Int) throws -> Void,
+                                 _ write: (Int, Int, UnsafeRawBufferPointer) throws -> Void) throws -> Int {
         var submitted = 0
         func column<T>(_ field: IndexField, _ values: IndexColumn<T>) throws {
+            try trim(field.rawValue, values.blockCount)
             try values.writeBlocks(all: all) { part, bytes in
                 try write(field.rawValue, part, bytes)
                 submitted += bytes.count

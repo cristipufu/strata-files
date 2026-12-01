@@ -111,6 +111,7 @@ let indexSources = [
     "IndexChanges.swift",
     "IndexColumn.swift",
     "IndexDatabase.swift",
+    "IndexDatabaseFiles.swift",
     "IndexEventInbox.swift",
     "IndexFolderReads.swift",
     "IndexMountedVolumes.swift",
@@ -289,6 +290,7 @@ let package = Package(
                 + indexSources.map { "Index/\($0)" },
             swiftSettings: strataSwiftSettings,
             linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
                 .linkedFramework("AppKit"),
                 .linkedFramework("NetFS"),
                 .linkedFramework("Quartz"),
