@@ -305,6 +305,8 @@ let package = Package(
             path: "Sources/StrataCLI",
             linkerSettings: [.linkedFramework("AppKit")]
         ),
+        .executableTarget(name: "StrataIndexReplayCheck", dependencies: ["StrataIndex", "StrataModel", "StrataSupport"],
+                          path: "Tests/Benchmarks/IndexReplay", swiftSettings: strataSwiftSettings),
         .executableTarget(name: "StrataResourceCheck", dependencies: ["StrataPreviews", "StrataTheme", "StrataSupport"],
                           swiftSettings: strataSwiftSettings),
         .target(name: "CPreviewTextTestSupport", dependencies: ["CPreviewText"], path: "Tests/CPreviewTextTestSupport",
@@ -343,6 +345,7 @@ let package = Package(
                 "StrataArchiveClient",
                 sqlCipher,
                 "StrataResourceCheck",
+                "StrataIndexReplayCheck",
             ],
             path: "Tests/StrataTests",
             swiftSettings: [.defaultIsolation(MainActor.self)]

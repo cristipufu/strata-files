@@ -1,84 +1,20 @@
 import CoreServices
-import Darwin
 import Foundation
 import Testing
 import os
+import StrataArchives
 @testable import StrataIndex
 
+private final class IndexTestBundle: NSObject {}
+
 struct IndexRepairTests {
-    /// Accounting is per process. Isolate both runs from other tests and their background saves.
-    @Test func aProjectReplayHasBoundedDiskWritesAsTheSurroundingIndexGrows() async {
-        let run = await #expect(processExitsWith: .success, observing: [\.standardOutputContent]) {
-            for entries in [12_000, 120_000] {
-                try await Self.checkProjectReplay(surroundingEntries: entries)
-            }
-        }
-        if let run { print(String(decoding: run.standardOutputContent, as: UTF8.self)) }
-    }
-
-    private static func checkProjectReplay(surroundingEntries: Int) async throws {
-        let tree = try TestTree(".state/", "other/", "project/old-projectneedle.swift", "project/stable.swift")
-        let first = try await IndexWorkerFixture.start(tree)
-        let other = try #require(first.store.read { $0.lookup(tree.url("other").path) })
-        first.store.write { columns in
-            var names: [UInt8] = [], files: [ScannedItem] = []
-            for n in 0..<surroundingEntries {
-                let name = "unrelated-\(n).swift".utf8
-                files.append(ScannedItem(nameOffset: names.count, nameLength: name.count, isDirectory: false,
-                                         isPackage: false, isSymlink: false, isHidden: false, isMountPoint: false,
-                                         size: 12, mtime: 1, allocatedSize: 4096))
-                names.append(contentsOf: name)
-            }
-            names.withUnsafeBytes { _ = columns.appendChildren(files, nameBuffer: $0, of: other) }
-            columns.aggregate()
-        }
-        try IndexPersistence.save(first.store, eventID: first.eventID, journal: ["journal"],
-                                  excluded: first.config.excluded.sorted(), to: first.config.file, storage: first.config.storage)
-        let reads = OSAllocatedUnfairLock(initialState: [String]())
-        let fixture = try await IndexWorkerFixture.start(tree, storage: first.config.storage, read: { path, items, names, buffer, stop in
-            reads.withLock { $0.append(path) }
-            return BulkDirectoryReader.read(path, items: &items, names: &names, buffer: buffer, shouldStop: stop)
-        }, startEvents: { _, _ in true })
-        let stable = tree.url("project/stable.swift").path
-        let stableID = try #require(fixture.store.read { $0.lookup(stable) })
-        let folder = tree.url("project").path
-        let excluded = tree.url(".state/transient").path
-        let added = tree.url("project/new-projectneedle.swift")
-        try FileManager.default.moveItem(at: tree.url("project/old-projectneedle.swift"), to: added)
-        let before = try writes()
-        let start = fixture.eventID
-        for batch in 0..<288 {
-            let base = start + UInt64(batch * 1000)
-            fixture.worker.receive((1...1000).map { .change($0.isMultiple(of: 8) ? excluded : folder, id: base + UInt64($0)) })
-        }
-        fixture.worker.receive([.historyDone(id: start + 288_001)])
-        await fixture.checkpoint(force: true)
-        let after = try writes()
-        let logical = after.ri_logical_writes - before.ri_logical_writes
-        let physical = after.ri_diskio_byteswritten - before.ri_diskio_byteswritten
-        print("project replay, entries=\(surroundingEntries), logical bytes=\(logical), physical bytes=\(physical)")
-        let budget = 2 * 1024 * 1024
-        try #require(logical < budget && physical < budget)
-        try #require(reads.withLock { $0 } == [folder])
-        try #require(fixture.storeCount == 1)
-        let (saved, header) = try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage)
-        try #require(header.eventID == start + 288_001 && header.repair == nil)
-        for store in [fixture.store, saved] {
-            try #require(store.read { $0.lookup(stable) } == stableID)
-            let hits = IndexSearch.run(.parse("projectneedle"), in: store, limit: 10).hits
-            try #require(hits.map(\.path) == [added.path])
-        }
-    }
-
-    private static func writes() throws -> rusage_info_v4 {
-        var info = rusage_info_v4()
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-                proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
-            }
-        }
-        guard result == 0 else { throw POSIXError(.EIO) }
-        return info
+    @Test func aProjectReplayHasBoundedDiskWritesAsTheSurroundingIndexGrows() async throws {
+        let products = Bundle(for: IndexTestBundle.self).bundleURL.deletingLastPathComponent()
+        let check = products.appending(path: "StrataIndexReplayCheck")
+        let result = try await ProcessRunner.run(check.path, [], timeout: 120)
+        let output = String(decoding: result.output, as: UTF8.self)
+        print(output)
+        #expect(result.status == 0 && !result.timedOut && !result.truncated && !result.failed, "\(output)")
     }
 
     @Test func anInvalidSavedRepairCursorIsRejectedBeforeItCanIndexAColumn() async throws {

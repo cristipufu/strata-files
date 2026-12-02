@@ -58,6 +58,10 @@ The comparison retains unchanged entries and their IDs. New directories join the
 A checkpoint commits the next entry ID together with the changed column blocks. The next launch resumes
 there if the volume journals still match. Compaction waits until the walk finishes.
 
+The release suite runs the replay check in an isolated executable. To repeat it locally, run
+`swift run -c release StrataIndexReplayCheck`. It replays 288,000 events at two index sizes,
+verifies search before and after reopening the database, and checks kernel process-write counters.
+
 ## Excluded folders
 
 The index leaves out its own state and copies, the folders macOS guards until you open them, and the folders you
