@@ -10522,6 +10522,20 @@
     "tests": "IndexSwitchTests/turningTheIndexOffLetsItGoAndRemovesItsSavedFileAndTurningItOnBuildsItAgain"
   },
   {
+    "file": "Strata/Model/FolderSizer.swift",
+    "find": "if requiresDirectory, entry.pointee.fts_level == FTS_ROOTLEVEL, kind != FTS_D && kind != FTS_DP { return nil }",
+    "replace": "",
+    "rule": "Explicit folder sizes: a missing root or a replacement file never produces a folder total",
+    "tests": "FolderSizerAskedTests/aFolderWalkRequiresTheRootToStillBeADirectory"
+  },
+  {
+    "file": "Strata/Model/FolderSizer.swift",
+    "find": "if asker == .diskUsage, failedDiskSizes.contains(key) { return }",
+    "replace": "",
+    "rule": "Explicit folder sizes: drawing the map cannot retry a failed walk",
+    "tests": "FolderSizerAskedTests/diskUsageRetriesOnlyFailedFoldersWhenAskedAndReleasesItsButtonAtClose"
+  },
+  {
     "file": "Strata/Browser/BrowserViewController+Modes.swift",
     "find": "applyMode(saved, remember: false, requestsDiskSizes: false)",
     "replace": "applyMode(saved, remember: false, requestsDiskSizes: saved == .treemap)",
@@ -11119,7 +11133,7 @@
   },
   {
     "file": "Strata/Model/FolderSizer.swift",
-    "find": "if entry.askers.contains(.calculateSize) { onUpdate?(url) }",
+    "find": "if diskUsage || entry.askers.contains(.calculateSize) { onUpdate?(url) }",
     "replace": "onUpdate?(url)",
     "rule": "Folder sizes you ask for: a walk that measured nothing says nothing to its window",
     "tests": "FolderSizerAskedTests/aWalkThatMeasuredNothingLeavesNoSizeAndAskingMeasures"

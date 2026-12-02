@@ -545,6 +545,66 @@ import Testing
         #expect(!sizer.hasPending && FolderSizer.cached(folder)?.bytes == 42 && updates == [folder, folder])
     }
 
+    @Test func queuedSizeCompletionsReleaseTheirOwnerAndCannotPublishAfterTeardown() async throws {
+        let tree = try TestTree("folder/file")
+        let folder = tree.url("folder")
+        for _ in 0..<32 {
+            let delivery = FolderSizeDelivery()
+            var sizer: FolderSizer? = FolderSizer(reader: { _, _ in FolderSize(bytes: 12, files: 1) }, deliver: delivery.callback)
+            weak var owner = sizer
+            sizer?.request(folder, askedBy: .calculateSize)
+            let publish = await delivery.take()
+            sizer = nil
+            #expect(owner == nil)
+            publish()
+            #expect(FolderSizer.cached(folder) == nil)
+        }
+    }
+
+    @Test func aFolderWalkRequiresTheRootToStillBeADirectory() throws {
+        let tree = try TestTree("folder/data", "regular", "link -> folder")
+        #expect(FolderSizer.measureFolder(tree.url("missing").path, isCancelled: { false }) == nil)
+        #expect(FolderSizer.measureFolder(tree.url("regular").path, isCancelled: { false }) == nil)
+        #expect(FolderSizer.measureFolder(tree.url("link").path, isCancelled: { false }) == nil)
+        #expect(FolderSizer.measureFolder(tree.url("folder").path, isCancelled: { false })?.files == 1)
+        // Transfer preflight also measures individual files.
+        #expect(FolderSizer.measure(tree.url("regular").path, isCancelled: { false })?.files == 1)
+    }
+
+    @Test func diskUsageRetriesOnlyFailedFoldersWhenAskedAndReleasesItsButtonAtClose() async throws {
+        let tree = try TestTree("outside/a/file", "outside/b/file")
+        let folder = tree.url("outside"), a = tree.url("outside/a"), b = tree.url("outside/b")
+        let counts = Mutex([String: Int]())
+        let preferences = try Prefs.isolated()
+        preferences.indexesFiles = false
+        let environment = try IndependentEnvironment(preferences: preferences, folderSizes: { path, _ in
+            let name = URL(filePath: path).lastPathComponent
+            let attempt = counts.withLock { values in
+                values[name, default: 0] += 1
+                return values[name]
+            }
+            if name == "a", attempt == 1 { return nil }
+            return FolderSize(bytes: 10, files: 1, allocatedBytes: 4096)
+        })
+        let window = BrowserWindowController(location: folder, services: environment.services)
+        defer { window.close() }
+        let browser = window.browser
+        await browser.directoryReads.task?.value
+        browser.setMode(.treemap, remember: false)
+        let map = try #require(browser.treemapController)
+        try await until { !browser.sizer.hasPending }
+        #expect(!map.calculateButton.isHidden && browser.sizer.diskUsageFailed(a))
+        #expect(map.items.first { $0.url.fileViewKey == a.fileViewKey }?.sizeUnavailable == true)
+        browser.pushContent()
+        #expect(!browser.sizer.hasPending && counts.withLock { $0 } == ["a": 1, "b": 1])
+        map.calculateButton.performClick(nil)
+        try await until { FolderSizer.cached(a) != nil }
+        #expect(map.calculateButton.isHidden && !browser.sizer.diskUsageFailed(a))
+        #expect(counts.withLock { $0 } == ["a": 2, "b": 1] && FolderSizer.cached(b) != nil)
+        browser.stopBackgroundWork()
+        #expect(map.onCalculateSizes == nil)
+    }
+
     @Test func disablingIndexingLeavesProjectArtifactSizesUnknown() async throws {
         let tree = try TestTree("project/package.json", "project/node_modules/dependency/data")
         let prefs = try Prefs.isolated()

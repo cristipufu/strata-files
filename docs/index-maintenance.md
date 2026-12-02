@@ -120,7 +120,9 @@ as one changed by another copy of Strata does.
 With the index off, browsing, sorting and the Inspector show known sizes and leave unknown folders unmeasured on
 every drive. Calculate Size in the Inspector or the context menu measures the selected folders, or the current
 folder with an empty selection. Opening Disk Usage explicitly measures its eligible folders. A restored Disk Usage
-tab waits for Calculate Size. Turning the index off stops automatic size walks, including project artifact sizing. A folder that holds one macOS guards
+tab waits for Calculate Size. If a folder disappears or cannot be read, its size stays unknown. Disk Usage
+retries failed folders when you click Calculate Size again. Turning the index off stops automatic size walks,
+including project artifact sizing. A folder that holds one macOS guards
 and you haven't opened, as your home folder does without Full Disk Access, is not walked for the size views show
 (the list, icons, Disk Usage, the Inspector), with the index on or off: the index sizes it without opening those
 folders, and a walk could not. A search of a folder reads

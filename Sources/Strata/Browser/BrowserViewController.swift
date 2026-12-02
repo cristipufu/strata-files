@@ -793,7 +793,7 @@ final class BrowserViewController: NSViewController {
     }
 
     private func folderSizeArrived(_ url: URL) {
-        readCloudStatesAgain(afterMeasuring: url)
+        if FolderSizer.cached(url) != nil { readCloudStatesAgain(afterMeasuring: url) }
         sizesArrived.insert(url.fileViewKey)
         tellingOfSizes.send(())
         guard let node = node(for: url) else { return }
@@ -801,8 +801,8 @@ final class BrowserViewController: NSViewController {
         let column = outlineView.column(withIdentifier: .size)
         if row >= 0, column >= 0 { outlineView.reloadData(forRowIndexes: inlineRename.except([row], in: outlineView), columnIndexes: [column]) }
         if effectiveMode == .treemap {
-            if !services.index.isOn && !requestedDiskUsage { pushContent() }
-            else { treemapController?.updateFolderSize(folderSize(url), for: url) }
+            let waitsForRequest = sizer.diskUsageFailed(url) || (!services.index.isOn && !requestedDiskUsage)
+            treemapController?.updateFolderSize(folderSize(url), for: url, waitsForRequest: waitsForRequest)
         }
         if effectiveMode == .grid { gridController?.reloadItems([url]) }
         if ordering.choice?.key == .size { scheduleResort() }

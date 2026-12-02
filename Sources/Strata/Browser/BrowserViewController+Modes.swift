@@ -52,13 +52,14 @@ extension BrowserViewController {
     private func applyMode(_ newMode: BrowserViewMode, remember: Bool, requestsDiskSizes: Bool) {
         guard supportsMode(newMode) else { return }
         if !remember, directory == nil, !isShowingResults { initialMode = newMode }
+        let retrying = requestsDiskSizes && sizer.retryDiskUsageFailures()
         let requestChanged = requestedDiskUsage != requestsDiskSizes
         if effectiveMode == .treemap, newMode != .treemap || (requestChanged && !requestsDiskSizes) {
             sizer.keepOnly([], askedBy: .diskUsage)
         }
         requestedDiskUsage = requestsDiskSizes
         guard newMode != effectiveMode else {
-            if requestChanged { pushContent() }
+            if requestChanged || retrying { pushContent() }
             return
         }
         let revision = navigationRevision
@@ -159,6 +160,7 @@ extension BrowserViewController {
         // Disk Usage is asking: with the index off it measures. A folder you excluded stays out of it.
         guard canMeasure(entry), !services.index.isExcludedByChoice(entry.url) else { return .unavailable }
         guard let size = folderSize(entry.url, request: true, askedBy: .diskUsage) else {
+            if sizer.diskUsageFailed(entry.url) { return .notRequested }
             return services.index.isOn || requestedDiskUsage || sizer.isPending(entry.url) ? .measuring : .notRequested
         }
         guard let bytes = size.allocatedBytes else { return .unavailable }

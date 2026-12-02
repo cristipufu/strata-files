@@ -129,6 +129,7 @@ extension BrowserViewController {
         folderOptions?.detach(self)
         cancelPendingActions()
         requestedDiskUsage = false
+        treemapController?.onCalculateSizes = nil
         filtering.cancel()
         resorting.cancel()
         expandedWatches.removeAll()

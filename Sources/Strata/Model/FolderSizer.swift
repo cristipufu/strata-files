@@ -52,12 +52,13 @@ nonisolated package struct FolderSize: Equatable, Sendable {
     private let reader: Reader
     private let kept: Int
     private var pending: [String: Pending] = [:]
+    private var failedDiskSizes: Set<String> = []
     /// The sizes this sizer measured: each browser lets go of its own.
     private var recorded: Set<String> = []
 
     /// `kept`: how many sizes this sizer keeps in the record when its browser leaves a folder, before it lets go of
     /// them.
-    package init(reader: @escaping Reader = FolderSizer.measure, keeping kept: Int = 4096,
+    package init(reader: @escaping Reader = FolderSizer.measureFolder, keeping kept: Int = 4096,
                  deliver: @escaping Delivery = { action in Task { @MainActor in action() } }) {
         self.reader = reader
         self.kept = kept
@@ -120,11 +121,21 @@ nonisolated package struct FolderSize: Equatable, Sendable {
         pending[Self.key(url)]?.asked == true
     }
 
+    package func diskUsageFailed(_ url: URL) -> Bool { failedDiskSizes.contains(Self.key(url)) }
+
+    /// Only another explicit request retries an unavailable folder in the same map.
+    package func retryDiskUsageFailures() -> Bool {
+        guard !failedDiskSizes.isEmpty else { return false }
+        failedDiskSizes.removeAll()
+        return true
+    }
+
     /// Measures `url` unless its size is known. `asker`: who asked for this size, so the walk fetches what is only
     /// in the cloud and takes the place of one that may not.
     package func request(_ url: URL, askedBy asker: Asker? = nil) {
         let key = Self.key(url), asked = asker != nil
         guard Self.cached(url, asked: asked) == nil else { return }
+        if asker == .diskUsage, failedDiskSizes.contains(key) { return }
         if let walking = pending[key] {
             if walking.asked, let asker { pending[key]?.askers.insert(asker) }
             guard asked, !walking.asked else { return }
@@ -134,7 +145,8 @@ nonisolated package struct FolderSize: Equatable, Sendable {
         let op = SizeOperation(path: url.path, reader: reader, fetches: asked)
         pending[key] = Pending(id: id, url: url, operation: op, askers: asker.map { [$0] } ?? [])
         let deliver = deliver
-        op.completionBlock = { [unowned op, weak self] in
+        op.completionBlock = { [weak op, weak self] in
+            guard let op else { return }
             let size = op.size
             deliver { [weak self] in self?.finish(url, id: id, size, asked: asked) }
         }
@@ -177,6 +189,7 @@ nonisolated package struct FolderSize: Equatable, Sendable {
     package func cancelPending() {
         queue.cancelAllOperations()
         pending.removeAll()
+        failedDiskSizes.removeAll()
         if recorded.count >= kept { letGoOfSizes() }
     }
 
@@ -200,9 +213,12 @@ nonisolated package struct FolderSize: Equatable, Sendable {
         guard let entry = pending[key], entry.id == id else { return }
         pending[key] = nil
         guard let size else {
-            if entry.askers.contains(.calculateSize) { onUpdate?(url) }
+            let diskUsage = entry.askers.contains(.diskUsage)
+            if diskUsage { failedDiskSizes.insert(key) }
+            if diskUsage || entry.askers.contains(.calculateSize) { onUpdate?(url) }
             return
         }
+        failedDiskSizes.remove(key)
         // Another window's walk of the folder, asked for, may have ended first: what it measured is of everything,
         // and what this one measured is not.
         if asked || Self.askedSize(url) == nil {
@@ -212,14 +228,19 @@ nonisolated package struct FolderSize: Equatable, Sendable {
         onUpdate?(url)
     }
 
-    nonisolated package static func measure(_ path: String, isCancelled: @Sendable () -> Bool) -> FolderSize? {
-        measure(path, isOnlyInTheCloud: { $0.fts_statp.map { DatalessFile.isDataless($0.pointee) } ?? false },
-                isCancelled: isCancelled)
+    /// Browser measurements require the root to still be a readable directory when the queued scan opens it.
+    nonisolated package static func measureFolder(_ path: String, isCancelled: @Sendable () -> Bool) -> FolderSize? {
+        measure(path, requiresDirectory: true, isCancelled: isCancelled)
     }
 
-    /// `isOnlyInTheCloud`: whether a folder the walk comes to has its contents with its cloud provider.
-    nonisolated package static func measure(_ path: String, isOnlyInTheCloud: (FTSENT) -> Bool,
-                                            isCancelled: @Sendable () -> Bool) -> FolderSize? {
+    nonisolated package static func measure(_ path: String, isCancelled: @Sendable () -> Bool) -> FolderSize? {
+        measure(path, requiresDirectory: false, isCancelled: isCancelled)
+    }
+
+    nonisolated package static func measure(_ path: String, requiresDirectory: Bool = false,
+                                            isOnlyInTheCloud: (FTSENT) -> Bool = {
+                                                $0.fts_statp.map { DatalessFile.isDataless($0.pointee) } ?? false
+                                            }, isCancelled: @Sendable () -> Bool) -> FolderSize? {
         guard !isCancelled(), let cpath = strdup(path) else { return nil }
         defer { free(cpath) }
         var paths: [UnsafeMutablePointer<CChar>?] = [cpath, nil]
@@ -232,9 +253,11 @@ nonisolated package struct FolderSize: Equatable, Sendable {
         var visited = 0
         let fetchesNothing = DatalessFile.materializesNothing
         while let entry = fts_read(fts) {
+            let kind = Int32(entry.pointee.fts_info)
+            if requiresDirectory, entry.pointee.fts_level == FTS_ROOTLEVEL, kind != FTS_D && kind != FTS_DP { return nil }
             visited += 1
             if visited & 63 == 0, isCancelled() { return nil }
-            switch Int32(entry.pointee.fts_info) {
+            switch kind {
             case FTS_D where fetchesNothing && isOnlyInTheCloud(entry.pointee):
                 // Left to fts, a folder it may not fetch reads as an empty one. Nothing of the folder asked about is
                 // measured then; one deeper in is passed over, and the size says it is not of everything.
@@ -253,6 +276,8 @@ nonisolated package struct FolderSize: Equatable, Sendable {
                 break
             }
         }
+        // fts_read distinguishes the end of the hierarchy (errno == 0) from an interrupted traversal.
+        if requiresDirectory && errno != 0 { return nil }
         return isCancelled() ? nil : FolderSize(bytes: bytes, files: files, allocatedBytes: allocated, allocationComplete: allocationKnown)
     }
 }
@@ -277,6 +302,6 @@ nonisolated private final class SizeOperation: Operation, @unchecked Sendable {
     }
 
     private func measure() -> FolderSize? {
-        reader(path) { [unowned self] in isCancelled }
+        reader(path) { self.isCancelled }
     }
 }

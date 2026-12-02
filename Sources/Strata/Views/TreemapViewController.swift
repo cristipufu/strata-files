@@ -22,6 +22,7 @@ final class TreemapViewController: NSViewController, FileCollectionController {
     required init?(coder: NSCoder) { fatalError() }
 
     private(set) var items: [TreemapItem] = []
+    private var foldersAwaitingRequest: Set<String> = []
     private var indexByKey: [String: Int] = [:]
     private var entries: [String: FileEntry] = [:]
     let treemapView: TreemapView
@@ -63,16 +64,16 @@ final class TreemapViewController: NSViewController, FileCollectionController {
         unmeasured = content.entries.filter {
             $0.isDirectory && !$0.isSymlink && !$0.isVolume && !metadata.canMeasure($0)
         }.count
+        foldersAwaitingRequest.removeAll(keepingCapacity: true)
         if let diskSize = metadata.diskSize {
             showsAllocatedSize = true
-            var needsRequest = false
             let items = content.entries.map { entry in
                 let size = diskSize(entry)
-                if size == .notRequested { needsRequest = true }
+                if size == .notRequested { foldersAwaitingRequest.insert(entry.url.fileViewKey) }
                 return TreemapItem(entry: entry, measurement: size)
             }
             setEntries(content.entries, items: items, animated: animated)
-            calculateButton.isHidden = !needsRequest
+            calculateButton.isHidden = foldersAwaitingRequest.isEmpty
         } else {
             calculateButton.isHidden = true
             showsAllocatedSize = false
@@ -104,12 +105,16 @@ final class TreemapViewController: NSViewController, FileCollectionController {
     }
 
     /// A folder's size arrived (or changed). Bursts are coalesced into one animated relayout.
-    func updateFolderSize(_ size: FolderSize?, for url: URL) {
+    func updateFolderSize(_ size: FolderSize?, for url: URL, waitsForRequest: Bool = false) {
+        let key = url.fileViewKey
+        guard let index = indexByKey[key] else { return }
+        if waitsForRequest && size == nil { foldersAwaitingRequest.insert(key) }
+        else if size != nil { foldersAwaitingRequest.remove(key) }
+        calculateButton.isHidden = foldersAwaitingRequest.isEmpty
         let bytes = showsAllocatedSize ? size?.allocatedBytes : size?.bytes
-        let unavailable = showsAllocatedSize && size != nil && bytes == nil
+        let unavailable = foldersAwaitingRequest.contains(key) || (showsAllocatedSize && size != nil && bytes == nil)
         let incomplete = showsAllocatedSize && size?.allocationComplete == false
-        guard let index = indexByKey[url.fileViewKey],
-              items[index].bytes != bytes || items[index].sizeUnavailable != unavailable || items[index].sizeIncomplete != incomplete else { return }
+        guard items[index].bytes != bytes || items[index].sizeUnavailable != unavailable || items[index].sizeIncomplete != incomplete else { return }
         items[index].bytes = bytes
         items[index].sizeUnavailable = unavailable
         items[index].sizeIncomplete = incomplete

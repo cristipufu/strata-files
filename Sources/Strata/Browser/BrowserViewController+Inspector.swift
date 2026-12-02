@@ -55,8 +55,9 @@ extension BrowserViewController {
         return sizeCalculation(for: [folder])
     }
 
-    @objc func calculateSize(_ sender: NSMenuItem) {
-        (sender.representedObject as? SizeCalculation)?.perform(in: self)
+    @objc func calculateSize(_ sender: Any?) {
+        guard let calculation = (sender as? NSMenuItem)?.representedObject as? SizeCalculation else { return }
+        calculation.perform(in: self)
     }
 
     func canGetInfo(_ represented: Any?) -> Bool {

@@ -21,7 +21,7 @@ final class IndependentEnvironment {
 
     init(directories: DirectoryReader? = nil, preferences supplied: Prefs? = nil,
          mediaDetailsReader: @escaping MediaDetails.Reader = MediaDetails.read,
-         folderSizes: @escaping FolderSizer.Reader = FolderSizer.measure,
+         folderSizes: @escaping FolderSizer.Reader = FolderSizer.measureFolder,
          indexedFolders: (home: URL, applications: URL)? = nil,
          readPlaces: @escaping PlaceChecks.Read = PlaceChecks.read,
          unmount: @escaping VolumeEjector.Unmount = VolumeEjector.refuseToUnmount,
