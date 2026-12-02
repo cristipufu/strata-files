@@ -5,7 +5,11 @@ import AppKit
 final class TreemapViewController: NSViewController, FileCollectionController {
     let copies: CopyProviders
     weak var fileDelegate: FileCollectionViewDelegate?
-    /// Double-click (or Return when the browser doesn't handle it) on a folder tile.
+    var onCalculateSizes: (() -> Void)?
+    private(set) lazy var calculateButton = NSButton(title: String(localized: "Calculate Size"), target: self, action: #selector(calculateSizes))
+    @objc private func calculateSizes() { onCalculateSizes?() }
+
+    /// Double-click (or Return) on a folder tile.
     var onDrill: ((URL) -> Void)?
 
     init(copies: CopyProviders) {
@@ -34,16 +38,20 @@ final class TreemapViewController: NSViewController, FileCollectionController {
         legend.translatesAutoresizingMaskIntoConstraints = false
         treemapView.controller = self
         root.addSubview(treemapView)
-        root.addSubview(legend)
+        calculateButton.bezelStyle = .rounded
+        calculateButton.isHidden = true
+        let footer = NSStackView(views: [legend, calculateButton])
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(footer)
         NSLayoutConstraint.activate([
             treemapView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             treemapView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             treemapView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
-            treemapView.bottomAnchor.constraint(equalTo: legend.topAnchor),
-            legend.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            legend.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            legend.bottomAnchor.constraint(equalTo: root.safeAreaLayoutGuide.bottomAnchor),
-            legend.heightAnchor.constraint(equalToConstant: 30),
+            treemapView.bottomAnchor.constraint(equalTo: footer.topAnchor),
+            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: root.safeAreaLayoutGuide.bottomAnchor),
+            footer.heightAnchor.constraint(equalToConstant: 30),
         ])
         view = root
     }
@@ -57,8 +65,16 @@ final class TreemapViewController: NSViewController, FileCollectionController {
         }.count
         if let diskSize = metadata.diskSize {
             showsAllocatedSize = true
-            setEntries(content.entries, items: content.entries.map { TreemapItem(entry: $0, measurement: diskSize($0)) }, animated: animated)
+            var needsRequest = false
+            let items = content.entries.map { entry in
+                let size = diskSize(entry)
+                if size == .notRequested { needsRequest = true }
+                return TreemapItem(entry: entry, measurement: size)
+            }
+            setEntries(content.entries, items: items, animated: animated)
+            calculateButton.isHidden = !needsRequest
         } else {
+            calculateButton.isHidden = true
             showsAllocatedSize = false
             setEntries(content.entries, size: metadata.size, animated: animated)
         }

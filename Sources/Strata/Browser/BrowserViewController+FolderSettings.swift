@@ -58,7 +58,7 @@ extension BrowserViewController {
         if let initialSort { saved.sort = initialSort }
         setIconSize(saved.iconSize, remember: false)
         if showing {
-            setMode(saved.mode, remember: false)
+            if saved.mode != mode { restoreMode(saved.mode) }
             if ordering.choice != saved.sort { applySort(saved.sort.key, ascending: saved.sort.ascending, remember: false) }
             updateListGrouping()
             if grouping != previousGrouping { pushContent() }

@@ -189,22 +189,22 @@ extension Notification.Name {
         }
     }
 
-    /// An index saved by a run in which it was on. What the index would cover is learned too, by where it really is:
-    /// rows there show no size until asked.
+    /// Startup with indexing off retires the saved formats without resolving roots or walking folders.
     private func removeSavedIndex() {
         let storage = storage, previous = configuring
-        configuring = Task { [weak self] in
+        configuring = Task {
             await previous?.value
             await Self.retire(nil, removingIndexIn: storage)
-            guard let self, !started else { return }
-            let config = await currentConfig()
-            if !started { adopt(config) }
         }
     }
 
     @concurrent nonisolated private static func retire(_ worker: IndexWorker?, removingIndexIn storage: SecureStorage.Context) async {
         let file = storage.url(IndexPersistence.cacheName)
-        guard let worker else { return IndexPersistence.remove(file) }
+        guard let worker else {
+            IndexPersistence.remove(file)
+            IndexPersistence.removeSuperseded(in: storage)
+            return
+        }
         await withCheckedContinuation { done in worker.retire(removing: file) { done.resume() } }
     }
 
@@ -676,17 +676,9 @@ extension Notification.Name {
 
     // MARK: - The folders you exclude
 
-    /// Whether views leave `folder`'s size until it is asked for (Inspector, Calculate Size): a folder you excluded,
-    /// one the index holds without having read it, and every folder the index would cover while it is turned off,
-    /// when each size shown would be a walk of its own.
-    /// `folderSizeLookup` answers `.unindexed` for these, but also for folders outside the index, which views measure.
+    /// Automatic size walks skip excluded or unread indexed folders. With indexing off every folder is opt-in.
     package func leavesSizeUntilAsked(_ folder: URL) -> Bool {
-        if isExcludedByChoice(folder) { return true }
-        guard !isOn else { return holdsUnread(folder.lexicallyStandardized.path) }
-        // An index never started has not said what it covers yet: every row asks, so it is worked out once.
-        if configuredRoots.isEmpty { configuredRoots = Self.shortPaths(spelledRoots) }
-        let asked = folder.lexicallyStandardized.path
-        return configuredRoots.contains { Self.isSameOrDescendant(asked, of: $0) }
+        !isOn || isExcludedByChoice(folder) || holdsUnread(folder.lexicallyStandardized.path)
     }
 
     /// What a direct read of a folder leaves out while the index is off: the folders the index would leave out, so a

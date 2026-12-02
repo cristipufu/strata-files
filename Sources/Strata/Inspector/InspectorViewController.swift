@@ -12,6 +12,13 @@ final class InspectorViewController: NSViewController {
     let subtitleLabel = NSTextField(labelWithString: "")
     /// The details: size, dates, where it is…
     let infoRows = InspectorRows()
+    var onCalculateSize: (() -> Void)? { didSet { calculateSizeButton.isHidden = onCalculateSize == nil } }
+    var isSizePending: (URL) -> Bool = { _ in false }
+    private(set) lazy var calculateSizeButton = NSButton(title: String(localized: "Calculate Size"), target: self, action: #selector(calculateSize))
+
+    @objc private func calculateSize() { onCalculateSize?() }
+
+    private func waitsForSize(_ url: URL) -> Bool { services.index.isOn || isSizePending(url) }
     /// The shown items' Finder tags, editable.
     private let tagPicker: TagPicker
     private var tagField: TagField { tagPicker.field }
@@ -43,6 +50,7 @@ final class InspectorViewController: NSViewController {
     let projectView: ProjectInspectorView
     let summary = SummaryView()
     private var projectFolder: URL?
+    private var measuresProjectArtifacts = false
     private var projectTask: Task<Void, Never>?
     let mediaDetails: InspectorMediaDetails
     let mediaRows = InspectorRows()
@@ -152,8 +160,13 @@ final class InspectorViewController: NSViewController {
         projectView.onDidClean = { [weak self] _ in self?.reloadProject() }
         // Every section is a card of the same kind, in Finder's Get Info order.
         let preferences = services.preferences
+        calculateSizeButton.isHidden = onCalculateSize == nil
+        let details = NSStackView(views: [infoRows, calculateSizeButton])
+        details.orientation = .vertical
+        details.alignment = .leading
+        infoRows.widthAnchor.constraint(equalTo: details.widthAnchor).isActive = true
         infoCard = InspectorCard(id: "info", title: String(localized: "Information", comment: "Inspector section: size, dates, location"),
-                                 symbol: "info.circle", content: infoRows, preferences: preferences)
+                                 symbol: "info.circle", content: details, preferences: preferences)
         mediaCard = InspectorCard(id: "media", title: String(localized: "Media", comment: "Inspector section: camera, video and audio metadata"),
                                   symbol: "photo.on.rectangle", content: mediaRows, preferences: preferences)
         mediaCard.isHidden = true
@@ -378,14 +391,14 @@ final class InspectorViewController: NSViewController {
     private func showSelection(_ items: [FileEntry], sameItems: Bool, folderSize: (URL) -> FolderSize?, canMeasure: (FileEntry) -> Bool) {
         titleLabel.stringValue = String(localized: "\(items.count) items", comment: "plural")
         if !sameItems {
-            subtitleLabel.stringValue = String(localized: "Calculating…")
+            subtitleLabel.stringValue = services.index.isOn ? String(localized: "Calculating…") : "—"
             setRows([(Self.allocatedSizeTitle, InspectorRows.text("—")), (Self.logicalSizeTitle, InspectorRows.text("—"))])
         }
         var facts: [URL: InspectorSelectionSizes.Folder] = [:]
         for item in items where item.isDirectory {
             let copy = services.copies.contains(item.url)
             let size = copy ? nil : folderSize(item.url)
-            let unmeasured = size == nil && (copy || !canMeasure(item) || item.isSymlink || item.isVolume
+            let unmeasured = size == nil && (copy || !waitsForSize(item.url) || !canMeasure(item) || item.isSymlink || item.isVolume
                 || Privacy.measuringWouldPrompt(item.url, browsing: item.url.deletingLastPathComponent()))
             facts[item.url] = InspectorSelectionSizes.Folder(size: size, unmeasured: unmeasured)
         }
@@ -477,7 +490,7 @@ final class InspectorViewController: NSViewController {
                 let files = String(localized: "\(size.files) files", comment: "plural")
                 return (sizeTitle, InspectorRows.text("\(Format.bytes(size.bytes)) · \(files)"))
             } else if !isCopy, canMeasure(entry) {
-                return (sizeTitle, InspectorRows.text(String(localized: "Calculating…")))
+                return (sizeTitle, InspectorRows.text(waitsForSize(entry.url) ? String(localized: "Calculating…") : "—"))
             } else if entry.isVolume || entry.isSymlink || isCopy {
                 return (sizeTitle, InspectorRows.text("—"))
             } else {
@@ -622,13 +635,15 @@ final class InspectorViewController: NSViewController {
     /// reload keeps the current section on screen until the new data arrives.
     private func loadProject(_ url: URL?, force: Bool = false) {
         let same = url?.lexicallyStandardized.path == projectFolder?.lexicallyStandardized.path
-        guard !same || force else { return }
+        let measures = services.index.isOn
+        guard !same || measures != measuresProjectArtifacts || force else { return }
+        measuresProjectArtifacts = measures
         projectFolder = url
         projectTask?.cancel()
         if !same { showProject(nil) }
         guard let url else { return }
         projectTask = Task { [weak self, git = services.git] in
-            let info = await ProjectInfo.load(for: url, store: git) { partial in
+            let info = await ProjectInfo.load(for: url, store: git, measuresArtifacts: measures) { partial in
                 guard !Task.isCancelled, let self, self.projectFolder == url else { return }
                 self.showProject(partial)
             }
@@ -705,6 +720,7 @@ final class InspectorViewController: NSViewController {
     }
 
     func stopPreviewing() {
+        loadProject(nil)
         previewingStopped = true
         previewRevision += 1
         let previous = previewWork

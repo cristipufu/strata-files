@@ -145,7 +145,7 @@ final class ProjectInspectorView: NSView {
         artifactsTotalLabel = total
         let content = section()
         for artifact in artifacts {
-            let row = ArtifactRow(artifact, selected: isSelected(artifact))
+            let row = ArtifactRow(artifact, selected: isSelected(artifact), measuring: info?.measuresArtifacts == true)
             row.onToggle = { [weak self] on in self?.toggle(artifact, on) }
             artifactRows[artifact.id] = row
             add(row, to: content, spacingAfter: 2)
@@ -229,11 +229,11 @@ final class ProjectInspectorView: NSView {
     private func updateArtifacts() {
         guard let info else { return }
         for artifact in info.artifacts {
-            artifactRows[artifact.id]?.update(artifact, selected: isSelected(artifact))
+            artifactRows[artifact.id]?.update(artifact, selected: isSelected(artifact), measuring: info.measuresArtifacts)
         }
         let all = info.artifacts
         let known = all.compactMap(\.bytes).saturatingSum
-        artifactsTotalLabel?.stringValue = info.isMeasuring
+        artifactsTotalLabel?.stringValue = info.hasUnknownArtifactSizes
             ? (known > 0 ? String(localized: "\(Format.bytes(known))+", comment: "A total size still being measured: at least this much") : "")
             : Format.bytes(known)
         let chosen = selectedArtifacts
@@ -570,7 +570,7 @@ private final class ArtifactRow: NSView {
     private let sizeLabel = label("", size: 11, color: InspectorColors.secondary, monospacedDigits: true)
     private let spinner = NSProgressIndicator()
 
-    init(_ artifact: ProjectArtifact, selected: Bool) {
+    init(_ artifact: ProjectArtifact, selected: Bool, measuring: Bool) {
         let name = NSMutableAttributedString(string: artifact.name, attributes: [
             .font: NSFont.systemFont(ofSize: 12), .foregroundColor: InspectorColors.primary,
         ])
@@ -624,23 +624,26 @@ private final class ArtifactRow: NSView {
             spinner.trailingAnchor.constraint(equalTo: trailingAnchor),
             spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        update(artifact, selected: selected)
+        update(artifact, selected: selected, measuring: measuring)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(_ artifact: ProjectArtifact, selected: Bool) {
+    func update(_ artifact: ProjectArtifact, selected: Bool, measuring: Bool) {
         checkbox.state = selected ? .on : .off
         if let bytes = artifact.bytes {
             sizeLabel.stringValue = Format.bytes(bytes)
             spinner.stopAnimation(nil)
-        } else {
+        } else if measuring {
             sizeLabel.stringValue = ""
             spinner.startAnimation(nil)
+        } else {
+            sizeLabel.stringValue = "—"
+            spinner.stopAnimation(nil)
         }
         let size = artifact.bytes.map(Format.bytes)
-            ?? String(localized: "measuring", comment: "Accessibility: the folder's size is still being measured")
+            ?? (measuring ? String(localized: "measuring", comment: "Accessibility: the folder's size is still being measured") : "—")
         setAccessibilityLabel("\(artifact.name), \(size)")
     }
 

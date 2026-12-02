@@ -16,7 +16,7 @@ extension ProjectInfo {
     /// On the main actor, said so: `ProjectInfo` itself is nonisolated, and compilers have read this extension's
     /// isolation differently.
     @MainActor
-    package static func load(for folder: URL, store: GitStatusStore,
+    package static func load(for folder: URL, store: GitStatusStore, measuresArtifacts: Bool,
                              onUpdate: (@MainActor (ProjectInfo) -> Void)? = nil) async -> ProjectInfo? {
         let folder = folder.lexicallyStandardized
         var info = await ProjectDetector.detect(folder)
@@ -42,7 +42,8 @@ extension ProjectInfo {
                 info.artifacts[index].files = size.files
             }
         }
-        guard info.isMeasuring else { return info }
+        info.measuresArtifacts = measuresArtifacts
+        guard measuresArtifacts, info.hasUnknownArtifactSizes else { return info }
         onUpdate?(info)
 
         info.artifacts = await ProjectDetector.measure(info.artifacts)

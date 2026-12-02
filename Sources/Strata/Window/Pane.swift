@@ -39,6 +39,7 @@ final class Pane {
         self.location = location.lexicallyStandardized
         destination = .folder(self.location)
         host = PaneHostViewController(browser: browser)
+        browser.currentFolderEntry = { [weak self] in self?.folderEntry }
     }
 
     /// Somewhere new: what was under way for the old place stops.

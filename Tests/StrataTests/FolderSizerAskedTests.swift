@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import Strata
+@testable import StrataDev
 @testable import StrataFiles
 @testable import StrataIndex
 @testable import StrataModel
@@ -444,8 +445,8 @@ import Testing
             return nil
         }, indexedFolders: (home: tree.url("home"), applications: tree.url("Apps")))
         defer { withExtendedLifetime(environment) {} }
-        // With the index off, the folders it would cover are left until you ask.
-        environment.preferences.indexesFiles = false
+        // With indexing on, explicitly excluded folders keep their rows unsized.
+        environment.preferences.indexExcludedFolders = [asked.path, left.path]
         let browser = BrowserViewController(services: environment.services)
         browser.view.frame = NSRect(x: 0, y: 0, width: 700, height: 500)
         browser.load(tree.url("home"))
@@ -475,6 +476,97 @@ import Testing
         try #require(browser.ordering.choice?.key == .size && browser.ordering.choice?.ascending == true)
         #expect(browser.allRows.map(\.url.lastPathComponent) == ["asked", "left"])
         #expect(tree.snapshot() == ["Apps/", "home/", "home/asked/", "home/asked/file", "home/left/", "home/left/file"])
+    }
+
+    @Test func passiveBrowsingReadsNoSizesAndCalculateSizeMeasuresOnlyItsCapturedFolders() async throws {
+        let tree = try TestTree("Apps/", "home/", "outside/a/data", "outside/b/data", "outside/regular.txt")
+        let folder = tree.url("outside"), a = tree.url("outside/a"), b = tree.url("outside/b")
+        let reads = Mutex([String]())
+        let preferences = try Prefs.isolated()
+        preferences.indexesFiles = false
+        let environment = try IndependentEnvironment(preferences: preferences, folderSizes: { path, _ in
+            reads.withLock { $0.append(path) }
+            return FolderSize(bytes: 900, files: 1, allocatedBytes: 4096)
+        }, indexedFolders: (home: tree.url("home"), applications: tree.url("Apps")))
+        let window = BrowserWindowController(location: folder, services: environment.services)
+        defer { window.close() }
+        let browser = window.browser, inspector = window.split.inspector
+        await browser.directoryReads.task?.value
+        await window.pane.folderEntryRead?.value
+        window.split.inspectorItem.isCollapsed = false
+        browser.applySort(.size, ascending: true, remember: false)
+        browser.select([a, b])
+        window.refreshPanels()
+        await inspector.selectionSizesTask?.value
+        #expect(!inspector.calculateSizeButton.isHidden && !browser.sizer.hasPending)
+        let stale = try #require(browser.makeContextMenu().item(withTitle: StrataCommand.calculateSize.title))
+        browser.select([b])
+        window.refreshPanels()
+        #expect(!browser.validateMenuItem(stale))
+        browser.calculateSize(stale)
+        #expect(reads.withLock { $0.isEmpty } && !browser.sizer.hasPending)
+        inspector.calculateSizeButton.performClick(nil)
+        try await until { FolderSizer.cached(b)?.bytes == 900 }
+        window.refreshPanels()
+        let row = try #require(browser.node(for: b))
+        #expect(browser.iconFolderSizeText(row.entry) == Format.bytes(900) && inspector.calculateSizeButton.isHidden)
+        let logical = inspector.infoRows.shown.first { $0.title == String(localized: "Logical size") }?.value as? NSTextField
+        #expect(logical?.stringValue.contains(Format.bytes(900)) == true)
+        browser.applySort(.size, ascending: false, remember: false)
+        #expect(browser.allRows.filter { $0.entry.isDirectory }.map(\.url.lastPathComponent) == ["b", "a"])
+        browser.select([a, b, tree.url("outside/regular.txt")])
+        let mixed = try #require(browser.makeContextMenu().item(withTitle: StrataCommand.calculateSize.title))
+        browser.calculateSize(mixed)
+        try await until { FolderSizer.cached(a) != nil }
+        browser.select([])
+        window.refreshPanels()
+        let background = try #require(browser.makeContextMenu().item(withTitle: StrataCommand.calculateSize.title))
+        browser.calculateSize(background)
+        try await until { FolderSizer.cached(folder) != nil }
+        #expect(reads.withLock { $0.map(PathSpelling.short) } == [b, a, folder].map(PathSpelling.short))
+    }
+
+    @Test func aFailedCalculateSizeReturnsToIdleAndCanBeRetried() async throws {
+        let tree = try TestTree("folder/file")
+        let folder = tree.url("folder"), reads = Mutex(0), delivery = FolderSizeDelivery()
+        let sizer = FolderSizer(reader: { _, _ in
+            reads.withLock { count in
+                count += 1
+                return count == 1 ? nil : FolderSize(bytes: 42, files: 1)
+            }
+        }, deliver: delivery.callback)
+        var updates: [URL] = []
+        sizer.onUpdate = { updates.append($0) }
+        sizer.request(folder, askedBy: .calculateSize)
+        (await delivery.take())()
+        #expect(!sizer.hasPending && FolderSizer.cached(folder) == nil && updates == [folder])
+        sizer.request(folder, askedBy: .calculateSize)
+        (await delivery.take())()
+        #expect(!sizer.hasPending && FolderSizer.cached(folder)?.bytes == 42 && updates == [folder, folder])
+    }
+
+    @Test func disablingIndexingLeavesProjectArtifactSizesUnknown() async throws {
+        let tree = try TestTree("project/package.json", "project/node_modules/dependency/data")
+        let prefs = try Prefs.isolated()
+        prefs.indexesFiles = false
+        let environment = try IndependentEnvironment(preferences: prefs)
+        let updates = Mutex(0)
+        let project = await ProjectInfo.load(for: tree.url("project"), store: environment.services.git, measuresArtifacts: false) { _ in
+            updates.withLock { $0 += 1 }
+        }
+        let info = try #require(project)
+        let dependencies = try #require(info.artifacts.first { $0.name == "node_modules" })
+        #expect(!info.measuresArtifacts && dependencies.bytes == nil && updates.withLock { $0 } == 0)
+
+        let window = BrowserWindowController(location: tree.url("project"), services: environment.services)
+        defer { window.close() }
+        await window.browser.directoryReads.task?.value
+        await window.pane.folderEntryRead?.value
+        window.split.inspectorItem.isCollapsed = false
+        window.refreshPanels()
+        let card = window.split.inspector.projectView
+        try await until { card.info != nil }
+        #expect(card.info?.measuresArtifacts == false && card.info?.artifacts.first?.bytes == nil)
     }
 
     @Test func theInspectorIsToldOfASizeForTheFolderOfADeeperColumn() async throws {

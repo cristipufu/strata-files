@@ -207,7 +207,7 @@ import os
         #expect(told == 1 && !index.isOn && !index.isReady && index.itemCount == 0)
         #expect(index.folderSize(folder) == nil && index.folderSizeLookup(folder) == .unindexed)
         #expect(index.leavesSizeUntilAsked(folder) && index.leavesSizeUntilAsked(tree.url("home")))
-        #expect(!index.leavesSizeUntilAsked(outside))
+        #expect(index.leavesSizeUntilAsked(outside))
         await index.settled()
         #expect(saved(in: tree) == (["state/semantic/"] + kept).sorted())
 
@@ -374,7 +374,7 @@ import os
         let file = "state/" + IndexPersistence.cacheName
         let kept = ["state/index-v\(IndexPersistence.version - 1).sealed", "state/\(IndexPersistence.cacheName).kept",
                     "state/semantic/index.sealed"]
-        try tree.add([file] + kept)
+        try tree.add([file, "state/index.bin", "state/index-v7.sealed"] + kept)
         let prefs = try Prefs.isolated()
         prefs.indexesFiles = false
         let made = OSAllocatedUnfairLock(initialState: 0)
@@ -393,7 +393,7 @@ import os
         #expect(outsideState(tree) == Self.homeListing)
     }
 
-    @Test func startedWithTheIndexOffItLearnsWhereTheFoldersItWouldCoverReallyAre() async throws {
+    @Test func startingWithTheIndexOffLeavesAliasTargetsAndOutsideFoldersUnmeasured() async throws {
         // The home folder is reached through a link, and rows are listed where it really is.
         let tree = try TestTree("state/", "Apps/", "real/code/a.txt", "home -> real")
         let prefs = try Prefs.isolated()
@@ -403,7 +403,7 @@ import os
         index.start()
         await index.settled()
         #expect(index.leavesSizeUntilAsked(tree.url("real/code")) && index.leavesSizeUntilAsked(tree.url("real")))
-        #expect(!index.leavesSizeUntilAsked(tree.url("Caches")) && made.withLock { $0 } == 0)
+        #expect(index.leavesSizeUntilAsked(tree.url("Caches")) && made.withLock { $0 } == 0)
         #expect(tree.snapshot().filter { !$0.hasPrefix("state") && !["Caches/", "Clipboard/", "Containers/", "Servers/"].contains($0) }
             == ["Apps/", "home -> real", "real/", "real/code/", "real/code/a.txt"])
     }

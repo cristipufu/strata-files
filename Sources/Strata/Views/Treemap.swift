@@ -31,7 +31,7 @@ extension TreemapItem {
     init(entry: FileEntry, measurement: DiskSizeMeasurement) {
         self.init(url: entry.url, name: entry.displayName, bytes: measurement.bytes,
                   isFolder: entry.isFolder, contentType: entry.contentType, kindGroup: entry.kindGroup)
-        sizeUnavailable = measurement == .unavailable
+        sizeUnavailable = measurement == .unavailable || measurement == .notRequested
         sizeIncomplete = measurement.isPartial
     }
 

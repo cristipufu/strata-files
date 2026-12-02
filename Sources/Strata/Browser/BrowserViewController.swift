@@ -110,6 +110,8 @@ final class BrowserViewController: NSViewController {
     private let scrollView = NSScrollView()
     let emptyState = EmptyStateView()
     private let filterPill = FilterPill()
+    var currentFolderEntry: () -> FileEntry? = { nil }
+    var requestedDiskUsage = false
     let sizer: FolderSizer
     let mediaInfo: MediaInfoLoader
 
@@ -174,7 +176,10 @@ final class BrowserViewController: NSViewController {
     var treemapController: TreemapViewController? { presentations.treemapController }
     var galleryController: GalleryViewController? { presentations.galleryController }
 
-    func setStoredMode(_ newMode: BrowserViewMode) { mode = newMode }
+    func setStoredMode(_ newMode: BrowserViewMode) {
+        if newMode != .treemap { requestedDiskUsage = false }
+        mode = newMode
+    }
     func setStoredIconSize(_ size: Double) { iconSize = size }
     var outlineScrollView: NSScrollView { scrollView }
     /// Rows after filtering (what the views show) and all rows of the folder.
@@ -795,7 +800,10 @@ final class BrowserViewController: NSViewController {
         let row = outlineView.row(forItem: node)
         let column = outlineView.column(withIdentifier: .size)
         if row >= 0, column >= 0 { outlineView.reloadData(forRowIndexes: inlineRename.except([row], in: outlineView), columnIndexes: [column]) }
-        if effectiveMode == .treemap { treemapController?.updateFolderSize(folderSize(url), for: url) }
+        if effectiveMode == .treemap {
+            if !services.index.isOn && !requestedDiskUsage { pushContent() }
+            else { treemapController?.updateFolderSize(folderSize(url), for: url) }
+        }
         if effectiveMode == .grid { gridController?.reloadItems([url]) }
         if ordering.choice?.key == .size { scheduleResort() }
     }
@@ -859,9 +867,9 @@ final class BrowserViewController: NSViewController {
             if sizer.hasPending { sizer.cancel(url) }
             return nil
         case .unindexed:
-            if let size = FolderSizer.cached(url, asked: asker != nil) { return size }
-            if request, !Privacy.measuringWouldPrompt(url, browsing: directory ?? url),
-               !Privacy.walkingWouldReachGuardedFolders(url) { sizer.request(url, askedBy: asker) }
+            let mayStart = services.index.isOn || asker == .calculateSize || (asker == .diskUsage && requestedDiskUsage)
+            if let size = FolderSizer.cached(url, asked: mayStart && asker != nil) { return size }
+            if request, mayStart, allowsSizeWalk(url) { sizer.request(url, askedBy: asker) }
             return nil
         }
     }

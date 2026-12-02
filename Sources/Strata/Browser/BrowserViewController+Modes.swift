@@ -40,12 +40,27 @@ extension BrowserViewController {
         setMode(mode)
     }
 
-    /// `remember: false` (a workspace reopening) leaves the view new windows open in as it is.
+    /// Reopening a saved presentation restores the map without requesting recursive measurements.
+    func restoreMode(_ saved: BrowserViewMode) {
+        applyMode(saved, remember: false, requestsDiskSizes: false)
+    }
+
     func setMode(_ newMode: BrowserViewMode, remember: Bool = true) {
+        applyMode(newMode, remember: remember, requestsDiskSizes: newMode == .treemap)
+    }
+
+    private func applyMode(_ newMode: BrowserViewMode, remember: Bool, requestsDiskSizes: Bool) {
+        guard supportsMode(newMode) else { return }
         if !remember, directory == nil, !isShowingResults { initialMode = newMode }
-        guard supportsMode(newMode), newMode != effectiveMode else { return }
-        // Disk Usage asked for the sizes it showed, and shows them no more.
-        if effectiveMode == .treemap { sizer.keepOnly([], askedBy: .diskUsage) }
+        let requestChanged = requestedDiskUsage != requestsDiskSizes
+        if effectiveMode == .treemap, newMode != .treemap || (requestChanged && !requestsDiskSizes) {
+            sizer.keepOnly([], askedBy: .diskUsage)
+        }
+        requestedDiskUsage = requestsDiskSizes
+        guard newMode != effectiveMode else {
+            if requestChanged { pushContent() }
+            return
+        }
         let revision = navigationRevision
         columnController?.cancelPendingRename()
         let selection = selectedURLs
@@ -143,7 +158,9 @@ extension BrowserViewController {
         }
         // Disk Usage is asking: with the index off it measures. A folder you excluded stays out of it.
         guard canMeasure(entry), !services.index.isExcludedByChoice(entry.url) else { return .unavailable }
-        guard let size = folderSize(entry.url, request: true, askedBy: .diskUsage) else { return .measuring }
+        guard let size = folderSize(entry.url, request: true, askedBy: .diskUsage) else {
+            return services.index.isOn || requestedDiskUsage || sizer.isPending(entry.url) ? .measuring : .notRequested
+        }
         guard let bytes = size.allocatedBytes else { return .unavailable }
         return size.allocationComplete ? .measured(bytes) : .partial(bytes)
     }

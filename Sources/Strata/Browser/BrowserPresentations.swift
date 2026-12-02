@@ -109,6 +109,10 @@ final class BrowserPresentations {
         if let treemapController { return treemapController }
         let controller = TreemapViewController(copies: browser.services.copies)
         controller.fileDelegate = browser
+        controller.onCalculateSizes = { [weak browser] in
+            guard let browser, browser.effectiveMode == .treemap else { return }
+            browser.setMode(.treemap, remember: false)
+        }
         controller.onDrill = { [weak browser] url in
             guard let browser else { return }
             browser.delegate?.browser(browser, navigateTo: url)

@@ -895,8 +895,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         split.inspector.onOpenContainer = { [weak self] id in self?.openContainer(id) }
         // A hidden Inspector reads nothing about the selection; shown again, it catches up.
         let isShowing = !split.inspectorItem.isCollapsed
+        let inspector = split.inspector
+        inspector.onCalculateSize = nil
         if isShowing {
-            split.inspector.show(entries: browser.selectedEntries, folder: folder,
+            let selected = browser.selectedEntries
+            let items = selected.isEmpty ? [folder].compactMap { $0 } : selected
+            if let calculation = browser.sizeCalculation(for: items) {
+                inspector.onCalculateSize = { [weak self, weak browser] in
+                    guard let self, let browser, !isClosed, self.browser === browser, !split.inspectorItem.isCollapsed else { return }
+                    calculation.perform(in: browser)
+                }
+            }
+            inspector.isSizePending = { [weak browser] url in browser?.sizer.isPending(url) == true }
+            inspector.show(entries: selected, folder: folder,
                                  folderSize: { url in browser.folderSize(url, request: true, askedBy: .inspector) },
                                  canMeasure: { entry in browser.canMeasure(entry) })
         }

@@ -393,7 +393,7 @@ struct IndexExclusionsTests {
         #expect(tree.snapshot() == ["Apps/", "home/", "home/IR/", "home/IR/a.txt", "home/IR2/", "home/IR2/c.txt"])
     }
 
-    @MainActor @Test func withTheIndexOffFoldersItWouldCoverShowNoSizeAndStartNoWalkUntilAsked() async throws {
+    @MainActor @Test func withTheIndexOffEveryFolderWaitsForAnExplicitSizeRequest() async throws {
         let tree = try TestTree("Apps/", "home/IR/a.txt", "home/IR2/c.txt", "elsewhere/x/y.txt")
         let walks = HeldWalks()
         defer { walks.release() }
@@ -406,14 +406,16 @@ struct IndexExclusionsTests {
             #expect(browser.canMeasure(folder.row.entry) && !browser.showsSize(folder.row.entry), "\(name)")
             #expect(!browser.sizer.isPending(folder.row.url), "\(name)")
         }
-        // Asking is still answered, by a walk: the Inspector and Calculate Size ask this way.
+        // Looking at the Inspector is passive too. Only Calculate Size starts the walk.
         let asked = try #require(browser.allRows.first { $0.url.lastPathComponent == "IR" })
-        #expect(browser.folderSize(asked.url, request: true) == nil && browser.sizer.isPending(asked.url))
+        #expect(browser.folderSize(asked.url, request: true, askedBy: .inspector) == nil && !browser.sizer.hasPending)
+        #expect(browser.folderSize(asked.url, request: true, askedBy: .calculateSize) == nil && browser.sizer.isAskedFor(asked.url))
 
-        // A folder the index never covered is sized as before, with a walk of its own.
+        // The rule also covers ordinary rows outside the index roots.
         let outside = try await listView(of: tree.url("elsewhere"), in: environment)
         let other = try sizeCell("x", in: outside)
-        #expect(other.text == "…" && outside.showsSize(other.row.entry) && outside.sizer.isPending(other.row.url))
+        #expect(other.text == "—" && outside.iconFolderSizeText(other.row.entry) == "—")
+        #expect(outside.folderSize(other.row.url, request: true) == nil && !outside.sizer.hasPending)
 
         // Turned on again, the rows are the index's to size.
         environment.preferences.indexesFiles = true
@@ -436,11 +438,50 @@ struct IndexExclusionsTests {
         // Opening Disk Usage is asking: its folders are walked, where the list would wait to be asked.
         let measured = try #require(browser.allRows.first { $0.url.lastPathComponent == "IR2" })
         let excluded = try #require(browser.allRows.first { $0.url.lastPathComponent == "IR" })
-        #expect(!browser.showsSize(measured.entry) && browser.sizer.isPending(measured.url))
+        #expect(browser.showsSize(measured.entry) && browser.sizer.isPending(measured.url))
         // As something you asked for: such a walk fetches what it needs, and the index does not stop it.
         #expect(browser.sizer.isAskedFor(measured.url))
         #expect(!browser.sizer.isPending(excluded.url))
         #expect(tree.snapshot() == ["Apps/", "home/", "home/IR/", "home/IR/a.txt", "home/IR2/", "home/IR2/c.txt"])
+    }
+
+    @MainActor @Test func restoringDiskUsageWaitsForItsCalculateButton() async throws {
+        let tree = try TestTree("Apps/", "home/a/item", "home/b/item")
+        let walks = HeldWalks()
+        defer { walks.release() }
+        let environment = try indexing(tree, holding: walks)
+        environment.preferences.indexesFiles = false
+        let controller = BrowserWindowController(location: tree.url("home"), services: environment.services)
+        defer { controller.close() }
+        let browser = controller.browser
+        await browser.directoryReads.task?.value
+        controller.applyModes([BrowserViewMode.treemap.rawValue])
+        let map = try #require(browser.treemapController)
+        #expect(!map.calculateButton.isHidden && !browser.sizer.hasPending)
+        map.calculateButton.performClick(nil)
+        #expect(map.calculateButton.isHidden && browser.sizer.isAskedFor(tree.url("home/a")) && browser.sizer.isAskedFor(tree.url("home/b")))
+        controller.applyModes([BrowserViewMode.treemap.rawValue])
+        #expect(!map.calculateButton.isHidden && !browser.sizer.hasPending)
+    }
+
+    @MainActor @Test func disablingTheIndexStopsAutomaticWalksAndKeepsUserRequests() async throws {
+        let tree = try TestTree("Apps/", "home/", "outside/row/file", "outside/selected/file")
+        let walks = HeldWalks()
+        defer { walks.release() }
+        let environment = try indexing(tree, holding: walks)
+        let browser = try await listView(of: tree.url("outside"), in: environment)
+        let row = try sizeCell("row", in: browser).row
+        let selected = try sizeCell("selected", in: browser).row
+        _ = browser.folderSize(selected.url, request: true, askedBy: .inspector)
+        #expect(browser.sizer.isPending(row.url) && browser.sizer.isAskedFor(selected.url))
+        environment.preferences.indexesFiles = false
+        #expect(!browser.sizer.hasPending)
+        browser.select([selected.url])
+        let calculation = try #require(browser.contextSizeCalculation)
+        calculation.perform(in: browser)
+        environment.preferences.indexesFiles = true
+        environment.preferences.indexesFiles = false
+        #expect(browser.sizer.isAskedFor(selected.url) && !browser.sizer.isPending(row.url))
     }
 
     @MainActor @Test func aFolderListedThroughALinkShowsNoSizeAndStartsNoWalk() async throws {

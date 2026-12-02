@@ -69,6 +69,7 @@ struct StrataCommand {
     static let addToSidebar = Self(String(localized: "Add to Sidebar"), #selector(BrowserViewController.addToSidebar(_:)), .browser, symbol: "sidebar.left")
     static let previewWithMacOS = Self(String(localized: "Open in macOS Quick Look"), #selector(BrowserViewController.previewWithMacOS(_:)), .browser, symbol: "eye")
     static let toggleQuickLook = Self(String(localized: "Quick Look"), #selector(BrowserViewController.toggleQuickLook(_:)), .browser, "y", symbol: "eye")
+    static let calculateSize = Self(String(localized: "Calculate Size"), #selector(BrowserViewController.calculateSize(_:)), .browser, symbol: "ruler")
     static let getInfo = Self(String(localized: "Get Info"), #selector(BrowserViewController.getInfo(_:)), .browser, symbol: "info.circle")
     static let renameSelection = Self(String(localized: "Rename"), #selector(BrowserViewController.renameSelection(_:)), .browser, symbol: "pencil")
     static let editTags = Self(String(localized: "Tags…"), #selector(BrowserViewController.editTags(_:)), .browser, symbol: "tag")

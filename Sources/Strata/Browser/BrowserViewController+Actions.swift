@@ -128,6 +128,7 @@ extension BrowserViewController {
     func stopBackgroundWork() {
         folderOptions?.detach(self)
         cancelPendingActions()
+        requestedDiskUsage = false
         filtering.cancel()
         resorting.cancel()
         expandedWatches.removeAll()
@@ -352,7 +353,11 @@ extension BrowserViewController {
     @objc func indexChanged(_ notification: Notification? = nil) {
         let changes = notification?.userInfo?[FileIndex.changesKey] as? IndexChanges ?? .all
         if sizer.hasPending {
-            sizer.cancel { [index = services.index] url in index.folderSizeLookup(url) != .unindexed }
+            if !services.index.isOn {
+                sizer.keepOnly([], askedBy: .inspector)
+                if !requestedDiskUsage { sizer.keepOnly([], askedBy: .diskUsage) }
+            }
+            sizer.cancel { [index = services.index] url in !index.isOn || index.folderSizeLookup(url) != .unindexed }
         }
         if changes.affectsCapacity { refreshVolumeSpaceIfVisible() }
         if !isShowingResults {

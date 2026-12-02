@@ -32,7 +32,7 @@ nonisolated package struct FolderSize: Equatable, Sendable {
 
     /// Who asks for a size. A walk asked for goes on while one of them still wants it.
     package enum Asker: Hashable, Sendable {
-        case inspector, diskUsage
+        case inspector, diskUsage, calculateSize
     }
 
     private struct Pending {
@@ -197,9 +197,12 @@ nonisolated package struct FolderSize: Equatable, Sendable {
 
     private func finish(_ url: URL, id: UUID, _ size: FolderSize?, asked: Bool) {
         let key = Self.key(url)
-        guard pending[key]?.id == id else { return }
+        guard let entry = pending[key], entry.id == id else { return }
         pending[key] = nil
-        guard let size else { return }
+        guard let size else {
+            if entry.askers.contains(.calculateSize) { onUpdate?(url) }
+            return
+        }
         // Another window's walk of the folder, asked for, may have ended first: what it measured is of everything,
         // and what this one measured is not.
         if asked || Self.askedSize(url) == nil {

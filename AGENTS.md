@@ -430,8 +430,10 @@ longer (a root, and any folder past thirty-two that do not answer, is waited for
 for half a second and quitting for about one. A folder given up is a folder whose read failed: never treat one (`ETIMEDOUT`) as
 gone or empty. A folder the index holds unread has no total: views show none and start no walk until asked, and a
 folder never read is read whole at its first change. `FolderSizer` keeps the same line: a walk a list starts for
-its rows fetches nothing, and one you asked for (`askedBy:`, the Inspector and Disk Usage) fetches, is never stopped
-by the index, ends when whoever asked shows the folder no more, and stands while the index's total is incomplete
+its rows fetches nothing. With indexing off, only Calculate Size and explicitly opening Disk Usage start size
+walks. Browsing, sorting, restoring a map and opening the Inspector use known sizes on every drive. A manual
+request belongs to its pane until navigation. Inspector and Disk Usage requests stop when their owners leave.
+An explicitly measured size stands while the index's total is incomplete
 (`FolderSizer.shown` decides, for a row and for a sort alike). Whether a row's folder is only in the cloud is
 `CloudStore`'s to say, for its size as for its badge: keep no second copy of that. Read no
 folder or item for the index on the worker's own thread or a scanner's; a read left behind keeps its thread, so what

@@ -114,7 +114,7 @@ struct FileCollectionDetails {
 }
 
 nonisolated enum DiskSizeMeasurement: Sendable, Equatable {
-    case measured(Int64), partial(Int64), measuring, unavailable
+    case measured(Int64), partial(Int64), measuring, notRequested, unavailable
 
     var isPartial: Bool { if case .partial = self { true } else { false } }
 

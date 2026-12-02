@@ -19,12 +19,15 @@ extension BrowserViewController {
     // MARK: - Context menu
 
     func makeContextMenu() -> NSMenu {
-        let facts = contextMenuFacts
+        let calculation = contextSizeCalculation
+        var facts = contextMenuFacts
+        facts.offersCalculateSize = calculation != nil
         let urls = facts.selection.map(\.url)
         let menu = BrowserContextMenu(facts: facts, target: self) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make()
         menu.items.first { $0.action == StrataCommand.getInfo.action }?.representedObject = InspectorTarget(browser: self, urls: urls)
+        menu.items.first { $0.action == StrataCommand.calculateSize.action }?.representedObject = calculation
         return menu
     }
 
@@ -193,6 +196,9 @@ extension BrowserViewController {
 extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let action = item.action else { return true }
+        if action == StrataCommand.calculateSize.action {
+            return (item.representedObject as? SizeCalculation)?.target.matches(self) == true && !services.index.isOn
+        }
         if action == StrataCommand.getInfo.action { return canGetInfo(item.representedObject) }
         if let shown = validateViewOption(item, action) { return shown }
         let answer = PaneCommandAvailability.answer(for: action, represented: item.representedObject, in: self)

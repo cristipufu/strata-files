@@ -34,6 +34,7 @@ struct BrowserContextMenu {
         /// For each standard tag, whether every selected item has it (empty for a huge selection), read only when the
         /// tag row is shown.
         var appliedTags: () -> [String: Bool]
+        var offersCalculateSize = false
         var favoriteTags: [FinderTag] = []
     }
 
@@ -148,6 +149,7 @@ struct BrowserContextMenu {
         menu.addItem(.separator())
         add(.openInTerminal, to: menu)
         add(.copyPath, to: menu)
+        if facts.offersCalculateSize { add(.calculateSize, to: menu) }
         add(.showInFinder, to: menu)
         menu.addItem(.separator())
         add(.toggleHiddenFiles, title: hiddenFilesTitle, to: menu)
@@ -187,6 +189,7 @@ struct BrowserContextMenu {
         add(.toggleQuickLook, to: menu)
         add(.previewWithMacOS, to: menu)
         add(.getInfo, to: menu)
+        if facts.offersCalculateSize { add(.calculateSize, to: menu) }
         // The system's own item: it keeps its picker alive and shows the share sheet next to the menu. Not for a
         // container's files: they're only read when copied out.
         if !facts.isInContainerCopy { menu.addItem(NSSharingServicePicker(items: selected.map(\.url)).standardShareMenuItem) }

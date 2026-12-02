@@ -3500,8 +3500,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Outline.swift",
-    "find": "guard entry.isDirectory, !entry.isSymlink, !entry.isVolume, !services.copies.contains(entry.url), let directory else { return false }",
-    "replace": "guard entry.isDirectory, !entry.isSymlink, !entry.isVolume, let directory else { return false }",
+    "find": "!entry.isVolume, !services.copies.contains(entry.url),",
+    "replace": "!entry.isVolume,",
     "rule": "Provider thumbnail and info ownership browser canMeasure allows a provider folder",
     "tests": "ProviderThumbnailInfoTests/providerFoldersAreNotMeasuredForListIconsOrDiskUsage"
   },
@@ -8396,8 +8396,8 @@
   },
   {
     "file": "Strata/Model/FolderSizer.swift",
-    "find": "guard pending[key]?.id == id else { return }",
-    "replace": "guard true else { return }",
+    "find": "let entry = pending[key], entry.id == id else",
+    "replace": "let entry = pending[key] else",
     "rule": "Folder sizing publishes an obsolete completion over its replacement",
     "tests": "FolderSizerCancellationTests"
   },
@@ -9851,7 +9851,7 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
-    "find": "        if sizer.hasPending {\n            sizer.cancel { [index = services.index] url in index.folderSizeLookup(url) != .unindexed }\n        }",
+    "find": " || index.folderSizeLookup(url) != .unindexed",
     "replace": "",
     "rule": "Superseded FolderSizer walks are cancelled when the index takes over a folder",
     "tests": "FolderSizerCancellationTests/browserWaitsForLoadingIndexAndCancelsPendingSizerWalksWhenIndexTakesOver"
@@ -10173,8 +10173,8 @@
   },
   {
     "file": "Strata/Index/FileIndex.swift",
-    "find": "        IndexPersistence.removeSuperseded(in: storage)",
-    "replace": "        // The files of earlier formats stay.",
+    "find": "        IndexPersistence.removeSuperseded(in: storage)\n        return IndexConfig",
+    "replace": "        return IndexConfig",
     "rule": "The saved index: the files of formats no copy still reads are removed",
     "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse|IndexWorkerTests/removingAnEarlierFormatsFileNeverRemovesWhatALinkInItsPlacePointsTo"
   },
@@ -10285,8 +10285,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Outline.swift",
-    "find": "        canMeasure(entry) && !services.index.leavesSizeUntilAsked(entry.url)",
-    "replace": "        canMeasure(entry)",
+    "find": "if services.index.leavesSizeUntilAsked(entry.url) {",
+    "replace": "if !services.index.isOn {",
     "rule": "Excluded folders: the size column and icons walk no excluded folder until asked",
     "tests": "IndexExclusionsTests/theListShowsNoSizeForAnExcludedFolderAndStartsNoWalk"
   },
@@ -10522,18 +10522,46 @@
     "tests": "IndexSwitchTests/turningTheIndexOffLetsItGoAndRemovesItsSavedFileAndTurningItOnBuildsItAgain"
   },
   {
-    "file": "Strata/Index/FileIndex.swift",
-    "find": "        return configuredRoots.contains { Self.isSameOrDescendant(asked, of: $0) }",
-    "replace": "        return false",
-    "rule": "The index switch: with the index off, folders it would cover show no size and start no walk until asked",
-    "tests": "IndexExclusionsTests/withTheIndexOffFoldersItWouldCoverShowNoSizeAndStartNoWalkUntilAsked"
+    "file": "Strata/Browser/BrowserViewController+Modes.swift",
+    "find": "applyMode(saved, remember: false, requestsDiskSizes: false)",
+    "replace": "applyMode(saved, remember: false, requestsDiskSizes: saved == .treemap)",
+    "rule": "Explicit folder sizes: restoring Disk Usage waits for its button",
+    "tests": "IndexExclusionsTests/restoringDiskUsageWaitsForItsCalculateButton"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "                sizer.keepOnly([], askedBy: .inspector)",
+    "replace": "",
+    "rule": "Explicit folder sizes: disabling the index cancels a passive Inspector request",
+    "tests": "IndexExclusionsTests/disablingTheIndexStopsAutomaticWalksAndKeepsUserRequests"
+  },
+  {
+    "file": "Strata/Inspector/InspectorViewController.swift",
+    "find": "store: git, measuresArtifacts: measures)",
+    "replace": "store: git, measuresArtifacts: true)",
+    "rule": "Explicit folder sizes: a visible project Inspector respects disabled sizing",
+    "tests": "FolderSizerAskedTests/disablingIndexingLeavesProjectArtifactSizesUnknown"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Inspector.swift",
+    "find": "guard target.matches(browser), !browser.services.index.isOn else",
+    "replace": "guard !browser.services.index.isOn else",
+    "rule": "Explicit folder sizes: a stale menu cannot authorize a subset of its old selection",
+    "tests": "FolderSizerAskedTests/passiveBrowsingReadsNoSizesAndCalculateSizeMeasuresOnlyItsCapturedFolders"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "if request, mayStart,",
+    "replace": "if request,",
+    "rule": "The index switch: every folder waits for an explicit size request while off",
+    "tests": "IndexExclusionsTests/withTheIndexOffEveryFolderWaitsForAnExplicitSizeRequest"
   },
   {
     "file": "Strata/Index/FileIndex.swift",
-    "find": "        return configuredRoots.contains { Self.isSameOrDescendant(asked, of: $0) }",
-    "replace": "        return true",
-    "rule": "The index switch: with the index off, a folder it never covered is still sized by a walk",
-    "tests": "IndexExclusionsTests/withTheIndexOffFoldersItWouldCoverShowNoSizeAndStartNoWalkUntilAsked"
+    "find": "!isOn || isExcludedByChoice(folder) || holdsUnread(folder.lexicallyStandardized.path)",
+    "replace": "isExcludedByChoice(folder) || holdsUnread(folder.lexicallyStandardized.path)",
+    "rule": "The index switch: a folder outside its roots also waits while off",
+    "tests": "IndexSwitchTests/turningTheIndexOffLetsItGoAndRemovesItsSavedFileAndTurningItOnBuildsItAgain"
   },
   {
     "file": "Strata/Browser/BrowserViewController+Modes.swift",
@@ -10677,10 +10705,10 @@
   },
   {
     "file": "Strata/Index/FileIndex.swift",
-    "find": "            if !started { adopt(config) }\n",
-    "replace": "",
-    "rule": "The index switch: started with the index off, it learns where the folders it would cover really are",
-    "tests": "IndexSwitchTests/startedWithTheIndexOffItLearnsWhereTheFoldersItWouldCoverReallyAre"
+    "find": "            IndexPersistence.removeSuperseded(in: storage)\n            return",
+    "replace": "            return",
+    "rule": "The index switch: disabled startup also retires obsolete formats",
+    "tests": "IndexSwitchTests/startingWithTheIndexOffRemovesAnIndexSavedBeforeAndMakesNoWorker"
   },
   {
     "file": "Strata/Index/FileIndex.swift",
@@ -10944,8 +10972,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "!Privacy.walkingWouldReachGuardedFolders(url) { sizer.request(url, askedBy: asker) }",
-    "replace": "!Privacy.walkingWouldReachGuardedFolders(url) { sizer.request(url) }",
+    "find": "allowsSizeWalk(url) { sizer.request(url, askedBy: asker) }",
+    "replace": "allowsSizeWalk(url) { sizer.request(url) }",
     "rule": "Folder sizes you ask for: what you ask for is measured by a walk that fetches",
     "tests": "FolderSizerAskedTests/aSizeYouAskedForIsMeasuredToTheEndAndStandsUntilTheIndexHasReadEverything|FolderSizerAskedTests/theInspectorAsksForTheSizeOfWhatItShowsAndNoLongerOfWhatItShowsNoMore"
   },
@@ -10958,22 +10986,22 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Modes.swift",
-    "find": "        guard let size = folderSize(entry.url, request: true, askedBy: .diskUsage) else { return .measuring }",
-    "replace": "        guard let size = folderSize(entry.url, request: true) else { return .measuring }",
+    "find": "        guard let size = folderSize(entry.url, request: true, askedBy: .diskUsage)",
+    "replace": "        guard let size = folderSize(entry.url, request: true)",
     "rule": "Folder sizes you ask for: Disk Usage asks for the sizes it shows",
     "tests": "IndexExclusionsTests/withTheIndexOffDiskUsageMeasuresWhatItShowsExceptExcludedFolders"
   },
   {
     "file": "Strata/Browser/BrowserViewController+Outline.swift",
-    "find": "            && (services.cloud.status(for: entry.url)?.isPlaceholder != true || folderSize(entry.url) != nil)\n",
-    "replace": "",
+    "find": "return services.cloud.status(for: entry.url)?.isPlaceholder != true || folderSize(entry.url) != nil",
+    "replace": "return true",
     "rule": "Folder sizes you ask for: a row shows no size and starts no walk while its cloud badge says only in the cloud",
     "tests": "FolderSizerAskedTests/aRowShowsNoSizeAndStartsNoWalkWhileItsCloudBadgeSaysOnlyInTheCloud"
   },
   {
     "file": "Strata/Browser/BrowserViewController+Outline.swift",
-    "find": " || folderSize(entry.url) != nil)",
-    "replace": ")",
+    "find": " || folderSize(entry.url) != nil",
+    "replace": "",
     "rule": "Folder sizes you ask for: a size known already is shown, whatever the cloud badge still says",
     "tests": "FolderSizerAskedTests/aRowShowsNoSizeAndStartsNoWalkWhileItsCloudBadgeSaysOnlyInTheCloud"
   },
@@ -11091,8 +11119,8 @@
   },
   {
     "file": "Strata/Model/FolderSizer.swift",
-    "find": "        guard let size else { return }\n",
-    "replace": "        guard let size else { return onUpdate?(url) ?? () }\n",
+    "find": "if entry.askers.contains(.calculateSize) { onUpdate?(url) }",
+    "replace": "onUpdate?(url)",
     "rule": "Folder sizes you ask for: a walk that measured nothing says nothing to its window",
     "tests": "FolderSizerAskedTests/aWalkThatMeasuredNothingLeavesNoSizeAndAskingMeasures"
   },
@@ -11154,7 +11182,7 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Modes.swift",
-    "find": "        if effectiveMode == .treemap { sizer.keepOnly([], askedBy: .diskUsage) }\n",
+    "find": "            sizer.keepOnly([], askedBy: .diskUsage)\n",
     "replace": "",
     "rule": "Folder sizes you ask for: Disk Usage asks no longer about what it showed once you leave it",
     "tests": "FolderSizerAskedTests/theInspectorAsksForTheSizeOfWhatItShowsAndNoLongerOfWhatItShowsNoMore"
@@ -11189,8 +11217,8 @@
   },
   {
     "file": "Strata/Index/FileIndex.swift",
-    "find": "        guard !isOn else { return holdsUnread(folder.lexicallyStandardized.path) }",
-    "replace": "        guard !isOn else { return false }",
+    "find": " || holdsUnread(folder.lexicallyStandardized.path)",
+    "replace": "",
     "rule": "Folders that are only in the cloud: views leave the size of a folder the index has not read until it is asked for",
     "tests": "IndexFolderReadsTests/aFolderTheIndexHoldsWithoutHavingReadItShowsNoSizeUntilAsked"
   },

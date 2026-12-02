@@ -118,8 +118,8 @@ package nonisolated struct ProjectInfo: Sendable {
     package var scripts: [ProjectScript]
     package var git: ProjectGitSummary?
 
-    /// Some artifact sizes are still being measured.
-    package var isMeasuring: Bool { artifacts.contains { !$0.isMeasured } }
+    package var measuresArtifacts = true
+    package var hasUnknownArtifactSizes: Bool { artifacts.contains { !$0.isMeasured } }
     package var isProject: Bool { !kinds.isEmpty || !scripts.isEmpty }
 }
 
