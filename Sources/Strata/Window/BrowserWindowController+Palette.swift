@@ -190,6 +190,7 @@ extension BrowserWindowController {
 
     private func addSelectionCommands(to commands: inout PaletteCommands) {
         guard !commands.selection.isEmpty else { return }
+        commands.add(.editRemoteFile)
         commands.add(.previewWithMacOS)
         commands.add(.toggleQuickLook, shortcut: ShortcutStore.shared.live("Space"))
         commands.add(.addToShelf)

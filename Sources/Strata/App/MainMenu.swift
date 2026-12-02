@@ -41,6 +41,7 @@ enum MainMenu {
             StrataCommand.newFile.menuItem(),
             .separator(),
             StrataCommand.openSelection.menuItem(),
+            StrataCommand.editRemoteFile.menuItem(),
             StrataCommand.openInTerminal.menuItem(),
             StrataCommand.askStrata.menuItem(),
             StrataCommand.showInFinder.menuItem(),

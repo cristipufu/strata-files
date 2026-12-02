@@ -591,6 +591,42 @@
     "tests": "S3Tests/deletingAFolder"
   },
   {
+    "rule": "SFTP editor safety ignores an equal-size change with a preserved timestamp",
+    "edits": [
+      {
+        "find": "guard try Self.version(remotePath, client: client, stop: stop) == expected else",
+        "replace": "guard true else"
+      },
+      {
+        "find": "guard try Self.version(transaction.previous, client: client, stop: stop) == expected else",
+        "replace": "guard true else"
+      }
+    ],
+    "tests": "SFTPEditTests/equalSizeAndTimestampChanges",
+    "file": "Strata/Remote/SFTPEditDocument.swift"
+  },
+  {
+    "rule": "SFTP editor safety replaces the third writer who arrived during installation",
+    "find": "try client.rename(staged, to: original)",
+    "replace": "try client.replace(original, with: staged)",
+    "tests": "SFTPEditTests/aThirdWriterDuringInstallation",
+    "file": "Strata/Remote/SFTPEditDocument.swift"
+  },
+  {
+    "rule": "SFTP editor safety cleanup removes a replacement draft",
+    "find": "chosen.identity == draftIdentity else { return }",
+    "replace": "true else { return }",
+    "tests": "SFTPEditTests/unopenedDraftCleanupLeavesAReplacement",
+    "file": "Strata/Remote/SFTPEditDocument.swift"
+  },
+  {
+    "rule": "SFTP editor safety loses writes through another editor’s still-open handle",
+    "find": "return .published(revision, previous: transaction.previous)",
+    "replace": "try client.removeFile(transaction.previous)\n            return .published(revision, previous: transaction.previous)",
+    "tests": "SFTPEditTests/editorReplacementsPublishOnce",
+    "file": "Strata/Remote/SFTPEditDocument.swift"
+  },
+  {
     "file": "Strata/Remote/RemoteFiles.swift",
     "find": "for (_, target) in removals where target.server.browsesBuckets {",
     "replace": "for (_, target) in removals where target.server.browsesBuckets && target.path == \"/\" {",

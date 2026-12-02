@@ -196,6 +196,9 @@ struct BrowserContextMenu {
     }
 
     private func addServerSelectionItems(to menu: NSMenu) {
+        if facts.serverHasShell, facts.selection.count == 1, let file = facts.selection.first, file.isRegular, !file.isAlias, !file.isSymlink {
+            add(.editRemoteFile, to: menu)
+        }
         if facts.selection.count == 1 { add(.renameSelection, title: facts.renameTitle, to: menu) }
         addTitled(String(localized: "Delete…", comment: "Menu command: delete for good (on a server, which has no Trash)"),
                   #selector(BrowserViewController.moveToTrash(_:)), "trash", to: menu)

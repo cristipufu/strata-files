@@ -112,6 +112,20 @@ package nonisolated final class SFTPBackend: RemoteBackend {
         }
     }
 
+    package func checkoutForEditing(_ path: String, on server: RemoteServer, storage: SecureStorage.Context) async throws -> SFTPEditDocument {
+        let stop = StopFlag()
+        return try await Self.run(stop: stop) { [client] in
+            try SFTPEditDocument.checkout(server: server, path: path, storage: storage, client: client, stop: stop)
+        }
+    }
+
+    package func publish(_ document: SFTPEditDocument, expected: SFTPEditDocument.Revision) async throws -> SFTPEditDocument.Save {
+        let stop = StopFlag()
+        return try await Self.run(stop: stop) { [client] in
+            try document.publish(expected: expected, client: client, stop: stop)
+        }
+    }
+
     package var isAlive: Bool { client.isConnected }
     package func close() { client.close() }
 
@@ -534,6 +548,13 @@ package actor RemoteSessions {
             connecting[id] = nil
             for waiter in attempt.waiters.values { waiter.result.finish(throwing: error) }
         }
+    }
+
+    /// Background saves use only an already connected, unchanged profile. They never reopen a disconnected server.
+    package func connectedBackend(for expected: RemoteServer) -> (any RemoteBackend)? {
+        guard replacements[expected.id] == nil, server(expected.id) == expected, backendServers[expected.id] == expected,
+              let backend = backends[expected.id], backend.isAlive else { return nil }
+        return backend
     }
 
     package func isConnected(_ id: String) -> Bool {

@@ -44,6 +44,11 @@ enum PaneCommandAvailability {
     private typealias Pane = BrowserViewController
 
     static func answer(for action: Selector, represented: Any?, in pane: some PaneCommandState) -> Answer {
+        if action == #selector(Pane.editRemoteFile(_:)) {
+            let entries = pane.selectedEntries
+            return Answer(isEnabled: pane.serverKind == .sftp && !pane.isLoadingFolder && !pane.isEditingText &&
+                entries.count == 1 && entries[0].isRegular && !entries[0].isSymlink && !entries[0].isAlias)
+        }
         if action == #selector(Pane.reloadFolder(_:)) {
             return Answer(isEnabled: pane.hasFolder && !pane.isShowingResults)
         }

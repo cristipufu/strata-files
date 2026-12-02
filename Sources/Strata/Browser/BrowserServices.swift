@@ -108,6 +108,7 @@ final class BrowserServices {
     let workspaceNotifications: NotificationCenter
     let homeFolder: URL
     let folderNames: FolderNames
+    let remoteEditors: RemoteEditWindows
     let remote: RemoteServices
     let remoteBrowsing: RemoteBrowsing
     let containers: ContainerFiles
@@ -164,6 +165,7 @@ final class BrowserServices {
         self.homeFolder = homeFolder
         self.folderNames = FolderNames(read: FolderNames.read)
         self.remote = remote
+        remoteEditors = RemoteEditWindows(remote: remote, storage: transfers.history.storage)
         self.remoteBrowsing = remoteBrowsing ?? remote.browsing
         self.containers = containers
         self.containerStore = containerStore

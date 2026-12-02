@@ -28,3 +28,27 @@ extension BrowserViewController: BrowserCommandContext {
         return serverCommands.openTerminal(in: selected.count == 1 && selected[0].isFolder ? selected[0].url : targetDirectory)
     }
 }
+
+extension BrowserViewController {
+    @objc func editRemoteFile(_ sender: Any?) {
+        guard PaneCommandAvailability.answer(for: #selector(editRemoteFile(_:)), represented: nil, in: self).isEnabled,
+              let entry = selectedEntries.first, let (server, top) = services.remote.copies.server(containing: entry.url),
+              server.kind == .sftp, let path = RemoteCopies.remotePath(of: entry.url, top: top),
+              let window = viewIfLoaded?.window, window.attachedSheet == nil else { return }
+        let revision = navigationRevision, url = entry.url
+        let current = { [weak self, weak window] in
+            guard let self, let window, viewIfLoaded?.window === window, navigationRevision == revision else { return false }
+            return selectedURLs == [url] && services.remote.copies.server(containing: url)?.server == server
+        }
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.applicationBundle]
+        picker.canChooseDirectories = false
+        picker.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        picker.prompt = String(localized: "Open With")
+        picker.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let app = picker.url, let self, current() else { return }
+            cancelEditorPreparation?()
+            cancelEditorPreparation = services.remoteEditors.open(server: server, path: path, editor: app, origin: current)
+        }
+    }
+}
