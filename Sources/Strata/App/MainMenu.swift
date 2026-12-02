@@ -148,6 +148,7 @@ enum MainMenu {
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),
             .separator(),
+            StrataCommand.showTransfers.menuItem(),
             StrataCommand.toggleShelf.menuItem(),
             workspaces,
             .separator(),

@@ -251,6 +251,7 @@ extension BrowserWindowController {
             }
         }
         commands.add(.showHistory)
+        commands.add(.showTransfers, keywords: ["Queue", "Progress"])
         commands.add(.toggleShelf)
         commands.add(.showSettings)
         commands.add(.showShortcuts)

@@ -9,6 +9,10 @@ package final class TransfersViewController: NSViewController {
     /// Called by a row's reveal button. Defaults to revealing in Finder; the browser window should navigate itself.
     package var onReveal: ((any QueueJob) -> Void)?
 
+    enum Presentation { case popover, window }
+    var onOpenWindow: (() -> Void)?
+    private let destinations: TransferDestinations
+    private let presentation: Presentation
     private let queue: TransferQueue
     private let listStack = NSStackView()
     private let scrollView = NSScrollView()
@@ -16,10 +20,12 @@ package final class TransfersViewController: NSViewController {
     private let clearButton = NSButton(title: String(localized: "Clear", comment: "Transfers popover: remove finished jobs from the list"),
                                        target: nil, action: nil)
     private var rows: [ObjectIdentifier: TransferRowView] = [:]
-    private var listHeight: NSLayoutConstraint!
+    private var listHeight: NSLayoutConstraint?
 
-    package init(queue: TransferQueue) {
+    init(queue: TransferQueue, presentation: Presentation = .popover) {
         self.queue = queue
+        destinations = TransferDestinations(copies: queue.copies)
+        self.presentation = presentation
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -38,9 +44,12 @@ package final class TransfersViewController: NSViewController {
         root.addSubview(separator)
         root.addSubview(scrollView)
         root.addSubview(emptyView)
-        listHeight = scrollView.heightAnchor.constraint(equalToConstant: 96)
+        if presentation == .popover {
+            let height = scrollView.heightAnchor.constraint(equalToConstant: 96)
+            NSLayoutConstraint.activate([root.widthAnchor.constraint(equalToConstant: Self.width), height])
+            listHeight = height
+        }
         NSLayoutConstraint.activate([
-            root.widthAnchor.constraint(equalToConstant: Self.width),
             header.topAnchor.constraint(equalTo: root.topAnchor),
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -51,7 +60,6 @@ package final class TransfersViewController: NSViewController {
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            listHeight,
             emptyView.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             emptyView.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
         ])
@@ -71,7 +79,19 @@ package final class TransfersViewController: NSViewController {
         clearButton.controlSize = .small
         clearButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         clearButton.toolTip = String(localized: "Remove finished transfers from the list")
-        let header = NSStackView(views: [title, NSView(), clearButton])
+        let header = NSStackView()
+        if presentation == .popover { header.addArrangedSubview(title) }
+        header.addArrangedSubview(NSView())
+        if presentation == .popover, onOpenWindow != nil {
+            let label = String(localized: "Open Transfers Window")
+            let button = NSButton(image: NSImage(systemSymbolName: "macwindow", accessibilityDescription: label) ?? NSImage(),
+                                  target: self, action: #selector(openWindow))
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+            button.bezelStyle = .accessoryBarAction
+            header.addArrangedSubview(button)
+        }
+        header.addArrangedSubview(clearButton)
         header.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 8, right: 12)
         header.translatesAutoresizingMaskIntoConstraints = false
         return header
@@ -115,9 +135,16 @@ package final class TransfersViewController: NSViewController {
         emptyView.translatesAutoresizingMaskIntoConstraints = false
     }
 
+    @objc private func openWindow() { onOpenWindow?() }
+
+    package override func viewWillAppear() {
+        super.viewWillAppear()
+        reload()
+    }
+
     @objc private func queueChanged() {
         // Only while on screen; the popover reloads before it opens.
-        if view.window != nil { reload() }
+        if viewIfLoaded?.window?.isVisible == true { reload() }
     }
 
     @objc private func clearFinished(_ sender: Any?) {
@@ -149,6 +176,7 @@ package final class TransfersViewController: NSViewController {
         for (index, row) in ordered.enumerated() { row.showsSeparator = index < ordered.count - 1 }
         emptyView.isHidden = !jobs.isEmpty
         clearButton.isEnabled = queue.hasFinishedJobs
+        guard let listHeight else { return }
         listStack.layoutSubtreeIfNeeded()
         let content = ordered.reduce(0) { $0 + $1.fittingSize.height }
         listHeight.constant = jobs.isEmpty ? 96 : min(Self.maxListHeight, content)
@@ -157,7 +185,11 @@ package final class TransfersViewController: NSViewController {
     }
 
     private func makeRow(_ job: any QueueJob) -> TransferRowView {
-        let row = TransferRowView(job: job)
+        let row = TransferRowView(job: job, detailed: presentation == .window)
+        if presentation == .window {
+            let destination = job.destination, destinations = destinations
+            row.showDestination { await destinations.path(for: destination) }
+        }
         row.onReveal = { [weak self] job in self?.reveal(job) }
         row.canOrder = { [weak self] job, order in self?.queue.canReorder(job, order) ?? false }
         row.onOrder = { [weak self] job, order in self?.queue.reorder(job, order) }
@@ -190,6 +222,9 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
         didSet { if showsSeparator != oldValue { needsDisplay = true } }
     }
 
+    private let detailed: Bool
+    private let destinationLabel = NSTextField(labelWithString: "")
+    private var readingDestination: Task<Void, Never>?
     private let icon = TransferIconView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
@@ -200,8 +235,21 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
     private lazy var revealButton = makeButton("magnifyingglass.circle.fill", "Show in Folder", #selector(reveal(_:)))
     private lazy var nextButton = makeButton("arrow.up.circle", "Run Next", #selector(runNext(_:)))
 
-    package init(job: any QueueJob) {
+    func showDestination(_ read: @escaping @Sendable () async -> String) {
+        readingDestination?.cancel()
+        readingDestination = Task { [weak self] in
+            let path = await read()
+            guard !Task.isCancelled, let self else { return }
+            destinationLabel.stringValue = path
+            destinationLabel.toolTip = path
+        }
+    }
+
+    isolated deinit { readingDestination?.cancel() }
+
+    package init(job: any QueueJob, detailed: Bool = false) {
         self.job = job
+        self.detailed = detailed
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -233,6 +281,14 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
         titleRow.distribution = .fill
 
         let text = NSStackView(views: [titleRow, progress, statusLabel])
+        if detailed {
+            destinationLabel.lineBreakMode = .byTruncatingMiddle
+            destinationLabel.font = .systemFont(ofSize: 11)
+            destinationLabel.textColor = .secondaryLabelColor
+            destinationLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            text.addArrangedSubview(destinationLabel)
+            destinationLabel.widthAnchor.constraint(lessThanOrEqualTo: text.widthAnchor).isActive = true
+        }
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 3
@@ -295,7 +351,7 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
         titleLabel.stringValue = job.title
         titleLabel.toolTip = job.title
         statusLabel.attributedStringValue = statusText()
-        statusLabel.toolTip = job.failureSummary
+        statusLabel.toolTip = job.failureSummary ?? job.statusText
 
         let state = job.state
         let showsBar = state == .running || state == .paused || state == .scanning
@@ -343,7 +399,7 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
     private func statusText() -> NSAttributedString {
         let text = job.statusText
         // Errors get a second line; everything else stays on one.
-        let multiline = job.state == .failed
+        let multiline = detailed || job.state == .failed
         statusLabel.maximumNumberOfLines = multiline ? 2 : 1
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = multiline ? .byWordWrapping : .byTruncatingTail

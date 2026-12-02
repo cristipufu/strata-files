@@ -12,6 +12,15 @@ package final class TransfersToolbarItem: NSToolbarItem, NSPopoverDelegate {
         didSet { controller.onReveal = onReveal }
     }
 
+    package var onOpenWindow: (() -> Void)? {
+        didSet {
+            controller.onOpenWindow = { [weak self] in
+                self?.popover.close()
+                self?.onOpenWindow?()
+            }
+        }
+    }
+
     /// "Transfers": the item's label and the popover's title.
     package static var localizedLabel: String {
         String(localized: "Transfers", comment: "Toolbar item and popover title: copies, moves and archives in progress")
@@ -49,6 +58,8 @@ package final class TransfersToolbarItem: NSToolbarItem, NSPopoverDelegate {
         if key != shownIcon {
             shownIcon = key
             image = TransferRing.image(key)
+            style = key.step == nil ? .plain : .prominent
+            visibilityPriority = key.step == nil ? .standard : .high
         }
         let active = queue.jobs.filter { $0.state.isActive }
         if let job = active.first {
@@ -57,6 +68,7 @@ package final class TransfersToolbarItem: NSToolbarItem, NSPopoverDelegate {
         } else {
             toolTip = queue.hasFailures ? String(localized: "Transfers — some items failed") : Self.localizedLabel
         }
+        image?.accessibilityDescription = toolTip ?? Self.localizedLabel
         let empty = queue.jobs.isEmpty
         if isHidden != empty {
             isHidden = empty
@@ -110,7 +122,7 @@ package enum TransferRing {
                 arc.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: 90 - 360 * fraction, clockwise: true)
                 arc.lineWidth = 2
                 arc.lineCapStyle = .round
-                NSColor.controlAccentColor.setStroke()
+                NSColor.labelColor.setStroke()
                 arc.stroke()
                 draw("arrow.right", in: rect, pointSize: 8, weight: .bold, color: .labelColor)
             } else {
@@ -119,6 +131,7 @@ package enum TransferRing {
             }
             return true
         }
+        image.isTemplate = key.step != nil
         image.accessibilityDescription = TransfersToolbarItem.localizedLabel
         return image
     }

@@ -15,6 +15,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     static let largeFilesQuery = "kind:file size:>500mb"
     private static let defaultContentSize = NSSize(width: 1240, height: 780)
 
+    private var transfersPanel: TransfersPanel?
+
+    @objc func showTransfers(_ sender: Any?) {
+        guard !isClosed else { return }
+        if transfersPanel == nil {
+            transfersPanel = TransfersPanel(queue: services.transfers, reveal: { [weak self] job in
+                self?.navigate(to: job.destination, select: job.createdItems.last)
+            }, closed: { [weak self] in self?.transfersPanel = nil })
+        }
+        transfersPanel?.showWindow(sender)
+    }
+
     private weak var selectedFilesSheet: SelectedFilesController?
     let imageComparison = ImageComparisonPanel()
     let services: BrowserServices
@@ -791,6 +803,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        transfersPanel?.close()
+        transfersPanel = nil
         selectedFilesSheet?.stop()
         imageComparison.close()
         guard !isClosed else { return }

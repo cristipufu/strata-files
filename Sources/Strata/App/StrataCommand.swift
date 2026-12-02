@@ -118,6 +118,7 @@ struct StrataCommand {
     static let editLocation = Self(String(localized: "Edit Location"), #selector(BrowserWindowController.goToFolder(_:)), .window, "l", id: "go.editLocation", symbol: "character.cursor.ibeam")
     static let manageConnections = Self(String(localized: "Manage Connections…"), #selector(BrowserWindowController.manageConnections(_:)), .window, symbol: "network")
     static let connectToServer = Self(String(localized: "Connect to Server…"), #selector(BrowserWindowController.connectToServer(_:)), .window, "k", [.command, .option], symbol: "network")
+    static let showTransfers = Self(TransfersToolbarItem.localizedLabel, #selector(BrowserWindowController.showTransfers(_:)), .window, symbol: "arrow.left.arrow.right")
     static let toggleShelf = Self(String(localized: "Shelf"), #selector(AppDelegate.toggleShelf(_:)), .application, "s", [.command, .option], symbol: "tray")
     static let showShortcuts = Self(String(localized: "Keyboard Shortcuts"), #selector(AppDelegate.showShortcuts(_:)), .application, "/", symbol: "keyboard")
     static let copyToOtherPane = Self(String(localized: "Copy to Other Pane"), #selector(BrowserWindowController.copyToOtherPane(_:)), .window, function(NSF5FunctionKey), [], symbol: "rectangle.on.rectangle")

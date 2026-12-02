@@ -187,15 +187,15 @@
   },
   {
     "file": "Sources/Strata/Window/TransfersToolbarItem.swift",
-    "code": "NSColor.controlAccentColor.setStroke()",
+    "code": "NSColor.labelColor.setStroke()",
     "count": 1,
-    "reason": "The progress ring uses semantic label and system accent colors, not a window background."
+    "reason": "AppKit uses the progress ring as an alpha mask and supplies its foreground on the accented toolbar item."
   },
   {
     "file": "Sources/Strata/Window/TransfersToolbarItem.swift",
     "code": "NSColor.labelColor.withAlphaComponent(0.2).setStroke()",
     "count": 1,
-    "reason": "The progress ring uses semantic label and system accent colors, not a window background."
+    "reason": "AppKit uses the progress ring as an alpha mask and supplies its foreground on the accented toolbar item."
   },
   {
     "file": "Sources/Strata/Window/TransfersViewController.swift",
