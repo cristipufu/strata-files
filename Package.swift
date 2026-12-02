@@ -305,6 +305,8 @@ let package = Package(
             path: "Sources/StrataCLI",
             linkerSettings: [.linkedFramework("AppKit")]
         ),
+        // The disk-write test launches this as a child process. Linking its async main into the test bundle
+        // can replace the optimized Swift Testing runner's entry point.
         .executableTarget(name: "StrataIndexReplayCheck", dependencies: ["StrataIndex", "StrataModel", "StrataSupport"],
                           path: "Tests/Benchmarks/IndexReplay", swiftSettings: strataSwiftSettings),
         .executableTarget(name: "StrataResourceCheck", dependencies: ["StrataPreviews", "StrataTheme", "StrataSupport"],
@@ -345,7 +347,6 @@ let package = Package(
                 "StrataArchiveClient",
                 sqlCipher,
                 "StrataResourceCheck",
-                "StrataIndexReplayCheck",
             ],
             path: "Tests/StrataTests",
             swiftSettings: [.defaultIsolation(MainActor.self)]
