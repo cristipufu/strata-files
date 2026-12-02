@@ -177,31 +177,43 @@ private actor DiskList {
             VolumeKind(isRootFileSystem: root, isLocal: local, isInternal: isInside, isRemovable: removable,
                        isEjectable: ejectable)
         }
+        let volume = URL(filePath: "/Volumes/Example", directoryHint: .isDirectory)
         let external = kind(isInside: false)
-        #expect(external.canEject)
+        #expect(external.canEject(at: volume))
         #expect(external.symbol == "externaldrive")
 
         let startup = kind(root: true, isInside: true)
-        #expect(!startup.canEject)
+        #expect(!startup.canEject(at: volume))
         #expect(startup.symbol == "internaldrive")
 
         let secondInternal = kind(isInside: true)
-        #expect(!secondInternal.canEject)
+        #expect(!secondInternal.canEject(at: volume))
         #expect(secondInternal.symbol == "internaldrive")
 
         let unknown = kind(isInside: nil)
-        #expect(!unknown.canEject)
+        #expect(!unknown.canEject(at: volume))
 
         let card = kind(isInside: true, removable: true)
-        #expect(card.canEject)
+        #expect(card.canEject(at: volume))
         let image = kind(isInside: nil, ejectable: true)
-        #expect(image.canEject)
+        #expect(image.canEject(at: volume))
         #expect(image.symbol == "externaldrive")
 
         let share = kind(local: false, isInside: nil, removable: nil, ejectable: nil)
-        #expect(share.canEject)
+        #expect(share.canEject(at: volume))
         #expect(share.symbol == "network")
-        #expect(!kind(root: true, isInside: false).canEject)
+        #expect(!kind(root: true, isInside: false).canEject(at: volume))
+    }
+
+    @Test func theStartupMountNeverOffersEjectWhenVolumeMetadataIsIncomplete() {
+        let root = URL(filePath: "/", directoryHint: .isDirectory)
+        let external = URL(filePath: "/Volumes/External", directoryHint: .isDirectory)
+        for rootFlag: Bool? in [nil, false] {
+            let disk = VolumeKind(isRootFileSystem: rootFlag, isLocal: true, isInternal: false,
+                                  isRemovable: false, isEjectable: false)
+            #expect(!disk.canEject(at: root))
+            #expect(disk.canEject(at: external))
+        }
     }
 
     @Test func aLocationIsOnADiskOnlyByWholePathComponents() {

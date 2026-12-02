@@ -4,7 +4,7 @@ package nonisolated struct Place: Sendable, Equatable {
     package let title: String
     package let url: URL
     package let symbol: String
-    /// An external, removable or network volume: `VolumeKind.canEject`.
+    /// An external, removable or network volume: `VolumeKind.canEject(at:)`.
     package var isEjectable = false
     /// A network share's address, which mounts it again.
     package var remountAddress: URL?
@@ -162,7 +162,7 @@ package enum Places {
                                   isInternal: v.volumeIsInternal, isRemovable: v.volumeIsRemovable,
                                   isEjectable: v.volumeIsEjectable)
             return Place(title: v.volumeLocalizedName ?? url.lastPathComponent, url: url, symbol: disk.symbol,
-                         isEjectable: disk.canEject)
+                         isEjectable: disk.canEject(at: url))
         }
     }
 }
@@ -193,5 +193,8 @@ package nonisolated struct VolumeKind: Equatable {
         return isExternal ? "externaldrive" : "internaldrive"
     }
 
-    package var canEject: Bool { isRootFileSystem != true && (isNetwork || isExternal) }
+    package func canEject(at mount: URL) -> Bool {
+        guard PathSpelling.short(mount) != "/", isRootFileSystem != true else { return false }
+        return isNetwork || isExternal
+    }
 }

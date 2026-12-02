@@ -11905,10 +11905,17 @@
   },
   {
     "file": "Strata/Model/Places.swift",
-    "find": "    package var canEject: Bool { isRootFileSystem != true && (isNetwork || isExternal) }",
-    "replace": "    package var canEject: Bool { isNetwork || isExternal }",
+    "find": "        guard PathSpelling.short(mount) != \"/\", isRootFileSystem != true else { return false }",
+    "replace": "        guard PathSpelling.short(mount) != \"/\" else { return false }",
     "rule": "Eject: the startup disk is offered for ejecting",
     "tests": "VolumeEjectorTests/anExternalDiskCanBeEjectedEvenWhenItSaysItIsNeitherRemovableNorEjectable"
+  },
+  {
+    "file": "Strata/Model/Places.swift",
+    "find": "        guard PathSpelling.short(mount) != \"/\", isRootFileSystem != true else { return false }",
+    "replace": "        guard isRootFileSystem != true else { return false }",
+    "rule": "Eject: the root mount offers an eject button when its metadata is missing",
+    "tests": "VolumeEjectorTests/theStartupMountNeverOffersEjectWhenVolumeMetadataIsIncomplete"
   },
   {
     "file": "Strata/Window/VolumeEjector.swift",
