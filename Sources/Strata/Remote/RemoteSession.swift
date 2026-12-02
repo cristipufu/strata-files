@@ -622,7 +622,7 @@ package actor RemoteSessions {
     }
 
     nonisolated private static func makeBackend(_ server: RemoteServer) async throws -> any RemoteBackend {
-        try await RemoteConnector.native.connect(server, server.kind == .s3 ? RemoteKeychain.shared.secret(for: server) : nil)
+        try await RemoteConnector.native.connect(server, server.usesKeychain ? RemoteKeychain.shared.secret(for: server) : nil)
     }
 
     @MainActor private static func announce(_ id: String, connected: Bool) {
@@ -645,6 +645,7 @@ package nonisolated struct RemoteConnector: Sendable {
 
     package static let native = RemoteConnector { server, secret in
         switch server.kind {
+        case .ftp: return try FTPBackend(server: server, password: secret)
         case .sftp: return try await SFTPBackend.connect(server, askpass: await askpassEnvironment(for: server))
         case .s3:
             guard let secret else { throw RemoteError.noSecret }

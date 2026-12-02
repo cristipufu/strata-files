@@ -32,6 +32,10 @@ struct FolderNotice: Equatable {
                                 button: reload, action: .reload)
         }
         if let (server, _) = servers.server(containing: url) {
+            if server.kind == .ftp {
+                return FolderNotice(symbol: "server.rack", text: String(localized: "FTP connections support browsing and downloading."),
+                                    button: String(localized: "Disconnect"), action: .disconnect(server))
+            }
             let kind = server.kind == .s3 ? String(localized: "bucket", comment: "Notice: the kind of server (an S3 bucket)") : "SFTP"
             return FolderNotice(symbol: server.kind == .s3 ? "externaldrive.connected.to.line.below" : "server.rack",
                                 text: String(localized: "On “\(server.name)” (\(kind)), read from the server as you browse. Changes are made on the server.",

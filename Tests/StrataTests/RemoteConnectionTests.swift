@@ -355,6 +355,29 @@ struct RemoteConnectionTests {
         #expect(await environment.factory.calls.isEmpty)
         #expect(environment.store.servers.isEmpty && environment.store.secrets.isEmpty && environment.copies.discards.isEmpty)
     }
+    @Test func savedFTPPasswordStaysWithItsUserHostPortAndProtection() async throws {
+        let saved = try RemoteServer.ftpProfile(address: "user@fixture.invalid:21", protection: .explicit,
+                                               name: "Fixture", start: "/", editing: nil)
+        let environment = Environment([saved], secrets: [saved.id: "Saved"])
+        var host = saved, user = saved, port = saved, plain = saved
+        host.host = "other.invalid"
+        user.user = "anonymous"
+        port.port = 2121
+        plain.ftpProtection = .plain
+        for change in [host, user, port, plain] {
+            let refused = environment.connections.connect(change)
+            await #expect(throws: (any Error).self) { try await refused.value }
+        }
+        #expect(await environment.factory.calls.isEmpty)
+        let updated = environment.connections.connect(port, secret: "Reentered")
+        await environment.factory.waitForCalls(1)
+        let backend = Backend()
+        await environment.factory.finish(0, backend)
+        #expect(try await updated.value == port)
+        #expect(backend.lists == ["/"] && environment.store.secrets == [port.id: "Reentered"])
+        await environment.sessions.disconnect(port.id)
+    }
+
     private func views<T: NSView>(_ view: NSView, of type: T.Type) -> [T] {
         (view as? T).map { [$0] } ?? view.subviews.flatMap { views($0, of: type) }
     }
@@ -364,7 +387,7 @@ struct RemoteConnectionTests {
         let settings = ServerConnectionSettings(preferences: try Prefs.isolated())
         let original = s3(), environment = Environment([original], secrets: [original.id: "Saved"])
         let sheet = ConnectToServerController(editing: original, settings: settings, mounts: ServerMountSession(mounter: .live), connections: environment.connections, sshHosts: { [] })
-        let secret = try #require(views(sheet.view, of: NSSecureTextField.self).first)
+        let secret = try #require(views(sheet.view, of: NSSecureTextField.self).first { !$0.isHiddenOrHasHiddenAncestor })
         let buttons = views(sheet.view, of: NSButton.self)
         let connect = try #require(buttons.first { $0.action == NSSelectorFromString("connect:") })
         let cancel = try #require(buttons.first { $0.action == NSSelectorFromString("cancel:") })

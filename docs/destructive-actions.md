@@ -151,6 +151,7 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 | The saved index, when the index is turned off or the app starts with it off (that file and its stale temporaries; the previous format's, look-alike names and the content index stay; a link in its place that leads somewhere is removed, never what it leads to) | `FileIndex.end`, `removeSavedIndex`, `IndexWorker.retire`, `IndexPersistence.remove`, `IndexDatabaseFiles.remove` | `IndexSwitchTests/retiringAWorkerRemovesItsSavedIndexWithItsStaleTemporariesAndNothingBesideThem`, `retiringAWorkerNeverRemovesWhatALinkInPlaceOfItsSavedIndexPointsTo`, `aRetiredWorkerReadsNothingAndSavesNothingWhateverReachesIt`, `turningTheIndexOffLetsItGoAndRemovesItsSavedFileAndTurningItOnBuildsItAgain`, `startingWithTheIndexOffRemovesAnIndexSavedBeforeAndMakesNoWorker`; mutations: “The index switch” |
 | Stores (History, index), content index reset, script files | `SecureStorage.Context.write`, `makeFolder`, `SemanticIndex.reset`, `ProjectActions.removeStaleCommandFiles` | `CacheRemovalTests/savingAStoreReplacesOnlyItsOwnFile`, `resettingTheContentIndexRemovesOnlyItsStore`, `staleScriptFilesGoOnlyFromTheirFolder` |
 | Tests never touch your data, including optimized builds | `SecureStorage.Context.shared`, `temporary`, `caches` | `DeleteTests/testRunsKeepHistoryAndIndexesOutOfYourOwn`; `DeleteScopeTests/testsKeepToCachesOfTheirOwn` |
+| FTP downloads can only create a new destination. Failed cleanup preserves a replacement, and an FTP member refuses a whole remote deletion before it starts | `FTPBackend.download`, `RemoteFiles.delete` | `FTPTests/replacedPartialAndLinkTargetsSurviveAFailedDownload`, `mixedDeletionRefusesFTPBeforeChangingAnEarlierSFTPItem` |
 | A test run keeps its settings in a temporary folder of its own and removes that suite and its file when it exits, never the app's | `Prefs.testPreferencesFolder`, `Prefs.registerTestCleanup` | `PreferencesTests/processPreferencesAreIsolatedFromTheAppInEveryConfiguration` (the suite's place); the exit itself can't be tested (see “Not mutated, and why”) |
 
 ## The proof: mutations
@@ -184,6 +185,7 @@ on any function that is in neither this table nor a mutation.
 
 | Functions | Why no mutation |
 |---|---|
+| `Remote/FTPBackend :: rename` | FTP connections support reads only. Rename refuses before opening a connection. |
 | `Remote/SFTPEditDocument :: checkout` | The checkout creates a private draft exclusively. Tests verify the permissions, contents and refusal of links. |
 | `Remote/S3Account :: parser`, `reject`, `rename` | The XML delegate aborts an invalid listing in memory. An account rename checks bucket scope and delegates the file change to the tested single-bucket backend. |
 | `AI/PlanGenerator :: (top level)`, `renameAction`, `init`, `expand`; `AI/PlanModel :: init`, `exif`; `AI/PlanValidator :: validate`, `add`, `needFolder`; `AI/RenameRules :: plan` | `rename` here is a plan step's name, not a file call, and `add` hands each step to the check for its kind (mutated). The steps are carried out by `PlanExecutor` (mutated). |
@@ -294,6 +296,7 @@ belong to.
 | `Remote/RemoteCopyStore :: prepare`, `remove` | `RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks`, `removingCopiesNeverFollowsAReplacedRootOrAChildLink` |
 | `Remote/RemoteFiles :: list`, `makeFile`, `rename`, `move`, `fetch`, `place` | `RemoteFilesTests/*`; `ServerSafetyTests/*` |
 | `Remote/RemoteSession :: rename`, `upload` (S3) | `S3Tests` rows above (in `DeleteScopeTests`) |
+| `Remote/FTPBackend :: download`, `rename` | `FTPTests/replacedPartialAndLinkTargetsSurviveAFailedDownload`, `transportChoiceAndPasswordStayOutOfFilePaths` |
 | `Remote/SFTPEditDocument :: checkout`, `discardUnopened`, `install` | `SFTPEditTests/*` |
 | `Remote/S3Account :: parser`, `reject`, `rename` | `S3Tests/accountRejectsInvalidOrIncompleteListings`, `protectedBucketsRefuseEntireOperationsBeforeConnecting` |
 | `Remote/S3Client :: download`, `Connections/SFTPClient :: init`, `rename`, `setTimes`, `download`, `upload` | `S3Tests/downloadsStopAtTheListedSize`; `SFTPClientTests/*` |

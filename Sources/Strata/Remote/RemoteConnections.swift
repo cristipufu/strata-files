@@ -81,12 +81,17 @@ package final class RemoteConnections {
     package func connect(_ server: RemoteServer, secret: String? = nil) -> RemoteConnectionRequest {
         let id = UUID(), stopped = StopFlag()
         let previous = savedServers.first { $0.id == server.id }
-        let proposedSecret = server.kind == .s3 ? secret : nil
+        let proposedSecret = server.usesKeychain ? secret : nil
         let previousSecret: String?
         do {
             guard RemoteServer.isValidID(server.id) else { throw RemoteError.unknownServer }
             if let problem = server.validate() { throw RemoteError.refused(problem.message) }
-            previousSecret = server.kind == .s3 ? catalog.secret(server) : nil
+            previousSecret = server.usesKeychain ? catalog.secret(server) : nil
+            let recipientChanged = previous.map { $0.reachesSomewhereElse(than: server) } ?? false
+            if server.kind == .ftp, proposedSecret == nil,
+               (previousSecret != nil && recipientChanged) || (server.needsPassword && previousSecret == nil) {
+                throw RemoteError.refused(String(localized: "Enter the server password."))
+            }
             if server.kind == .s3, proposedSecret == nil && previousSecret == nil { throw RemoteError.noSecret }
         } catch {
             return RemoteConnectionRequest(id: id, stopped: stopped, task: Task { throw error })
@@ -99,7 +104,7 @@ package final class RemoteConnections {
             var installed = false
             defer { if !installed { backend.close() } }
             try checkCurrent(server.id, id: id, stopped: stopped)
-            if server.kind == .s3 { _ = try await backend.list("/") }
+            if server.usesKeychain { _ = try await backend.list(server.kind == .ftp ? server.path ?? "/" : "/") }
             try checkCurrent(server.id, id: id, stopped: stopped)
             installed = try await publish(backend, server: server, secret: proposedSecret, previous: previous,
                 previousSecret: previousSecret, id: id, stopped: stopped)

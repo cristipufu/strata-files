@@ -33,7 +33,7 @@ package final class RemoteServices {
         servers.load()
         let status = RemoteStatus(notifications: notifications)
         let sessions = RemoteSessions(server: { registry.server(id: $0) }, connect: { server in
-            try await connector.connect(server, server.kind == .s3 ? credentials.secret(for: server) : nil)
+            try await connector.connect(server, server.usesKeychain ? credentials.secret(for: server) : nil)
         }, changed: { await status.changed($0, connected: $1) })
         let copies = RemoteCopyStore(root: copyRoot, server: { registry.server(id: $0) })
         let files = RemoteFiles(sessions: sessions, copies: copies)

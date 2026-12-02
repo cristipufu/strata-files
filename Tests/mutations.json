@@ -2462,8 +2462,8 @@
   },
   {
     "file": "Strata/Connections/RemoteKeychain.swift",
-    "find": "kSecAttrLabel as String: \"Strata S3: \\(server.bucket ?? server.host)\"]",
-    "replace": "kSecAttrLabel as String: \"Strata S3: \\(server.bucket ?? server.host)\", kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked]",
+    "find": "kSecAttrLabel as String: \"\\(Self.service(server)): \\(server.bucket.flatMap { $0.isEmpty ? nil : $0 } ?? server.host)\"]",
+    "replace": "kSecAttrLabel as String: \"\\(Self.service(server)): \\(server.bucket.flatMap { $0.isEmpty ? nil : $0 } ?? server.host)\", kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked]",
     "rule": "Remote credentials preserves an existing item’s native protection",
     "tests": "RemoteKeychainTests/creationAndReplacementKeepExactIdentityAndNativeProtection"
   },
@@ -2497,7 +2497,7 @@
   },
   {
     "file": "Strata/Remote/RemoteConnections.swift",
-    "find": "if server.kind == .s3 { _ = try await backend.list(\"/\") }",
+    "find": "if server.usesKeychain { _ = try await backend.list(server.kind == .ftp ? server.path ?? \"/\" : \"/\") }",
     "replace": "// Skip bucket verification.",
     "rule": "Staged connections verify bucket access before saving credentials",
     "tests": "RemoteConnectionTests/failuresAndCancellationNeverPublishProposedSecretsOrDisconnectTheWorkingServer"
@@ -3043,7 +3043,7 @@
   },
   {
     "file": "Strata/Remote/RemoteServices.swift",
-    "find": "try await connector.connect(server, server.kind == .s3 ? credentials.secret(for: server) : nil)",
+    "find": "try await connector.connect(server, server.usesKeychain ? credentials.secret(for: server) : nil)",
     "replace": "try await connector.connect(server, nil)",
     "rule": "Remote environment automatic connections use their own credentials",
     "tests": "RemoteEnvironmentTests/browsingAndRemovalKeepMatchingIDsInSeparateEnvironments"
@@ -12485,5 +12485,19 @@
         "replace": "                if state.waitingForHistory { state.replayedEvents += 1 }\n                if event.invalidatesIndex || state.replayedEvents > 250_000 {"
       }
     ]
+  },
+  {
+    "file": "Strata/Remote/FTPBackend.swift",
+    "find": "FileIdentity.from(opened) == FileIdentity.from(named) { unlinkat(parent, name, 0) }",
+    "replace": "true { unlinkat(parent, name, 0) }",
+    "rule": "FTPS ownership preserves replacements during failed downloads",
+    "tests": "FTPTests/replacedPartialAndLinkTargetsSurviveAFailedDownload"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard removals.allSatisfy({ $0.1.server.kind != .ftp }) else { throw FTPBackend.readOnly }",
+    "replace": "// Skip the read-only batch preflight.",
+    "rule": "FTPS ownership checks an entire removal before changing anything",
+    "tests": "FTPTests/mixedDeletionRefusesFTPBeforeChangingAnEarlierSFTPItem"
   }
 ]

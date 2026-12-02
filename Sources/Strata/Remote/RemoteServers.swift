@@ -39,7 +39,7 @@ package final class RemoteServerStore {
     package func save(_ server: RemoteServer, secret: String? = nil) throws {
         guard RemoteServer.isValidID(server.id) else { throw RemoteError.unknownServer }
         if let problem = server.validate() { throw RemoteError.refused(problem.message) }
-        if server.kind == .s3, let secret, !credentials.setSecret(secret, for: server) {
+        if server.usesKeychain, let secret, !credentials.setSecret(secret, for: server) {
             throw RemoteError.refused(String(localized: "The secret key couldn’t be saved in your keychain."))
         }
         let previous = all

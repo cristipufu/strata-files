@@ -161,6 +161,7 @@ let package = Package(
             exclude: ["Info.plist", "ArchiveService.entitlements"]
         ),
         .executableTarget(name: "StrataArchiveWorker", dependencies: ["CArchivePreview"], exclude: ["ArchiveWorker.entitlements"]),
+        .target(name: "CFTPRead", linkerSettings: [.linkedLibrary("curl")]),
         .target(name: "CTablePreview", dependencies: ["CArchiveSandbox"], linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(name: "StrataTableWorker", dependencies: ["CTablePreview"]),
         .target(name: "StrataMediaProtocol"),
@@ -257,7 +258,7 @@ let package = Package(
         .target(
             name: "StrataFiles",
             dependencies: ["StrataSupport", "StrataModel", "StrataArchives", "StrataIndex",
-                           "StrataArchiveClient", "StrataConnections", "CNativeReaders", sqlCipher],
+                           "StrataArchiveClient", "StrataConnections", "CFTPRead", "CNativeReaders", sqlCipher],
             path: "Sources/Strata",
             exclude: ["Archives", "AI", "App", "AppUpdates", "Browser", "Connections", "Dev", "Dock", "Index", "Inspector", "main.swift",
                       "Palette", "Queue",

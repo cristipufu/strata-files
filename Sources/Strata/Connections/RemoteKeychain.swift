@@ -22,21 +22,21 @@ package nonisolated struct KeychainAccess: Sendable {
 /// never in preferences.
 package nonisolated struct RemoteKeychain: Sendable {
     package static let shared = RemoteKeychain(access: .system)
-    private static let service = "Strata S3"
+    private static func service(_ server: RemoteServer) -> String { server.kind == .ftp ? "Strata FTP" : "Strata S3" }
 
     private let access: KeychainAccess
 
     package init(access: KeychainAccess) { self.access = access }
 
     private func query(for server: RemoteServer) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service(server),
          kSecAttrAccount as String: server.id]
     }
 
     package func setSecret(_ secret: String, for server: RemoteServer) -> Bool {
         let base = query(for: server)
         let changes: [String: Any] = [kSecValueData as String: Data(secret.utf8),
-                                      kSecAttrLabel as String: "Strata S3: \(server.bucket ?? server.host)"]
+                                      kSecAttrLabel as String: "\(Self.service(server)): \(server.bucket.flatMap { $0.isEmpty ? nil : $0 } ?? server.host)"]
         // Updating retains the item's native access policy and leaves its old value intact on failure.
         let updated = access.update(base as CFDictionary, changes as CFDictionary)
         if updated == errSecSuccess { return true }

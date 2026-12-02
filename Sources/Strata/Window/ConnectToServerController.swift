@@ -19,10 +19,14 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private let kindPicker = NSSegmentedControl()
     private let address = NSComboBox()
     private let hint = NSTextField(wrappingLabelWithString: "")
+    private let nearby = NSButton(title: String(localized: "Local Network Servers"), target: nil, action: nil)
     private let clearRecents = NSButton(title: String(localized: "Clear Recents", comment: "Button: forget the recently used server addresses"), target: nil, action: nil)
     private let sftpForm = NSGridView()
     private let sftpName = NSTextField()
     private let startFolder = NSTextField()
+    private let ftpForm = NSGridView()
+    private let ftpProtection = NSPopUpButton()
+    private let ftpPassword = NSSecureTextField()
     private let s3Form = NSGridView()
     private let s3Name = NSTextField()
     private let s3Bucket = NSTextField()
@@ -49,7 +53,9 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         self.mounts = mounts
         self.settings = settings
         editing = server
-        kind = server.map { $0.kind == .s3 ? .s3 : .sftp } ?? settings.kind
+        kind = server.map {
+            switch $0.kind { case .s3: .s3; case .sftp: .sftp; case .ftp: .ftp }
+        } ?? settings.kind
         super.init(nibName: nil, bundle: nil)
         readingHosts = Task { [weak self] in
             let found = await sshHosts()
@@ -74,16 +80,22 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         setUpAddress()
         buildSFTPForm()
         buildS3Form()
+        ftpProtection.addItems(withTitles: ["FTPS · AUTH TLS (21)", "FTPS · TLS (990)", String(localized: "FTP without encryption")])
+        ftpProtection.target = self
+        ftpProtection.action = #selector(ftpProtectionChanged)
+        ftpForm.addRow(with: [label(String(localized: "Connection")), ftpProtection])
+        ftpForm.addRow(with: [label(String(localized: "Password")), ftpPassword])
+        ftpForm.column(at: 0).xPlacement = .trailing
         let footer = footer()
 
-        let stack = NSStackView(views: [title, kindPicker, address, sftpForm, s3Form, hint, message, footer])
+        let stack = NSStackView(views: [title, kindPicker, address, sftpForm, ftpForm, s3Form, hint, message, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
         stack.setCustomSpacing(14, after: title)
         stack.setCustomSpacing(14, after: kindPicker)
         stack.setCustomSpacing(16, after: message)
-        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, sftpForm, s3Form, hint, message, footer])
+        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, sftpForm, ftpForm, s3Form, hint, message, footer])
         NSLayoutConstraint.activate(constraints + [container.widthAnchor.constraint(equalToConstant: 480)])
         view = container
         showKind()
@@ -93,10 +105,11 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     /// Network Share, SFTP or S3; not offered while editing a saved server.
     private func setUpKindPicker() {
-        kindPicker.segmentCount = 3
+        kindPicker.segmentCount = 4
         kindPicker.setLabel(String(localized: "Network Share", comment: "Connect to Server: SMB, AFP, NFS or WebDAV"), forSegment: 0)
         kindPicker.setLabel("SFTP", forSegment: 1)
         kindPicker.setLabel("S3", forSegment: 2)
+        kindPicker.setLabel("FTP(S)", forSegment: Kind.ftp.rawValue)
         kindPicker.trackingMode = .selectOne
         kindPicker.selectedSegment = kind.rawValue
         kindPicker.target = self
@@ -134,7 +147,11 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         clearRecents.controlSize = .small
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let footer = NSStackView(views: [clearRecents, spacer, spinner, cancelButton, connectButton])
+        nearby.target = self
+        nearby.action = #selector(browseNearby)
+        nearby.controlSize = .small
+        nearby.isHidden = editing != nil
+        let footer = NSStackView(views: [nearby, clearRecents, spacer, spinner, cancelButton, connectButton])
         footer.spacing = 8
         return footer
     }
@@ -176,7 +193,11 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     private func fill(_ server: RemoteServer) {
         switch server.kind {
-        case .sftp:
+        case .sftp, .ftp:
+            if let protection = server.ftpProtection, let index = RemoteServer.FTPProtection.allCases.firstIndex(of: protection) {
+                ftpProtection.selectItem(at: index)
+                ftpPassword.placeholderString = String(localized: "Unchanged")
+            }
             var login = server
             login.path = nil
             address.stringValue = login.address
@@ -198,6 +219,25 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         focusFirstField()
     }
 
+    @objc private func browseNearby() {
+        guard editing == nil, !mounts.isConnecting, connecting == nil, view.window?.attachedSheet == nil else { return }
+        let controller = NearbyServersController(browsing: BonjourServers()) { [weak self] endpoint in
+            guard let self, viewIfLoaded?.window != nil else { return }
+            kind = endpoint.kind
+            settings.kind = kind
+            kindPicker.selectedSegment = kind.rawValue
+            showKind()
+            address.stringValue = endpoint.address
+            sftpName.stringValue = endpoint.name
+            startFolder.stringValue = ""
+            ftpPassword.stringValue = ""
+            if let mode = endpoint.protection, let index = RemoteServer.FTPProtection.allCases.firstIndex(of: mode) {
+                ftpProtection.selectItem(at: index)
+            }
+        }
+        presentAsSheet(controller)
+    }
+
     private func focusFirstField() {
         if kind == .s3 {
             view.window?.makeFirstResponder(editing == nil ? s3Bucket : s3Secret)
@@ -217,7 +257,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     private func showKind() {
         address.isHidden = kind == .s3
-        sftpForm.isHidden = kind != .sftp
+        sftpForm.isHidden = kind != .sftp && kind != .ftp
+        ftpForm.isHidden = kind != .ftp
         s3Form.isHidden = kind != .s3
         address.removeAllItems()
         switch kind {
@@ -232,6 +273,12 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             address.placeholderString = "deploy@example.com"
             address.addItems(withObjectValues: connections.savedServers.filter { $0.kind == .sftp }.map(\.address))
             addHosts()
+            if editing == nil { address.stringValue = "" }
+            clearRecents.isHidden = true
+        case .ftp:
+            hint.stringValue = String(localized: "FTP connections support browsing and downloading.")
+            address.placeholderString = "user@server"
+            address.addItems(withObjectValues: connections.savedServers.filter { $0.kind == .ftp }.map(\.address))
             if editing == nil { address.stringValue = "" }
             clearRecents.isHidden = true
         case .s3:
@@ -277,6 +324,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         guard !mounts.isConnecting, connecting == nil else { return }
         switch kind {
         case .share: connectShare()
+        case .ftp: connectFTP()
         case .sftp: connectSFTP()
         case .s3: connectS3()
         }
@@ -303,6 +351,22 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
                 break
             }
         }
+    }
+
+    @objc private func ftpProtectionChanged() {
+        ftpPassword.stringValue = ""
+        ftpPassword.placeholderString = ""
+    }
+
+    private func connectFTP() {
+        let protections = RemoteServer.FTPProtection.allCases
+        guard protections.indices.contains(ftpProtection.indexOfSelectedItem) else { return }
+        do {
+            let server = try RemoteServer.ftpProfile(address: address.stringValue, protection: protections[ftpProtection.indexOfSelectedItem],
+                                                    name: sftpName.stringValue, start: startFolder.stringValue, editing: editing)
+            tryConnecting(server, secret: ftpPassword.stringValue.isEmpty ? nil : ftpPassword.stringValue)
+        } catch let problem as RemoteServer.Problem { show(problem.message) }
+        catch { show(error.localizedDescription) }
     }
 
     private func connectSFTP() {
@@ -402,6 +466,9 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         connectButton.isEnabled = !busy
         address.isEnabled = !busy
         kindPicker.isEnabled = !busy
+        nearby.isEnabled = !busy
+        ftpProtection.isEnabled = !busy
+        ftpPassword.isEnabled = !busy
         for field in [sftpName, startFolder, s3Name, s3Bucket, s3Region, s3Endpoint, s3KeyID, s3Secret] { field.isEnabled = !busy }
         if busy { message.isHidden = true }
     }

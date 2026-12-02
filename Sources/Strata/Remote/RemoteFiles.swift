@@ -394,6 +394,7 @@ package actor RemoteFiles {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
         let newPath = RemotePath.join(path, name)
+        guard server.kind != .ftp else { throw FTPBackend.readOnly }
         if server.browsesBuckets { _ = try S3AccountPath(newPath, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
@@ -407,6 +408,7 @@ package actor RemoteFiles {
         guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: "That name can’t be used.")) }
         let (server, top, path) = try target(url)
         guard path != "/" else { throw RemoteError.refused(String(localized: "The server’s top folder can’t be renamed.")) }
+        guard server.kind != .ftp else { throw FTPBackend.readOnly }
         if server.browsesBuckets { _ = try S3AccountPath(path, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
@@ -422,6 +424,7 @@ package actor RemoteFiles {
         if let expected {
             guard removals.allSatisfy({ expected[$0.1.server.id] == $0.1.server }) else { throw CancellationError() }
         }
+        guard removals.allSatisfy({ $0.1.server.kind != .ftp }) else { throw FTPBackend.readOnly }
         for (_, target) in removals where target.server.browsesBuckets {
             _ = try S3AccountPath(target.path, requiresObject: true)
         }
@@ -454,6 +457,7 @@ package actor RemoteFiles {
     package func move(_ urls: [URL], into folder: URL, expected: RemoteServer? = nil) async throws -> [URL] {
         let (server, top, destination) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
+        guard server.kind != .ftp else { throw FTPBackend.readOnly }
         let sources = try urls.map { ($0, try target($0)) }
         guard sources.allSatisfy({ $0.1.server.id == server.id }) else {
             throw RemoteError.refused(String(localized: "Items can only be moved within one server. Copy them to this Mac first."))
@@ -500,6 +504,7 @@ package actor RemoteFiles {
                 progress: @escaping @Sendable (Int64) -> Void) async throws -> [URL] {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
+        guard server.kind != .ftp else { throw FTPBackend.readOnly }
         if server.browsesBuckets { _ = try S3AccountPath(path, requiresObject: false) }
         let backend = try await serverBackends(server)
         let sent = Counter()

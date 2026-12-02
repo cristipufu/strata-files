@@ -64,6 +64,15 @@
 	<string>Strata shows the files in your Downloads folder.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Strata shows the files on external drives.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Strata discovers nearby file servers when you browse the local network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smb._tcp</string>
+		<string>_sftp-ssh._tcp</string>
+		<string>_ftp._tcp</string>
+		<string>_ftps._tcp</string>
+	</array>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>Strata shows the files on network volumes.</string>
 	<key>SUFeedURL</key>

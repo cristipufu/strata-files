@@ -1,0 +1,146 @@
+import AppKit
+
+struct NearbyServer: Hashable {
+    enum Service: String, CaseIterable {
+        case smb = "_smb._tcp."
+        case sftp = "_sftp-ssh._tcp."
+        case ftp = "_ftp._tcp."
+        case ftps = "_ftps._tcp."
+
+        init?(advertisement: String) {
+            let name = advertisement.lowercased()
+            self.init(rawValue: name.hasSuffix(".") ? name : name + ".")
+        }
+
+        var label: String {
+            switch self { case .smb: "SMB"; case .sftp: "SFTP"; case .ftp: "FTP"; case .ftps: "FTPS" }
+        }
+    }
+
+    let name: String
+    let type: Service
+    let domain: String
+
+    struct Endpoint: Equatable {
+        let kind: ServerConnectionSettings.Kind
+        let address: String
+        let protection: RemoteServer.FTPProtection?
+        let name: String
+    }
+
+    func resolved(host: String, port: Int) throws -> Endpoint {
+        let host = host.hasSuffix(".") ? String(host.dropLast()) : host
+        guard RemoteServer.isValidHost(host), (1...65535).contains(port) else { throw POSIXError(.EINVAL) }
+        let authority = (host.contains(":") ? "[\(host)]" : host) + ":\(port)"
+        switch type {
+        case .smb: return Endpoint(kind: .share, address: "smb://" + authority, protection: nil, name: name)
+        case .sftp: return Endpoint(kind: .sftp, address: "sftp://" + authority, protection: nil, name: name)
+        case .ftp: return Endpoint(kind: .ftp, address: "ftpes://" + authority, protection: .explicit, name: name)
+        case .ftps: return Endpoint(kind: .ftp, address: "ftps://" + authority, protection: .implicit, name: name)
+        }
+    }
+}
+
+@MainActor protocol NearbyBrowsing: AnyObject {
+    func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void)
+    func resolve(_ server: NearbyServer, completion: @escaping (Result<NearbyServer.Endpoint, Error>) -> Void)
+    func stop()
+}
+
+/// DNS-SD publishes names. Only the service the user picks gets resolved, and only the connection form can log in.
+@MainActor final class BonjourServers: NSObject, NearbyBrowsing, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
+    private var browsers: [NetServiceBrowser] = []
+    private var services: [NearbyServer: NetService] = [:]
+    private var update: (([NearbyServer]) -> Void)?
+    private var failed: ((Error) -> Void)?
+    private var resolving: (service: NetService, key: NearbyServer, done: (Result<NearbyServer.Endpoint, Error>) -> Void)?
+
+    func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void) {
+        stop()
+        self.update = update
+        self.failed = failed
+        for service in NearbyServer.Service.allCases {
+            let browser = NetServiceBrowser()
+            browser.delegate = self
+            browsers.append(browser)
+            browser.searchForServices(ofType: service.rawValue, inDomain: "local.")
+        }
+    }
+
+    func stop() {
+        let old = browsers
+        browsers.removeAll()
+        for browser in old { browser.delegate = nil; browser.stop() }
+        cancelResolution()
+        services.removeAll()
+        update = nil
+        failed = nil
+    }
+
+    private func cancelResolution() {
+        let service = resolving?.service
+        resolving = nil
+        service?.delegate = nil
+        service?.stop()
+    }
+
+    func resolve(_ server: NearbyServer, completion: @escaping (Result<NearbyServer.Endpoint, Error>) -> Void) {
+        cancelResolution()
+        guard let listed = services[server] else { return completion(.failure(POSIXError(.ENOENT))) }
+        // Give each resolution a fresh native owner. An old callback cannot finish a retry of the same name.
+        let resolver = NetService(domain: listed.domain, type: listed.type, name: listed.name)
+        resolving = (resolver, server, completion)
+        resolver.delegate = self
+        resolver.resolve(withTimeout: 8)
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        guard browsers.contains(where: { $0 === browser }), let type = NearbyServer.Service(advertisement: service.type) else { return }
+        let key = NearbyServer(name: service.name, type: type, domain: service.domain)
+        services[key] = service
+        if !moreComing { publish() }
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
+        guard browsers.contains(where: { $0 === browser }), let type = NearbyServer.Service(advertisement: service.type) else { return }
+        let key = NearbyServer(name: service.name, type: type, domain: service.domain)
+        services[key] = nil
+        if resolving?.key == key { finish(.failure(POSIXError(.ENOENT))) }
+        if !moreComing { publish() }
+    }
+
+    private func publish() {
+        update?(services.keys.sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.type.rawValue < $1.type.rawValue : order == .orderedAscending
+        })
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
+        guard browsers.contains(where: { $0 === browser }) else { return }
+        failed?(Self.error(errorDict))
+    }
+
+    private static func error(_ info: [String: NSNumber]) -> NSError {
+        NSError(domain: NetService.errorDomain, code: info[NetService.errorCode]?.intValue ?? NetService.ErrorCode.unknownError.rawValue)
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        guard let request = resolving, request.service === sender else { return }
+        guard let host = sender.hostName else { return finish(.failure(POSIXError(.ENOENT))) }
+        finish(Result { try request.key.resolved(host: host, port: sender.port) })
+    }
+
+    func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
+        guard resolving?.service === sender else { return }
+        finish(.failure(Self.error(errorDict)))
+    }
+
+    private func finish(_ result: Result<NearbyServer.Endpoint, Error>) {
+        let done = resolving?.done
+        cancelResolution()
+        done?(result)
+    }
+
+    isolated deinit { stop() }
+}
