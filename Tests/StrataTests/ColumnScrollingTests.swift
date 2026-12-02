@@ -67,6 +67,7 @@ struct ColumnScrollingTests {
     }
 
     @Test func verticalScrollingStaysInTheFolderAndKeepsItsSelection() async throws {
+        #expect(ColumnScrollView.isCompatibleWithResponsiveScrolling)
         let preferences = try Prefs.isolated()
         let tree = try TestTree()
         let files = (0..<60).map { "file-\($0).txt" }

@@ -2199,7 +2199,7 @@
     "%@+": "A total size still being measured: at least this much · ProjectInspectorView.swift:237",
     "%@, cloud storage": "Accessibility: the path bar crumb of a cloud account, like Dropbox · PathBar.swift:573",
     "%@, focused pane": "Accessibility: the pane header; where the pane is · Pane.swift:247",
-    "%@, folder": "Accessibility label of a folder row; the placeholder is its name · ColumnBrowserViews.swift:174",
+    "%@, folder": "Accessibility label of a folder row; the placeholder is its name · ColumnBrowserViews.swift:177",
     "%@, pane": "Accessibility: the pane header; where the pane is · Pane.swift:248",
     "%@. You can’t undo this action.": "A list of how many items each disk’s Trash holds, e.g. 3 on “Macintosh HD” and 2 on “Backup” · AppDelegate+Trash.swift:35",
     "%@/s": "Transfer speed, like 84 MB/s · TransferJob+Display.swift:101",

@@ -13,6 +13,9 @@ final class ColumnStripView: NSView {
 
 /// Folder rows scroll vertically; a sideways gesture belongs to the strip containing all the columns.
 final class ColumnScrollView: NSScrollView {
+    // Overriding scrollWheel opts out by default. Both gesture axes still use native scrolling.
+    override class var isCompatibleWithResponsiveScrolling: Bool { true }
+
     private var horizontalGesture: Bool?
 
     override func scrollWheel(with event: NSEvent) {
