@@ -43,7 +43,7 @@ extension ColorThemeTests {
                 let hosts = dual ? [first, second] : [first]
                 for host in hosts {
                     host.setHeader(visible: dual, title: "Folder", symbol: "folder", active: host === first)
-                    host.setStatus(dual ? "90 items" : nil)
+                    host.setStatus(dual ? BrowserFooter(details: "90 items") : nil)
                 }
                 for mode in BrowserViewMode.ordered {
                     for host in hosts {

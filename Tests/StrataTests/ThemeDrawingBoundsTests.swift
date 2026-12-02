@@ -22,7 +22,7 @@ extension ColorThemeTests {
         split.panes.add(second)
         for host in [first, second] {
             host.setHeader(visible: true, title: "Folder", symbol: "folder", active: host === first)
-            host.setStatus("3 items")
+            host.setStatus(BrowserFooter(details: "3 items"))
             host.browser.load(tree.root)
         }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1536, height: 960),

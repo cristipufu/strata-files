@@ -64,7 +64,7 @@ import Testing
         NotificationCenter.default.post(name: .indexPhaseDidChange, object: environment.services.index)
         window.browserCapacityDidChange(window.browser)
         #expect(editor.factsTask == reading && !reading.isCancelled)
-        #expect(window.split.status.text == window.browser.statusText)
+        #expect(window.split.status.text == window.browser.footer.text)
         #expect(tree.snapshot() == ["note.txt"])
     }
 

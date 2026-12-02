@@ -877,14 +877,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func refreshStatus() {
         guard !isClosed else { return }
-        var status = browser.statusText
+        var status = browser.footer
         if case .scanning(let items) = services.index.phase {
-            status += (status.isEmpty ? "" : "  ·  ") + String(localized: "Indexing \(items) items…", comment: "plural")
+            status.details += (status.details.isEmpty ? "" : "  ·  ") + String(localized: "Indexing \(items) items…", comment: "plural")
         }
         split.status.show(status, for: isDualPane ? nil : browser)
         // Two panes: each shows its own counts under its list; the shared bar would sit across both.
         split.status.isHidden = isDualPane
-        for p in panes { p.host.setStatus(isDualPane ? p.browser.statusText : nil) }
+        for p in panes { p.host.setStatus(isDualPane ? p.browser.footer : nil) }
     }
 
     private func refreshInspector() {

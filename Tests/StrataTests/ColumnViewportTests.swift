@@ -71,7 +71,7 @@ import Testing
         }
         var folders: [ColumnPane] = []
         for host in hosts {
-            host.setStatus("80 files")
+            host.setStatus(BrowserFooter(details: "80 files"))
             host.setHeader(visible: true, title: "Folder", symbol: "folder", active: true, showsPathBar: true)
             host.browser.load(tree.root)
             await host.browser.directoryReads.task?.value

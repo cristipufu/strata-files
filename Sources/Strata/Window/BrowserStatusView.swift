@@ -1,23 +1,35 @@
 import AppKit
 import StrataModel
 
+struct BrowserFooter {
+    var details: String = ""
+    var capacity: String = ""
+
+    var text: String { [details, capacity].filter { !$0.isEmpty }.joined(separator: "  ·  ") }
+}
+
 final class BrowserStatusView: NSView {
     let label = NSTextField(labelWithString: "")
+    let capacityLabel = NSTextField(labelWithString: "")
     private weak var browser: BrowserViewController?
     let clipboard: ClipboardIndicator
 
     init(clipboard: Clipboard) {
         self.clipboard = ClipboardIndicator(clipboard: clipboard)
         super.init(frame: .zero)
-        label.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
-                                             owner: self, userInfo: nil))
-        label.font = .systemFont(ofSize: 11)
-        label.textColor = .secondaryLabelColor
-        label.alignment = .center
-        label.lineBreakMode = .byTruncatingMiddle
+        for field in [label, capacityLabel] {
+            field.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            field.textColor = .secondaryLabelColor
+            field.lineBreakMode = .byTruncatingMiddle
+        }
+        capacityLabel.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                                      owner: self, userInfo: nil))
+        capacityLabel.setContentHuggingPriority(.required, for: .horizontal)
+        capacityLabel.alignment = .right
+        capacityLabel.isHidden = true
         label.setContentCompressionResistancePriority(.init(200), for: .horizontal)
         label.setContentHuggingPriority(.init(200), for: .horizontal)
-        let stack = NSStackView(views: [label, self.clipboard])
+        let stack = NSStackView(views: [label, self.clipboard, capacityLabel])
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -28,9 +40,13 @@ final class BrowserStatusView: NSView {
         ])
     }
 
-    func show(_ text: String, for browser: BrowserViewController?) {
+    func show(_ footer: BrowserFooter, for browser: BrowserViewController?) {
         self.browser = browser
-        label.stringValue = text
+        if label.stringValue != footer.details { label.stringValue = footer.details }
+        if capacityLabel.stringValue != footer.capacity {
+            capacityLabel.stringValue = footer.capacity
+            capacityLabel.isHidden = footer.capacity.isEmpty
+        }
         updateToolTip()
     }
 
@@ -42,7 +58,7 @@ final class BrowserStatusView: NSView {
 
     private func updateToolTip() {
         let details = browser?.volumeSpaceDescription
-        if label.toolTip != details { label.toolTip = details }
+        if capacityLabel.toolTip != details { capacityLabel.toolTip = details }
     }
 
     @available(*, unavailable)

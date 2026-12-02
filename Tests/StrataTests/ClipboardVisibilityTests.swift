@@ -69,6 +69,28 @@ import os
         #expect(tree.snapshot() == ["a.txt"])
     }
 
+    @Test func capacityStaysAnchoredAcrossCountsScanProgressAndClipboardUpdates() throws {
+        let environment = try IndependentEnvironment()
+        let clipboard = environment.services.clipboard
+        let view = BrowserStatusView(clipboard: clipboard)
+        view.frame = NSRect(x: 0, y: 0, width: 360, height: 28)
+        func capacityFrame(_ details: String, _ capacity: String) -> CGRect {
+            view.show(BrowserFooter(details: details, capacity: capacity), for: nil)
+            view.layoutSubtreeIfNeeded()
+            return view.convert(view.capacityLabel.bounds, from: view.capacityLabel)
+        }
+        let first = capacityFrame("9 items", "58.96 GB free")
+        let tree = try TestTree("chosen")
+        clipboard.write([tree.url("chosen")], cut: false)
+        let updated = capacityFrame("1,000 items · 99 selected · Indexing 100,000 items…", "51.11 GB free")
+        #expect(first.width > 0 && first.minX == updated.minX && first.maxX == updated.maxX)
+        #expect(updated.maxX <= view.bounds.maxX)
+        let resized = capacityFrame("1 item", "100.00 GB free")
+        #expect(resized.maxX == first.maxX)
+        _ = capacityFrame("Results", "")
+        #expect(view.capacityLabel.isHidden)
+    }
+
     @Test func statusKeepsTheClipboardButtonInsideANarrowPane() throws {
         let tree = try TestTree("a.txt")
         let environment = try IndependentEnvironment()

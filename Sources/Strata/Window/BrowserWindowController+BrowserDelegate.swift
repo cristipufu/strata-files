@@ -85,7 +85,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         if browser === pane.browser {
             refreshPanels()
         } else if let owner = panes.first(where: { $0.browser === browser }) {
-            owner.host.setStatus(isDualPane ? browser.statusText : nil)
+            owner.host.setStatus(isDualPane ? browser.footer : nil)
         }
         updateHeaders()
     }

@@ -97,7 +97,7 @@ struct DiskSpaceTests {
         try await reads.request(0).finish(.success([]))
         await work?.value
         browser.indexChanged()
-        footer.show(browser.statusText, for: browser)
+        footer.show(browser.footer, for: browser)
         footer.mouseEntered(with: hover)
         #expect(browser.loading.space.capacityTask == nil && browser.loading.space.detailsTask == nil)
         #expect(browser.volumeSpace == nil)
@@ -107,15 +107,15 @@ struct DiskSpaceTests {
         await browser.loading.space.capacityTask?.value
         for _ in 0..<10 { browser.indexChanged() }
         #expect(browser.loading.space.capacityTask == nil && browser.loading.space.detailsTask == nil)
-        footer.show(browser.statusText, for: browser)
-        #expect(footer.label.toolTip?.contains(Format.bytes(300)) == false)
+        footer.show(browser.footer, for: browser)
+        #expect(footer.capacityLabel.toolTip?.contains(Format.bytes(300)) == false)
         footer.mouseEntered(with: hover)
         await browser.loading.space.detailsTask?.value
-        footer.show(browser.statusText, for: browser)
-        #expect(footer.label.stringValue.contains(String(localized: "\(Format.bytes(100)) free")))
-        #expect(footer.label.toolTip?.contains(Format.bytes(900)) == true)
-        #expect(footer.label.toolTip?.contains(Format.bytes(300)) == true)
-        #expect(footer.label.toolTip?.contains(Format.bytes(1000)) == true)
+        footer.show(browser.footer, for: browser)
+        #expect(footer.capacityLabel.stringValue.contains(String(localized: "\(Format.bytes(100)) free")))
+        #expect(footer.capacityLabel.toolTip?.contains(Format.bytes(900)) == true)
+        #expect(footer.capacityLabel.toolTip?.contains(Format.bytes(300)) == true)
+        #expect(footer.capacityLabel.toolTip?.contains(Format.bytes(1000)) == true)
 
         browser.showResults([], total: 0)
         browser.indexChanged()

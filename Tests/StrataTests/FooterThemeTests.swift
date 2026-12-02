@@ -32,8 +32,8 @@ extension ColorThemeTests {
                 if dual {
                     second.browser.setMode(mode, remember: false)
                     split.panes.add(second)
-                    first.setStatus("Left pane")
-                    second.setStatus("Right pane")
+                    first.setStatus(BrowserFooter(details: "Left pane"))
+                    second.setStatus(BrowserFooter(details: "Right pane"))
                 }
                 split.status.isHidden = dual
                 for palette in [ColorTheme.blue, .green, .system] {

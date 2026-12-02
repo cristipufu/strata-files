@@ -112,7 +112,7 @@ import Synchronization
         reads.requests[0].finish(CocoaError(.fileReadNoPermission))
         await task.value
         #expect(browser.allRows.count == 2 && browser.loadError != nil)
-        #expect(browser.statusText.contains(String(localized: "Listing incomplete")))
+        #expect(browser.footer.text.contains(String(localized: "Listing incomplete")))
     }
 
     @Test func navigatingCancelsOldBatchesAndMalformedBatchesNeverPartiallyMutate() async throws {

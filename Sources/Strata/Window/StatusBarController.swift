@@ -27,11 +27,11 @@ final class StatusBarController: NSSplitViewItemAccessoryViewController {
     }
 
     var text: String {
-        get { status.label.stringValue }
-        set { status.label.stringValue = newValue }
+        get { BrowserFooter(details: status.label.stringValue, capacity: status.capacityLabel.stringValue).text }
+        set { show(BrowserFooter(details: newValue), for: nil) }
     }
 
-    func show(_ text: String, for browser: BrowserViewController?) {
-        status.show(text, for: browser)
+    func show(_ footer: BrowserFooter, for browser: BrowserViewController?) {
+        status.show(footer, for: browser)
     }
 }

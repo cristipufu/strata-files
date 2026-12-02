@@ -35,8 +35,8 @@ struct PaneDividerTests {
             second.browser.setMode(mode, remember: false)
             controller.panes.add(second)
             controller.status.isHidden = true
-            first.setStatus("First pane")
-            second.setStatus("Second pane")
+            first.setStatus(BrowserFooter(details: "First pane"))
+            second.setStatus(BrowserFooter(details: "Second pane"))
             await layout()
             #expect(controller.panes.splitViewItems.count == 2)
 

@@ -174,11 +174,11 @@ final class PaneHostViewController: NSViewController {
     }
 
     /// A per-pane status line (dual-pane mode), or nil to hide it.
-    func setStatus(_ text: String?) {
+    func setStatus(_ footer: BrowserFooter?) {
         loadViewIfNeeded()
-        status.show(text ?? "", for: text == nil ? nil : browser)
-        statusBar.isHidden = text == nil
-        hold(text == nil ? aboveBottom : aboveStatus, over: text == nil ? aboveStatus : aboveBottom)
+        status.show(footer ?? BrowserFooter(), for: footer == nil ? nil : browser)
+        statusBar.isHidden = footer == nil
+        hold(footer == nil ? aboveBottom : aboveStatus, over: footer == nil ? aboveStatus : aboveBottom)
     }
 
     func setHeader(visible: Bool, title: String, symbol: String, active: Bool, showsPathBar: Bool = false) {

@@ -911,8 +911,8 @@ final class BrowserViewController: NSViewController {
         if scroll, let first = indexes.first { outlineView.scrollRowToVisible(first) }
     }
 
-    var statusText: String {
-        guard isLoaded, loadError == nil || loading.hasPartialListing else { return "" }
+    var footer: BrowserFooter {
+        guard isLoaded, loadError == nil || loading.hasPartialListing else { return BrowserFooter() }
         var parts: [String]
         if isShowingResults {
             parts = results.status(shown: filter.isEmpty ? nodes.count : rows.count)
@@ -933,10 +933,11 @@ final class BrowserViewController: NSViewController {
                 ? String(localized: "\(selected.count) selected, \(Format.bytes(known.saturatingSum))", comment: "plural")
                 : String(localized: "\(selected.count) selected", comment: "plural"))
         }
+        var footer = BrowserFooter(details: parts.joined(separator: "  ·  "))
         if let volumeSpace, !isShowingResults {
-            parts.append(String(localized: "\(Format.bytes(volumeSpace.free)) free", comment: "Status bar: physically free space on the folder’s disk"))
+            footer.capacity = String(localized: "\(Format.bytes(volumeSpace.free)) free", comment: "Status bar: physically free space on the folder’s disk")
         }
-        return parts.joined(separator: "  ·  ")
+        return footer
     }
 
     var volumeSpaceDescription: String? {
