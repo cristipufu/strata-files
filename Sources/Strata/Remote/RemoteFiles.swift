@@ -393,9 +393,10 @@ package actor RemoteFiles {
         guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: "That name can’t be used.")) }
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
+        let newPath = RemotePath.join(path, name)
+        if server.browsesBuckets { _ = try S3AccountPath(newPath, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
-        let newPath = RemotePath.join(path, name)
         if try await backend.exists(newPath) { throw RemoteError.exists(name) }
         try ensureCurrent(server, top: top)
         return (server, top, path, newPath, backend)
@@ -406,6 +407,7 @@ package actor RemoteFiles {
         guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: "That name can’t be used.")) }
         let (server, top, path) = try target(url)
         guard path != "/" else { throw RemoteError.refused(String(localized: "The server’s top folder can’t be renamed.")) }
+        if server.browsesBuckets { _ = try S3AccountPath(path, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
         try await backend.rename(path, to: RemotePath.join(RemotePath.parent(path), name))
@@ -419,6 +421,9 @@ package actor RemoteFiles {
         let removals = try urls.map { ($0, try target($0)) }
         if let expected {
             guard removals.allSatisfy({ expected[$0.1.server.id] == $0.1.server }) else { throw CancellationError() }
+        }
+        for (_, target) in removals where target.server.browsesBuckets {
+            _ = try S3AccountPath(target.path, requiresObject: true)
         }
         var parents: [(url: URL, server: RemoteServer, top: URL)] = []
         let normalized = Self.outermostTargets(removals)
@@ -454,6 +459,12 @@ package actor RemoteFiles {
             throw RemoteError.refused(String(localized: "Items can only be moved within one server. Copy them to this Mac first."))
         }
         guard sources.allSatisfy({ $0.1.server == server }) else { throw CancellationError() }
+        if server.browsesBuckets {
+            let folder = try S3AccountPath(destination, requiresObject: false)
+            for (_, target) in sources {
+                try S3AccountPath(target.path, requiresObject: true).requireSameBucket(as: folder)
+            }
+        }
         let backend = try await serverBackends(server)
         var parents: Set<URL> = [folder.lexicallyStandardized]
         var moved: [URL] = []
@@ -489,6 +500,7 @@ package actor RemoteFiles {
                 progress: @escaping @Sendable (Int64) -> Void) async throws -> [URL] {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
+        if server.browsesBuckets { _ = try S3AccountPath(path, requiresObject: false) }
         let backend = try await serverBackends(server)
         let sent = Counter()
         var placed: [URL] = []

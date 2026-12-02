@@ -220,3 +220,92 @@ nonisolated final class FakeS3: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 }
+
+extension S3Tests {
+    private func account(host: String, pathStyle: Bool) -> S3AccountBackend {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FakeS3.self]
+        return S3AccountBackend(client: S3Client(host: host, bucket: "", region: "us-east-1", pathStyle: pathStyle,
+                                                 credentials: credentials, configuration: config))
+    }
+
+    @Test(arguments: [false, true])
+    func accountListsPagesAndRoutesObjectsWithinTheirBucket(_ gateway: Bool) async throws {
+        let host = gateway ? "gateway.test" : "s3.us-east-1.amazonaws.com"
+        let requests = Mutex<[String]>([])
+        FakeS3.answer = { request in
+            guard let url = request.url else { return (400, [:], Data()) }
+            requests.withLock { $0.append("\(url.host ?? "")\(url.path(percentEncoded: true))?\(url.query ?? "")") }
+            let xml: String
+            if url.query?.contains("max-buckets") == true {
+                let more = url.query?.contains("continuation-token=abc%2Fdef") != true
+                xml = "<ListAllMyBucketsResult><Buckets><Bucket><Name>\(more ? "first" : "second")</Name><BucketRegion>eu-west-1</BucketRegion></Bucket></Buckets>\(more ? "<ContinuationToken>abc/def</ContinuationToken>" : "")</ListAllMyBucketsResult>"
+            } else {
+                xml = "<ListBucketResult><Contents><Key>folder/name</Key><Size>1</Size></Contents></ListBucketResult>"
+            }
+            return (200, [:], Data(xml.utf8))
+        }
+        let backend = account(host: host, pathStyle: gateway)
+        let buckets = try await backend.list("/")
+        #expect(buckets.map(\.name) == ["first", "second"])
+        #expect(buckets.allSatisfy { $0.kind == .directory })
+        #expect(try await backend.list("/second/folder").map(\.name) == ["name"])
+        #expect(requests.withLock { $0 } == [
+            host + "/?max-buckets=1000", host + "/?max-buckets=1000&continuation-token=abc%2Fdef",
+            (gateway ? "gateway.test/second/" : "second.s3.eu-west-1.amazonaws.com/") + "?list-type=2&prefix=folder%2F&delimiter=%2F"
+        ])
+    }
+
+    @Test func accountRejectsInvalidOrIncompleteListings() async throws {
+        let backend = account(host: "gateway.test", pathStyle: true)
+        for xml in ["<Error/>", "<ListAllMyBucketsResult/>",
+                    "<ListAllMyBucketsResult><Buckets><Bucket><Name>../bad</Name></Bucket></Buckets></ListAllMyBucketsResult>",
+                    "<ListAllMyBucketsResult><Buckets/><ContinuationToken>loop</ContinuationToken></ListAllMyBucketsResult>"] {
+            FakeS3.answer = { _ in (200, [:], Data(xml.utf8)) }
+            await #expect(throws: S3Error.badResponse) { _ = try await backend.list("/") }
+        }
+        FakeS3.answer = { _ in (403, [:], Data("<Error><Code>AccessDenied</Code></Error>".utf8)) }
+        await #expect(throws: S3Error.service(status: 403, code: "AccessDenied", message: "")) { _ = try await backend.list("/") }
+    }
+
+    @Test func protectedBucketsRefuseEntireOperationsBeforeConnecting() async throws {
+        let server = RemoteServer(id: UUID().uuidString, kind: .s3, name: "Account", host: "gateway.test", bucket: "", region: "us-east-1", accessKeyID: "TESTACCESSKEY")
+        #expect(server.validate() == nil)
+        let tree = try TestTree("chosen")
+        let copies = RemoteCopyStore(root: tree.root, server: { $0 == server.id ? server : nil })
+        let calls = Counter(), recorder = RecordingBackend()
+        let files = RemoteFiles(copies: copies, backends: { _ in calls.add(1); return recorder })
+        let root = copies.top(of: server.id), bucket = root.appending(path: "first"), other = root.appending(path: "second")
+        let object = bucket.appending(path: "file")
+        #expect(copies.displayPath(object) == "s3://first/file")
+        await #expect(throws: (any Error).self) { try await files.delete([object, other]) }
+        await #expect(throws: (any Error).self) { _ = try await files.move([object, other.appending(path: "file")], into: bucket) }
+        await #expect(throws: (any Error).self) { _ = try await files.makeFile(named: "abc", in: root) }
+        await #expect(throws: (any Error).self) { _ = try await files.rename(bucket, to: "other") }
+        await #expect(throws: (any Error).self) { _ = try await files.upload([tree.url("chosen")], into: root, stop: StopFlag(), progress: { _ in }) }
+        #expect(calls.value == 0)
+        #expect(recorder.changes.isEmpty)
+    }
+}
+
+extension S3Tests {
+    @Test func accountMutationsAddressOnlyTheChosenBucketAndObject() async throws {
+        let changed = Mutex<[String]>([])
+        FakeS3.answer = { request in
+            if request.url?.query?.contains("max-buckets") == true {
+                return (200, [:], Data("<ListAllMyBucketsResult><Buckets><Bucket><Name>first</Name></Bucket><Bucket><Name>second</Name></Bucket></Buckets></ListAllMyBucketsResult>".utf8))
+            }
+            if request.httpMethod == "DELETE" {
+                changed.withLock { $0.append(request.url?.path ?? "") }
+            }
+            return (200, [:], Data())
+        }
+        let backend = account(host: "gateway.test", pathStyle: true)
+        for path in ["/", "/first", "/first/../second", "//first/one"] {
+            await #expect(throws: (any Error).self) { try await backend.remove(path) }
+        }
+        await #expect(throws: (any Error).self) { try await backend.rename("/first/one", to: "/second/one") }
+        try await backend.remove("/first/one")
+        #expect(changed.withLock { $0 } == ["/first/one"])
+    }
+}

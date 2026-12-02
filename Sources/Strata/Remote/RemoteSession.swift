@@ -268,10 +268,9 @@ package nonisolated final class S3Backend: RemoteBackend {
     }
 
     /// A proposed credential stays private to this backend until its connection is verified and saved.
-    package init(_ server: RemoteServer, secret: String) throws {
-        guard let bucket = server.bucket, let region = server.region, let keyID = server.accessKeyID else { throw RemoteError.unknownServer }
-        client = S3Client(host: server.host, port: server.port, bucket: bucket, region: region, pathStyle: server.pathStyle ?? false,
-                          credentials: S3Credentials(accessKeyID: keyID, secretAccessKey: secret))
+    package convenience init(_ server: RemoteServer, secret: String) throws {
+        guard !server.browsesBuckets else { throw RemoteError.unknownServer }
+        try self.init(client: S3Client(server: server, secret: secret))
     }
 
     /// Over `client` as it is (tests answer its requests themselves).
@@ -628,7 +627,9 @@ package nonisolated struct RemoteConnector: Sendable {
         case .sftp: return try await SFTPBackend.connect(server, askpass: await askpassEnvironment(for: server))
         case .s3:
             guard let secret else { throw RemoteError.noSecret }
-            return try S3Backend(server, secret: secret)
+            let client = try S3Client(server: server, secret: secret)
+            if server.browsesBuckets { return S3AccountBackend(client: client) }
+            return S3Backend(client: client)
         }
     }
 

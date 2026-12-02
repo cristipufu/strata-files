@@ -53,9 +53,12 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
             if let path, !path.isEmpty { text += path.hasPrefix("/") ? path : "/" + path }
             return text
         case .s3:
+            if browsesBuckets { return "s3://" + host }
             return "s3://" + (bucket ?? "") + (host.isEmpty ? "" : " (\(host))")
         }
     }
+
+    package var browsesBuckets: Bool { kind == .s3 && bucket == "" }
 
     // MARK: - Checking what's typed
 
@@ -118,7 +121,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         if let port, !(1...65535).contains(port) { return .port }
         if let path, !Self.isValidPath(path) { return .path }
         if kind == .s3 {
-            guard let bucket, Self.isValidBucket(bucket) else { return .bucket }
+            guard let bucket, bucket.isEmpty || Self.isValidBucket(bucket) else { return .bucket }
             guard let region, Self.isValidRegion(region) else { return .region }
             guard let accessKeyID, Self.isValidAccessKey(accessKeyID) else { return .accessKey }
         }

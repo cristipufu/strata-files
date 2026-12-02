@@ -93,6 +93,7 @@ import Testing
     var showsEditableFolder = true
     var isShowingResults = false
     var isShowingTrash = false
+    var isAtBucketDirectory = false
     var isOnServer = false
     var serverKind: RemoteServer.Kind?
     var isInsideArchive = false

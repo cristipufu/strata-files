@@ -591,6 +591,13 @@
     "tests": "S3Tests/deletingAFolder"
   },
   {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "for (_, target) in removals where target.server.browsesBuckets {",
+    "replace": "for (_, target) in removals where target.server.browsesBuckets && target.path == \"/\" {",
+    "rule": "S3 account preflight deletes an object before noticing a protected bucket",
+    "tests": "S3Tests/protectedBucketsRefuseEntireOperationsBeforeConnecting"
+  },
+  {
     "file": "Strata/Remote/RemoteSession.swift",
     "find": "        guard !key.isEmpty else { throw RemoteError.refused(String(localized: \"The bucket itself can’t be changed from Strata.\")) }",
     "replace": "        guard true else { throw RemoteError.refused(String(localized: \"The bucket itself can’t be changed from Strata.\")) }",
@@ -3843,7 +3850,7 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController+Servers.swift",
-    "find": "        controller.onConnected = { [weak self, weak origin] mounted in\n            guard let self, !isClosed, let origin, panes.contains(where: { $0 === origin }) else { return }\n            go(.folder(mounted.lexicallyStandardized), in: origin)\n        }\n        controller.onServer = { [weak self, weak origin] server in\n            guard let self, let origin else { return }\n            openServer(server, in: origin)\n        }",
+    "find": "        controller.onConnected = { [weak self, weak origin] mounted in\n            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, panes.contains(where: { $0 === origin }) else { return }\n            go(.folder(mounted.lexicallyStandardized), in: origin)\n        }\n        controller.onServer = { [weak self, weak origin] server in\n            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, panes.contains(where: { $0 === origin }) else { return }\n            openServer(server, in: origin)\n        }",
     "replace": "        controller.onConnected = { [weak self] mounted in\n            self?.navigate(to: mounted)\n        }\n        controller.onServer = { [weak self] server in\n            self?.openServer(server)\n        }",
     "rule": "Async action context ownership Connect to Server sheet navigates the currently focused pane instead of its originating pane",
     "tests": "AsyncActionContextTests/connectToServerKeepsItsOriginatingPaneAcrossFocusChangesAndIgnoresClosedPanes"

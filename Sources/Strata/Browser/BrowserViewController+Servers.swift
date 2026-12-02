@@ -15,6 +15,11 @@ extension BrowserViewController: BrowserCommandContext {
         targetDirectory.flatMap { services.remote.copies.server(containing: $0)?.server.kind }
     }
 
+    var isAtBucketDirectory: Bool {
+        guard let target = targetDirectory, let (server, top) = services.remote.copies.server(containing: target) else { return false }
+        return server.browsesBuckets && target.lexicallyStandardized == top
+    }
+
     var commandWindow: NSWindow? { viewIfLoaded?.window }
 
     /// Open in Terminal on an SFTP server, in the folder selected or the one shown.

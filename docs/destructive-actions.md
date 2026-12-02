@@ -106,6 +106,7 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 | Remote secrets are updated in place and kept on errors; all reads, writes and deletion target only their server and service | `RemoteKeychain`, `KeychainAccess`, `S3Backend.init` | `RemoteKeychainTests/*`; mutations: “Remote credentials” |
 | Delete, move, rename, new items on a server | `RemoteFiles`, `SFTPBackend`, `ServerCommands.newFileName` | `ServerSafetyTests/*`; `RemoteFilesTests/newFilesAreMadeOnTheServerNeverOverAnything`, `deletingALinkLeavesWhatItPointsTo`; `SFTPClientTests/foldersRenamesAndRemoval`; `BrowserPreferencesTests/serverNewFileNamesUseTheirOwnSettingsAndAvoidExistingFilesAndLinks` |
 | Upload (asks before replacing) | `ServerCommands.copy`, `ServerCommands.uploadChoice`, `RemoteFiles.upload` | `ServerSafetyTests/copyingOntoTakenNamesAsksOrLeavesThem`; `RemoteFilesTests/uploadsFilesAndFolders`, `uploadingOverALinkReplacesTheLink` |
+| Account-wide S3 connections protect bucket roots and reject cross-bucket moves before acting on a batch | `S3AccountPath`, `S3AccountBackend`, `RemoteFiles` | `S3Tests/protectedBucketsRefuseEntireOperationsBeforeConnecting` |
 | S3 delete, rename, upload | `S3Backend` | `DeleteScopeTests` (S3Tests extension): `deletingAFolderTakesOnlyTheKeysInIt`, `deletingAFileTakesOnlyThatKey`, `theBucketItselfIsNeverDeleted`, `renamingAFolderMovesExactlyItsKeys`, `renamingOnS3NeverReplacesAnything`, `aCopyThatFailsLeavesTheOriginal`, `uploadsAndFoldersNeverTakeTheBucketsTop`, `whatsTakenIsSeenBeforeCopyingOntoIt` |
 | Copying out of a server's copy | `ContainerCopies.finishCopyingOut`, `LazyCopies.stageForClipboard` | `RemoteFilesTests/copiedOutLinksLeadingOutsideAreDropped`, `mergingOutLeavesWhatWasThereAlone`, `theClipboardGetsAFinishedCopy` |
 
@@ -182,6 +183,7 @@ on any function that is in neither this table nor a mutation.
 
 | Functions | Why no mutation |
 |---|---|
+| `Remote/S3Account :: parser`, `reject`, `rename` | The XML delegate aborts an invalid listing in memory. An account rename checks bucket scope and delegates the file change to the tested single-bucket backend. |
 | `AI/PlanGenerator :: (top level)`, `renameAction`, `init`, `expand`; `AI/PlanModel :: init`, `exif`; `AI/PlanValidator :: validate`, `add`, `needFolder`; `AI/RenameRules :: plan` | `rename` here is a plan step's name, not a file call, and `add` hands each step to the check for its kind (mutated). The steps are carried out by `PlanExecutor` (mutated). |
 | `App/StrataCommand :: init`; `App/MainMenu :: fileMenu`, `menuNeedsUpdate`, `rename`; `Window/Workspaces :: rename`, `askToRename` | A workspace's name in saved settings, and the menu items for it. No files. |
 | `Browser/BrowserViewController+Actions :: renameItem`; `Views/ClickToRename :: clicked`; `Browser/ServerCommands :: rename` | Hand the typed name to `FileOps.rename` or `RemoteFiles.rename` (both mutated), which hold every check. |
@@ -290,6 +292,7 @@ belong to.
 | `Remote/RemoteCopyStore :: prepare`, `remove` | `RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks`, `removingCopiesNeverFollowsAReplacedRootOrAChildLink` |
 | `Remote/RemoteFiles :: list`, `makeFile`, `rename`, `move`, `fetch`, `place` | `RemoteFilesTests/*`; `ServerSafetyTests/*` |
 | `Remote/RemoteSession :: rename`, `upload` (S3) | `S3Tests` rows above (in `DeleteScopeTests`) |
+| `Remote/S3Account :: parser`, `reject`, `rename` | `S3Tests/accountRejectsInvalidOrIncompleteListings`, `protectedBucketsRefuseEntireOperationsBeforeConnecting` |
 | `Remote/S3Client :: download`, `Connections/SFTPClient :: init`, `rename`, `setTimes`, `download`, `upload` | `S3Tests/downloadsStopAtTheListedSize`; `SFTPClientTests/*` |
 | `Settings/SettingsWindowController :: install` | `DeleteScopeTests/theCommandReplacesOnlyItsOwnLink` |
 | `Window/VolumeEjector :: (top level)`, `init`, `willUnmount`, `didUnmount`, `unmounting`, `ejectable`, `eject`, `finish`, `answer`, `outcome`, `unmountAndEject` (hands the disk to macOS), `alert`; `Window/BrowserWindowController :: focusSearch`, `ejectVolume`, `validateMenuItem` (File ▸ Eject), `volumeUnmounted` | `VolumeEjectorTests/onlyTheRootOfAnEjectableDiskInTheLatestReadCanBeEjected`, `eachDiskIsHandedToMacOSOnceUntilItAnswersAndAnEjectedOneStaysRefusedUntilReadAgain`, `aDiskThatDoesntAnswerIsReportedAndStaysEjectingUntilMacOSAnswersLate`, `panesLeaveADiskBeforeItsEjectedAndStayAway`, `failuresWaitTheirTurnInTheirWindowAndADialogTakesOverOnceItsClosed`; not a file change |

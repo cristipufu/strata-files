@@ -96,7 +96,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         kindPicker.segmentCount = 3
         kindPicker.setLabel(String(localized: "Network Share", comment: "Connect to Server: SMB, AFP, NFS or WebDAV"), forSegment: 0)
         kindPicker.setLabel("SFTP", forSegment: 1)
-        kindPicker.setLabel(String(localized: "S3 Bucket", comment: "Connect to Server: Amazon S3 or an S3-compatible service"), forSegment: 2)
+        kindPicker.setLabel("S3", forSegment: 2)
         kindPicker.trackingMode = .selectOne
         kindPicker.selectedSegment = kind.rawValue
         kindPicker.target = self
@@ -156,7 +156,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     private func buildS3Form() {
         s3Name.placeholderString = String(localized: "Optional", comment: "Placeholder: a field that can stay empty")
-        s3Bucket.placeholderString = "my-bucket"
+        s3Bucket.placeholderString = String(localized: "All buckets")
         s3Region.placeholderString = "us-east-1"
         s3Endpoint.placeholderString = String(localized: "Amazon S3 for the region", comment: "Placeholder: the endpoint field left empty means AWS")
         s3KeyID.placeholderString = "AKIA…"
@@ -337,7 +337,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         }
         let host = endpoint.isEmpty ? Self.awsEndpoint(region) : endpoint
         let name = s3Name.stringValue.trimmingCharacters(in: .whitespaces)
-        let server = RemoteServer(id: editing?.id ?? UUID().uuidString, kind: .s3, name: name.isEmpty ? bucket : name, host: host,
+        let server = RemoteServer(id: editing?.id ?? UUID().uuidString, kind: .s3, name: name.isEmpty ? (bucket.isEmpty ? host : bucket) : name, host: host,
                                   port: port, bucket: bucket, region: region,
                                   accessKeyID: s3KeyID.stringValue.trimmingCharacters(in: .whitespaces),
                                   pathStyle: s3PathStyle.state == .on)

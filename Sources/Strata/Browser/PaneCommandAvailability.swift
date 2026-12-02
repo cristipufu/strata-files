@@ -8,6 +8,7 @@ import AppKit
     var showsEditableFolder: Bool { get }
     var isShowingResults: Bool { get }
     var isShowingTrash: Bool { get }
+    var isAtBucketDirectory: Bool { get }
     var isOnServer: Bool { get }
     var serverKind: RemoteServer.Kind? { get }
     var isInsideArchive: Bool { get }
@@ -80,6 +81,7 @@ enum PaneCommandAvailability {
 
     private static func onServer(_ action: Selector, _ pane: some PaneCommandState) -> Answer {
         let selected = pane.selectedEntries
+        if pane.isAtBucketDirectory { return Answer(isEnabled: false) }
         // Like on this Mac: not in search results, a folder that didn't load, or Disk Usage.
         let showsFolder = pane.showsEditableFolder
         switch action {

@@ -98,6 +98,10 @@ final class ServerCommands {
     func delete(_ urls: [URL]) {
         guard let context else { return }
         let copies = context.services.remote.copies
+        guard !urls.contains(where: { url in
+            guard let (server, top) = copies.server(containing: url), server.browsesBuckets else { return false }
+            return url.lexicallyStandardized == top || url.deletingLastPathComponent().lexicallyStandardized == top
+        }) else { return Sounds.beep() }
         let urls = Self.serverDeletionTargets(urls, copies: copies)
         guard !urls.isEmpty, let window = context.commandWindow else { return Sounds.beep() }
         let expected = Dictionary(urls.compactMap { copies.server(containing: $0).map { ($0.server.id, $0.server) } },
