@@ -11897,6 +11897,20 @@
     "tests": "VolumeEjectorTests/eachDiskIsHandedToMacOSOnceUntilItAnswersAndAnEjectedOneStaysRefusedUntilReadAgain|VolumeEjectorTests/panesLeaveADiskBeforeItsEjectedAndStayAway"
   },
   {
+    "file": "Strata/Model/Places.swift",
+    "find": "    private var isExternal: Bool { isInternal == false || isRemovable == true || isEjectable == true }",
+    "replace": "    private var isExternal: Bool { isRemovable == true || isEjectable == true }",
+    "rule": "Eject: a drive that says only that it isn't internal gets no eject button",
+    "tests": "VolumeEjectorTests/anExternalDiskCanBeEjectedEvenWhenItSaysItIsNeitherRemovableNorEjectable"
+  },
+  {
+    "file": "Strata/Model/Places.swift",
+    "find": "    package var canEject: Bool { isRootFileSystem != true && (isNetwork || isExternal) }",
+    "replace": "    package var canEject: Bool { isNetwork || isExternal }",
+    "rule": "Eject: the startup disk is offered for ejecting",
+    "tests": "VolumeEjectorTests/anExternalDiskCanBeEjectedEvenWhenItSaysItIsNeitherRemovableNorEjectable"
+  },
+  {
     "file": "Strata/Window/VolumeEjector.swift",
     "find": "        for volume in volumes where volume.isEjectable {",
     "replace": "        for volume in volumes {",
