@@ -8,6 +8,19 @@ extension BrowserWindowController {
         contentViewController?.presentAsSheet(serverController())
     }
 
+    @objc func manageConnections(_ sender: Any?) {
+        guard !isClosed, let window, window.attachedSheet == nil else { return }
+        let origin = pane
+        let manager = ConnectionsController(remote: services.remote, editor: { [weak self, weak origin] definition in
+            guard let self, let origin, !isClosed, panes.contains(where: { $0 === origin }) else { return nil }
+            return serverController(editing: definition, in: origin)
+        }, open: { [weak self, weak origin] server in
+            guard let self, let origin, !isClosed else { return }
+            openServer(server, in: origin)
+        })
+        contentViewController?.presentAsSheet(manager)
+    }
+
     /// Edit… for a saved SFTP server or bucket: the same sheet, filled in.
     func editServer(_ server: RemoteServer) {
         guard let window, window.attachedSheet == nil else { return }
@@ -15,17 +28,18 @@ extension BrowserWindowController {
     }
 
     /// Build the native sheet with the same server owner as the window, including when editing saved settings.
-    func serverController(editing server: RemoteServer? = nil) -> ConnectToServerController {
-        let origin = pane
+    func serverController(editing server: RemoteServer? = nil, in originatingPane: Pane? = nil) -> ConnectToServerController {
+        let origin = originatingPane ?? pane
+        let revision = origin.browser.navigationRevision
         let controller = ConnectToServerController(editing: server, settings: services.connectionSettings,
                                                    mounts: ServerMountSession(mounter: .live),
                                                    connections: services.remote.connections)
         controller.onConnected = { [weak self, weak origin] mounted in
-            guard let self, !isClosed, let origin, panes.contains(where: { $0 === origin }) else { return }
+            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, panes.contains(where: { $0 === origin }) else { return }
             go(.folder(mounted.lexicallyStandardized), in: origin)
         }
         controller.onServer = { [weak self, weak origin] server in
-            guard let self, let origin else { return }
+            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, panes.contains(where: { $0 === origin }) else { return }
             openServer(server, in: origin)
         }
         return controller

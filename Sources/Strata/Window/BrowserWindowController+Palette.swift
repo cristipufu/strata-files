@@ -243,6 +243,7 @@ extension BrowserWindowController {
             guard let window = self?.window else { return }
             self?.services.workspaces.saveCurrent(from: window)
         }
+        commands.add(.manageConnections, keywords: ["Servers", "Connections", "SFTP", "S3"])
         commands.add(.connectToServer, keywords: ["SMB", "Network", "Share", "Mount", "NAS", "WebDAV"])
         if window?.undoManager?.canUndo == true {
             commands.custom("undo:", String(localized: "Undo"), "arrow.uturn.backward", ShortcutStore.shared.live("⌘Z")) { [weak self] in

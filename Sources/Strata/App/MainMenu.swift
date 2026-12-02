@@ -133,6 +133,7 @@ enum MainMenu {
             StrataCommand.goToFolder.menuItem(),
             StrataCommand.editLocation.menuItem(),
             StrataCommand.connectToServer.menuItem(),
+            StrataCommand.manageConnections.menuItem(),
         ])
     }
 

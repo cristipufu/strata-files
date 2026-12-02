@@ -156,6 +156,29 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         return .success(server)
     }
 
+    /// Reconnecting the same named profile preserves its ID. Other folders and labels on the same host are
+    /// separate bookmarks; editing explicitly keeps the selected bookmark's identity.
+    package static func sftpProfile(address: String, name: String, startFolder: String, editing: RemoteServer?,
+                                    saved: [RemoteServer]) throws -> RemoteServer {
+        var server = try sftp(from: address).get()
+        let folder = startFolder.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !folder.isEmpty {
+            guard folder.hasPrefix("/"), isValidPath(folder),
+                  !folder.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { throw Problem.path }
+            server.path = folder
+        }
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = saved.filter {
+            $0.kind == .sftp && $0.host.caseInsensitiveCompare(server.host) == .orderedSame &&
+                $0.user == server.user && $0.port == server.port && $0.path == server.path &&
+                (label.isEmpty || $0.name == label)
+        }
+        let previous = editing ?? (matches.count == 1 ? matches.first : matches.first { $0.name == server.host })
+        if let previous { server.id = previous.id }
+        server.name = label.isEmpty ? (editing == nil ? previous?.name ?? server.host : server.host) : label
+        return server
+    }
+
     /// Whether `other` (the same server, edited) reaches a different place: another host, login, port, bucket or region.
     package func reachesSomewhereElse(than other: RemoteServer) -> Bool {
         host.lowercased() != other.host.lowercased() || user != other.user || port != other.port || bucket != other.bucket

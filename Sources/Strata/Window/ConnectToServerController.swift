@@ -20,6 +20,9 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private let address = NSComboBox()
     private let hint = NSTextField(wrappingLabelWithString: "")
     private let clearRecents = NSButton(title: String(localized: "Clear Recents", comment: "Button: forget the recently used server addresses"), target: nil, action: nil)
+    private let sftpForm = NSGridView()
+    private let sftpName = NSTextField()
+    private let startFolder = NSTextField()
     private let s3Form = NSGridView()
     private let s3Name = NSTextField()
     private let s3Bucket = NSTextField()
@@ -69,17 +72,18 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         setUpKindPicker()
         setUpAddress()
+        buildSFTPForm()
         buildS3Form()
         let footer = footer()
 
-        let stack = NSStackView(views: [title, kindPicker, address, s3Form, hint, message, footer])
+        let stack = NSStackView(views: [title, kindPicker, address, sftpForm, s3Form, hint, message, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
         stack.setCustomSpacing(14, after: title)
         stack.setCustomSpacing(14, after: kindPicker)
         stack.setCustomSpacing(16, after: message)
-        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, s3Form, hint, message, footer])
+        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, sftpForm, s3Form, hint, message, footer])
         NSLayoutConstraint.activate(constraints + [container.widthAnchor.constraint(equalToConstant: 480)])
         view = container
         showKind()
@@ -135,12 +139,22 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         return footer
     }
 
+    private func label(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.alignment = .right
+        return label
+    }
+
+    private func buildSFTPForm() {
+        sftpName.placeholderString = String(localized: "Optional")
+        startFolder.placeholderString = "/srv/project"
+        for field in [sftpName, startFolder] { field.delegate = self }
+        sftpForm.addRow(with: [label(String(localized: "Name")), sftpName])
+        sftpForm.addRow(with: [label(String(localized: "Start folder")), startFolder])
+        sftpForm.column(at: 0).xPlacement = .trailing
+    }
+
     private func buildS3Form() {
-        func label(_ text: String) -> NSTextField {
-            let label = NSTextField(labelWithString: text)
-            label.alignment = .right
-            return label
-        }
         s3Name.placeholderString = String(localized: "Optional", comment: "Placeholder: a field that can stay empty")
         s3Bucket.placeholderString = "my-bucket"
         s3Region.placeholderString = "us-east-1"
@@ -163,7 +177,11 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private func fill(_ server: RemoteServer) {
         switch server.kind {
         case .sftp:
-            address.stringValue = server.address
+            var login = server
+            login.path = nil
+            address.stringValue = login.address
+            sftpName.stringValue = server.name
+            startFolder.stringValue = server.path ?? ""
         case .s3:
             s3Name.stringValue = server.name
             s3Bucket.stringValue = server.bucket ?? ""
@@ -199,6 +217,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     private func showKind() {
         address.isHidden = kind == .s3
+        sftpForm.isHidden = kind != .sftp
         s3Form.isHidden = kind != .s3
         address.removeAllItems()
         switch kind {
@@ -287,20 +306,14 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     }
 
     private func connectSFTP() {
-        var server: RemoteServer
-        switch RemoteServer.sftp(from: address.stringValue) {
-        case .success(let parsed): server = parsed
-        case .failure(let problem): return show(problem.message)
-        }
-        // The same login again is the saved server, not a second one.
-        if let editing {
-            server.id = editing.id
-            server.name = editing.name == editing.host ? server.host : editing.name
-        } else if let saved = connections.savedServers.first(where: { $0.kind == .sftp && $0.host == server.host && $0.user == server.user && $0.port == server.port }) {
-            server.id = saved.id
-            server.name = saved.name
-        }
-        tryConnecting(server)
+        do {
+            let server = try RemoteServer.sftpProfile(address: address.stringValue, name: sftpName.stringValue,
+                                                      startFolder: startFolder.stringValue, editing: editing,
+                                                      saved: connections.savedServers)
+            tryConnecting(server)
+        } catch let problem as RemoteServer.Problem {
+            show(problem.message)
+        } catch { show(error.localizedDescription) }
     }
 
     private func connectS3() {
@@ -389,7 +402,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         connectButton.isEnabled = !busy
         address.isEnabled = !busy
         kindPicker.isEnabled = !busy
-        for field in [s3Name, s3Bucket, s3Region, s3Endpoint, s3KeyID, s3Secret] { field.isEnabled = !busy }
+        for field in [sftpName, startFolder, s3Name, s3Bucket, s3Region, s3Endpoint, s3KeyID, s3Secret] { field.isEnabled = !busy }
         if busy { message.isHidden = true }
     }
 

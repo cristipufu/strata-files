@@ -145,17 +145,7 @@ extension SidebarViewController: NSMenuDelegate {
 
     @objc private func removeServer(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String, let server = services.remote.servers.server(id: id), let window = view.window else { return }
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Remove “\(server.name)” from Strata?", comment: "A saved server's name")
-        alert.informativeText = server.kind == .s3
-            ? String(localized: "Its secret key is deleted from your keychain. Nothing in the bucket changes.")
-            : String(localized: "Nothing on the server changes.")
-        alert.addButton(withTitle: String(localized: "Remove", comment: "Alert button: forget the saved server"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.beginSheetModal(for: window) { [remote = services.remote] response in
-            guard response == .alertFirstButtonReturn else { return }
-            MainActor.assumeIsolated { _ = remote.remove(server) }
-        }
+        ConnectionsController.confirmRemoval(of: server, in: window, remote: services.remote)
     }
 
     /// Open, save this window into it (only the window it belongs to), rename or delete.
