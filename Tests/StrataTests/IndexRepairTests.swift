@@ -96,6 +96,25 @@ struct IndexRepairTests {
         #expect(try IndexPersistence.load(from: file, storage: storage).1.repair == end)
     }
 
+    @Test func anOlderIndexWithARetiredRootMakesItSearchableAgainInPlace() async throws {
+        let tree = try TestTree(".state/", "folder/kept")
+        let fixture = try await IndexWorkerFixture.start(tree)
+        let root = try #require(fixture.store.read { $0.roots.first?.id })
+        fixture.store.write { $0.remove(root) }
+        try IndexPersistence.save(fixture.store, eventID: fixture.eventID, journal: ["journal"],
+                                  excluded: fixture.config.excluded.sorted(), to: fixture.config.file, storage: fixture.config.storage)
+        let scans = OSAllocatedUnfairLock(initialState: 0)
+        let next = try await IndexWorkerFixture.start(tree, storage: fixture.config.storage, scan: { _, _, _, _, _ in
+            scans.withLock { $0 += 1 }
+            return EIO
+        })
+        try await next.waitForRepair()
+        #expect(scans.withLock { $0 } == 0 && next.storeCount == 1)
+        let (saved, _) = try IndexPersistence.load(from: next.config.file, storage: next.config.storage)
+        #expect(saved.read { $0.lookup(tree.root.path) } == root)
+        #expect(saved.read { $0.lookup(tree.url("folder/kept").path) } != nil)
+    }
+
     @Test func aResumedRepairNeverReadsThroughAnAncestorReplacedWithALink() async throws {
         let tree = try TestTree(".state/target/inner/private.txt", "project/inner/original.txt")
         let fixture = try await IndexWorkerFixture.start(tree)

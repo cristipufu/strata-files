@@ -349,6 +349,25 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             }
         }
 
+        /// Earlier indexes could tombstone a configured root when its path disappeared.
+        /// Its former descendants are already retired. Keep every other ID and restore the
+        /// root as an empty placeholder for the worker to verify against disk.
+        mutating func restoreDeletedRoots() -> Bool {
+            var restored = false
+            for root in roots where !isLive(root.id) {
+                let i = Int(root.id)
+                firstChild[i] = -1
+                size[i] = 0
+                allocated[i] = 0
+                fileCount[i] = 0
+                flags[i] = Flag.directory | Flag.unreadDirectory | Flag.unknownAllocation
+                unknownChildCounts.removeValue(forKey: root.id)
+                deletedEntries -= 1
+                restored = true
+            }
+            return restored
+        }
+
         /// Entries flagged deleted (they stay until `compacted()`).
         package func deletedCount() -> Int { deletedEntries }
 

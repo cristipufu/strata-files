@@ -284,7 +284,8 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         publish(.loading)
         if let (loaded, header) = savedIndex(config, importingPreviousIndex: importingPreviousIndex) {
             log.info("Loaded \(loaded.read { $0.count }) entries, replaying events since \(header.eventID)")
-            let needsRepair = watchesChanges && !isKeptNow(header.journal, config)
+            let restoredRoots = loaded.write { $0.restoreDeletedRoots() }
+            let needsRepair = restoredRoots || (watchesChanges && !isKeptNow(header.journal, config))
             store = loaded
             onStore?(loaded)
             lastEventID = header.eventID
