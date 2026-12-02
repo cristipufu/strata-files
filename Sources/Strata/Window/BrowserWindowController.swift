@@ -15,6 +15,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     static let largeFilesQuery = "kind:file size:>500mb"
     private static let defaultContentSize = NSSize(width: 1240, height: 780)
 
+    private weak var selectedFilesSheet: SelectedFilesController?
     let imageComparison = ImageComparisonPanel()
     let services: BrowserServices
     private(set) lazy var navigationGestures = BrowserNavigation(owner: self)
@@ -230,7 +231,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             closing.stopBackgroundWork()
             split.panes.remove(closing.host)
             panes.removeAll { $0 === closing }
-            imageComparison.close()
+            invalidateComparisonsIfNeeded()
         } else {
             let second = Pane(location: url ?? pane.location, services: services)
             configure(second)
@@ -274,7 +275,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         imageComparison.show(pair, from: browser.focusView, services: services)
     }
 
-    func invalidateImageComparisonIfNeeded() {
+    @objc func compareSelectedFiles(_ sender: Any?) {
+        guard !isClosed, let window, window.attachedSheet == nil, let pair = SelectedFilePair(panes: panes) else { return }
+        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectedFilePair, captured != pair { return }
+        let sheet = SelectedFilesController(pair: pair, preferences: services.preferences)
+        selectedFilesSheet = sheet
+        contentViewController?.presentAsSheet(sheet)
+    }
+
+    func invalidateComparisonsIfNeeded() {
+        if let sheet = selectedFilesSheet, sheet.pair != SelectedFilePair(panes: panes) {
+            sheet.stop()
+            sheet.dismiss(nil)
+            selectedFilesSheet = nil
+        }
         guard let pair = imageComparison.pair, pair != ImageComparisonPanel.Pair(panes: panes) else { return }
         imageComparison.close()
     }
@@ -777,6 +791,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        selectedFilesSheet?.stop()
         imageComparison.close()
         guard !isClosed else { return }
         services.windowSession.windowWillClose(self)
@@ -934,6 +949,8 @@ extension BrowserWindowController: NSMenuItemValidation {
             return true
         case #selector(focusOtherPane(_:)):
             return isDualPane
+        case #selector(compareSelectedFiles(_:)):
+            return !isClosed && window?.attachedSheet == nil && SelectedFilePair(panes: panes) != nil
         case #selector(compareImages(_:)):
             return !isClosed && window?.attachedSheet == nil && ImageComparisonPanel.Pair(panes: panes) != nil
         case #selector(compareWithOtherPane(_:)):

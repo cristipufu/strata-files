@@ -171,3 +171,44 @@ package nonisolated enum LineDiff {
         return script.reversed()
     }
 }
+
+extension LineDiff {
+    /// Consecutive deletions and insertions occupy the same vertical space in a two-column comparison.
+    package nonisolated struct Columns: Sendable {
+        package struct Pair: Sendable {
+            package var left: Line?
+            package var right: Line?
+            package var gap: Int?
+        }
+
+        package private(set) var pairs: [Pair] = []
+        package private(set) var changes: [Int] = []
+
+        package init(_ rows: [Row] = []) {
+            var removed: [Line] = [], added: [Line] = []
+            func flush() {
+                let length = max(removed.count, added.count)
+                guard length > 0 else { return }
+                changes.append(pairs.count)
+                for index in 0..<length {
+                    pairs.append(Pair(left: index < removed.count ? removed[index] : nil,
+                                      right: index < added.count ? added[index] : nil))
+                }
+                removed.removeAll(keepingCapacity: true)
+                added.removeAll(keepingCapacity: true)
+            }
+            for row in rows {
+                switch row {
+                case .gap(let count): flush(); pairs.append(Pair(gap: count))
+                case .line(let line):
+                    switch line.kind {
+                    case .same: flush(); pairs.append(Pair(left: line, right: line))
+                    case .removed: removed.append(line)
+                    case .added: added.append(line)
+                    }
+                }
+            }
+            flush()
+        }
+    }
+}

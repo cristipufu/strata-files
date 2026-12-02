@@ -655,6 +655,7 @@
     "Compare contents": "Vergelijk inhoud",
     "Compare Folders": "Vergelijk mappen",
     "Compare Images": "Vergelijk afbeeldingen",
+    "Compare Selected Files…": "Vergelijk geselecteerde bestanden…",
     "Compare with Other Pane…": "Vergelijk met ander paneel…",
     "compare.column.sync": "Synchronisatie",
     "Comparing…": "Vergelijken…",
@@ -662,6 +663,7 @@
       "one": "Vergelijken… %lld onderdeel",
       "other": "Vergelijken… %lld onderdelen"
     },
+    "Comparison tool not found: %@": "Vergelijkingsprogramma niet gevonden: %@",
     "Compress": "Comprimeer",
     "Compress %lld Items": {
       "one": "Comprimeer %lld onderdeel",
@@ -1751,6 +1753,7 @@
     "Tensor": "Tensor",
     "Terminal": "Terminal",
     "Terraform configuration": "Terraform-configuratie",
+    "Test Comparison Tool": "Vergelijkingsprogramma testen",
     "Text": "Tekst",
     "text": "tekst",
     "Text files": "Tekstbestanden",
@@ -1778,6 +1781,7 @@
     "The archive password wasn’t accepted.": "Het archiefwachtwoord is niet geaccepteerd.",
     "The bucket doesn’t allow that with this access key.": "De bucket staat dat niet toe met deze toegangssleutel.",
     "The bucket itself can’t be changed from Strata.": "De bucket zelf kan niet vanuit Strata worden gewijzigd.",
+    "The comparison tool exited with status %d.": "Het vergelijkingsprogramma is afgesloten met status %d.",
     "The connection to the server ended.": "De verbinding met de server is verbroken.",
     "The connection to the server ended: %@": "De verbinding met de server is verbroken: %@",
     "The copied alias points somewhere else": "De gekopieerde alias verwijst naar een andere plek",
@@ -1790,6 +1794,7 @@
     "The document is too long for the on-device model.": "Het document is te lang voor het model op het apparaat.",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "Niet alle uitgepakte bestanden konden worden gecontroleerd (%@), dus er is niets uitgepakt.",
     "The extracted files couldn’t be checked.": "De uitgepakte bestanden konden niet worden gecontroleerd.",
+    "The files have different contents.": "De bestanden hebben een verschillende inhoud.",
     "The folders match (%lld items compared)": {
       "one": "De mappen komen overeen (%lld onderdeel vergeleken)",
       "other": "De mappen komen overeen (%lld onderdelen vergeleken)"
@@ -1974,6 +1979,7 @@
     "Use Here": "Gebruik hier",
     "Use it for “%@” instead? “%@” will have no shortcut.": "In plaats daarvan gebruiken voor “%@”? “%@” heeft dan geen toetscombinatie.",
     "Use macOS Quick Look": "Gebruik Snel bekijken van macOS",
+    "Use {left} and {right} as separate command arguments.": "Gebruik {left} en {right} als afzonderlijke opdrachtargumenten.",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host, een Host uit ~/.ssh/config of sftp://user@host:port/folder. Er wordt ingelogd met je SSH-sleutels en -agent; om een wachtwoord wordt gevraagd als dat nodig is.",
     "Valid from": "Geldig vanaf",
     "Value": "Waarde",

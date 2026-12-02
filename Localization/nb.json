@@ -655,6 +655,7 @@
     "Compare contents": "Sammenlign innhold",
     "Compare Folders": "Sammenlign mapper",
     "Compare Images": "Sammenlign bilder",
+    "Compare Selected Files…": "Sammenlign markerte filer…",
     "Compare with Other Pane…": "Sammenlign med det andre panelet…",
     "compare.column.sync": "Synkronisering",
     "Comparing…": "Sammenligner…",
@@ -662,6 +663,7 @@
       "one": "Sammenligner… %lld objekt",
       "other": "Sammenligner… %lld objekter"
     },
+    "Comparison tool not found: %@": "Fant ikke sammenligningsverktøyet: %@",
     "Compress": "Komprimer",
     "Compress %lld Items": {
       "one": "Komprimer %lld objekt",
@@ -1751,6 +1753,7 @@
     "Tensor": "Tensor",
     "Terminal": "Terminal",
     "Terraform configuration": "Terraform-konfigurasjon",
+    "Test Comparison Tool": "Test sammenligningsverktøy",
     "Text": "Tekst",
     "text": "tekst",
     "Text files": "Tekstfiler",
@@ -1778,6 +1781,7 @@
     "The archive password wasn’t accepted.": "Arkivpassordet ble ikke godtatt.",
     "The bucket doesn’t allow that with this access key.": "Bucketen tillater ikke det med denne tilgangsnøkkelen.",
     "The bucket itself can’t be changed from Strata.": "Selve bucketen kan ikke endres fra Strata.",
+    "The comparison tool exited with status %d.": "Sammenligningsverktøyet avsluttet med status %d.",
     "The connection to the server ended.": "Tilkoblingen til tjeneren ble avsluttet.",
     "The connection to the server ended: %@": "Tilkoblingen til tjeneren ble avsluttet: %@",
     "The copied alias points somewhere else": "Det kopierte aliaset peker et annet sted",
@@ -1790,6 +1794,7 @@
     "The document is too long for the on-device model.": "Dokumentet er for langt for modellen på enheten.",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "Ikke alle utpakkede filer kunne kontrolleres (%@), så ingenting ble pakket ut.",
     "The extracted files couldn’t be checked.": "De utpakkede filene kunne ikke kontrolleres.",
+    "The files have different contents.": "Filene har forskjellig innhold.",
     "The folders match (%lld items compared)": {
       "one": "Mappene samsvarer (%lld objekt sammenlignet)",
       "other": "Mappene samsvarer (%lld objekter sammenlignet)"
@@ -1974,6 +1979,7 @@
     "Use Here": "Bruk her",
     "Use it for “%@” instead? “%@” will have no shortcut.": "Vil du bruke den for «%@» i stedet? «%@» får ingen snarvei.",
     "Use macOS Quick Look": "Bruk Hurtigvisning i macOS",
+    "Use {left} and {right} as separate command arguments.": "Bruk {left} og {right} som separate kommandoargumenter.",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host, en Host fra ~/.ssh/config eller sftp://user@host:port/folder. SSH-nøklene og agenten din logger på; du blir bedt om et passord når det trengs.",
     "Valid from": "Gyldig fra",
     "Value": "Verdi",

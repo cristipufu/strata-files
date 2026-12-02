@@ -55,6 +55,7 @@ cp -R "$bins/Strata_StrataTheme.bundle" "$app/Contents/Resources/Strata_StrataTh
 cp -R "$bins/Strata_StrataPreviews.bundle" "$app/Contents/Resources/Strata_StrataPreviews.bundle"
 python3 scripts/check-app-resources.py "$app" "$bins/StrataResourceCheck" Tests/PreviewDocuments/07-Issue36-Mermaid.md
 # Credits for the third-party software Strata includes or builds on (Sparkle, libarchive) travel with the app.
+cp -R Resources/FileComparison "$app/Contents/Resources/FileComparison"
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 if [[ -n "${STRATA_VERSION:-}" ]]; then

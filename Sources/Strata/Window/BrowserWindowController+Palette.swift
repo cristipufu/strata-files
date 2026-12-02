@@ -270,6 +270,7 @@ extension BrowserWindowController {
                 services.workspaces.update(workspace.name, from: window)
             }
         }
+        commands.add(.compareSelectedFiles, keywords: ["Diff", "Compare", "Files"])
         commands.add(.compareImages, keywords: ["Images", "Photos", "Quick Look", "Zoom"])
         commands.add(.compareWithOtherPane, keywords: ["Sync", "Diff", "Mirror", "Synchronize", "Folders"])
         for action in ContainerControl.actions(for: browser.selectedContainers) {

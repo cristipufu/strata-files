@@ -750,6 +750,7 @@
     "Compare contents": "Compară conținutul",
     "Compare Folders": "Compară dosarele",
     "Compare Images": "Compară imaginile",
+    "Compare Selected Files…": "Compară fișierele selectate…",
     "Compare with Other Pane…": "Compară cu celălalt panou…",
     "compare.column.sync": "Sincronizare",
     "Comparing…": "Se compară…",
@@ -758,6 +759,7 @@
       "few": "Se compară… %lld articole",
       "other": "Se compară… %lld de articole"
     },
+    "Comparison tool not found: %@": "Instrumentul de comparare nu a fost găsit: %@",
     "Compress": "Comprimă",
     "Compress %lld Items": {
       "one": "Comprimă %lld articol",
@@ -1886,6 +1888,7 @@
     "Tensor": "Tensor",
     "Terminal": "Terminal",
     "Terraform configuration": "Configurație Terraform",
+    "Test Comparison Tool": "Testează instrumentul de comparare",
     "Text": "Text",
     "text": "text",
     "Text files": "Fișiere text",
@@ -1913,6 +1916,7 @@
     "The archive password wasn’t accepted.": "Parola arhivei nu a fost acceptată.",
     "The bucket doesn’t allow that with this access key.": "Bucketul nu permite acest lucru cu această cheie de acces.",
     "The bucket itself can’t be changed from Strata.": "Bucketul în sine nu poate fi modificat din Strata.",
+    "The comparison tool exited with status %d.": "Instrumentul de comparare s-a închis cu codul %d.",
     "The connection to the server ended.": "Conexiunea cu serverul s-a încheiat.",
     "The connection to the server ended: %@": "Conexiunea cu serverul s-a încheiat: %@",
     "The copied alias points somewhere else": "Aliasul copiat indică în altă parte",
@@ -1925,6 +1929,7 @@
     "The document is too long for the on-device model.": "Documentul este prea lung pentru modelul de pe dispozitiv.",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "Nu toate fișierele extrase au putut fi verificate (%@), așa că nu s-a extras nimic.",
     "The extracted files couldn’t be checked.": "Fișierele extrase nu au putut fi verificate.",
+    "The files have different contents.": "Fișierele au conținut diferit.",
     "The folders match (%lld items compared)": {
       "one": "Dosarele corespund (%lld articol comparat)",
       "few": "Dosarele corespund (%lld articole comparate)",
@@ -2115,6 +2120,7 @@
     "Use Here": "Folosește aici",
     "Use it for “%@” instead? “%@” will have no shortcut.": "O folosești pentru „%@” în schimb? „%@” nu va mai avea nicio scurtătură.",
     "Use macOS Quick Look": "Folosește Privire rapidă din macOS",
+    "Use {left} and {right} as separate command arguments.": "Folosește {left} și {right} ca argumente separate ale comenzii.",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host, un Host din ~/.ssh/config sau sftp://user@host:port/folder. Autentificarea se face cu cheile SSH și agentul tău; parola este cerută doar când e nevoie de ea.",
     "Valid from": "Valabil de la",
     "Value": "Valoare",

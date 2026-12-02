@@ -99,6 +99,7 @@ enum MainMenu {
             StrataCommand.toggleDualPane.menuItem(),
             StrataCommand.focusOtherPane.menuItem(),
             StrataCommand.compareWithOtherPane.menuItem(),
+            StrataCommand.compareSelectedFiles.menuItem(),
             StrataCommand.compareImages.menuItem(),
             .separator(),
             StrataCommand.toggleSidebar.menuItem(),

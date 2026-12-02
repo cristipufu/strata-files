@@ -28,6 +28,12 @@ extension BrowserViewController {
         }.make()
         menu.items.first { $0.action == StrataCommand.getInfo.action }?.representedObject = InspectorTarget(browser: self, urls: urls)
         menu.items.first { $0.action == StrataCommand.calculateSize.action }?.representedObject = calculation
+        if let owner = viewIfLoaded?.window?.windowController as? BrowserWindowController,
+           let pair = SelectedFilePair(panes: owner.panes), owner.panes.contains(where: { $0.browser === self }) {
+            let item = StrataCommand.compareSelectedFiles.menuItem(target: owner, withShortcut: false)
+            item.representedObject = pair
+            menu.addItem(item)
+        }
         return menu
     }
 

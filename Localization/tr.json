@@ -655,6 +655,7 @@
     "Compare contents": "İçerikleri karşılaştır",
     "Compare Folders": "Klasörleri Karşılaştır",
     "Compare Images": "Görüntüleri Karşılaştır",
+    "Compare Selected Files…": "Seçili dosyaları karşılaştır…",
     "Compare with Other Pane…": "Diğer Bölmeyle Karşılaştır…",
     "compare.column.sync": "Eşzamanlama",
     "Comparing…": "Karşılaştırılıyor…",
@@ -662,6 +663,7 @@
       "one": "Karşılaştırılıyor… %lld öğe",
       "other": "Karşılaştırılıyor… %lld öğe"
     },
+    "Comparison tool not found: %@": "Karşılaştırma aracı bulunamadı: %@",
     "Compress": "Sıkıştır",
     "Compress %lld Items": {
       "one": "%lld Öğeyi Sıkıştır",
@@ -1751,6 +1753,7 @@
     "Tensor": "Tensör",
     "Terminal": "Terminal",
     "Terraform configuration": "Terraform yapılandırması",
+    "Test Comparison Tool": "Karşılaştırma aracını dene",
     "Text": "Metin",
     "text": "metin",
     "Text files": "Metin dosyaları",
@@ -1778,6 +1781,7 @@
     "The archive password wasn’t accepted.": "Arşiv parolası kabul edilmedi.",
     "The bucket doesn’t allow that with this access key.": "Bucket, bu erişim anahtarıyla buna izin vermiyor.",
     "The bucket itself can’t be changed from Strata.": "Bucket’ın kendisi Strata’dan değiştirilemez.",
+    "The comparison tool exited with status %d.": "Karşılaştırma aracı %d durum koduyla kapandı.",
     "The connection to the server ended.": "Sunucuyla bağlantı sona erdi.",
     "The connection to the server ended: %@": "Sunucuyla bağlantı sona erdi: %@",
     "The copied alias points somewhere else": "Kopyalanan arma başka bir yeri gösteriyor",
@@ -1790,6 +1794,7 @@
     "The document is too long for the on-device model.": "Belge, aygıt üzerindeki model için çok uzun.",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "Ayıklanan dosyaların tümü denetlenemediği için (%@) hiçbir şey ayıklanmadı.",
     "The extracted files couldn’t be checked.": "Ayıklanan dosyalar denetlenemedi.",
+    "The files have different contents.": "Dosyaların içerikleri farklı.",
     "The folders match (%lld items compared)": {
       "one": "Klasörler eşleşiyor (%lld öğe karşılaştırıldı)",
       "other": "Klasörler eşleşiyor (%lld öğe karşılaştırıldı)"
@@ -1974,6 +1979,7 @@
     "Use Here": "Burada Kullan",
     "Use it for “%@” instead? “%@” will have no shortcut.": "Bunun yerine “%@” için kullanılsın mı? “%@” komutunun kestirmesi olmayacak.",
     "Use macOS Quick Look": "macOS Göz At özelliğini kullan",
+    "Use {left} and {right} as separate command arguments.": "{left} ve {right} değerlerini ayrı komut bağımsız değişkenleri olarak kullanın.",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host, ~/.ssh/config içindeki bir Host veya sftp://user@host:port/folder. Oturum, SSH anahtarlarınız ve SSH aracınızla açılır; gerektiğinde parola sorulur.",
     "Valid from": "Geçerlilik başlangıcı",
     "Value": "Değer",

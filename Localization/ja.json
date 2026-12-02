@@ -560,12 +560,14 @@
     "Compare contents": "内容を比較",
     "Compare Folders": "フォルダを比較",
     "Compare Images": "画像を比較",
+    "Compare Selected Files…": "選択したファイルを比較…",
     "Compare with Other Pane…": "もう一方のペインと比較…",
     "compare.column.sync": "同期",
     "Comparing…": "比較中…",
     "Comparing… %lld items": {
       "other": "比較中… %lld項目"
     },
+    "Comparison tool not found: %@": "比較ツールが見つかりません: %@",
     "Compress": "圧縮",
     "Compress %lld Items": {
       "other": "%lld項目を圧縮"
@@ -1616,6 +1618,7 @@
     "Tensor": "テンソル",
     "Terminal": "ターミナル",
     "Terraform configuration": "Terraform構成",
+    "Test Comparison Tool": "比較ツールをテスト",
     "Text": "テキスト",
     "text": "テキスト",
     "Text files": "テキストファイル",
@@ -1643,6 +1646,7 @@
     "The archive password wasn’t accepted.": "アーカイブのパスワードが受け付けられませんでした。",
     "The bucket doesn’t allow that with this access key.": "このアクセスキーでは、バケットでその操作は許可されていません。",
     "The bucket itself can’t be changed from Strata.": "バケット自体はStrataから変更できません。",
+    "The comparison tool exited with status %d.": "比較ツールはステータス %d で終了しました。",
     "The connection to the server ended.": "サーバとの接続が終了しました。",
     "The connection to the server ended: %@": "サーバとの接続が終了しました: %@",
     "The copied alias points somewhere else": "コピーしたエイリアスが別の場所を指しています",
@@ -1655,6 +1659,7 @@
     "The document is too long for the on-device model.": "書類が長すぎるため、デバイス上のモデルで処理できません。",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "展開したファイルをすべて確認できなかったため（%@）、何も展開されませんでした。",
     "The extracted files couldn’t be checked.": "展開したファイルを確認できませんでした。",
+    "The files have different contents.": "ファイルの内容が異なります。",
     "The folders match (%lld items compared)": {
       "other": "フォルダは一致しています（%lld項目を比較）"
     },
@@ -1833,6 +1838,7 @@
     "Use Here": "ここで使用",
     "Use it for “%@” instead? “%@” will have no shortcut.": "代わりに「%@」に使用しますか? 「%@」のショートカットはなくなります。",
     "Use macOS Quick Look": "macOSのクイックルックを使用",
+    "Use {left} and {right} as separate command arguments.": "{left} と {right} は別々のコマンド引数として指定してください。",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host、~/.ssh/configのHost、またはsftp://user@host:port/folder。SSHキーとエージェントでログインし、必要な場合はパスワードを求めます。",
     "Valid from": "発効日",
     "Value": "値",

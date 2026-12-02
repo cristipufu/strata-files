@@ -655,6 +655,7 @@
     "Compare contents": "Comparar contenido",
     "Compare Folders": "Comparar carpetas",
     "Compare Images": "Comparar imágenes",
+    "Compare Selected Files…": "Comparar los archivos seleccionados…",
     "Compare with Other Pane…": "Comparar con el otro panel…",
     "compare.column.sync": "Sincronización",
     "Comparing…": "Comparando…",
@@ -662,6 +663,7 @@
       "one": "Comparando… %lld ítem",
       "other": "Comparando… %lld ítems"
     },
+    "Comparison tool not found: %@": "No se encontró la herramienta de comparación: %@",
     "Compress": "Comprimir",
     "Compress %lld Items": {
       "one": "Comprimir %lld ítem",
@@ -1751,6 +1753,7 @@
     "Tensor": "Tensor",
     "Terminal": "Terminal",
     "Terraform configuration": "Configuración de Terraform",
+    "Test Comparison Tool": "Probar herramienta de comparación",
     "Text": "Texto",
     "text": "texto",
     "Text files": "Archivos de texto",
@@ -1778,6 +1781,7 @@
     "The archive password wasn’t accepted.": "No se ha aceptado la contraseña del archivo comprimido.",
     "The bucket doesn’t allow that with this access key.": "El bucket no permite eso con esta clave de acceso.",
     "The bucket itself can’t be changed from Strata.": "El bucket en sí no se puede modificar desde Strata.",
+    "The comparison tool exited with status %d.": "La herramienta de comparación terminó con el código %d.",
     "The connection to the server ended.": "Se ha cerrado la conexión con el servidor.",
     "The connection to the server ended: %@": "Se ha cerrado la conexión con el servidor: %@",
     "The copied alias points somewhere else": "El alias copiado apunta a otro lugar",
@@ -1790,6 +1794,7 @@
     "The document is too long for the on-device model.": "El documento es demasiado largo para el modelo del dispositivo.",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "No se han podido comprobar todos los archivos extraídos (%@), así que no se ha extraído nada.",
     "The extracted files couldn’t be checked.": "No se han podido comprobar los archivos extraídos.",
+    "The files have different contents.": "El contenido de los archivos es diferente.",
     "The folders match (%lld items compared)": {
       "one": "Las carpetas coinciden (%lld ítem comparado)",
       "other": "Las carpetas coinciden (%lld ítems comparados)"
@@ -1974,6 +1979,7 @@
     "Use Here": "Usar aquí",
     "Use it for “%@” instead? “%@” will have no shortcut.": "¿Usarla para «%@»? «%@» se quedará sin función rápida.",
     "Use macOS Quick Look": "Usar Vista rápida de macOS",
+    "Use {left} and {right} as separate command arguments.": "Usa {left} y {right} como argumentos separados del comando.",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host, un Host de ~/.ssh/config o sftp://user@host:port/folder. Se inicia sesión con tus claves SSH y tu agente; se pide una contraseña cuando hace falta.",
     "Valid from": "Válido desde",
     "Value": "Valor",

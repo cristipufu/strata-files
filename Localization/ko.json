@@ -560,12 +560,14 @@
     "Compare contents": "내용 비교",
     "Compare Folders": "폴더 비교",
     "Compare Images": "이미지 비교",
+    "Compare Selected Files…": "선택한 파일 비교…",
     "Compare with Other Pane…": "다른 패널과 비교…",
     "compare.column.sync": "동기화",
     "Comparing…": "비교 중…",
     "Comparing… %lld items": {
       "other": "비교 중… %lld개 항목"
     },
+    "Comparison tool not found: %@": "비교 도구를 찾을 수 없음: %@",
     "Compress": "압축",
     "Compress %lld Items": {
       "other": "%lld개 항목 압축"
@@ -1616,6 +1618,7 @@
     "Tensor": "텐서",
     "Terminal": "터미널",
     "Terraform configuration": "Terraform 구성",
+    "Test Comparison Tool": "비교 도구 테스트",
     "Text": "텍스트",
     "text": "텍스트",
     "Text files": "텍스트 파일",
@@ -1643,6 +1646,7 @@
     "The archive password wasn’t accepted.": "압축 파일 암호가 승인되지 않았습니다.",
     "The bucket doesn’t allow that with this access key.": "버킷에서 이 액세스 키로는 해당 작업을 허용하지 않습니다.",
     "The bucket itself can’t be changed from Strata.": "버킷 자체는 Strata에서 변경할 수 없습니다.",
+    "The comparison tool exited with status %d.": "비교 도구가 상태 코드 %d로 종료되었습니다.",
     "The connection to the server ended.": "서버와의 연결이 종료되었습니다.",
     "The connection to the server ended: %@": "서버와의 연결이 종료됨: %@",
     "The copied alias points somewhere else": "복사된 가상본이 다른 곳을 가리킴",
@@ -1655,6 +1659,7 @@
     "The document is too long for the on-device model.": "기기 내 모델로 처리하기에는 문서가 너무 깁니다.",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "압축 해제된 파일을 모두 확인할 수 없어(%@) 아무것도 압축 해제하지 않았습니다.",
     "The extracted files couldn’t be checked.": "압축 해제된 파일을 확인할 수 없습니다.",
+    "The files have different contents.": "파일 내용이 다릅니다.",
     "The folders match (%lld items compared)": {
       "other": "폴더가 일치함(%lld개 항목 비교함)"
     },
@@ -1833,6 +1838,7 @@
     "Use Here": "여기에 사용",
     "Use it for “%@” instead? “%@” will have no shortcut.": "대신 ‘%@’에 사용하겠습니까? ‘%@’에는 단축키가 없게 됩니다.",
     "Use macOS Quick Look": "macOS 훑어보기 사용",
+    "Use {left} and {right} as separate command arguments.": "{left}와 {right}를 별도의 명령 인수로 사용하세요.",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host, ~/.ssh/config의 Host 또는 sftp://user@host:port/folder. SSH 키와 에이전트로 로그인하며, 필요한 경우 암호를 묻습니다.",
     "Valid from": "유효 시작일",
     "Value": "값",

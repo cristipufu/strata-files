@@ -655,6 +655,7 @@
     "Compare contents": "Tartalom összehasonlítása",
     "Compare Folders": "Mappák összehasonlítása",
     "Compare Images": "Képek összehasonlítása",
+    "Compare Selected Files…": "Kijelölt fájlok összehasonlítása…",
     "Compare with Other Pane…": "Összehasonlítás a másik panellel…",
     "compare.column.sync": "Szinkronizálás",
     "Comparing…": "Összehasonlítás…",
@@ -662,6 +663,7 @@
       "one": "Összehasonlítás… %lld elem",
       "other": "Összehasonlítás… %lld elem"
     },
+    "Comparison tool not found: %@": "Az összehasonlító eszköz nem található: %@",
     "Compress": "Tömörítés",
     "Compress %lld Items": {
       "one": "%lld elem tömörítése",
@@ -1751,6 +1753,7 @@
     "Tensor": "Tenzor",
     "Terminal": "Terminál",
     "Terraform configuration": "Terraform-konfiguráció",
+    "Test Comparison Tool": "Összehasonlító eszköz tesztelése",
     "Text": "Szöveg",
     "text": "szöveg",
     "Text files": "Szövegfájlok",
@@ -1778,6 +1781,7 @@
     "The archive password wasn’t accepted.": "Az archívum jelszava nem lett elfogadva.",
     "The bucket doesn’t allow that with this access key.": "A tároló ezzel a hozzáférési kulccsal ezt nem engedélyezi.",
     "The bucket itself can’t be changed from Strata.": "Magát a tárolót nem lehet a Stratából módosítani.",
+    "The comparison tool exited with status %d.": "Az összehasonlító eszköz kilépési kódja: %d.",
     "The connection to the server ended.": "A kapcsolat a szerverrel megszakadt.",
     "The connection to the server ended: %@": "A kapcsolat a szerverrel megszakadt: %@",
     "The copied alias points somewhere else": "A másolt álnév máshová mutat",
@@ -1790,6 +1794,7 @@
     "The document is too long for the on-device model.": "A dokumentum túl hosszú az eszközön futó modellhez.",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "Nem sikerült minden kibontott fájlt ellenőrizni (%@), ezért semmi sem lett kibontva.",
     "The extracted files couldn’t be checked.": "A kibontott fájlokat nem sikerült ellenőrizni.",
+    "The files have different contents.": "A fájlok tartalma eltér.",
     "The folders match (%lld items compared)": {
       "one": "A mappák egyeznek (%lld elem összehasonlítva)",
       "other": "A mappák egyeznek (%lld elem összehasonlítva)"
@@ -1974,6 +1979,7 @@
     "Use Here": "Használat itt",
     "Use it for “%@” instead? “%@” will have no shortcut.": "Inkább ehhez használja: „%@”? Ennek nem lesz billentyűparancsa: „%@”.",
     "Use macOS Quick Look": "A macOS Gyorsnézet használata",
+    "Use {left} and {right} as separate command arguments.": "A {left} és a {right} külön parancsargumentum legyen.",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host, egy Host a ~/.ssh/config fájlból, vagy sftp://user@host:port/folder. A bejelentkezés az SSH-kulcsaival és az ügynökkel történik; jelszót csak akkor kér a Strata, ha szükséges.",
     "Valid from": "Érvényesség kezdete",
     "Value": "Érték",

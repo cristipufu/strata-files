@@ -845,6 +845,7 @@
     "Compare contents": "Porównuj zawartość",
     "Compare Folders": "Porównaj foldery",
     "Compare Images": "Porównaj obrazy",
+    "Compare Selected Files…": "Porównaj zaznaczone pliki…",
     "Compare with Other Pane…": "Porównaj z drugim panelem…",
     "compare.column.sync": "Synchronizacja",
     "Comparing…": "Porównuję…",
@@ -854,6 +855,7 @@
       "many": "Porównuję… %lld rzeczy",
       "other": "Porównuję… %lld rzeczy"
     },
+    "Comparison tool not found: %@": "Nie znaleziono narzędzia do porównywania: %@",
     "Compress": "Kompresuj",
     "Compress %lld Items": {
       "one": "Kompresuj %lld rzecz",
@@ -2021,6 +2023,7 @@
     "Tensor": "Tensor",
     "Terminal": "Terminal",
     "Terraform configuration": "Konfiguracja Terraform",
+    "Test Comparison Tool": "Przetestuj narzędzie do porównywania",
     "Text": "Tekst",
     "text": "tekst",
     "Text files": "Pliki tekstowe",
@@ -2048,6 +2051,7 @@
     "The archive password wasn’t accepted.": "Hasło archiwum nie zostało zaakceptowane.",
     "The bucket doesn’t allow that with this access key.": "Zasobnik nie zezwala na to przy użyciu tego klucza dostępu.",
     "The bucket itself can’t be changed from Strata.": "Samego zasobnika nie można zmienić w aplikacji Strata.",
+    "The comparison tool exited with status %d.": "Narzędzie do porównywania zakończyło działanie z kodem %d.",
     "The connection to the server ended.": "Połączenie z serwerem zostało zakończone.",
     "The connection to the server ended: %@": "Połączenie z serwerem zostało zakończone: %@",
     "The copied alias points somewhere else": "Skopiowany alias wskazuje gdzie indziej",
@@ -2060,6 +2064,7 @@
     "The document is too long for the on-device model.": "Dokument jest zbyt długi dla modelu na urządzeniu.",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "Nie udało się sprawdzić wszystkich rozpakowanych plików (%@), więc niczego nie rozpakowano.",
     "The extracted files couldn’t be checked.": "Nie udało się sprawdzić rozpakowanych plików.",
+    "The files have different contents.": "Zawartość plików jest różna.",
     "The folders match (%lld items compared)": {
       "one": "Foldery są zgodne (porównano %lld rzecz)",
       "few": "Foldery są zgodne (porównano %lld rzeczy)",
@@ -2256,6 +2261,7 @@
     "Use Here": "Użyj tutaj",
     "Use it for “%@” instead? “%@” will have no shortcut.": "Użyć go dla „%@”? „%@” nie będzie mieć skrótu.",
     "Use macOS Quick Look": "Używaj funkcji Szybki przegląd z macOS",
+    "Use {left} and {right} as separate command arguments.": "Użyj {left} i {right} jako osobnych argumentów polecenia.",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host, Host z ~/.ssh/config lub sftp://user@host:port/folder. Logowanie odbywa się za pomocą kluczy SSH i agenta; jeśli potrzebne jest hasło, Strata o nie zapyta.",
     "Valid from": "Ważny od",
     "Value": "Wartość",

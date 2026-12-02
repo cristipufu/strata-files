@@ -4,6 +4,7 @@ import AppKit
 class ReadOnlyPreviewController: NSViewController {
     @objc func containerAction(_ sender: Any?) {}
     @objc func ejectVolume(_ sender: Any?) {}
+    @objc func compareSelectedFiles(_ sender: Any?) {}
     @objc func compareWithOtherPane(_ sender: Any?) {}
     @objc func askStrata(_ sender: Any?) {}
     @objc func cut(_ sender: Any?) {}

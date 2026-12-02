@@ -560,12 +560,14 @@
     "Compare contents": "比較內容",
     "Compare Folders": "比較檔案夾",
     "Compare Images": "比較影像",
+    "Compare Selected Files…": "比較所選檔案…",
     "Compare with Other Pane…": "與另一個窗格比較⋯",
     "compare.column.sync": "同步",
     "Comparing…": "正在比較⋯",
     "Comparing… %lld items": {
       "other": "正在比較⋯%lld個項目"
     },
+    "Comparison tool not found: %@": "找不到比較工具：%@",
     "Compress": "壓縮",
     "Compress %lld Items": {
       "other": "壓縮%lld個項目"
@@ -1616,6 +1618,7 @@
     "Tensor": "張量",
     "Terminal": "終端機",
     "Terraform configuration": "Terraform設定",
+    "Test Comparison Tool": "測試比較工具",
     "Text": "文字",
     "text": "文字",
     "Text files": "文字檔",
@@ -1643,6 +1646,7 @@
     "The archive password wasn’t accepted.": "封存檔密碼未被接受。",
     "The bucket doesn’t allow that with this access key.": "儲存貯體不允許使用此存取金鑰執行該操作。",
     "The bucket itself can’t be changed from Strata.": "無法從Strata更改儲存貯體本身。",
+    "The comparison tool exited with status %d.": "比較工具已結束，狀態碼為 %d。",
     "The connection to the server ended.": "與伺服器的連線已中斷。",
     "The connection to the server ended: %@": "與伺服器的連線已中斷：%@",
     "The copied alias points somewhere else": "拷貝的替身指向了其他位置",
@@ -1655,6 +1659,7 @@
     "The document is too long for the on-device model.": "該文件對裝置端模型來說過長。",
     "The extracted files couldn’t all be checked (%@), so nothing was extracted.": "無法檢查所有解壓縮的檔案（%@），因此未解壓縮任何內容。",
     "The extracted files couldn’t be checked.": "無法檢查解壓縮的檔案。",
+    "The files have different contents.": "檔案內容不同。",
     "The folders match (%lld items compared)": {
       "other": "檔案夾一致（已比較%lld個項目）"
     },
@@ -1833,6 +1838,7 @@
     "Use Here": "在此使用",
     "Use it for “%@” instead? “%@” will have no shortcut.": "要改為用於「%@」嗎？「%@」將沒有快速鍵。",
     "Use macOS Quick Look": "使用 macOS 快速查看",
+    "Use {left} and {right} as separate command arguments.": "請將 {left} 和 {right} 設為獨立的指令引數。",
     "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.": "user@host、~/.ssh/config中的Host，或sftp://user@host:port/folder。將使用你的SSH金鑰和代理程式登入；需要時會要求輸入密碼。",
     "Valid from": "生效日期",
     "Value": "值",
