@@ -4,7 +4,7 @@ package nonisolated struct Place: Sendable, Equatable {
     package let title: String
     package let url: URL
     package let symbol: String
-    /// A removable, ejectable or network volume.
+    /// An external, removable or network volume: `VolumeKind.canEject`.
     package var isEjectable = false
     /// A network share's address, which mounts it again.
     package var remountAddress: URL?
@@ -153,22 +153,45 @@ package enum Places {
     package nonisolated static func volumes() -> [Place] {
         let keys: [URLResourceKey] = [
             .volumeLocalizedNameKey, .volumeIsRemovableKey, .volumeIsEjectableKey, .volumeIsLocalKey,
-            .volumeIsBrowsableKey, .volumeIsRootFileSystemKey,
+            .volumeIsInternalKey, .volumeIsBrowsableKey, .volumeIsRootFileSystemKey,
         ]
         let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? []
         return urls.compactMap { url in
             guard let v = try? url.resourceValues(forKeys: Set(keys)), v.volumeIsBrowsable ?? true else { return nil }
-            let symbol: String
-            if v.volumeIsLocal == false {
-                symbol = "network"
-            } else if v.volumeIsRemovable == true || v.volumeIsEjectable == true {
-                symbol = "externaldrive"
-            } else {
-                symbol = "internaldrive"
-            }
-            return Place(title: v.volumeLocalizedName ?? url.lastPathComponent, url: url, symbol: symbol,
-                         isEjectable: v.volumeIsRootFileSystem != true
-                             && (v.volumeIsLocal == false || v.volumeIsRemovable == true || v.volumeIsEjectable == true))
+            let disk = VolumeKind(isRootFileSystem: v.volumeIsRootFileSystem, isLocal: v.volumeIsLocal,
+                                  isInternal: v.volumeIsInternal, isRemovable: v.volumeIsRemovable,
+                                  isEjectable: v.volumeIsEjectable)
+            return Place(title: v.volumeLocalizedName ?? url.lastPathComponent, url: url, symbol: disk.symbol,
+                         isEjectable: disk.canEject)
         }
     }
+}
+
+/// What the sidebar makes of a mounted volume, from what macOS says of it. A drive plugged in over USB or
+/// Thunderbolt often says it is neither removable nor ejectable, only that it isn't internal: Finder offers to eject
+/// it all the same, and so does Strata.
+package nonisolated struct VolumeKind: Equatable {
+    package let isRootFileSystem: Bool?
+    package let isLocal: Bool?
+    package let isInternal: Bool?
+    package let isRemovable: Bool?
+    package let isEjectable: Bool?
+
+    package init(isRootFileSystem: Bool?, isLocal: Bool?, isInternal: Bool?, isRemovable: Bool?, isEjectable: Bool?) {
+        self.isRootFileSystem = isRootFileSystem
+        self.isLocal = isLocal
+        self.isInternal = isInternal
+        self.isRemovable = isRemovable
+        self.isEjectable = isEjectable
+    }
+
+    private var isNetwork: Bool { isLocal == false }
+    private var isExternal: Bool { isInternal == false || isRemovable == true || isEjectable == true }
+
+    package var symbol: String {
+        if isNetwork { return "network" }
+        return isExternal ? "externaldrive" : "internaldrive"
+    }
+
+    package var canEject: Bool { isRootFileSystem != true && (isNetwork || isExternal) }
 }
