@@ -323,6 +323,9 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
         return performanceCores
     }
 
+    /// Background maintenance shares the machine with the work generating the events.
+    static let maintenanceReaders = min(2, performanceCores)
+
     /// Performance cores (all cores on Macs that don't tell them apart).
     package static let performanceCores: Int = {
         var count: Int32 = 0

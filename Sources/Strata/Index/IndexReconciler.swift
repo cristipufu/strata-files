@@ -44,6 +44,7 @@ nonisolated package struct IndexRefreshPass {
 
     package func covers(_ path: String) -> Bool {
         // Failed reads remain eligible, including events whose unknown children resolve to an ancestor.
+        guard !deepRoots.isEmpty else { return false }
         guard failureAncestors[path] == nil else { return false }
         var covered = false
         var ancestor = path
@@ -89,10 +90,13 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
     private struct PrefetchedFolder: Sendable {
         let error: Int32
         let listing: FolderListing?
+
+        static func result(for path: String, status: Int32, items: [ScannedItem], names: [UInt8]) -> Self {
+            Self(error: status, listing: status == 0 ? FolderListing(items: items, names: names, path: path) : nil)
+        }
     }
 
     private static let prefetchBatchLimit = 256
-    private static let repairReadConcurrency = 4
 
     package func refreshFolder(_ id: Int32, _ path: String, deep: Bool, names: Set<String>? = nil,
                                settingTreesAside: Bool = false,
@@ -197,7 +201,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                                          inFlightCancelled: inout OSAllocatedUnfairLock<Bool>?) {
         let foldersToRead = selectPrefetchCandidates(from: work, rootID: rootID, rootNames: rootNames,
                                                      pass: pass, excluding: prefetched)
-        let workers = min(foldersToRead.count, max(1, IndexScanner.performanceCores))
+        let workers = min(foldersToRead.count, IndexScanner.maintenanceReaders)
         guard foldersToRead.count >= 4, workers >= 2 else { return }
         let results = OSAllocatedUnfairLock(initialState: [PrefetchedFolder?](repeating: nil, count: foldersToRead.count))
         let batchCancelled = OSAllocatedUnfairLock(initialState: false)
@@ -218,7 +222,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         window.append(current)
 
         let foldersToRead = selectPrefetchCandidates(from: window, rootID: rootID, rootNames: rootNames, pass: pass)
-        let workers = min(foldersToRead.count, max(1, IndexScanner.performanceCores))
+        let workers = min(foldersToRead.count, IndexScanner.maintenanceReaders)
         guard foldersToRead.count >= 2, workers >= 2 else { return }
         let results = OSAllocatedUnfairLock(initialState: [PrefetchedFolder?](repeating: nil, count: foldersToRead.count))
         let batchCancelled = OSAllocatedUnfairLock(initialState: false)
@@ -272,19 +276,18 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
     }
 
     private func readPrefetchBatch(_ foldersToRead: [Folder], workers: Int,
-                                   qos: DispatchQoS = .default, group: DispatchGroup? = nil,
+                                   group: DispatchGroup? = nil,
                                    results: OSAllocatedUnfairLock<[PrefetchedFolder?]>,
                                    batchCancelled: OSAllocatedUnfairLock<Bool>) {
         BulkDirectoryReader.readBatch(
-            foldersToRead, workers: workers, qos: qos, group: group,
+            foldersToRead, workers: workers, qos: .utility, group: group,
             path: { $0.path }, read: { [reads] path, items, names, shouldStop in
                 reads.read(path, items: &items, names: &names, shouldStop: shouldStop)
             },
             shouldStop: shouldStopRefresh,
             results: results, cancelled: batchCancelled
         ) { folder, error, items, names in
-            let listing = error == 0 ? FolderListing(items: items, names: names, path: folder.path) : nil
-            return PrefetchedFolder(error: error, listing: listing)
+            PrefetchedFolder.result(for: folder.path, status: error, items: items, names: names)
         }
     }
 
@@ -294,15 +297,10 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                 pass: inout IndexRefreshPass) -> Int {
         let folders = batch.folders
         guard !folders.isEmpty else { return batch.end }
-        let results = OSAllocatedUnfairLock(initialState: [PrefetchedFolder?](repeating: nil, count: folders.count))
-        readPrefetchBatch(folders, workers: min(Self.repairReadConcurrency, folders.count), qos: .utility,
-                          results: results, batchCancelled: .init(initialState: false))
-        let listings = results.withLock { $0 }
-        for (index, folder) in folders.enumerated() {
-            guard !stopForQuit(&pass), let listing = listings[index] else {
-                pass.interrupted = true
-                return Int(folder.id)
-            }
+        let listings = reads.readFolders(folders.map(\.path), shouldStop: shouldStopRefresh)
+        for (folder, result) in zip(folders, listings) {
+            guard !stopForQuit(&pass) else { return Int(folder.id) }
+            let listing = PrefetchedFolder.result(for: folder.path, status: result.status, items: result.items, names: result.names)
             let changes = readFolder(folder.id, folder.path, prefetched: listing, allPathsChanged: pass.changes == .all,
                                      in: store, config: config, pass: &pass)
             if let changes { pass.changes.formUnion(changes.paths) }

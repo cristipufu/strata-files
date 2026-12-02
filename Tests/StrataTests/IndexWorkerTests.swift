@@ -1366,7 +1366,7 @@ struct IndexWorkerTests {
             }
             if checkParallel.withLock({ $0 }), (path == aPath || path == bPath), IndexScanner.performanceCores >= 2 {
                 prefetchQoS.withLock { current in
-                    if current == QOS_CLASS_UNSPECIFIED || qos_class_self() != QOS_CLASS_DEFAULT {
+                    if current == QOS_CLASS_UNSPECIFIED || qos_class_self() != QOS_CLASS_UTILITY {
                         current = qos_class_self()
                     }
                 }
@@ -1397,10 +1397,10 @@ struct IndexWorkerTests {
         ])
         try #require(try await TestWork.run { ready.wait(timeout: .now() + .seconds(20)) == .success })
 
-        #expect(rootReadQoS.withLock { $0 } == QOS_CLASS_DEFAULT)
+        #expect(rootReadQoS.withLock { $0 } == QOS_CLASS_UTILITY)
         if IndexScanner.performanceCores >= 2 {
             #expect(parallelObserved.withLock { $0 })
-            #expect(prefetchQoS.withLock { $0 } == QOS_CLASS_DEFAULT)
+            #expect(prefetchQoS.withLock { $0 } == QOS_CLASS_UTILITY)
         }
         #expect(reads.withLock { $0[aPath] } == 1 && reads.withLock { $0[bPath] } == 1)
         #expect(reads.withLock { $0.values.allSatisfy { $0 == 1 } })
@@ -1413,7 +1413,7 @@ struct IndexWorkerTests {
                       id: initialHeader.eventID + UInt64(iteration + 2)),
             ])
             try #require(try await TestWork.run { ready.wait(timeout: .now() + .seconds(20)) == .success })
-            #expect(rootReadQoS.withLock { $0 } == QOS_CLASS_DEFAULT)
+            #expect(rootReadQoS.withLock { $0 } == QOS_CLASS_UTILITY)
         }
         await save(worker)
 

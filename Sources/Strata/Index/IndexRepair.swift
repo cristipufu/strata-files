@@ -10,8 +10,16 @@ nonisolated package struct IndexRepair: Codable, Equatable, Sendable {
     private static let foldersPerBatch = 64
 
     struct Batch {
+        private static let maximumPause: TimeInterval = 0.05
         var folders: [IndexRefreshPass.Folder] = []
         var end: Int
+
+        /// Give other work a turn between directory reads. A slow disk already provides
+        /// backpressure, so a long read adds at most 50 ms, and cursor-only batches run immediately.
+        func pause(afterNanoseconds elapsed: UInt64) -> TimeInterval {
+            guard !folders.isEmpty else { return 0 }
+            return min(Double(elapsed) / 1_000_000_000, Self.maximumPause)
+        }
     }
 
     func batch(in store: IndexStore, config: IndexConfig) -> Batch {

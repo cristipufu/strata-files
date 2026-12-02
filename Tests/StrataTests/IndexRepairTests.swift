@@ -17,6 +17,44 @@ struct IndexRepairTests {
         #expect(result.status == 0 && !result.timedOut && !result.truncated && !result.failed, "\(output)")
     }
 
+    @Test func backgroundIndexingBoundsItsReadersAndRecoveryYieldsBetweenDirectoryBatches() async throws {
+        let tree = try TestTree()
+        try tree.add([".state/"] + (0..<160).map { "project/folder-\($0)/kept" })
+        let scanThreads = OSAllocatedUnfairLock(initialState: Set<UInt64>())
+        let repairThreads = OSAllocatedUnfairLock(initialState: Set<UInt64>())
+        let priorities = OSAllocatedUnfairLock(initialState: Set<UInt32>())
+        func reader(recording threads: OSAllocatedUnfairLock<Set<UInt64>>) -> IndexWorker.DirectoryRead {
+            { path, items, names, buffer, stop in
+                threads.withLock { ids in
+                    var id: UInt64 = 0
+                    pthread_threadid_np(nil, &id)
+                    ids.insert(id)
+                }
+                priorities.withLock { _ = $0.insert(qos_class_self().rawValue) }
+                return BulkDirectoryReader.readIndexedDirectory(path, items: &items, names: &names,
+                                                               buffer: buffer, shouldStop: stop)
+            }
+        }
+        let fixture = try await IndexWorkerFixture.start(tree, read: reader(recording: repairThreads),
+                                                         scan: reader(recording: scanThreads))
+        let file = tree.url("project/folder-159/new")
+        try Data().write(to: file)
+        fixture.worker.receive([.init(path: tree.root.path,
+                                      flags: FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged), id: 0)])
+        await fixture.checkpoint()
+        try await fixture.waitForRepair()
+        #expect(fixture.store.read { $0.lookup(file.path) } != nil)
+        #expect((1...2).contains(scanThreads.withLock { $0.count }))
+        #expect(repairThreads.withLock { $0.count } == 1)
+        #expect(priorities.withLock { $0 } == [QOS_CLASS_UTILITY.rawValue])
+
+        let empty = IndexRepair.Batch(end: 0)
+        let directories = IndexRepair.Batch(folders: [(0, tree.root.path)], end: 1)
+        #expect(empty.pause(afterNanoseconds: 50_000_000) == 0)
+        #expect(directories.pause(afterNanoseconds: 5_000_000) == 0.005)
+        #expect(directories.pause(afterNanoseconds: 500_000_000) == 0.05)
+    }
+
     @Test func anInvalidSavedRepairCursorIsRejectedBeforeItCanIndexAColumn() async throws {
         let tree = try TestTree(".state/", "kept")
         let fixture = try await IndexWorkerFixture.start(tree)

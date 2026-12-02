@@ -9830,10 +9830,17 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        let qos: DispatchQoS = pending.hasDeep ? .default : .utility\n        let flags: DispatchWorkItemFlags = pending.hasDeep ? .enforceQoS : []\n        queue.asyncAfter(deadline: .now() + hotFolders.fastInterval, qos: qos, flags: flags)",
-    "replace": "        queue.asyncAfter(deadline: .now() + hotFolders.fastInterval)",
-    "rule": "Deep folder refreshes reconcile at default QoS instead of utility",
+    "find": "        queue.asyncAfter(deadline: .now() + hotFolders.fastInterval, qos: .utility, flags: .enforceQoS)",
+    "replace": "        queue.asyncAfter(deadline: .now() + hotFolders.fastInterval, qos: .default, flags: .enforceQoS)",
+    "rule": "Background index priority keeps deep folder refreshes at utility QoS",
     "tests": "IndexWorkerTests/deepRefreshReadsSiblingSubtreesInParallelAndIntegratesLargeNewSubtrees"
+  },
+  {
+    "file": "Strata/Index/IndexWorker.swift",
+    "find": "threads: IndexScanner.maintenanceReaders, qos: .utility",
+    "replace": "threads: IndexScanner.performanceCores, qos: .default",
+    "rule": "Background index readers keep the cold scan within its utility budget",
+    "tests": "IndexRepairTests/backgroundIndexingBoundsItsReadersAndRecoveryYieldsBetweenDirectoryBatches"
   },
   {
     "file": "Strata/Browser/BrowserViewController+Modes.swift",

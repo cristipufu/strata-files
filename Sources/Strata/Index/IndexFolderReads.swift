@@ -208,6 +208,11 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
         Self.add(perform(.folder, [path], shouldStop: shouldStop)[0], to: &items, &names)
     }
 
+    /// One handoff for a repair batch. Each path still has its own progress, timeout and cancellation.
+    func readFolders(_ paths: [String], shouldStop: () -> Bool) -> [Listing] {
+        perform(.folder, paths, shouldStop: shouldStop)
+    }
+
     /// The same for the folders a full scan reads next, one after another on one thread: a scan reads so many that
     /// handing each over by itself would cost more than reading it. What follows a read told to stop is cancelled too.
     package func readScanned(_ paths: [String], shouldStop: () -> Bool) -> [Listing] {

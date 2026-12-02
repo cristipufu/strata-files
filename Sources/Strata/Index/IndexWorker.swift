@@ -300,7 +300,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
                 startWatching(config)
                 if let repair {
                     log.info("Resuming index repair at entry \(repair.nextEntry)")
-                    continueRepair()
+                    scheduleRepair(after: 0)
                 }
             }
             // Also when the saved exclusions are the ones wanted: a folder among them may still hold entries.
@@ -373,7 +373,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
             }
         }
         progress.resume()
-        scanner.scan(roots.map { (id: $0.0, path: $0.1) }, qos: .default)
+        scanner.scan(roots.map { (id: $0.0, path: $0.1) }, threads: IndexScanner.maintenanceReaders, qos: .utility)
         progress.cancel()
         reporting.withLock { $0 = false }
         if scanner.isCancelled, pastQuitDeadline {
@@ -627,7 +627,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         startWatching(config, replay: .monitoring)
         dirty = true
         persist()
-        continueRepair()
+        scheduleRepair(after: 0)
     }
 
     private func continueRepair() {
@@ -635,6 +635,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         noticeMountedVolumes()
         guard let config, let store, var progress = repair else { return }
         if !watchingFailed { publish(.updating) }
+        let started = DispatchTime.now().uptimeNanoseconds
         let batch = progress.batch(in: store, config: config)
         var pass = IndexRefreshPass()
         progress.nextEntry = reconciler.repair(batch, in: store, config: config, pass: &pass)
@@ -654,14 +655,15 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
                 scheduleRepair(after: IndexLossRecovery.quietInterval)
             } else {
                 schedulePendingSave(after: saveInterval)
-                scheduleRepair(after: 0)
+                let elapsed = DispatchTime.now().uptimeNanoseconds - started
+                scheduleRepair(after: batch.pause(afterNanoseconds: elapsed))
             }
         }
     }
 
     private func scheduleRepair(after delay: TimeInterval) {
         let generation = repairGeneration
-        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+        queue.asyncAfter(deadline: .now() + delay, qos: .utility, flags: .enforceQoS) { [weak self] in
             guard let self, self.repairGeneration == generation else { return }
             self.continueRepair()
         }
@@ -687,7 +689,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         save()
         if repair != nil {
             repairGeneration = UUID()
-            continueRepair()
+            scheduleRepair(after: 0)
         }
     }
 
@@ -736,9 +738,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     private func scheduleFlush() {
         guard !hotFolders.flushScheduled else { return }
         hotFolders.flushScheduled = true
-        let qos: DispatchQoS = pending.hasDeep ? .default : .utility
-        let flags: DispatchWorkItemFlags = pending.hasDeep ? .enforceQoS : []
-        queue.asyncAfter(deadline: .now() + hotFolders.fastInterval, qos: qos, flags: flags) { [weak self] in
+        queue.asyncAfter(deadline: .now() + hotFolders.fastInterval, qos: .utility, flags: .enforceQoS) { [weak self] in
             guard let self else { return }
             self.hotFolders.flushScheduled = false
             self.flush(includeDeferred: false)
@@ -760,9 +760,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     private func scheduleDeferredFlush() {
         guard !hotFolders.deferredFlushScheduled else { return }
         hotFolders.deferredFlushScheduled = true
-        let qos: DispatchQoS = pending.hasDeep ? .default : .utility
-        let flags: DispatchWorkItemFlags = pending.hasDeep ? .enforceQoS : []
-        queue.asyncAfter(deadline: .now() + hotFolders.deferredDelay, qos: qos, flags: flags) { [weak self] in
+        queue.asyncAfter(deadline: .now() + hotFolders.deferredDelay, qos: .utility, flags: .enforceQoS) { [weak self] in
             guard let self else { return }
             self.hotFolders.deferredFlushScheduled = false
             self.flush(includeDeferred: true)
