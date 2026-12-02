@@ -44,7 +44,19 @@ nonisolated package enum BulkDirectoryReader {
     /// mustn't hold up quitting).
     package static func read(_ path: String, items: inout [ScannedItem], names: inout [UInt8], buffer: UnsafeMutableRawBufferPointer,
                      shouldStop: () -> Bool = { false }) -> Int32 {
-        let fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        list(path, openFlags: 0, items: &items, names: &names, buffer: buffer, shouldStop: shouldStop)
+    }
+
+    /// The persistent index watches resolved roots. A directory can turn into a link between
+    /// checking its parent and opening it, including while a repair is stopped for quit.
+    package static func readIndexedDirectory(_ path: String, items: inout [ScannedItem], names: inout [UInt8],
+                                             buffer: UnsafeMutableRawBufferPointer, shouldStop: () -> Bool) -> Int32 {
+        list(path, openFlags: O_NOFOLLOW_ANY, items: &items, names: &names, buffer: buffer, shouldStop: shouldStop)
+    }
+
+    private static func list(_ path: String, openFlags: Int32, items: inout [ScannedItem], names: inout [UInt8],
+                             buffer: UnsafeMutableRawBufferPointer, shouldStop: () -> Bool) -> Int32 {
+        let fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | openFlags)
         guard fd >= 0 else { return errno }
         defer { close(fd) }
 

@@ -96,6 +96,22 @@ struct IndexRepairTests {
         #expect(try IndexPersistence.load(from: file, storage: storage).1.repair == end)
     }
 
+    @Test func aResumedRepairNeverReadsThroughAnAncestorReplacedWithALink() async throws {
+        let tree = try TestTree(".state/target/inner/private.txt", "project/inner/original.txt")
+        let fixture = try await IndexWorkerFixture.start(tree)
+        let inner = tree.url("project/inner").path
+        let cursor = try #require(fixture.store.read { $0.lookup(inner) })
+        let repair = IndexRepair(journal: ["journal"], nextEntry: Int(cursor))
+        try IndexPersistence.save(fixture.store, eventID: fixture.eventID, excluded: fixture.config.excluded.sorted(),
+                                  to: fixture.config.file, storage: fixture.config.storage, repair: repair)
+        try FileManager.default.removeItem(at: tree.url("project"))
+        try FileManager.default.createSymbolicLink(at: tree.url("project"), withDestinationURL: tree.url(".state/target"))
+        let resumed = try await IndexWorkerFixture.start(tree, storage: fixture.config.storage, startEvents: { _, _ in true })
+        try await resumed.waitForRepair()
+        #expect(resumed.store.read { $0.lookup(inner + "/private.txt") } == nil)
+        #expect(tree.text(".state/target/inner/private.txt") == ".state/target/inner/private.txt")
+    }
+
     @Test func anUnreadDirectoryKeepsItsChildrenAndSkipsDescendantsDuringRepair() async throws {
         let tree = try TestTree(".state/", "restricted/inner/file", "sibling/kept")
         let initial = try await IndexWorkerFixture.start(tree)
