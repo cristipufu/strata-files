@@ -2,15 +2,14 @@ import Foundation
 
 /// macOS reports lost events while a burst of changes is still going. Recovering then is wasted and competes with
 /// whatever is making the changes, so recovery waits for the reports to stop. It then replays the system's journal
-/// from before the loss, which costs what the changes cost to read, and rebuilds the index when that cannot be
-/// trusted to hold everything.
+/// from before the loss. When history is incomplete, the worker compares the watched roots with the existing index.
 nonisolated package struct IndexLossRecovery {
     package static let quietInterval: TimeInterval = 10
     package static let maximumDelay: TimeInterval = 600
 
     package enum Recovery: Equatable, Sendable {
         case replay(from: UInt64)
-        case rebuild
+        case repair
     }
 
     private let wait: IndexQuietWait
@@ -43,10 +42,10 @@ nonisolated package struct IndexLossRecovery {
     }
 
     /// The journal is replayed once for a loss. A replay that loses events as well, a journal that never held them
-    /// or is no longer the one the index follows, and a loss with no point known safely before it are rebuilt.
+    /// or is no longer the one the index follows, and a loss with no point known safely before it require checking the roots.
     package func recovery(from points: IndexRecoveryPoints, journalIsFollowed: Bool) -> Recovery {
         guard journalIsFollowed, !replaying, !journalIsIncomplete, let firstArrival,
-              let point = points.point(before: firstArrival) else { return .rebuild }
+              let point = points.point(before: firstArrival) else { return .repair }
         return .replay(from: point)
     }
 

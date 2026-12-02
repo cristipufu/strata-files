@@ -52,6 +52,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         /// The allocated column sums known values; this bit prevents publishing an incomplete total.
         package static let unknownAllocation: UInt16 = 1 << 7
         package static let unreadDirectory: UInt16 = 1 << 8
+        package static let mountPoint: UInt16 = 1 << 9
     }
 
     private let persistenceLock = NSLock()
@@ -194,6 +195,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
                 let name = UnsafeRawBufferPointer(rebasing: nameBuffer[item.nameOffset..<(item.nameOffset + item.nameLength)])
                 var f: UInt16 = inherited
                 if item.isDirectory { f |= Flag.directory | Flag.unreadDirectory | Flag.unknownAllocation }
+                if item.isMountPoint { f |= Flag.mountPoint }
                 if item.isPackage { f |= Flag.package }
                 if item.isSymlink { f |= Flag.symlink }
                 if item.isHidden { f |= Flag.hidden }

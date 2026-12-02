@@ -29,7 +29,6 @@ nonisolated struct IndexWorkerFixture {
                                  clock: OSAllocatedUnfairLock<UInt64> = .init(initialState: 1_000_000_000),
                                  fastFlushInterval: TimeInterval = 3600, deferredInterval: TimeInterval = 2,
                                  noise: Set<String> = [], excluding excluded: [String] = [],
-                                 replayEventLimit: Int = IndexEventInbox.defaultReplayEventLimit,
                                  read: @escaping IndexWorker.DirectoryRead = BulkDirectoryReader.read,
                                  scan: @escaping IndexWorker.DirectoryRead = BulkDirectoryReader.read,
                                  item: @escaping IndexWorker.ItemRead = BulkDirectoryReader.readItem,
@@ -47,7 +46,6 @@ nonisolated struct IndexWorkerFixture {
         let capture: IndexWorker.Schedule = { delay, action in timers.withLock { $0.append((delay, action)) } }
         let worker = IndexWorker(watchesChanges: startEvents != nil, saveInterval: .infinity,
                                  fastFlushInterval: fastFlushInterval, deferredFlushInterval: deferredInterval,
-                                 replayEventLimit: replayEventLimit,
                                  now: { clock.withLock { $0 } }, readClock: readClock, readDirectory: read,
                                  readItem: item, readScannedDirectory: scan,
                                  startEvents: startEvents,
@@ -81,6 +79,13 @@ nonisolated struct IndexWorkerFixture {
     var savedEventID: UInt64 {
         get throws { try IndexPersistence.load(from: config.file, storage: config.storage).1.eventID }
     }
+    func waitForRepair() async throws {
+        try await poll {
+            guard let (_, header) = try? IndexPersistence.load(from: config.file, storage: config.storage) else { return false }
+            return header.repair == nil
+        }
+    }
+
     var delays: [TimeInterval] { timers.withLock { $0.map(\.delay) } }
 
     /// Returns once the worker has dealt with everything received so far, saving what it may.

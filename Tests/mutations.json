@@ -9557,7 +9557,7 @@
   },
   {
     "file": "Strata/Index/IndexEventInbox.swift",
-    "find": "guard !state.waitingForHistory || state.historyDone || state.invalidation != nil else { return false }",
+    "find": "guard !state.waitingForHistory || state.historyDone || state.invalidation != nil || state.loss?.journalIsIncomplete == true else { return false }",
     "replace": "guard true else { return false }",
     "rule": "Index replay starts scans before historical batches finish",
     "tests": "IndexEventInboxTests/replayStaysBounded|IndexWorkerTests/replayBatchesWait"
@@ -9718,24 +9718,24 @@
   },
   {
     "file": "Strata/Index/IndexEventInbox.swift",
-    "find": "                    if state.waitingForHistory, !state.historyDone, state.canRebuild, state.replay == .launch {",
+    "find": "                    if state.waitingForHistory, !state.historyDone, state.canInvalidateReplay, state.replay == .launch {",
     "replace": "                    if false {",
-    "rule": "Dropped FSEvents during replay escalate immediately to a full rebuild",
-    "tests": "IndexEventInboxTests/anInvalidatedRootDoesNotWaitForAReplayThatMayNeverFinish|IndexWorkerTests/droppedEventsDuringReplayRebuildImmediatelyWithoutLoopingIntoASecondRebuild"
+    "rule": "Dropped events in a launch replay immediately verify the watched roots",
+    "tests": "IndexEventInboxTests/anInvalidatedRootDoesNotWaitForAReplayThatMayNeverFinish|IndexWorkerTests/droppedEventsDuringReplayRepairImmediatelyWithoutReplacingTheStore"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        startWatching(config, replay: .scan)",
-    "replace": "        startWatching(config, replay: .launch)",
-    "rule": "A dropped event during post-rebuild catch-up does not start a second full rebuild",
-    "tests": "IndexWorkerTests/droppedEventsDuringReplayRebuildImmediatelyWithoutLoopingIntoASecondRebuild"
+    "find": "        repair = IndexRepair(journal: followedJournal ?? [])\n        recoveryPoints.restart(at: lastEventID)\n        startWatching(config, replay: .monitoring)",
+    "replace": "        repair = IndexRepair(journal: followedJournal ?? [])\n        recoveryPoints.restart(at: lastEventID)\n        startWatching(config, replay: .launch)",
+    "rule": "A loss reported while verifying the roots waits for quiet",
+    "tests": "IndexWorkerTests/droppedEventsDuringReplayRepairImmediatelyWithoutReplacingTheStore"
   },
   {
     "file": "Strata/Index/IndexEventInbox.swift",
-    "find": "                if state.waitingForHistory, !state.historyDone, state.canRebuild, state.replay != .scan {",
-    "replace": "                if false {",
-    "rule": "Replay event budget escalates huge historical replays to an immediate rebuild",
-    "tests": "IndexEventInboxTests/anInvalidatedRootDoesNotWaitForAReplayThatMayNeverFinish"
+    "find": "                if state.excluded.covers(path) { continue }",
+    "replace": "                // Queue excluded events too.",
+    "rule": "Excluded events consume no replay work",
+    "tests": "IndexEventInboxTests/excludedItemEventsNeverRefreshTheirParentOrHideLookalikes"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
@@ -9816,9 +9816,9 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        if scanner.isCancelled, pastQuitDeadline {\n            events.stop()\n            lastEventID = previousEventID\n            pendingEventID = previousPendingID\n            rescanNeeded = previousRescanNeeded\n            interrupted = true\n            return\n        }",
+    "find": "        if scanner.isCancelled, pastQuitDeadline {\n            events.stop()\n            lastEventID = previousEventID\n            pendingEventID = previousPendingID\n            interrupted = true\n            return\n        }",
     "replace": "        if scanner.isCancelled, pastQuitDeadline {\n            interrupted = true\n            return\n        }",
-    "rule": "A rebuild cancelled at quit restores the previous event checkpoint and rescan state",
+    "rule": "A rebuild cancelled at quit restores the previous event checkpoint",
     "tests": "IndexWorkerTests/scannerPreservesCallerPriorityAndCancelledRebuildsKeepThePreviousCheckpoint"
   },
   {
@@ -9900,8 +9900,8 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        guard pending.isEmpty, !rescanNeeded, !interrupted, !lossRecovery.isWaiting else { return }",
-    "replace": "        guard pending.isEmpty, waitingTrees.isEmpty, !rescanNeeded, !interrupted, !lossRecovery.isWaiting else { return }",
+    "find": "        guard pending.isEmpty, repair == nil, !interrupted, !lossRecovery.isWaiting else { return }",
+    "replace": "        guard pending.isEmpty, waitingTrees.isEmpty, repair == nil, !interrupted, !lossRecovery.isWaiting else { return }",
     "rule": "Busy indexing: waiting dependency work does not keep the index updating",
     "tests": "IndexBusyTreesTests/sourceChangesFinishUpdatingWhileDependencyWorkWaits"
   },
@@ -9928,15 +9928,15 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        lossRecovery.reset()",
-    "replace": "        // Keep waiting to recover after a rebuild.",
+    "find": "        lossRecovery.reset()\n        recoveryTimer = nil\n        recoveryPoints.restart(at: startEventID)",
+    "replace": "        recoveryTimer = nil\n        recoveryPoints.restart(at: startEventID)",
     "rule": "Lost events: a rebuild ends the wait, so one loss is recovered once",
     "tests": "IndexLossRecoveryTests/aRebuildForAnotherReasonEndsTheWaitSoItsTimerScansNothing|IndexLossRecoveryTests/lostEventsWaitForTheReportsToStopThenRecoverOnce"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        guard !rescanNeeded, !lossRecovery.isWaiting else { return }",
-    "replace": "        guard !rescanNeeded else { return }",
+    "find": "        let checkpointRepair = lossRecovery.isWaiting ? IndexRepair(journal: followedJournal ?? []) : repair",
+    "replace": "        let checkpointRepair = repair",
     "rule": "Lost events: an index that lost events is not saved as current until its recovery begins",
     "tests": "IndexLossRecoveryTests/lostEventsWaitForTheReportsToStopThenRecoverOnce|IndexLossRecoveryTests/quittingWhileWaitingScansNothingAndSavesNothingAsCurrent"
   },
@@ -10008,7 +10008,7 @@
     "find": "        firstArrival = min(firstArrival ?? loss.arrived, loss.arrived)",
     "replace": "        firstArrival = now",
     "rule": "Lost events: the replay's restart point is judged by when the first report arrived, not when it was dealt with",
-    "tests": "IndexLossRecoveryTests/aLossIsReplayedFromBeforeItArrivedOnceAndRebuiltWhenTheJournalCannotBeTrusted"
+    "tests": "IndexLossRecoveryTests/aLossIsReplayedFromBeforeItArrivedOnceAndRepairedWhenTheJournalCannotBeTrusted"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
@@ -10021,26 +10021,26 @@
     "file": "Strata/Index/IndexLossRecovery.swift",
     "find": "        guard journalIsFollowed, !replaying, !journalIsIncomplete, let firstArrival,",
     "replace": "        guard journalIsFollowed, !journalIsIncomplete, let firstArrival,",
-    "rule": "Lost events: a replay that loses events as well is rebuilt, not replayed again",
-    "tests": "IndexLossRecoveryTests/aLossDuringTheReplayIsRebuiltOnceItsReportsStop|IndexLossRecoveryTests/aLossIsReplayedFromBeforeItArrivedOnceAndRebuiltWhenTheJournalCannotBeTrusted"
+    "rule": "Lost events: a replay that loses events as well is repaired, not replayed again",
+    "tests": "IndexLossRecoveryTests/aLossDuringTheReplayIsRepairedOnceItsReportsStop|IndexLossRecoveryTests/aLossIsReplayedFromBeforeItArrivedOnceAndRepairedWhenTheJournalCannotBeTrusted"
   },
   {
     "file": "Strata/Index/IndexEventInbox.swift",
     "find": "                        if event.droppedByKernel { loss.journalIsIncomplete = true }",
     "replace": "                        // The journal holds what the kernel dropped.",
-    "rule": "Lost events: a loss the kernel dropped before it was recorded is rebuilt, since the journal lacks it",
-    "tests": "IndexLossRecoveryTests/aLossTheJournalNeverHeldIsRebuilt|IndexEventInboxTests/aLossSaysWhenItsFirstReportArrivedAndWhetherTheJournalHoldsTheEvents"
+    "rule": "Lost events: a loss the kernel dropped before it was recorded is repaired, since the journal lacks it",
+    "tests": "IndexLossRecoveryTests/aLossTheJournalNeverHeldIsRepaired|IndexEventInboxTests/aLossSaysWhenItsFirstReportArrivedAndWhetherTheJournalHoldsTheEvents"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        startWatching(config, replay: .afterLoss)",
-    "replace": "        startWatching(config, replay: .scan)",
-    "rule": "Lost events: a replay of more events than the launch replay's limit is rebuilt",
-    "tests": "IndexLossRecoveryTests/aReplayOfMoreEventsThanItsLimitIsRebuilt"
+    "find": "        let batch = progress.batch(in: store, config: config)",
+    "replace": "        progress.nextEntry = store.read { $0.count }\n        let batch = progress.batch(in: store, config: config)",
+    "rule": "Index gap repair visits the saved directory before advancing its cursor",
+    "tests": "IndexRepairTests/quittingDuringKernelLossRepairResumesFromItsSavedDirectory"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        } else if delivery.historyDone {\n            lossRecovery.finishedReplay()",
+    "find": "        } else if delivery.historyDone, !lossRecovery.isWaiting {\n            lossRecovery.finishedReplay()",
     "replace": "        } else if false {\n            lossRecovery.finishedReplay()",
     "rule": "Lost events: after a replay that arrived whole, a later loss is replayed as well",
     "tests": "IndexLossRecoveryTests/lostEventsAreReplayedFromTheJournalSinceAMinuteBeforeTheLossWithoutARebuild"
@@ -10070,15 +10070,15 @@
     "file": "Strata/Index/IndexWorker.swift",
     "find": "        guard let current = self.journal(config.roots) else { return false }",
     "replace": "        guard let current = self.journal(config.roots) else { return journal == nil }",
-    "rule": "Lost events: a loss on a volume the system keeps no journal for is rebuilt, not replayed",
-    "tests": "IndexLossRecoveryTests/aLossOnAVolumeTheSystemKeepsNoJournalForIsRebuilt"
+    "rule": "Lost events: a loss on a volume the system keeps no journal for is repaired, not replayed",
+    "tests": "IndexLossRecoveryTests/aLossOnAVolumeTheSystemKeepsNoJournalForIsRepaired"
   },
   {
     "file": "Strata/Index/IndexLossRecovery.swift",
     "find": "        guard journalIsFollowed, !replaying, !journalIsIncomplete, let firstArrival,",
     "replace": "        guard !replaying, !journalIsIncomplete, let firstArrival,",
     "rule": "Lost events: a journal that is no longer the one the index follows is never replayed",
-    "tests": "IndexLossRecoveryTests/aLossOnAVolumeTheSystemKeepsNoJournalForIsRebuilt|IndexLossRecoveryTests/aLossIsReplayedFromBeforeItArrivedOnceAndRebuiltWhenTheJournalCannotBeTrusted"
+    "tests": "IndexLossRecoveryTests/aLossOnAVolumeTheSystemKeepsNoJournalForIsRepaired|IndexLossRecoveryTests/aLossIsReplayedFromBeforeItArrivedOnceAndRepairedWhenTheJournalCannotBeTrusted"
   },
   {
     "file": "Strata/Index/FSEventsStream.swift",
@@ -10089,15 +10089,15 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        dirty = true\n        save()\n    }",
-    "replace": "        save()\n    }",
+    "find": "        dirty = true\n        save()\n        if repair != nil {",
+    "replace": "        save()\n        if repair != nil {",
     "rule": "Lost events: the saved index stops claiming more than the replay's start even when nothing else changed",
     "tests": "IndexLossRecoveryTests/aReplayIsSavedAtOnceAndOnlyAsFarAsItStartsEvenWhenNothingElseChanged"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        dirty = true\n        save()\n    }",
-    "replace": "        dirty = true\n    }",
+    "find": "        dirty = true\n        save()\n        if repair != nil {",
+    "replace": "        dirty = true\n        if repair != nil {",
     "rule": "Lost events: the index is saved when its replay starts, not at the next save",
     "tests": "IndexLossRecoveryTests/aReplayIsSavedAtOnceAndOnlyAsFarAsItStartsEvenWhenNothingElseChanged"
   },
@@ -10110,10 +10110,10 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "            // Nothing will be replayed.\n            rebuildInstead()",
+    "find": "            // Nothing will be replayed.\n            beginRepair(config)",
     "replace": "            // Nothing will be replayed.",
-    "rule": "Lost events: a replay whose event stream cannot be started is rebuilt",
-    "tests": "IndexLossRecoveryTests/aReplayWhoseEventStreamCannotBeStartedIsRebuilt"
+    "rule": "Lost events: a replay whose event stream cannot be started is repaired",
+    "tests": "IndexLossRecoveryTests/aReplayWhoseEventStreamCannotBeStartedIsRepaired"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
@@ -10133,8 +10133,8 @@
     "file": "Strata/Index/IndexWorker.swift",
     "find": "        return current == journal",
     "replace": "        return true",
-    "rule": "Lost events: a loss after the journal was replaced is rebuilt, since the new journal holds nothing from before it",
-    "tests": "IndexLossRecoveryTests/aLossAfterTheJournalWasReplacedIsRebuilt"
+    "rule": "Lost events: a loss after the journal was replaced is repaired, since the new journal holds nothing from before it",
+    "tests": "IndexLossRecoveryTests/aLossAfterTheJournalWasReplacedIsRepaired"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
@@ -10145,8 +10145,8 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        guard !watchesChanges || isKeptNow(header.journal, config) else {",
-    "replace": "        guard true else {",
+    "find": "            if needsRepair {",
+    "replace": "            if false {",
     "rule": "The index at launch: what changed while it was not running is asked only of the journal it was saved with",
     "tests": "IndexJournalTests/aLaunchReplaysOnlyFromTheJournalItsIndexWasSavedWithAndScansOtherwise"
   },
@@ -10166,8 +10166,8 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "journal.count <= 10_000",
-    "replace": "journal.count <= 10_001",
+    "find": "version == IndexPersistence.version, journal.count <= 10_000",
+    "replace": "version == IndexPersistence.version, journal.count <= 10_001",
     "rule": "The saved index: a header naming more journals than its limit is rejected",
     "tests": "IndexPersistenceSafetyTests/theJournalAnIndexFollowedIsSavedWithItAndTooManyAreRejected"
   },
@@ -12399,5 +12399,20 @@
     "replace": "if format != .plain {",
     "rule": "Index audit: retired stream formats leave unrelated SQLite sidecar names alone",
     "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse"
+  },
+  {
+    "file": "Strata/Index/IndexEventInbox.swift",
+    "rule": "Index burst regression: one project stays scoped after a quarter million replayed events",
+    "tests": "IndexRepairTests/aProjectReplayHasBoundedDiskWritesAsTheSurroundingIndexGrows",
+    "edits": [
+      {
+        "find": "        var replay = Replay.launch",
+        "replace": "        var replay = Replay.launch\n        var replayedEvents = 0"
+      },
+      {
+        "find": "                if event.invalidatesIndex {",
+        "replace": "                if state.waitingForHistory { state.replayedEvents += 1 }\n                if event.invalidatesIndex || state.replayedEvents > 250_000 {"
+      }
+    ]
   }
 ]

@@ -320,7 +320,6 @@ nonisolated package struct IndexRefreshTree: Sendable {
 /// Coalesces callbacks before they reach the worker queue, including while that queue is scanning a slow folder.
 nonisolated package final class IndexEventInbox: Sendable {
     package static let defaultFolderLimit = 4096
-    package static let defaultReplayEventLimit = 250_000
 
     /// macOS reported that events were lost: what was delivered is not everything that changed.
     package struct Loss: Sendable, Equatable {
@@ -337,12 +336,10 @@ nonisolated package final class IndexEventInbox: Sendable {
 
     /// How far a replay of the journal is trusted.
     package enum Replay: Sendable {
-        /// At launch: a loss, or more events than the limit, rebuilds at once.
+        /// At launch a loss during replay requires checking the watched roots.
         case launch
-        /// Around a scan, which reads everything anyway: a loss is only reported and nothing is counted.
-        case scan
-        /// After lost events: another loss is only reported, and more events than the limit rebuilds.
-        case afterLoss
+        /// While monitoring a scan or replaying after a loss, another loss starts a quiet interval.
+        case monitoring
     }
 
     package struct Delivery: Sendable {
@@ -360,7 +357,6 @@ nonisolated package final class IndexEventInbox: Sendable {
         var roots: [String] = []
         var excluded = IndexExcludedFolders()
         var tree = IndexRefreshTree()
-        var replayedEvents = 0
         var lastID: UInt64 = 0
         var historyDone = false
         var invalidation: FSEventsStream.Event?
@@ -368,12 +364,11 @@ nonisolated package final class IndexEventInbox: Sendable {
         var scheduled = false
         var waitingForHistory = false
         var replay = Replay.launch
-        /// A replay that could not be trusted asks for one rebuild, not one per event that follows.
-        var canRebuild = true
+        /// A replay that could not be trusted invalidates once, even if later callbacks report the same loss.
+        var canInvalidateReplay = true
 
         mutating func clear() {
             tree.removeAll(keepingCapacity: true)
-            replayedEvents = 0
             lastID = 0
             historyDone = false
             invalidation = nil
@@ -384,14 +379,11 @@ nonisolated package final class IndexEventInbox: Sendable {
 
     private let pending = OSAllocatedUnfairLock(initialState: Pending())
     private let folderLimit: Int
-    private let replayEventLimit: Int
     private let now: @Sendable () -> UInt64
 
     package init(folderLimit: Int = IndexEventInbox.defaultFolderLimit,
-                 replayEventLimit: Int = IndexEventInbox.defaultReplayEventLimit,
                  now: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
         self.folderLimit = max(1, folderLimit)
-        self.replayEventLimit = max(1, replayEventLimit)
         self.now = now
     }
 
@@ -404,7 +396,7 @@ nonisolated package final class IndexEventInbox: Sendable {
             $0.excluded = IndexExcludedFolders(excluded)
             $0.waitingForHistory = waitingForHistory
             $0.replay = replay
-            $0.canRebuild = true
+            $0.canInvalidateReplay = true
         }
     }
 
@@ -428,10 +420,10 @@ nonisolated package final class IndexEventInbox: Sendable {
                 }
                 if state.waitingForHistory, state.invalidation != nil { continue }
                 if event.droppedEvents {
-                    // A launch replay that lost events is rebuilt at once: a scan beats waiting out a broken replay.
+                    // A launch replay that lost events requires verifying the watched roots at once.
                     // Any other loss is only reported, and the worker recovers once the reports stop.
-                    if state.waitingForHistory, !state.historyDone, state.canRebuild, state.replay == .launch {
-                        state.canRebuild = false
+                    if state.waitingForHistory, !state.historyDone, state.canInvalidateReplay, state.replay == .launch {
+                        state.canInvalidateReplay = false
                         state.invalidation = event
                         state.tree.removeAll(keepingCapacity: true)
                     } else {
@@ -440,15 +432,6 @@ nonisolated package final class IndexEventInbox: Sendable {
                         state.loss = loss
                     }
                     continue
-                }
-                if state.waitingForHistory, !state.historyDone, state.canRebuild, state.replay != .scan {
-                    state.replayedEvents += 1
-                    if state.replayedEvents > replayEventLimit {
-                        state.canRebuild = false
-                        state.invalidation = event
-                        state.tree.removeAll(keepingCapacity: true)
-                        continue
-                    }
                 }
                 var path = event.path
                 while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
@@ -464,7 +447,7 @@ nonisolated package final class IndexEventInbox: Sendable {
             }
             // Recovery notices can arrive across many replay callbacks. Start one recovery after the journal's end,
             // rather than scanning a root while subsequent callbacks are already requesting it again.
-            guard !state.waitingForHistory || state.historyDone || state.invalidation != nil else { return false }
+            guard !state.waitingForHistory || state.historyDone || state.invalidation != nil || state.loss?.journalIsIncomplete == true else { return false }
             guard !state.scheduled else { return false }
             state.scheduled = true
             return true
@@ -475,6 +458,13 @@ nonisolated package final class IndexEventInbox: Sendable {
         let taken: (generation: UUID, tree: IndexRefreshTree, lastID: UInt64, historyDone: Bool,
                     invalidation: FSEventsStream.Event?, loss: Loss?)? = pending.withLock { state in
             guard state.scheduled else { return nil }
+            // The kernel never journaled these events. Record the gap even if history delivery
+            // stalls, keeping the coalesced folders and their checkpoint until HistoryDone.
+            if state.waitingForHistory, !state.historyDone, state.invalidation == nil, let loss = state.loss {
+                state.scheduled = false
+                state.loss = nil
+                return (state.generation, IndexRefreshTree(), 0, false, nil, loss)
+            }
             if state.historyDone { state.waitingForHistory = false }
             var tree = IndexRefreshTree()
             swap(&tree, &state.tree)

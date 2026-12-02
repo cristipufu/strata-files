@@ -121,6 +121,7 @@ let indexSources = [
     "IndexQuietWait.swift",
     "IndexRecoveryPoints.swift",
     "IndexReconciler.swift",
+    "IndexRepair.swift",
     "IndexRefresh.swift",
     "IndexScanner.swift",
     "IndexSearch.swift",

@@ -1,7 +1,8 @@
 # Index maintenance
 
 File events are aggregated into folder refreshes as they arrive, bounded to 4,096 folders between deliveries to
-the index worker.
+the index worker. The worker processes up to 128 folder requests per batch. Repeated events for one
+folder share a request, and excluded paths consume no folder slots.
 
 ## The journal the index follows
 
@@ -10,8 +11,7 @@ journal per volume and gives it a new identity whenever it starts over, as after
 an erased disk. What changed since a position can only be asked of the journal that recorded it. A volume without a
 journal answers with nothing, and a journal that replaced another holds nothing from before it; either way the
 system says the history is complete. So at launch the index replays what changed while Strata was not running only
-when every watched folder's volume still keeps the journal the index was saved with, and scans everything
-otherwise. Recovering lost events makes the same check before it replays.
+when every watched folder's volume still keeps the journal the index was saved with, and compares the watched roots with the saved index otherwise. Recovering lost events makes the same check before it replays.
 
 ## How changes reach disk
 
@@ -27,7 +27,7 @@ data together. If another SQLite connection is busy, the worker schedules a retr
 loading, publishing, and removing the database and its recovery files across running copies.
 
 On upgrade, Strata can seed the database from the previous v8 snapshot and replay subsequent changes. A missing
-or unusable snapshot, different roots, or a different filesystem journal requires a scan. The v8 file stays
+or unusable snapshot or a change of roots requires a new index. The v8 file stays
 available to older copies. Turning indexing off and on starts a fresh scan.
 
 ## Lost events
@@ -36,8 +36,7 @@ When macOS reports that events were lost, what was delivered is not everything t
 treated as an ordinary file change. The reports come while a burst of changes is still going, and recovering then
 would compete with whatever is making the changes and be out of date as soon as it ended. So recovery waits until
 ten seconds pass without another report, and is forced ten minutes after the first when they never stop. Meanwhile
-the events that do arrive are applied as usual, the index reports itself as updating, and it is not saved: quitting
-leaves the earlier file, which the next launch replays from. Trees that wait for quiet are left alone, since the
+the events that do arrive are applied as usual, the index reports itself as updating, and a durable marker tells the next launch to verify the roots if Strata quits during that wait. Trees that wait for quiet are left alone, since the
 recovery covers them.
 
 Recovery replays the system's journal. The event stream starts over from a point the index had reached at least a
@@ -49,12 +48,15 @@ the whole index costs to rebuild. Until the replay has been applied the index co
 replay started, and it is saved that way as the replay starts, even when nothing else changed. A report that
 arrived while the index was busy is dealt with before recovery is decided, so it starts the wait again.
 
-The index is rebuilt instead when the journal cannot be trusted to hold everything: the kernel lost the events
-before the system recorded them, the journal is no longer the one the index has been following, the replay loses
-events as well (after the same wait), the replay holds more events than a launch replay may, the event stream
-cannot be started again, no point from before the loss is still known, or changes are not being watched. A loss
-during the replay at launch rebuilds at once, since a scan is faster than waiting out a broken replay. A loss
-reported while a rebuild is still scanning waits like any other, and is then replayed from where that scan began.
+When the kernel dropped events, the journal changed, or replay itself fails, Strata keeps the searchable
+index and compares the watched roots with disk. A drop during launch replay starts this comparison
+immediately. A burst of ordinary events can only schedule work under the paths those events name.
+
+Repair subscribes to new events before reading directories. Each batch looks at up to 4,096 entry IDs
+and lists at most 64 directories, with up to four concurrent reads. Parents are checked before children.
+The comparison retains unchanged entries and their IDs. New directories join the end of the walk.
+A checkpoint commits the next entry ID together with the changed column blocks. The next launch resumes
+there if the volume journals still match. Compaction waits until the walk finishes.
 
 ## Excluded folders
 

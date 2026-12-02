@@ -29,6 +29,7 @@ nonisolated package enum IndexPersistence {
 
     package struct Header {
         package var eventID: UInt64
+        package var repair: IndexRepair? = nil
         /// The journal `eventID` belongs to, one per root: empty when a root's volume had none.
         package var journal: [String]
         package var roots: [(id: Int32, path: String)]
@@ -62,7 +63,11 @@ nonisolated package enum IndexPersistence {
 
     private struct Root: Codable, Equatable { let id: Int32; let path: String }
 
-    private struct Checkpoint: Codable { let revision: UUID; let eventID: UInt64 }
+    private struct Checkpoint: Codable {
+        let revision: UUID
+        let eventID: UInt64
+        let repair: IndexRepair?
+    }
 
     private struct Metadata: Codable, Equatable {
         var version = IndexPersistence.version
@@ -107,22 +112,23 @@ nonisolated package enum IndexPersistence {
     /// transactions submit zero column bytes. SQLite journals and metadata have their own bounded overhead.
     @discardableResult
     package static func save(_ store: IndexStore, eventID: UInt64, journal: [String] = [], excluded: [String], to url: URL,
-                             storage: SecureStorage.Context, checkCancellation: () throws -> Void = {}) throws -> Int {
+                             storage: SecureStorage.Context, repair: IndexRepair? = nil, checkCancellation: () throws -> Void = {}) throws -> Int {
         try checkCancellation()
         let key = try storage.databaseKey(for: url)
         return try IndexDatabaseFiles.withAccess(to: url, .exclusive, checkCancellation: checkCancellation) { files in
             try store.persist { columns in
-                let metadata = Metadata(journal: journal, roots: columns.roots.map { Root(id: $0.id, path: $0.path) },
+                // Older readers cannot resume a partial repair. An empty journal makes them rescan it.
+                let metadata = Metadata(journal: repair == nil ? journal : [], roots: columns.roots.map { Root(id: $0.id, path: $0.path) },
                                         excluded: excluded, entries: columns.count, nameBytes: columns.names.count)
                 return try files.write(key: key, rebuilding: columns.databaseRevision == nil) { database, creating in
-                    try commit(columns, metadata: metadata, eventID: eventID, in: database, creating: creating,
+                    try commit(columns, metadata: metadata, eventID: eventID, repair: repair, in: database, creating: creating,
                                checkCancellation: checkCancellation)
                 }
             }
         }
     }
 
-    private static func commit(_ columns: borrowing IndexStore.Storage, metadata: Metadata, eventID: UInt64,
+    private static func commit(_ columns: borrowing IndexStore.Storage, metadata: Metadata, eventID: UInt64, repair: IndexRepair?,
                                in database: IndexDatabase, creating: Bool, checkCancellation: () throws -> Void) throws -> IndexStore.Commit {
         try database.transaction(writing: true) {
             try checkCancellation()
@@ -139,11 +145,11 @@ nonisolated package enum IndexPersistence {
             try checkCancellation()
             let previousConfiguration = needsSnapshot ? nil : try read(Metadata.self, .configuration, in: database)
             let configurationChanged = metadata != previousConfiguration
-            if !needsSnapshot, !diverged, submitted == 0, !configurationChanged, let previous, previous.eventID == eventID {
+            if !needsSnapshot, !diverged, submitted == 0, !configurationChanged, let previous, previous.eventID == eventID, previous.repair == repair {
                 return IndexStore.Commit(revision: previous.revision, columnBytes: 0)
             }
             if configurationChanged { try write(metadata, .configuration, in: database) }
-            let checkpoint = Checkpoint(revision: UUID(), eventID: eventID)
+            let checkpoint = Checkpoint(revision: UUID(), eventID: eventID, repair: repair)
             try write(checkpoint, .checkpoint, in: database)
             return IndexStore.Commit(revision: checkpoint.revision, columnBytes: submitted)
         }
@@ -200,8 +206,16 @@ nonisolated package enum IndexPersistence {
         return try database.transaction(writing: false) {
             let metadata = try read(Metadata.self, .configuration, in: database)
             let checkpoint = try read(Checkpoint.self, .checkpoint, in: database)
-            let header = metadata.header(at: checkpoint.eventID)
             try metadata.validate(fileBytes: database.fileSize())
+            var header = metadata.header(at: checkpoint.eventID)
+            if let repair = checkpoint.repair {
+                guard (0...metadata.entries).contains(repair.nextEntry), repair.journal.count <= 10_000,
+                      repair.journal.allSatisfy({ $0.utf8.count <= 1 << 20 }) else {
+                    throw IndexDatabase.Failure.invalidIndex
+                }
+                header.repair = repair
+                header.journal = repair.journal
+            }
             let store = IndexStore()
             try store.write { columns in
                 let query = try database.prepare("SELECT col, part, data FROM blocks ORDER BY col, part")

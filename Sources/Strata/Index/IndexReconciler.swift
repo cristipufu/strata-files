@@ -92,6 +92,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
     }
 
     private static let prefetchBatchLimit = 256
+    private static let repairReadConcurrency = 4
 
     package func refreshFolder(_ id: Int32, _ path: String, deep: Bool, names: Set<String>? = nil,
                                settingTreesAside: Bool = false,
@@ -271,11 +272,11 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
     }
 
     private func readPrefetchBatch(_ foldersToRead: [Folder], workers: Int,
-                                   group: DispatchGroup? = nil,
+                                   qos: DispatchQoS = .default, group: DispatchGroup? = nil,
                                    results: OSAllocatedUnfairLock<[PrefetchedFolder?]>,
                                    batchCancelled: OSAllocatedUnfairLock<Bool>) {
         BulkDirectoryReader.readBatch(
-            foldersToRead, workers: workers, group: group,
+            foldersToRead, workers: workers, qos: qos, group: group,
             path: { $0.path }, read: { [reads] path, items, names, shouldStop in
                 reads.read(path, items: &items, names: &names, shouldStop: shouldStop)
             },
@@ -285,6 +286,40 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
             let listing = error == 0 ? FolderListing(items: items, names: names, path: folder.path) : nil
             return PrefetchedFolder(error: error, listing: listing)
         }
+    }
+
+    /// Reconcile one bounded set of independent listings. The cursor will visit any new
+    /// directories at their appended IDs, so a newly discovered tree cannot monopolize this batch.
+    func repair(_ batch: IndexRepair.Batch, in store: IndexStore, config: IndexConfig,
+                pass: inout IndexRefreshPass) -> Int {
+        let folders = batch.folders
+        guard !folders.isEmpty else { return batch.end }
+        let results = OSAllocatedUnfairLock(initialState: [PrefetchedFolder?](repeating: nil, count: folders.count))
+        readPrefetchBatch(folders, workers: min(Self.repairReadConcurrency, folders.count), qos: .utility,
+                          results: results, batchCancelled: .init(initialState: false))
+        let listings = results.withLock { $0 }
+        for (index, folder) in folders.enumerated() {
+            guard !stopForQuit(&pass), let listing = listings[index] else {
+                pass.interrupted = true
+                return Int(folder.id)
+            }
+            let changes = readFolder(folder.id, folder.path, prefetched: listing, allPathsChanged: pass.changes == .all,
+                                     in: store, config: config, pass: &pass)
+            if let changes { pass.changes.formUnion(changes.paths) }
+            if pass.interrupted { return Int(folder.id) }
+            if changes == nil {
+                // Keep the last known contents of an inaccessible directory and avoid opening
+                // its descendants through paths we could not verify.
+                let becameUnread = store.write { storage in
+                    guard storage.flags[Int(folder.id)] & IndexStore.Flag.unreadDirectory == 0 else { return false }
+                    storage.flags[Int(folder.id)] |= IndexStore.Flag.unreadDirectory
+                    storage.refreshAllocationKnown(from: folder.id)
+                    return true
+                }
+                if becameUnread { pass.changes.insert(folder.path, descendants: false) }
+            }
+        }
+        return batch.end
     }
 
     private func readFolder(_ id: Int32, _ path: String, selectedNames: Set<String>? = nil,
@@ -418,6 +453,14 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
 
     /// The folder is gone: it leaves the index. Whether it was there to leave.
     private static func removeGone(_ id: Int32, from store: inout IndexStore.Storage) -> Bool {
+        if store.parent[Int(id)] < 0 {
+            let children = store.children(of: id)
+            let wasRead = store.flags[Int(id)] & IndexStore.Flag.unreadDirectory == 0
+            store.removeChildren(children, of: id)
+            store.flags[Int(id)] |= IndexStore.Flag.unreadDirectory
+            store.refreshAllocationKnown(from: id)
+            return wasRead || !children.isEmpty
+        }
         let existed = store.flags[Int(id)] & IndexStore.Flag.deleted == 0
         store.remove(id)
         return existed
@@ -493,6 +536,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         let swapped = store.fileKey[Int(old)] != 0 && item.fileKey != 0 && store.fileKey[Int(old)] != item.fileKey
         let flagsChanged = (inheritedHidden || item.isHidden) != (flags & IndexStore.Flag.hidden != 0)
             || item.isSymlink != (flags & IndexStore.Flag.symlink != 0)
+            || item.isMountPoint != (flags & IndexStore.Flag.mountPoint != 0)
         return store.isDirectory(old) != item.isDirectory || noiseChanged || swapped || flagsChanged
     }
 

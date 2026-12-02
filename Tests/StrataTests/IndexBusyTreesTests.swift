@@ -39,7 +39,7 @@ struct IndexBusyTreesTests {
         clock.withLock { $0 += 5_000_000_000 }
         successor.action()
         await fixture.synchronize()
-        #expect(reads.withLock { $0 } == 257)
+        try await fixture.poll { reads.withLock { $0 } == 257 }
         #expect(tree.text("project-0/node_modules/package/file.js") == "project-0/node_modules/package/file.js")
     }
 

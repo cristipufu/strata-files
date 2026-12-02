@@ -17,7 +17,7 @@ struct IndexEventInboxTests {
         #expect(inbox.append([.init(path: "/home/docs", flags: 0, id: 12)], generation: generation))
         #expect(try #require(inbox.take()).loss == nil)
 
-        inbox.reset(generation: generation, roots: ["/home", "/Applications"], waitingForHistory: true, replay: .scan)
+        inbox.reset(generation: generation, roots: ["/home", "/Applications"], waitingForHistory: true, replay: .monitoring)
         #expect(!inbox.append([.init(path: "/home", flags: lost, id: 20)], generation: generation))
         #expect(inbox.append([.init(path: "", flags: historyDone, id: 21)], generation: generation))
         let afterRebuild = try #require(inbox.take())
@@ -38,21 +38,35 @@ struct IndexEventInboxTests {
         #expect(try #require(inbox.take()).loss == .init(arrived: 900, journalIsIncomplete: true))
     }
 
-    @Test func aRecoveryReplayReportsAnotherLossAndStillRebuildsPastItsEventLimit() throws {
-        let inbox = IndexEventInbox(replayEventLimit: 3), generation = UUID()
-        inbox.reset(generation: generation, roots: ["/fixture"], waitingForHistory: true, replay: .afterLoss)
+    @Test func aKernelGapIsReportedWhileHistoryIsPausedWithoutReleasingItsFolders() throws {
+        let inbox = IndexEventInbox(), generation = UUID()
+        inbox.reset(generation: generation, roots: ["/root"], waitingForHistory: true, replay: .monitoring)
+        #expect(inbox.append([.change("/root/work", id: 2), .lostEvents(under: "/root", id: 3, byKernel: true)],
+                             generation: generation))
+        let gap = try #require(inbox.take())
+        #expect(gap.loss?.journalIsIncomplete == true && gap.folders.isEmpty && gap.lastID == 0)
+        #expect(inbox.append([.historyDone(id: 4)], generation: generation))
+        let history = try #require(inbox.take())
+        #expect(history.loss == nil && history.folderEventIDs["/root/work"] == 2 && history.lastID == 4)
+    }
+
+    @Test func aRecoveryReplayReportsAnotherLossAndKeepsChangesScoped() throws {
+        let inbox = IndexEventInbox(), generation = UUID()
+        inbox.reset(generation: generation, roots: ["/fixture"], waitingForHistory: true, replay: .monitoring)
         #expect(!inbox.append([.lostEvents(under: "/fixture", id: 1), .change("/fixture/docs", id: 2)], generation: generation))
         #expect(inbox.append([.historyDone(id: 3)], generation: generation))
         let replay = try #require(inbox.take())
         #expect(replay.loss != nil && replay.invalidation == nil && replay.historyDone)
         #expect(Set(replay.folders.keys) == ["/fixture/docs"])
 
-        inbox.reset(generation: generation, roots: ["/fixture"], waitingForHistory: true, replay: .afterLoss)
+        inbox.reset(generation: generation, roots: ["/fixture"], waitingForHistory: true, replay: .monitoring)
         for index in 1...3 {
             #expect(!inbox.append([.change("/fixture/f-\(index)", id: UInt64(20 + index))], generation: generation))
         }
-        #expect(inbox.append([.change("/fixture/f-4", id: 24)], generation: generation))
-        #expect(try #require(inbox.take()).invalidation?.id == 24)
+        #expect(!inbox.append([.change("/fixture/f-4", id: 24)], generation: generation))
+        #expect(inbox.append([.historyDone(id: 25)], generation: generation))
+        let changes = try #require(inbox.take())
+        #expect(changes.invalidation == nil && changes.folders.count == 4)
     }
 
     @Test func replayStaysBoundedUntilHistoryEndsAndLiveChangesThenFlowNormally() throws {
@@ -82,7 +96,7 @@ struct IndexEventInboxTests {
         #expect(inbox.append([.init(path: "/fixture", flags: dropFlags, id: 10)], generation: generation))
         #expect(try #require(inbox.take()).invalidation?.droppedEvents == true)
 
-        inbox.reset(generation: generation, roots: ["/fixture"], waitingForHistory: true, replay: .scan)
+        inbox.reset(generation: generation, roots: ["/fixture"], waitingForHistory: true, replay: .monitoring)
         #expect(!inbox.append([.init(path: "/fixture", flags: dropFlags, id: 11)], generation: generation))
         #expect(inbox.take() == nil)
         #expect(inbox.append([.init(path: "", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone), id: 12)], generation: generation))
@@ -92,13 +106,6 @@ struct IndexEventInboxTests {
         let live = try #require(inbox.take())
         #expect(live.invalidation == nil && live.loss != nil)
 
-        let budgeted = IndexEventInbox(replayEventLimit: 3)
-        budgeted.reset(generation: generation, roots: ["/fixture"], waitingForHistory: true, replay: .launch)
-        for index in 1...3 {
-            #expect(!budgeted.append([.init(path: "/fixture/f-\(index)", flags: 0, id: UInt64(20 + index))], generation: generation))
-        }
-        #expect(budgeted.append([.init(path: "/fixture/f-4", flags: 0, id: 24)], generation: generation))
-        #expect(try #require(budgeted.take()).invalidation?.id == 24)
     }
 
     @Test func aWideFolderBurstNeedsOnlyOneShallowListing() throws {

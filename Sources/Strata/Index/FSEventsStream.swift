@@ -21,7 +21,7 @@ nonisolated package final class FSEventsStream: @unchecked Sendable {
             return self.flags & FSEventStreamEventFlags(flags) != 0
         }
 
-        /// The journal can't be trusted any more (a watched root moved, or event ids wrapped): rebuild.
+        /// The journal can't be trusted any more (a watched root moved, or event IDs wrapped). Verify the watched roots.
         package var invalidatesIndex: Bool {
             flags & FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagEventIdsWrapped) != 0
         }

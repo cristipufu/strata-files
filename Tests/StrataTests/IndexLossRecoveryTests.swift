@@ -22,13 +22,13 @@ struct IndexLossRecoveryTests {
         #expect(!recovery.isWaiting && recovery.delayNanoseconds(now: seconds(700)) == nil)
     }
 
-    @Test func aLossIsReplayedFromBeforeItArrivedOnceAndRebuiltWhenTheJournalCannotBeTrusted() {
+    @Test func aLossIsReplayedFromBeforeItArrivedOnceAndRepairedWhenTheJournalCannotBeTrusted() {
         var points = IndexRecoveryPoints()
         points.restart(at: 100)
         points.reached(200, now: seconds(1000))
         points.reached(300, now: seconds(1050))
         var recovery = IndexLossRecovery()
-        #expect(recovery.recovery(from: points, journalIsFollowed: true) == .rebuild)
+        #expect(recovery.recovery(from: points, journalIsFollowed: true) == .repair)
         // Dealt with five seconds after it arrived: what counts is the minute before it arrived.
         recovery.reported(.init(arrived: seconds(1105)), now: seconds(1110))
         #expect(recovery.recovery(from: points, journalIsFollowed: true) == .replay(from: 200))
@@ -38,7 +38,7 @@ struct IndexLossRecoveryTests {
         recovery.startedReplay()
         #expect(!recovery.isWaiting)
         recovery.reported(.init(arrived: seconds(1300)), now: seconds(1300))
-        #expect(recovery.recovery(from: points, journalIsFollowed: true) == .rebuild)
+        #expect(recovery.recovery(from: points, journalIsFollowed: true) == .repair)
         recovery.reset()
         #expect(!recovery.isWaiting)
 
@@ -51,15 +51,15 @@ struct IndexLossRecoveryTests {
         var lostByKernel = IndexLossRecovery()
         lostByKernel.reported(.init(arrived: seconds(1500), journalIsIncomplete: true), now: seconds(1500))
         lostByKernel.reported(.init(arrived: seconds(1501)), now: seconds(1501))
-        #expect(lostByKernel.recovery(from: points, journalIsFollowed: true) == .rebuild)
+        #expect(lostByKernel.recovery(from: points, journalIsFollowed: true) == .repair)
 
         var withoutAPoint = IndexLossRecovery()
         withoutAPoint.reported(.init(arrived: seconds(1500)), now: seconds(1500))
-        #expect(withoutAPoint.recovery(from: IndexRecoveryPoints(), journalIsFollowed: true) == .rebuild)
+        #expect(withoutAPoint.recovery(from: IndexRecoveryPoints(), journalIsFollowed: true) == .repair)
 
         var withoutAJournal = IndexLossRecovery()
         withoutAJournal.reported(.init(arrived: seconds(1500)), now: seconds(1500))
-        #expect(withoutAJournal.recovery(from: points, journalIsFollowed: false) == .rebuild)
+        #expect(withoutAJournal.recovery(from: points, journalIsFollowed: false) == .repair)
         #expect(withoutAJournal.recovery(from: points, journalIsFollowed: true) == .replay(from: 300))
     }
 
@@ -124,7 +124,7 @@ struct IndexLossRecoveryTests {
         #expect(tree.text("docs/a.txt") == "docs/a.txt" && tree.text("docs/lost.txt") == "docs/lost.txt")
     }
 
-    @Test func aLossDuringTheReplayIsRebuiltOnceItsReportsStop() async throws {
+    @Test func aLossDuringTheReplayIsRepairedOnceItsReportsStop() async throws {
         let tree = try TestTree(".state/", "docs/a.txt")
         let watching = try await Watching.start(tree)
         let fixture = watching.fixture, start = fixture.eventID
@@ -139,49 +139,59 @@ struct IndexLossRecoveryTests {
         #expect(watching.phases.scans == 0 && watching.phases.last == .updating && fixture.delays == [10, 10])
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(1)
-        #expect(watching.phases.scans == 1 && watching.starts.count == 3)
+        try await fixture.waitForRepair()
+        #expect(watching.phases.scans == 0 && fixture.storeCount == 1 && watching.starts.count == 3)
         fixture.worker.receive([.historyDone(id: start + 20)])
         await fixture.checkpoint()
         #expect(watching.phases.last == .ready)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
-    @Test func aLossTheJournalNeverHeldIsRebuilt() async throws {
+    @Test func aLossTheJournalNeverHeldIsRepaired() async throws {
         let tree = try TestTree(".state/", "docs/a.txt")
         let watching = try await Watching.start(tree)
         let fixture = watching.fixture, start = fixture.eventID
+        try tree.add(["docs/unreported.txt"])
         fixture.worker.receive([.lostEvents(under: tree.root.path, id: start + 10),
                                 .lostEvents(under: tree.root.path, id: start + 11, byKernel: true)])
         await fixture.checkpoint()
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(0)
-        #expect(watching.phases.scans == 1)
+        try await fixture.waitForRepair()
+        #expect(fixture.store.read { $0.lookup(tree.url("docs/unreported.txt").path) } != nil)
+        #expect(watching.phases.scans == 0 && fixture.storeCount == 1)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
-    @Test func aLossOnAVolumeTheSystemKeepsNoJournalForIsRebuilt() async throws {
+    @Test func aLossOnAVolumeTheSystemKeepsNoJournalForIsRepaired() async throws {
         let tree = try TestTree(".state/", "docs/a.txt")
         let watching = try await Watching.start(tree, journal: { _ in nil })
         let fixture = watching.fixture, start = fixture.eventID
+        try tree.add(["docs/unreported.txt"])
         fixture.worker.receive([.lostEvents(under: tree.root.path, id: start + 10)])
         await fixture.checkpoint()
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(0)
-        #expect(watching.phases.scans == 1 && watching.starts.count == 2)
+        try await fixture.waitForRepair()
+        #expect(fixture.store.read { $0.lookup(tree.url("docs/unreported.txt").path) } != nil)
+        #expect(watching.phases.scans == 0 && fixture.storeCount == 1 && watching.starts.count == 2)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
-    @Test func aLossAfterTheJournalWasReplacedIsRebuilt() async throws {
+    @Test func aLossAfterTheJournalWasReplacedIsRepaired() async throws {
         let tree = try TestTree(".state/", "docs/a.txt")
         let journal = OSAllocatedUnfairLock<[String]?>(initialState: ["first"])
         let watching = try await Watching.start(tree, journal: { _ in journal.withLock { $0 } })
         let fixture = watching.fixture, start = fixture.eventID
         journal.withLock { $0 = ["second"] }
+        try tree.add(["docs/unreported.txt"])
         fixture.worker.receive([.lostEvents(under: tree.root.path, id: start + 10)])
         await fixture.checkpoint()
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(0)
-        #expect(watching.phases.scans == 1 && watching.starts.count == 2)
+        try await fixture.waitForRepair()
+        #expect(fixture.store.read { $0.lookup(tree.url("docs/unreported.txt").path) } != nil)
+        #expect(watching.phases.scans == 0 && fixture.storeCount == 1 && watching.starts.count == 2)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
@@ -236,11 +246,12 @@ struct IndexLossRecoveryTests {
 
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(1)
-        #expect(watching.phases.scans == 1)
+        try await fixture.waitForRepair()
+        #expect(watching.phases.scans == 0 && fixture.storeCount == 1)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
-    @Test func aReplayWhoseEventStreamCannotBeStartedIsRebuilt() async throws {
+    @Test func aReplayWhoseEventStreamCannotBeStartedIsRepaired() async throws {
         let tree = try TestTree(".state/", "docs/a.txt")
         let watching = try await Watching.start(tree, failingStart: 2)
         let fixture = watching.fixture, start = fixture.eventID
@@ -249,23 +260,30 @@ struct IndexLossRecoveryTests {
         await fixture.checkpoint()
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(0)
-        #expect(watching.phases.scans == 1 && watching.starts.count == 3 && watching.starts[1] == start)
+        try await fixture.waitForRepair()
+        #expect(watching.phases.scans == 0 && fixture.storeCount == 1 && watching.starts.count == 3 && watching.starts[1] == start)
         #expect(fixture.currentStore.read { $0.lookup(tree.url("docs/lost.txt").path) } != nil)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
-    @Test func aReplayOfMoreEventsThanItsLimitIsRebuilt() async throws {
+    @Test func aQuarterMillionReplayedChangesToOneFolderNeverRebuildTheIndex() async throws {
         let tree = try TestTree(".state/", "docs/a.txt")
-        let watching = try await Watching.start(tree, replayEventLimit: 3)
+        let watching = try await Watching.start(tree)
         let fixture = watching.fixture, start = fixture.eventID, docs = tree.url("docs").path
         fixture.worker.receive([.lostEvents(under: tree.root.path, id: start + 10)])
         await fixture.checkpoint()
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(0)
         #expect(watching.starts == [start, start] && watching.phases.scans == 0)
-        fixture.worker.receive((1...4).map { .change(docs, id: start + 10 + UInt64($0)) })
-        await fixture.checkpoint()
-        #expect(watching.phases.scans == 1)
+        try tree.add(["docs/after.txt"])
+        for batch in 0..<251 {
+            fixture.worker.receive((0..<1000).map { .change(docs, id: start + 11 + UInt64(batch * 1000 + $0)) })
+        }
+        fixture.worker.receive([.historyDone(id: start + 251_011)])
+        await fixture.checkpoint(force: true)
+        try await fixture.waitForRepair()
+        #expect(watching.phases.scans == 0 && fixture.storeCount == 1)
+        #expect(fixture.currentStore.read { $0.lookup(tree.url("docs/after.txt").path) } != nil)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
@@ -392,10 +410,10 @@ struct IndexLossRecoveryTests {
         try await fixture.poll { fixture.currentStore.read { $0.lookup(added) } != nil }
         await fixture.checkpoint()
         #expect(phases.scans == 0 && phases.last == .updating)
-        #expect(try Data(contentsOf: fixture.config.file) == saved)
+        #expect(try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage).1.repair != nil)
         #expect(fixture.delays == [5, 10])
 
-        // The rebuild that is coming reads the dependency tree, so its own wait ending reads nothing.
+        // The repair reads the dependency tree, so its own wait ending reads nothing.
         fixture.clock.withLock { $0 += 5_000_000_000 }
         try await fixture.fire(0)
         #expect(dependencyReads.withLock { $0 } == 0 && fixture.delays == [5, 10])
@@ -409,11 +427,12 @@ struct IndexLossRecoveryTests {
 
         fixture.clock.withLock { $0 += 9_000_000_000 }
         try await fixture.fire(2)
-        #expect(phases.scans == 1 && phases.last == .ready)
+        try await fixture.waitForRepair()
+        #expect(phases.scans == 0 && fixture.storeCount == 1 && phases.last == .ready)
         #expect(try Data(contentsOf: fixture.config.file) != saved)
         let file = try #require(fixture.currentStore.read { $0.lookup(tree.url("project/node_modules/a/file.js").path) })
         #expect(fixture.currentStore.read { $0.size[Int(file)] } == 18)
-        #expect(dependencyReads.withLock { $0 } == 0 && fixture.delays == [5, 10, 9])
+        #expect(dependencyReads.withLock { $0 } == 1 && fixture.delays == [5, 10, 9])
         #expect(tree.text("docs/a.txt") == "docs/a.txt" && tree.text("docs/new.txt") == "docs/new.txt")
     }
 
@@ -434,11 +453,12 @@ struct IndexLossRecoveryTests {
         #expect(phases.scans == 0 && fixture.delays == [10, 6])
         fixture.clock.withLock { $0 += 6_000_000_000 }
         try await fixture.fire(1)
-        #expect(phases.scans == 1 && phases.last == .ready)
+        try await fixture.waitForRepair()
+        #expect(phases.scans == 0 && fixture.storeCount == 1 && phases.last == .ready)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
-    @Test func aLossWhileARebuildScansWaitsAgainAndIsReplayedSinceThatScanBegan() async throws {
+    @Test func aLossWhileARepairRunsWaitsAgainAndIsReplayedSinceThatScanBegan() async throws {
         let tree = try TestTree(".state/", "docs/a.txt")
         let root = tree.root.path
         let losing = OSAllocatedUnfairLock(initialState: false)
@@ -447,7 +467,7 @@ struct IndexLossRecoveryTests {
         let starts = OSAllocatedUnfairLock(initialState: [UInt64]())
         let fixture = try await IndexWorkerFixture.start(tree, startEvents: { _, since in
             starts.withLock { $0.append(since) }
-            // The stream a rebuild starts loses events while that rebuild is still scanning.
+            // The replacement stream loses events while verifying the roots.
             if losing.withLock({ $0 }) { watcher.withLock { $0 }?.receive([.lostEvents(under: root, id: 500)]) }
             return true
         }, capturingTimers: true)
@@ -458,26 +478,27 @@ struct IndexLossRecoveryTests {
         await fixture.checkpoint()
         #expect(phases.last == .ready)
 
-        // Dropped by the kernel, so this first recovery is a rebuild, whose scan is what the test is about.
+        // A kernel drop starts a repair. A later userspace drop can still replay from its start.
         fixture.worker.receive([.lostEvents(under: root, id: 510, byKernel: true)])
         await fixture.checkpoint()
         fixture.clock.withLock { $0 += 10_000_000_000 }
         losing.withLock { $0 = true }
         try await fixture.fire(0)
         losing.withLock { $0 = false }
-        #expect(phases.scans == 1)
+        #expect(phases.scans == 0 && fixture.storeCount == 1)
         fixture.worker.receive([.historyDone(id: 520)])
         await fixture.checkpoint()
-        #expect(phases.scans == 1 && phases.last == .updating)
+        #expect(phases.scans == 0 && fixture.storeCount == 1 && phases.last == .updating)
         #expect(fixture.delays == [10, 10])
 
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(1)
         let scanBegan = try #require(starts.withLock { $0.dropFirst().first })
-        #expect(starts.withLock { $0 } == [fixture.eventID, scanBegan, scanBegan] && phases.scans == 1)
+        #expect(starts.withLock { $0 } == [fixture.eventID, scanBegan, scanBegan] && phases.scans == 0 && fixture.storeCount == 1)
         fixture.worker.receive([.historyDone(id: 530)])
         await fixture.checkpoint()
-        #expect(phases.scans == 1 && phases.last == .ready)
+        try await fixture.waitForRepair()
+        #expect(phases.scans == 0 && fixture.storeCount == 1 && phases.last == .ready)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
 
@@ -503,18 +524,17 @@ struct IndexLossRecoveryTests {
         let fixture = try await IndexWorkerFixture.start(tree, fastFlushInterval: 0.01, capturingTimers: true)
         let phases = IndexPhaseLog()
         fixture.worker.onPhase = phases.record
-        let saved = try Data(contentsOf: fixture.config.file)
         try tree.add(["docs/new.txt"])
         fixture.worker.receive([.lostEvents(under: tree.root.path, id: fixture.eventID + 10),
                                 .change(tree.url("docs").path, id: fixture.eventID + 11)])
         let added = tree.url("docs/new.txt").path
         try await fixture.poll { fixture.currentStore.read { $0.lookup(added) } != nil }
         try await TestWork.run { fixture.worker.saveNow() }
-        #expect(try Data(contentsOf: fixture.config.file) == saved)
+        #expect(try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage).1.repair != nil)
         fixture.clock.withLock { $0 += 10_000_000_000 }
         try await fixture.fire(0)
         #expect(phases.scans == 0)
-        #expect(try Data(contentsOf: fixture.config.file) == saved)
+        #expect(try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage).1.repair != nil)
         #expect(tree.text("docs/new.txt") == "docs/new.txt")
     }
 
@@ -528,12 +548,12 @@ struct IndexLossRecoveryTests {
         private let since: OSAllocatedUnfairLock<[UInt64]>
 
         /// `failingStart`: which start of the event stream fails, counting the one at launch as the first.
-        @MainActor static func start(_ tree: TestTree, replayEventLimit: Int = IndexEventInbox.defaultReplayEventLimit,
+        @MainActor static func start(_ tree: TestTree,
                                      journal: @escaping @Sendable ([String]) -> [String]? = { _ in ["journal"] },
                                      failingStart: Int? = nil,
                                      read: @escaping IndexWorker.DirectoryRead = BulkDirectoryReader.read) async throws -> Watching {
             let since = OSAllocatedUnfairLock(initialState: [UInt64]())
-            let fixture = try await IndexWorkerFixture.start(tree, fastFlushInterval: 0.01, replayEventLimit: replayEventLimit,
+            let fixture = try await IndexWorkerFixture.start(tree, fastFlushInterval: 0.01,
                                                              read: read, startEvents: { _, eventID in
                 since.withLock { starts in
                     starts.append(eventID)

@@ -1261,20 +1261,29 @@ struct IndexWorkerTests {
         #expect(tree.text("notes/note.txt") == "notes/note.txt")
     }
 
-    @Test func droppedEventsDuringReplayRebuildImmediatelyWithoutLoopingIntoASecondRebuild() async throws {
+    @Test func droppedEventsDuringReplayRepairImmediatelyWithoutReplacingTheStore() async throws {
         let tree = try TestTree(".state/", "a/one.txt")
         _ = try await start(tree)
         try tree.add(["a/added.txt", "b/new.txt"])
 
         let phases = IndexPhaseLog()
-        let fixture = try await start(tree, startEvents: { _, _ in true }, onPhase: phases.record)
+        let starts = OSAllocatedUnfairLock(initialState: 0)
+        let fixture = try await start(tree, startEvents: { _, _ in
+            starts.withLock { $0 += 1 }
+            return true
+        }, onPhase: phases.record)
         #expect(phases.scans == 0)
 
         let dropFlags = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped)
         fixture.worker.receive([.init(path: tree.root.path, flags: dropFlags, id: UInt64.max - 10)])
         await withCheckedContinuation { done in fixture.worker.saveWhenIdle { done.resume() } }
 
-        #expect(phases.scans == 1)
+        #expect(phases.scans == 0)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while try IndexPersistence.load(from: fixture.config.file, storage: .shared).1.repair != nil {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
         let (loaded, _) = try IndexPersistence.load(from: fixture.config.file, storage: .shared)
         #expect(loaded.read { $0.lookup(tree.url("a/added.txt").path) } != nil)
         #expect(loaded.read { $0.lookup(tree.url("b/new.txt").path) } != nil)
@@ -1287,8 +1296,8 @@ struct IndexWorkerTests {
         ])
         // Not a save at quit, which scans nothing whatever was decided.
         await withCheckedContinuation { done in fixture.worker.saveWhenIdle { done.resume() } }
-        #expect(phases.scans == 1)
-        #expect(phases.last == .updating)
+        #expect(phases.scans == 0)
+        #expect(starts.withLock { $0 } == 2 && phases.last == .updating)
         #expect(tree.text("a/one.txt") == "a/one.txt")
     }
 
