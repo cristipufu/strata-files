@@ -120,6 +120,9 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
 
     private var activePane: ColumnPane? { panes.indices.contains(activeIndex) ? panes[activeIndex] : panes.first }
 
+    /// What the focused column lists, in the order it shows.
+    var activeEntries: [FileEntry] { activePane?.entries ?? [] }
+
     /// The folder shown by the focused column (new folders, pastes and background menus belong here).
     var activeDirectory: URL? { activePane?.folder }
 

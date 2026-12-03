@@ -575,6 +575,8 @@
     "By date (today, yesterday, 2026, >30d)": "Dátum szerint (today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "Méret szerint (vagy size:1mb..1gb)",
     "by “%@”": "szerző: „%@”",
+    "Calculate All Folder Sizes": "Minden mappa méretének kiszámítása",
+    "Calculate all folder sizes": "Minden mappa méretének kiszámítása",
     "Calculate Size": "Méret kiszámítása",
     "Calculating sizes…": "Méretek kiszámítása…",
     "Calculating…": "Számítás…",

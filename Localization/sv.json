@@ -575,6 +575,8 @@
     "By date (today, yesterday, 2026, >30d)": "Efter datum (today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "Efter storlek (även size:1mb..1gb)",
     "by “%@”": "av ”%@”",
+    "Calculate All Folder Sizes": "Beräkna alla mappstorlekar",
+    "Calculate all folder sizes": "Beräkna alla mappstorlekar",
     "Calculate Size": "Beräkna storlek",
     "Calculating sizes…": "Beräknar storlekar…",
     "Calculating…": "Beräknar…",

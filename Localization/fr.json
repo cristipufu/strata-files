@@ -575,6 +575,8 @@
     "By date (today, yesterday, 2026, >30d)": "Par date (today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "Par taille (aussi size:1mb..1gb)",
     "by “%@”": "de « %@ »",
+    "Calculate All Folder Sizes": "Calculer la taille de tous les dossiers",
+    "Calculate all folder sizes": "Calculer la taille de tous les dossiers",
     "Calculate Size": "Calculer la taille",
     "Calculating sizes…": "Calcul des tailles…",
     "Calculating…": "Calcul…",

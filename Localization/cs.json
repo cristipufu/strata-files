@@ -667,6 +667,8 @@
     "By date (today, yesterday, 2026, >30d)": "Podle data (today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "Podle velikosti (také size:1mb..1gb)",
     "by “%@”": "autor „%@“",
+    "Calculate All Folder Sizes": "Vypočítat velikosti všech složek",
+    "Calculate all folder sizes": "Vypočítat velikosti všech složek",
     "Calculate Size": "Vypočítat velikost",
     "Calculating sizes…": "Výpočet velikostí…",
     "Calculating…": "Výpočet…",

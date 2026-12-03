@@ -38,6 +38,19 @@ import Testing
         #expect(!answer(#selector(Pane.moveToTrash(_:)), FakePane()).isEnabled)
     }
 
+    @Test func calculateAllFolderSizesFollowsWhatThePaneCanMeasureAndIsOffWhileEditingOrLoading() {
+        let calculate = #selector(Pane.calculateAllFolderSizes(_:))
+        var pane = FakePane()
+        #expect(!answer(calculate, pane).isEnabled)
+        pane.canCalculateAllSizes = true
+        #expect(answer(calculate, pane).isEnabled)
+        pane.isEditingText = true
+        #expect(!answer(calculate, pane).isEnabled)
+        pane.isEditingText = false
+        pane.isLoadingFolder = true
+        #expect(!answer(calculate, pane).isEnabled)
+    }
+
     @Test func whileANameIsEditedOrAnotherFolderLoadsTheFileCommandsAreOff() {
         let commands = [#selector(Pane.getInfo(_:)), #selector(Pane.moveToTrash(_:)), #selector(Pane.deleteImmediately(_:)), #selector(Pane.duplicate(_:)),
                         #selector(Pane.newFolder(_:)), #selector(Pane.paste(_:)), #selector(Pane.renameSelection(_:))]
@@ -108,6 +121,7 @@ import Testing
     var canWriteBesideSelection = true
     var isStackContext = false
     var hasStackProjects = false
+    var canCalculateAllSizes = false
     var canOpenTerminalInContainer: Bool?
     var renameTitle = "Rename"
     var compressTitle = "Compress"

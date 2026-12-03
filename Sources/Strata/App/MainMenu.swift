@@ -90,6 +90,7 @@ enum MainMenu {
             hidden(StrataCommand.biggerIconsAlias.menuItem()),
             StrataCommand.smallerIcons.menuItem(),
             StrataCommand.showViewOptions.menuItem(),
+            StrataCommand.calculateAllSizes.menuItem(),
             .separator(),
             submenu("Group By", FolderGrouping.allCases.map { StrataCommand.groupBy($0).menuItem() }),
             sortByMenu(),

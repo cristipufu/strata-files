@@ -483,6 +483,8 @@
     "By date (today, yesterday, 2026, >30d)": "日付で（today、yesterday、2026、>30d）",
     "By size (also size:1mb..1gb)": "サイズで（size:1mb..1gbも可）",
     "by “%@”": "作成者「%@」",
+    "Calculate All Folder Sizes": "すべてのフォルダのサイズを計算",
+    "Calculate all folder sizes": "すべてのフォルダのサイズを計算",
     "Calculate Size": "サイズを計算",
     "Calculating sizes…": "サイズを計算中…",
     "Calculating…": "計算中…",
