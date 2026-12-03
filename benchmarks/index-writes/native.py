@@ -96,7 +96,8 @@ def explain(binary, root, token, timeout):
 def optimized_helper(repo: Path, product="StrataIndexWriteBench"):
     env = os.environ.copy()
     env.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
-    base = ["swift", "build", "-c", "release", "--disable-automatic-resolution"]
+    scratch = repo / ".build" / "benchmarks" / "index-writes"
+    base = ["swift", "build", "-c", "release", "--scratch-path", str(scratch), "--disable-automatic-resolution", "--jobs", "4"]
     subprocess.run(base + ["--product", product], cwd=repo, env=env, check=True)
     directory = subprocess.check_output(base + ["--show-bin-path"], cwd=repo, env=env, text=True).strip()
     return Path(directory) / product

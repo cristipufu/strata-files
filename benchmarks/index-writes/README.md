@@ -10,7 +10,7 @@ python3 benchmarks/index-writes/report.py build/index-baseline.json --check
 
 The default run checks the write budget over **960 mixed checkpoints across eight repositories**, then profiles each operation separately. A budget or accounting violation produces a complete JSON report and exit status 2. Compare two reports even when the baseline failed. For a shorter diagnostic run, pass `--operations-only`.
 
-The runner builds optimized helpers through the repository’s Swift package so it can use the production index worker, scanner, persistence code and pinned SQLCipher. Each trial gets a private temporary directory and a disposable encryption key. The writer edits real files there. The indexer runs in another process. Setup, building and creating the starting index finish before the first measurement. Reports use new paths and the runner removes its fixtures on exit.
+The runner builds optimized helpers through the repository’s Swift package so it can use the production index worker, scanner, persistence code and pinned SQLCipher. Its SwiftPM workspace is `.build/benchmarks/index-writes/`, so it can build alongside app development. CI supplies the helpers from its optimized build. Each trial gets a private temporary directory and a disposable encryption key. The writer edits real files there. The indexer runs in another process. Setup, building and creating the starting index finish before the first measurement. Reports use new paths and the runner removes its fixtures on exit.
 
 ## Investigate an outlier
 

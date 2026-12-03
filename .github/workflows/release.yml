@@ -106,7 +106,9 @@ jobs:
         run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/release" -- swift test -c release --no-parallel --disable-automatic-resolution --jobs 4
 
       - name: Require sustained and per-operation index writes within budget
-        run: python3 benchmarks/index-writes/run.py --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
+        run: |
+          products="$(swift build -c release --show-bin-path)"
+          python3 benchmarks/index-writes/run.py --binary "$products/StrataIndexWriteBench" --sustained-binary "$products/StrataIndexReplayCheck" --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
 
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py --scratch-path .build/sanitizers/address

@@ -97,7 +97,8 @@ jobs:
       - name: Exercise the index operation benchmark
         run: |
           python3 -m unittest discover -s benchmarks/index-writes -p 'test_*.py'
-          python3 benchmarks/index-writes/run.py --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
+          products="$(swift build -c release --show-bin-path)"
+          python3 benchmarks/index-writes/run.py --binary "$products/StrataIndexWriteBench" --sustained-binary "$products/StrataIndexReplayCheck" --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
 
       - name: Preserve test diagnostics
         if: always()
