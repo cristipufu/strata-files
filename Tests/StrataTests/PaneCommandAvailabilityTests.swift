@@ -38,6 +38,18 @@ import Testing
         #expect(!answer(#selector(Pane.moveToTrash(_:)), FakePane()).isEnabled)
     }
 
+    @Test func showPackageContentsNeedsExactlyOnePackage() {
+        let show = #selector(Pane.showPackageContents(_:))
+        let package = FileEntry(url: here.deletingLastPathComponent().appending(path: "Tool.app"), name: "Tool.app", isDirectory: true, isPackage: true,
+                                isHidden: false, isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "",
+                                contentType: nil)
+        #expect(answer(show, FakePane(selectedEntries: [package])).isEnabled)
+        #expect(!answer(show, FakePane()).isEnabled)
+        #expect(!answer(show, FakePane(selectedEntries: [entry(here)])).isEnabled)
+        #expect(!answer(show, FakePane(selectedEntries: [package, package])).isEnabled)
+        #expect(!answer(show, FakePane(selectedEntries: [package, entry(here)])).isEnabled)
+    }
+
     @Test func whileANameIsEditedOrAnotherFolderLoadsTheFileCommandsAreOff() {
         let commands = [#selector(Pane.getInfo(_:)), #selector(Pane.moveToTrash(_:)), #selector(Pane.deleteImmediately(_:)), #selector(Pane.duplicate(_:)),
                         #selector(Pane.newFolder(_:)), #selector(Pane.paste(_:)), #selector(Pane.renameSelection(_:))]

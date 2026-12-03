@@ -24,8 +24,6 @@ struct BrowserContextMenu {
         var containers: [ContainerInfo]
         var canDownload: Bool
         var canRemoveDownload: Bool
-        /// The one item selected opens as a folder (an archive browsed as one, by Settings).
-        var opensAsFolder: Bool
         var folderIsStack: Bool
         var folderIsEngine: Bool
         var folderIsArchiveCopy: Bool
@@ -171,8 +169,11 @@ struct BrowserContextMenu {
             add(.openInTerminal, to: menu)
             menu.addItem(.separator())
         }
-        // With archives opening normally (Settings), browsing one is still a click away.
-        if selected.count == 1, let entry = selected.first, !entry.isFolder, !facts.opensAsFolder,
+        if selected.count == 1, let entry = selected.first, entry.isPackage, !facts.isOnServer {
+            add(.showPackageContents, to: menu)
+        }
+        // Browsing an archive is a click away whatever Settings say about double-clicking one.
+        if selected.count == 1, let entry = selected.first, !entry.isFolder,
            ArchiveKind(fileName: entry.name) != nil {
             addTitled(String(localized: "Open as Folder"), #selector(BrowserViewController.openArchiveAsFolder(_:)), "archivebox", to: menu)
         }

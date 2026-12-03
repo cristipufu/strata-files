@@ -131,6 +131,8 @@ enum PaneCommandAvailability {
             return Answer(isEnabled: pane.selectedContainers.contains { chosen.applies(to: $0.state) && !pane.isBusy($0) })
         case #selector(Pane.duplicate(_:)):
             return Answer(isEnabled: hasSelection && !pane.isShowingTrash)
+        case #selector(Pane.showPackageContents(_:)):
+            return Answer(isEnabled: selected.count == 1 && selected[0].isPackage)
         case #selector(Pane.editTags(_:)):
             return Answer(isEnabled: pane.canTagSelection)
         case #selector(Pane.compress(_:)):

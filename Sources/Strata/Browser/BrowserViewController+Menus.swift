@@ -85,7 +85,6 @@ extension BrowserViewController {
             containers: selectedContainers,
             canDownload: !downloadableCloudURLs.isEmpty,
             canRemoveDownload: selectedCloudStatuses.contains(.downloaded),
-            opensAsFolder: selected.count == 1 && opensAsFolder(selected[0]),
             folderIsStack: folderIsStack,
             folderIsEngine: targetDirectory.map(containerCopies.engineFolder) != nil,
             folderIsArchiveCopy: targetDirectory.map(ArchiveCache.contains) == true,

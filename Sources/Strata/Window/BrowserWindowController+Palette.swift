@@ -202,6 +202,7 @@ extension BrowserWindowController {
         commands.add(.editTags, keywords: ["Label", "Color"])
         commands.add(.share, keywords: ["AirDrop", "Send", "Mail", "Messages"])
         commands.add(.duplicate)
+        commands.add(.showPackageContents, keywords: ["Bundle", "App", "Contents", "Inside"])
         commands.add(.renameSelection, shortcut: commands.selection.count > 1 ? nil : "↩", keywords: ["Batch", "Replace", "Number"])
         commands.add(.deleteImmediately, keywords: ["Remove", "Erase"])
         commands.add(.compress, keywords: ["Zip", "Archive"])

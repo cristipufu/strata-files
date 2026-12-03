@@ -44,6 +44,13 @@ extension BrowserViewController: ArchiveOpeningPane {
         delegate?.browser(self, openingArchive: archive, stop: stop)
     }
 
+    /// Context menu: opens the one package selected (an app, an Xcode archive, a bundle) as a folder, as Finder does.
+    @objc func showPackageContents(_ sender: Any?) {
+        let selected = selectedEntries
+        guard selected.count == 1, selected[0].isPackage else { return }
+        delegate?.browser(self, navigateTo: selected[0].url)
+    }
+
     /// Context menu, when archives don't open as folders by default (or for kinds that open in their own apps).
     @objc func openArchiveAsFolder(_ sender: Any?) {
         guard let url = selectedURLs.first else { return }
