@@ -10,6 +10,7 @@ struct AppearanceSettings: View {
     @State private var alternatingRows: Bool
     @State private var previews: Bool
     @State private var cloudRoots: Bool
+    @State private var separatesDevices: Bool
 
     init(themes: ThemeChoices, preferences: Prefs) {
         self.themes = themes
@@ -20,6 +21,7 @@ struct AppearanceSettings: View {
         _alternatingRows = State(initialValue: preferences.alternatingRows)
         _previews = State(initialValue: preferences.showIconPreviews)
         _cloudRoots = State(initialValue: preferences.cloudRootCrumbs)
+        _separatesDevices = State(initialValue: preferences.sidebarSeparatesDevices)
     }
 
     var body: some View {
@@ -93,6 +95,12 @@ struct AppearanceSettings: View {
                     Text("Dropbox, iCloud Drive and other synced folders start the path bar with their own tinted crumb, in place of Home › Library › CloudStorage.")
                 }.settingAnchor(.cloudRootCrumbs)
             }
+            Section("Sidebar") {
+                Toggle(isOn: Binding(get: { separatesDevices }, set: { separatesDevices = $0; preferences.sidebarSeparatesDevices = $0 })) {
+                    Text("Devices in their own section")
+                    Text("Lists disks in a Devices section above Locations, which keeps cloud folders, Containers and the Trash.")
+                }.settingAnchor(.separateDevices)
+            }
         }
         .formStyle(.grouped)
         .modifier(ThemedFormBackground())
@@ -104,6 +112,7 @@ struct AppearanceSettings: View {
             previews = preferences.showIconPreviews
         }
         .onReceive(preferences.notifications.publisher(for: .cloudRootCrumbsChanged, object: preferences)) { _ in cloudRoots = preferences.cloudRootCrumbs }
+        .onReceive(preferences.notifications.publisher(for: .sidebarDevicesChanged, object: preferences)) { _ in separatesDevices = preferences.sidebarSeparatesDevices }
         .onReceive(preferences.notifications.publisher(for: .alternatingRowsChanged, object: preferences)) { _ in alternatingRows = preferences.alternatingRows }
     }
 }

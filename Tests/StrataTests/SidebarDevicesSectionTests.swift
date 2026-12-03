@@ -81,4 +81,11 @@ import Testing
         #expect(menu.items.contains { $0.title.contains("Eject") })
         #expect(!sidebar.canAddToFavorites(selected))
     }
+
+    @Test func theSettingLivesOnTheAppearancePageAndIsFoundBySearch() {
+        let entry = SettingsCatalog.entry(for: .separateDevices)
+        #expect(entry?.page == .appearance)
+        #expect(entry?.title == String(localized: "Devices in their own section"))
+        #expect(SettingsCatalog.entries.filter { $0.id == .separateDevices }.count == 1)
+    }
 }
