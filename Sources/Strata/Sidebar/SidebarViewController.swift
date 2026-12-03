@@ -288,9 +288,15 @@ final class SidebarViewController: NSViewController {
         item.help = space.map { String(localized: "\(Format.bytes($0.free)) free", comment: "Status bar: physically free space on the folder’s disk") }
     }
 
+    /// The sections that list disks and the Trash. A disk or the Trash seen in another section, as a frequent folder is,
+    /// shows no size: it is already shown where it belongs.
+    private static let placeSectionIDs: Set<String> = ["locations", "devices"]
+
+    private var placeRows: [SidebarItem] { sections.filter { Self.placeSectionIDs.contains($0.id) }.flatMap(\.items) }
+
     /// A read found a disk's free space changed: the rows say so without being rebuilt.
     private func showDiskSpace() {
-        for item in sections.flatMap(\.items) {
+        for item in placeRows {
             guard let url = item.url, services.places.snapshot.volumes.contains(where: { $0.url.lexicallyStandardized == url }) else { continue }
             show(diskSpace.space(of: url), on: item)
             let row = outline.row(forItem: item)
@@ -951,7 +957,7 @@ extension SidebarViewController {
 
     /// The Trash row says whether it's full and how much it holds, without rebuilding the sidebar.
     private func showTrash() {
-        guard let item = sections.lazy.flatMap(\.items).first(where: { $0.url == Trash.home }) else { return }
+        guard let item = placeRows.first(where: { $0.url == Trash.home }) else { return }
         let detail = trashSize.map(Format.bytes)
         guard item.symbol != trashSymbol || item.detail != detail else { return }
         item.symbol = trashSymbol

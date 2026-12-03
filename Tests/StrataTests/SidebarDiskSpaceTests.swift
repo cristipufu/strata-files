@@ -164,6 +164,28 @@ import Testing
         try #require(condition())
     }
 
+    @Test func aDiskSeenAmongTheFrequentFoldersShowsNoSizeBecauseItsShownWhereItBelongs() async throws {
+        let reads = Capacity([Self.internalDisk.url.path: 300_000_000_000])
+        let setup = try await setUp([Self.internalDisk], reads: reads)
+        defer { withExtendedLifetime(setup) {} }
+        let sidebar = setup.sidebar
+        setup.environment.services.visits.record(Self.internalDisk.url)
+        sidebar.reload()
+        sidebar.viewDidAppear()
+        await sidebar.diskSpace.finishReads()
+        let frequent = try #require(sidebar.sections.first { $0.id == "frequent" }?.items.first { $0.url == Self.internalDisk.url.lexicallyStandardized })
+        let place = try item("Macintosh HD", in: sidebar)
+        #expect(frequent !== place)
+        #expect(place.detail == Format.bytes(300_000_000_000))
+        #expect(frequent.detail == nil && frequent.help == nil)
+        #expect(try shownDetail(of: frequent, in: sidebar) == nil)
+        await reads.set(Self.internalDisk.url.path, to: 5)
+        sidebar.diskSpace.refresh()
+        await sidebar.diskSpace.finishReads()
+        #expect(try shownDetail(of: try item("Macintosh HD", in: sidebar), in: sidebar) == Format.bytes(5))
+        #expect(try shownDetail(of: frequent, in: sidebar) == nil)
+    }
+
     @Test func theTrashRowShowsWhatTheTrashHoldsAndFollowsItsChanges() async throws {
         let trash = TrashSizes(4_000_000_000)
         let setup = try await setUp([], reads: Capacity([:]), trash: trash)
