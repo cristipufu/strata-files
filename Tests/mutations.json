@@ -620,9 +620,37 @@
     "file": "Strata/Remote/SFTPEditDocument.swift"
   },
   {
+    "rule": "Server workflow safety preserves an occupied SFTP staging name on failure",
+    "file": "Strata/Remote/SFTPEditDocument.swift",
+    "find": "// SFTP v3 cannot unlink by handle.",
+    "replace": "try? client.removeFile(staged) //",
+    "tests": "SFTPEditTests/occupiedStagingNameSurvivesARefusedExclusiveUpload"
+  },
+  {
+    "rule": "Server workflow safety applies SFTP permissions only through the open handle",
+    "file": "Strata/Connections/SFTPClient.swift",
+    "find": "request(.fsetstat) { $0.bytes(handle);",
+    "replace": "request(.setstat) { $0.string(path);",
+    "tests": "SFTPEditTests/exclusiveUploadSetsPermissionsOnItsHandleWhenTheNameChanges"
+  },
+  {
+    "rule": "S3 transport cancellation ends active network requests on disconnect",
+    "file": "Strata/Remote/S3Client.swift",
+    "find": "pending?.values.forEach { $0() }",
+    "replace": "_ = pending",
+    "tests": "S3UploadResponseTests/closingAnAccountStopsItsActiveBucketUploadAndRefusesNewRequests"
+  },
+  {
+    "rule": "Server workflow safety blocks retired S3 bucket clients before starting object requests",
+    "file": "Strata/Remote/S3Account.swift",
+    "find": "nonisolated func close() { client.close() }",
+    "replace": "nonisolated func close() {}",
+    "tests": "S3UploadResponseTests/closingAnAccountStopsItsActiveBucketUploadAndRefusesNewRequests"
+  },
+  {
     "rule": "SFTP editor safety loses writes through another editor’s still-open handle",
-    "find": "return .published(revision, previous: transaction.previous)",
-    "replace": "try client.removeFile(transaction.previous)\n            return .published(revision, previous: transaction.previous)",
+    "find": "return .published(revision, previous: previous)",
+    "replace": "try client.removeFile(previous)\n            return .published(revision, previous: previous)",
     "tests": "SFTPEditTests/editorReplacementsPublishOnce",
     "file": "Strata/Remote/SFTPEditDocument.swift"
   },
@@ -2504,8 +2532,8 @@
   },
   {
     "file": "Strata/Remote/RemoteConnections.swift",
-    "find": "defer { if current[server.id]?.id == id { current[server.id] = nil } }",
-    "replace": "defer { current[server.id] = nil }",
+    "find": "removeCredentialCheck(id, for: server.id)\n                if current[server.id]?.id == id { current[server.id] = nil }",
+    "replace": "removeCredentialCheck(id, for: server.id)\n                current[server.id] = nil",
     "rule": "Staged connections late completion cannot erase the newer request",
     "tests": "RemoteConnectionTests/cancelledAttemptsCannotOverwriteOrDisconnectTheirReplacementInEitherCompletionOrder"
   },
@@ -12487,10 +12515,10 @@
     ]
   },
   {
-    "file": "Strata/Remote/FTPBackend.swift",
-    "find": "FileIdentity.from(opened) == FileIdentity.from(named) { unlinkat(parent, name, 0) }",
-    "replace": "true { unlinkat(parent, name, 0) }",
-    "rule": "FTPS ownership preserves replacements during failed downloads",
+    "file": "Strata/Model/ChosenFile.swift",
+    "find": "FileIdentity.from(opened) == FileIdentity.from(named) else { return }",
+    "replace": "true else { return }",
+    "rule": "Server workflow safety preserves replaced files during failed download cleanup",
     "tests": "FTPTests/replacedPartialAndLinkTargetsSurviveAFailedDownload"
   },
   {

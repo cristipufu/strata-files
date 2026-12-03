@@ -23,7 +23,9 @@ nonisolated final class FTPBackend: RemoteBackend {
     func home() async throws -> String { "/" }
 
     private func url(_ path: String, listing: Bool) throws -> URL {
-        let parts = path == "/" ? [] : Array(path.dropFirst().split(separator: "/", omittingEmptySubsequences: false))
+        let relative = path.dropFirst()
+        let item = listing && relative.last == "/" ? relative.dropLast() : relative
+        let parts = item.isEmpty ? [] : item.split(separator: "/", omittingEmptySubsequences: false)
         guard path.hasPrefix("/"), RemoteServer.isValidPath(path), parts.allSatisfy({ ContainerCopies.isSafeName(String($0)) }),
               listing || !parts.isEmpty, let protection = server.ftpProtection else { throw POSIXError(.EINVAL) }
         var components = URLComponents()
@@ -57,9 +59,7 @@ nonisolated final class FTPBackend: RemoteBackend {
         let sink = FTPReceiver(limit: limit, file: file, closed: closed, stop: stop, progress: progress)
         do { try await receive(path, listing: false, sink: sink) }
         catch {
-            var opened = stat(), named = stat()
-            if fstat(fd, &opened) == 0, fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
-               FileIdentity.from(opened) == FileIdentity.from(named) { unlinkat(parent, name, 0) }
+            ChosenFile.removeCreatedEntry(fd, named: name, in: parent)
             throw error
         }
     }

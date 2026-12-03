@@ -1,27 +1,8 @@
 import AppKit
 
 extension BrowserViewController {
-    struct InspectorTarget {
-        private weak var browser: BrowserViewController?
-        private let revision: Int
-        private let mode: BrowserViewMode
-        private let urls: [URL]
-
-        init(browser: BrowserViewController, urls: [URL]) {
-            self.browser = browser
-            revision = browser.navigationRevision
-            mode = browser.effectiveMode
-            self.urls = urls
-        }
-
-        func matches(_ browser: BrowserViewController) -> Bool {
-            self.browser === browser && revision == browser.navigationRevision && mode == browser.effectiveMode
-                && urls == browser.selectedURLs
-        }
-    }
-
     struct SizeCalculation {
-        let target: InspectorTarget
+        let target: SelectionTarget
         let folderKeys: Set<String>
 
         func perform(in browser: BrowserViewController) {
@@ -44,7 +25,7 @@ extension BrowserViewController {
         guard !services.index.isOn else { return nil }
         let folders = entries.filter(canCalculateSize)
         guard !folders.isEmpty else { return nil }
-        return SizeCalculation(target: InspectorTarget(browser: self, urls: selectedURLs), folderKeys: Set(folders.map { $0.url.fileViewKey }))
+        return SizeCalculation(target: SelectionTarget(browser: self, urls: selectedURLs), folderKeys: Set(folders.map { $0.url.fileViewKey }))
     }
 
     var contextSizeCalculation: SizeCalculation? {
@@ -62,7 +43,7 @@ extension BrowserViewController {
 
     func canGetInfo(_ represented: Any?) -> Bool {
         if let represented {
-            guard let target = represented as? InspectorTarget, target.matches(self) else { return false }
+            guard let target = represented as? SelectionTarget, target.matches(self) else { return false }
         }
         return PaneCommandAvailability.answer(for: StrataCommand.getInfo.action, represented: nil, in: self).isEnabled
     }

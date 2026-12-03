@@ -292,8 +292,8 @@ package nonisolated final class S3Backend: RemoteBackend {
         self.client = client
     }
 
-    package var isAlive: Bool { true }
-    package func close() {}
+    package var isAlive: Bool { client.isOpen }
+    package func close() { client.close() }
 
     /// "/photos/2026" → "photos/2026".
     private static func key(_ path: String) -> String {

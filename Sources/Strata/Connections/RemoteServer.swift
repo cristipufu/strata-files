@@ -185,16 +185,21 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
                   !folder.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { throw Problem.path }
             server.path = folder
         }
+        if let path = server.path, path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) { throw Problem.path }
+        return server.namedProfile(name, editing: editing, saved: saved)
+    }
+
+    func namedProfile(_ name: String, editing: Self?, saved: [Self]) -> Self {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = saved.filter {
-            $0.kind == .sftp && $0.host.caseInsensitiveCompare(server.host) == .orderedSame &&
-                $0.user == server.user && $0.port == server.port && $0.path == server.path &&
-                (label.isEmpty || $0.name == label)
+            $0.kind == kind && $0.host.caseInsensitiveCompare(host) == .orderedSame && $0.user == user &&
+                $0.port == port && $0.path == path && $0.ftpProtection == ftpProtection && (label.isEmpty || $0.name == label)
         }
-        let previous = editing ?? (matches.count == 1 ? matches.first : matches.first { $0.name == server.host })
-        if let previous { server.id = previous.id }
-        server.name = label.isEmpty ? (editing == nil ? previous?.name ?? server.host : server.host) : label
-        return server
+        let previous = editing ?? (matches.count == 1 ? matches.first : matches.first { $0.name == host })
+        var profile = self
+        if let previous { profile.id = previous.id }
+        profile.name = label.isEmpty ? (editing == nil ? previous?.name ?? host : host) : label
+        return profile
     }
 
     /// Whether `other` (the same server, edited) reaches a different place: another host, login, port, bucket or region.

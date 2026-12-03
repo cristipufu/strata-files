@@ -35,6 +35,7 @@ package nonisolated struct SFTPEditDocument: Sendable {
     }
 
     static func checkout(server: RemoteServer, path: String, storage: SecureStorage.Context, client: SFTPClient, stop: StopFlag) throws -> Self {
+        guard !stop.isSet else { throw CancellationError() }
         let name = RemotePath.name(path)
         guard path.hasPrefix("/"), ContainerCopies.isSafeName(name), try client.lstat(path).isRegularFile else { throw POSIXError(.EINVAL) }
         let canonical = RemotePath.join(try client.realPath(RemotePath.parent(path)), name)
@@ -46,31 +47,37 @@ package nonisolated struct SFTPEditDocument: Sendable {
         guard mkdirat(parent, id, 0o700) == 0 else { throw POSIXError(.EIO) }
         let dir = openat(parent, id, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard dir >= 0 else { throw POSIXError(.EIO) }
-        defer { close(dir) }
+        var keepDraft = false
+        defer {
+            if !keepDraft { ChosenFile.removeCreatedEntry(dir, named: id, in: parent) }
+            close(dir)
+        }
         guard mkdirat(dir, "Work", 0o700) == 0 else { throw POSIXError(.EIO) }
         let work = openat(dir, "Work", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard work >= 0 else { throw POSIXError(.EIO) }
-        defer { close(work) }
+        defer {
+            if !keepDraft { ChosenFile.removeCreatedEntry(work, named: "Work", in: dir) }
+            close(work)
+        }
         let fd = openat(work, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(.EIO) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? file.close() }
-        do {
-            let revision = try version(canonical, client: client, stop: stop) { try file.write(contentsOf: $0) }
-            try file.synchronize()
-            let draft = root.appending(path: id, directoryHint: .isDirectory).appending(path: "Work", directoryHint: .isDirectory).appending(path: name)
-            guard !stop.isSet else { throw CancellationError() }
-            var fileInfo = stat(), workInfo = stat(), sessionInfo = stat()
-            guard fstat(fd, &fileInfo) == 0, fstat(work, &workInfo) == 0, fstat(dir, &sessionInfo) == 0 else { throw POSIXError(.EIO) }
-            return Self(server: server, draft: draft, draftIdentity: .from(fileInfo), workIdentity: .from(workInfo),
-                        sessionIdentity: .from(sessionInfo), remotePath: canonical, revision: revision)
-        } catch {
-            // The folder is still private to checkout. The editor has never been given this file.
-            unlinkat(work, name, 0)
-            unlinkat(dir, "Work", AT_REMOVEDIR)
-            unlinkat(parent, id, AT_REMOVEDIR)
-            throw error
+        defer {
+            if !keepDraft { ChosenFile.removeCreatedEntry(fd, named: name, in: work) }
+            try? file.close()
         }
+        let revision = try version(canonical, client: client, stop: stop) { try file.write(contentsOf: $0) }
+        try file.synchronize()
+        let draft = root.appending(path: id, directoryHint: .isDirectory).appending(path: "Work", directoryHint: .isDirectory).appending(path: name)
+        guard !stop.isSet else { throw CancellationError() }
+        var fileInfo = stat(), workInfo = stat(), sessionInfo = stat()
+        guard fstat(fd, &fileInfo) == 0, fstat(work, &workInfo) == 0, fstat(dir, &sessionInfo) == 0 else { throw POSIXError(.EIO) }
+        let document = Self(server: server, draft: draft, draftIdentity: .from(fileInfo), workIdentity: .from(workInfo),
+                            sessionIdentity: .from(sessionInfo), remotePath: canonical, revision: revision)
+        try document.verifyFolders()
+        guard try ChosenFile(draft, resolveParent: false).identity == document.draftIdentity else { throw POSIXError(.ESTALE) }
+        keepDraft = true
+        return document
     }
 
     /// Checkout finished after the originating pane closed. Only discard the untouched draft before launch.
@@ -124,26 +131,20 @@ package nonisolated struct SFTPEditDocument: Sendable {
         guard let mode = expected.permissions, mode & 0o7000 == 0 else { throw POSIXError(.EPERM) }
         try file.seek(toOffset: 0)
         let transaction = SFTPEditTransaction(original: remotePath, client: client)
-        try transaction.prepare()
-        do {
+        try verifyFolders()
+        try transaction.recordRecovery(in: draft.deletingLastPathComponent().deletingLastPathComponent(), server: server)
+        return try transaction.publish(stage: {
             try client.upload(file, to: transaction.staged, permissions: mode & 0o777, exclusive: true, progress: { _ in }, stop: { stop.isSet })
             try source.verify(file)
-            try client.setPermissions(transaction.staged, mode & 0o777)
-            let staged = try client.lstat(transaction.staged)
-            guard staged.isRegularFile, staged.permissions == mode, staged.uid == expected.owner, staged.gid == expected.group,
-                  staged.size == UInt64(source.size) else { throw POSIXError(.EPERM) }
-            let revision = Revision(digest: digest, attributes: staged)
+            let staged = try Self.version(transaction.staged, client: client, stop: stop)
+            guard staged.digest == digest, staged.permissions == mode, staged.owner == expected.owner, staged.group == expected.group
+            else { throw POSIXError(.ESTALE) }
             try verifyFolders()
-            try transaction.recordRecovery(in: draft.deletingLastPathComponent().deletingLastPathComponent(), server: server)
-            try transaction.install(checkClaim: {
-                guard try Self.version(transaction.previous, client: client, stop: stop) == expected else { throw Self.conflict }
-                guard !stop.isSet else { throw CancellationError() }
-            })
-            return .published(revision, previous: transaction.previous)
-        } catch {
-            if !(error is SFTPEditRecovery) { transaction.discardStaging() }
-            throw error
-        }
+            return staged
+        }, checkClaim: {
+            guard try Self.version(transaction.previous, client: client, stop: stop) == expected else { throw Self.conflict }
+            guard !stop.isSet else { throw CancellationError() }
+        })
     }
 }
 
@@ -200,9 +201,18 @@ nonisolated struct SFTPEditTransaction {
         }
     }
 
-    func discardStaging() {
-        try? client.removeFile(staged)
-        try? client.removeFolder(directory)
+    func publish(stage: () throws -> SFTPEditDocument.Revision, checkClaim: () throws -> Void) throws -> SFTPEditDocument.Save {
+        try prepare()
+        do {
+            let revision = try stage()
+            try install(checkClaim: checkClaim)
+            return .published(revision, previous: previous)
+        } catch let recovery as SFTPEditRecovery {
+            throw recovery
+        } catch {
+            // SFTP v3 cannot unlink by handle. An occupied staging name or a lost reply gives us no ownership of that name.
+            throw SFTPEditRecovery(previous: previous, staged: staged, cause: error)
+        }
     }
 }
 

@@ -59,9 +59,10 @@ import StrataIndex
                 } catch {
                     guard !Task.isCancelled, let self else { return }
                     let recovery = (error as? LocalizedError)?.recoverySuggestion
-                    state = .failed([RemoteFiles.message(for: error), recovery].compactMap { $0 }.joined(separator: "\n"))
                     pending = false
-                    break
+                    work = nil
+                    state = .failed([RemoteFiles.message(for: error), recovery].compactMap { $0 }.joined(separator: "\n"))
+                    return
                 }
             }
             self?.work = nil
@@ -74,7 +75,7 @@ import StrataIndex
         guard pending, !Task.isCancelled else { return nil }
         pending = false
         state = .saving
-        return revision
+        return Task.isCancelled ? nil : revision
     }
 
     func retry() {

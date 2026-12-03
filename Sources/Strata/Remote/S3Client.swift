@@ -1,6 +1,7 @@
 import CryptoKit
 import CNativeReaders
 import Foundation
+import Synchronization
 
 package nonisolated struct S3Credentials: Sendable, Equatable {
     package var accessKeyID: String
@@ -112,7 +113,8 @@ package nonisolated final class S3Client: Sendable {
     package let pathStyle: Bool
     private let credentials: S3Credentials
     private let transport: Transport
-    private var session: URLSession { transport.session }
+    var isOpen: Bool { transport.isOpen }
+    func close() { transport.close() }
 
     /// Pages of a listing at most (a thousand keys each).
     package static let maxPages = 20_000
@@ -128,7 +130,7 @@ package nonisolated final class S3Client: Sendable {
         self.bucket = bucket
         self.region = region
         // A bucket name with dots doesn't fit the endpoint's certificate as a subdomain.
-        self.pathStyle = pathStyle || bucket.contains(".")
+        self.pathStyle = pathStyle || bucket.contains(".") || host.contains(":")
         self.credentials = credentials
         transport = Transport(configuration: configuration)
     }
@@ -159,13 +161,47 @@ package nonisolated final class S3Client: Sendable {
     }
 
     private final class Transport: Sendable {
-        let session: URLSession
+        private let session: URLSession
+        private let requests = Mutex<[UUID: @Sendable () -> Void]?>([:])
+
+        var isOpen: Bool { requests.withLock { $0 != nil } }
+
         init(configuration: URLSessionConfiguration) {
             configuration.timeoutIntervalForRequest = 60
             configuration.httpCookieAcceptPolicy = .never
             configuration.urlCache = nil
             session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         }
+        func perform<Value: Sendable>(_ operation: @escaping @Sendable (URLSession) async throws -> Value) async throws -> Value {
+            try Task.checkCancellation()
+            let id = UUID()
+            let task = try requests.withLock { pending in
+                guard pending != nil else { throw CancellationError() }
+                let task = Task { [session] in
+                    try Task.checkCancellation()
+                    return try await operation(session)
+                }
+                pending?[id] = { task.cancel() }
+                return task
+            }
+            defer { requests.withLock { $0?[id] = nil } }
+            return try await withTaskCancellationHandler {
+                let value = try await task.value
+                try Task.checkCancellation()
+                guard isOpen else { throw CancellationError() }
+                return value
+            } onCancel: { task.cancel() }
+        }
+
+        func close() {
+            let pending = requests.withLock { current in
+                let pending = current
+                current = nil
+                return pending
+            }
+            pending?.values.forEach { $0() }
+        }
+
         deinit { session.invalidateAndCancel() }
     }
 
@@ -206,14 +242,16 @@ package nonisolated final class S3Client: Sendable {
 
     /// A request's answer, read up to `maxBody` (a service that won't stop talking is cut off, not held in memory).
     @concurrent private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-        let (bytes, response) = try await session.bytes(for: request)
-        if response.expectedContentLength > Int64(Self.maxBody) { throw S3Error.tooLarge }
-        var body = Data()
-        for try await byte in bytes {
-            body.append(byte)
-            if body.count > Self.maxBody { throw S3Error.tooLarge }
+        try await transport.perform { session in
+            let (bytes, response) = try await session.bytes(for: request)
+            if response.expectedContentLength > Int64(Self.maxBody) { throw S3Error.tooLarge }
+            var body = Data()
+            for try await byte in bytes {
+                body.append(byte)
+                if body.count > Self.maxBody { throw S3Error.tooLarge }
+            }
+            return (body, response)
         }
-        return (body, response)
     }
 
     // MARK: - Operations
@@ -291,7 +329,15 @@ package nonisolated final class S3Client: Sendable {
     /// ends it between chunks, as does cancelling the task.
     @concurrent package func download(_ key: String, to destination: URL, limit: Int64 = .max, progress: @escaping @Sendable (Int64) -> Void = { _ in },
                   stop: StopFlag = StopFlag()) async throws {
-        let (bytes, response) = try await session.bytes(for: request("GET", key: key))
+        let request = try request("GET", key: key)
+        try await transport.perform { session in
+            let (bytes, response) = try await session.bytes(for: request)
+            try await Self.writeDownload(bytes, response: response, to: destination, limit: limit, progress: progress, stop: stop)
+        }
+    }
+
+    private static func writeDownload(_ bytes: URLSession.AsyncBytes, response: URLResponse, to destination: URL,
+                                      limit: Int64, progress: @Sendable (Int64) -> Void, stop: StopFlag) async throws {
         guard let http = response as? HTTPURLResponse else { throw S3Error.badResponse }
         guard (200..<300).contains(http.statusCode) else {
             var body = Data()
@@ -319,6 +365,8 @@ package nonisolated final class S3Client: Sendable {
                 progress(total)
             }
         }
+        try Task.checkCancellation()
+        guard !stop.isSet else { throw CancellationError() }
         try file.write(contentsOf: buffer)
         progress(total + Int64(buffer.count))
     }
@@ -329,15 +377,20 @@ package nonisolated final class S3Client: Sendable {
         guard size <= 5 << 30 else { throw S3Error.tooLarge }
         var request = try request("PUT", key: key, headers: ["Content-Length": String(size)], payloadHash: S3Signer.unsignedPayload)
         request.timeoutInterval = 3600
-        let task = session.uploadTask(with: request, fromFile: source)
-        let (body, response) = try await S3Upload.response(to: task, maximumBytes: Self.maxBody, progress: progress)
+        let (body, response) = try await transport.perform { [request] session in
+            let task = session.uploadTask(with: request, fromFile: source)
+            return try await S3Upload.response(to: task, maximumBytes: Self.maxBody, progress: progress)
+        }
         try Self.check(response, body)
     }
 
     /// An empty "folder/" marker, so a new folder shows before anything is in it.
     @concurrent package func makeFolder(_ prefix: String) async throws {
-        let task = try session.uploadTask(with: request("PUT", key: prefix, headers: ["Content-Length": "0"]), from: Data())
-        let (body, response) = try await S3Upload.response(to: task, maximumBytes: Self.maxBody, progress: { _ in })
+        let request = try request("PUT", key: prefix, headers: ["Content-Length": "0"])
+        let (body, response) = try await transport.perform { session in
+            let task = session.uploadTask(with: request, from: Data())
+            return try await S3Upload.response(to: task, maximumBytes: Self.maxBody, progress: { _ in })
+        }
         try Self.check(response, body)
     }
 

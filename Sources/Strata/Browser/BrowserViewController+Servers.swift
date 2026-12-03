@@ -35,10 +35,12 @@ extension BrowserViewController {
               let entry = selectedEntries.first, let (server, top) = services.remote.copies.server(containing: entry.url),
               server.kind == .sftp, let path = RemoteCopies.remotePath(of: entry.url, top: top),
               let window = viewIfLoaded?.window, window.attachedSheet == nil else { return }
-        let revision = navigationRevision, url = entry.url
+        let target = (sender as? NSMenuItem)?.representedObject as? SelectionTarget ?? SelectionTarget(browser: self, urls: [entry.url])
+        guard target.matches(self) else { return }
+        let url = entry.url
         let current = { [weak self, weak window] in
-            guard let self, let window, viewIfLoaded?.window === window, navigationRevision == revision else { return false }
-            return selectedURLs == [url] && services.remote.copies.server(containing: url)?.server == server
+            guard let self, let window, viewIfLoaded?.window === window, target.matches(self) else { return false }
+            return services.remote.copies.server(containing: url)?.server == server
         }
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [.applicationBundle]

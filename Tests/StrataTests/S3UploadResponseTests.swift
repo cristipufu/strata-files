@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import StrataFiles
+import StrataSupport
 
 struct S3UploadResponseTests {
     @Test(arguments: [0, 8])
@@ -56,6 +57,35 @@ struct S3UploadResponseTests {
         #expect(reply == Data([1, 2]))
     }
 
+    @Test func closingAnAccountStopsItsActiveBucketUploadAndRefusesNewRequests() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [UploadReplyProtocol.self]
+        let client = S3Client(host: "upload.strata.invalid", bucket: "", region: "us-east-1", pathStyle: true,
+                              credentials: .init(accessKeyID: "test-key", secretAccessKey: "test-secret"), configuration: config)
+        let account = S3AccountBackend(client: client)
+        let bucket = try client.scoped(to: "bucket", region: nil)
+        let folder = UUID().uuidString
+        let url = try #require(URL(string: "https://upload.strata.invalid/bucket/" + folder))
+        let plan = UploadReplyPlan(headers: [:], chunks: [], finishes: false)
+        UploadReplyProtocol.plans.withLock { $0[url] = plan }
+        defer {
+            plan.finish()
+            _ = UploadReplyProtocol.plans.withLock { $0.removeValue(forKey: url) }
+        }
+        let upload = Task { try await bucket.makeFolder(folder) }
+        var started = plan.started.stream.makeAsyncIterator()
+        try #require(await started.next() != nil)
+        account.close()
+        let cancelled = await OwnThread.value(within: .seconds(5), otherwise: false) {
+            var stops = plan.stopped.stream.makeAsyncIterator()
+            return await stops.next() != nil
+        }
+        plan.finish()
+        try #require(cancelled && !account.isAlive && !bucket.isOpen)
+        await #expect(throws: CancellationError.self) { try await upload.value }
+        await #expect(throws: CancellationError.self) { try await bucket.delete(folder) }
+    }
+
     @Test func aRequestCancelledBeforeStartingNeverResumesTheUpload() async {
         let fixture = UploadReplyFixture(finishes: false)
         let operation = Task {
@@ -89,6 +119,7 @@ private nonisolated final class UploadReplyPlan: Sendable {
     let chunks: [Data]
     let finishes: Bool
     let started = AsyncStream<Void>.makeStream()
+    let stopped = AsyncStream<Void>.makeStream()
     private let completion = Mutex<(@Sendable () -> Void)?>(nil)
 
     init(headers: [String: String], chunks: [Data], finishes: Bool) {
@@ -104,7 +135,11 @@ private nonisolated final class UploadReplyPlan: Sendable {
     }
 
     func onFinish(_ action: @escaping @Sendable () -> Void) { completion.withLock { $0 = action } }
-    func stop() { completion.withLock { $0 = nil } }
+    func stop() {
+        completion.withLock { $0 = nil }
+        stopped.continuation.yield(())
+        stopped.continuation.finish()
+    }
 }
 
 private nonisolated final class UploadReplyFixture {

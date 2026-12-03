@@ -74,7 +74,7 @@ struct RemoteServerStoreTests {
                      region: "eu-west-1", accessKeyID: "FIXTUREKEY")
     }
 
-    @Test func independentStoresRetainOrderCredentialsAndTheExistingPreferenceFormat() throws {
+    @Test func independentStoresRetainOrderCredentialsAndTheExistingPreferenceFormat() async throws {
         let left = try Environment(), right = try Environment()
         let a = server(), b = server(), other = server(a.id, name: "Other environment")
         left.defaults.set(try JSONEncoder().encode([a, b]), forKey: "remoteServers")
@@ -84,7 +84,8 @@ struct RemoteServerStoreTests {
         var changed = a; changed.name = "Edited"
         let catalog = RemoteConnectionCatalog(store: left.store)
         try catalog.save(changed, "Left")
-        #expect(catalog.servers() == [changed, b] && catalog.secret(changed) == "Left")
+        #expect(catalog.servers() == [changed, b])
+        #expect(await catalog.secret(changed) == "Left")
         #expect(right.store.all == [other] && right.registry.server(id: a.id) == other)
         #expect(right.store.credentials.secret(for: other) == "Right")
         let saved = try #require(left.defaults.data(forKey: "remoteServers"))

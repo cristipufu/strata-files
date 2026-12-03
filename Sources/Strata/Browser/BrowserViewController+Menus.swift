@@ -1,6 +1,25 @@
 import AppKit
 
 extension BrowserViewController {
+    struct SelectionTarget {
+        private weak var browser: BrowserViewController?
+        private let revision: Int
+        private let mode: BrowserViewMode
+        private let urls: [URL]
+
+        init(browser: BrowserViewController, urls: [URL]) {
+            self.browser = browser
+            revision = browser.navigationRevision
+            mode = browser.effectiveMode
+            self.urls = urls
+        }
+
+        func matches(_ browser: BrowserViewController) -> Bool {
+            self.browser === browser && revision == browser.navigationRevision && mode == browser.effectiveMode
+                && urls == browser.selectedURLs
+        }
+    }
+
     // MARK: - Command eligibility
 
     /// Showing a loaded folder (not search results, not a failed read, not Disk Usage).
@@ -26,7 +45,10 @@ extension BrowserViewController {
         let menu = BrowserContextMenu(facts: facts, target: self) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make()
-        menu.items.first { $0.action == StrataCommand.getInfo.action }?.representedObject = InspectorTarget(browser: self, urls: urls)
+        let selection = SelectionTarget(browser: self, urls: urls)
+        for action in [StrataCommand.getInfo.action, StrataCommand.editRemoteFile.action] {
+            menu.items.first { $0.action == action }?.representedObject = selection
+        }
         menu.items.first { $0.action == StrataCommand.calculateSize.action }?.representedObject = calculation
         if let owner = viewIfLoaded?.window?.windowController as? BrowserWindowController,
            let pair = SelectedFilePair(panes: owner.panes), owner.panes.contains(where: { $0.browser === self }) {

@@ -363,7 +363,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         guard protections.indices.contains(ftpProtection.indexOfSelectedItem) else { return }
         do {
             let server = try RemoteServer.ftpProfile(address: address.stringValue, protection: protections[ftpProtection.indexOfSelectedItem],
-                                                    name: sftpName.stringValue, start: startFolder.stringValue, editing: editing)
+                                                    name: sftpName.stringValue, start: startFolder.stringValue, editing: editing, saved: connections.savedServers)
             tryConnecting(server, secret: ftpPassword.stringValue.isEmpty ? nil : ftpPassword.stringValue)
         } catch let problem as RemoteServer.Problem { show(problem.message) }
         catch { show(error.localizedDescription) }
@@ -407,7 +407,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
                                   pathStyle: s3PathStyle.state == .on)
         if let problem = server.validate() { return show(problem.message) }
         let secret = s3Secret.stringValue
-        if secret.isEmpty, editing == nil || !connections.hasSecret(for: server) {
+        if secret.isEmpty, editing == nil {
             return show(String(localized: "Type the secret key that goes with the access key ID."))
         }
         tryConnecting(server, secret: secret.isEmpty ? nil : secret)
@@ -415,6 +415,9 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     /// The service owns verification and publication. The sheet accepts only its current request's result.
     private func tryConnecting(_ server: RemoteServer, secret: String? = nil) {
+        if let editing, !connections.savedServers.contains(editing) {
+            return show(RemoteFiles.message(for: RemoteError.unknownServer))
+        }
         let request = connections.connect(server, secret: secret)
         connection = request
         setBusy(true)

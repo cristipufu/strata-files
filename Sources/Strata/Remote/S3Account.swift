@@ -103,8 +103,8 @@ actor S3AccountBackend: RemoteBackend {
     private var currentListing: UUID?
 
     init(client: S3Client) { self.client = client }
-    nonisolated var isAlive: Bool { true }
-    nonisolated func close() {}
+    nonisolated var isAlive: Bool { client.isOpen }
+    nonisolated func close() { client.close() }
     func home() async throws -> String { "/" }
 
     private func buckets() async throws -> [S3Bucket] {

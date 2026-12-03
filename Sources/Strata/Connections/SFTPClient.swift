@@ -70,7 +70,7 @@ package nonisolated enum SFTPError: Error, Equatable, LocalizedError {
 /// to vet before they become local paths. Call `close()` when done: the reader threads keep the client alive until then.
 package nonisolated final class SFTPClient: @unchecked Sendable {
     private enum Packet: UInt8 {
-        case `init` = 1, version = 2, open = 3, close = 4, read = 5, write = 6, lstat = 7, fstat = 8, setstat = 9
+        case `init` = 1, version = 2, open = 3, close = 4, read = 5, write = 6, lstat = 7, fstat = 8, setstat = 9, fsetstat = 10
         case opendir = 11, readdir = 12, remove = 13, mkdir = 14, rmdir = 15, realpath = 16, stat = 17, rename = 18
         case readlink = 19, status = 101, handle = 102, data = 103, name = 104, attrs = 105, extended = 200
     }
@@ -268,10 +268,6 @@ package nonisolated final class SFTPClient: @unchecked Sendable {
         try expectOK(request(.setstat) { $0.string(path); $0.attributes(SFTPAttributes(accessTime: access, modificationTime: modification)) })
     }
 
-    package func setPermissions(_ path: String, _ permissions: UInt32) throws {
-        try expectOK(request(.setstat) { $0.string(path); $0.attributes(SFTPAttributes(permissions: permissions)) })
-    }
-
     // MARK: - Transfers
 
     /// Copies the remote file at `path` into `destination` (made or emptied), several reads in flight. `progress` gets
@@ -400,9 +396,11 @@ package nonisolated final class SFTPClient: @unchecked Sendable {
             progress(max(0, Int64(offset) - Int64(inFlight.count * Self.chunk)))
         }
         progress(Int64(offset))
+        if exclusive {
+            try expectOK(request(.fsetstat) { $0.bytes(handle); $0.attributes(SFTPAttributes(permissions: permissions)) })
+        }
         closed = true
         try expectOK(request(.close) { $0.bytes(handle) })
-
     }
 
     // MARK: - Protocol

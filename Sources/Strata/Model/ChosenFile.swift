@@ -55,6 +55,15 @@ nonisolated package final class ChosenFile: Sendable {
         return fd
     }
 
+    /// Clean up only the file or empty directory still named by its original open descriptor.
+    package static func removeCreatedEntry(_ fd: Int32, named name: String, in parent: Int32) {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0) else { return }
+        var opened = stat(), named = stat()
+        guard fstat(fd, &opened) == 0, fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
+              FileIdentity.from(opened) == FileIdentity.from(named) else { return }
+        unlinkat(parent, name, opened.st_mode & S_IFMT == S_IFDIR ? AT_REMOVEDIR : 0)
+    }
+
     private func verifyParent() throws {
         guard (try? Self.resolvedDirectory(url.deletingLastPathComponent().path)) == parentPath,
               let current = try? Self.openDirectory(parentPath) else { throw POSIXError(.ESTALE) }

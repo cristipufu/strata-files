@@ -268,6 +268,19 @@ extension S3Tests {
         await #expect(throws: S3Error.service(status: 403, code: "AccessDenied", message: "")) { _ = try await backend.list("/") }
     }
 
+    @Test func bucketRequestsOnAnIPv6AccountUseTheLiteralHostAndBucketPath() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FakeS3.self]
+        let client = S3Client(host: "::1", port: 9000, bucket: "", region: "us-east-1", pathStyle: false,
+                              credentials: credentials, configuration: config)
+        let bucket = try client.scoped(to: "first", region: nil)
+        FakeS3.answer = { request in
+            #expect(request.url?.absoluteString == "http://[::1]:9000/first/item")
+            return (200, [:], Data())
+        }
+        try await bucket.delete("item")
+    }
+
     @Test func protectedBucketsRefuseEntireOperationsBeforeConnecting() async throws {
         let server = RemoteServer(id: UUID().uuidString, kind: .s3, name: "Account", host: "gateway.test", bucket: "", region: "us-east-1", accessKeyID: "TESTACCESSKEY")
         #expect(server.validate() == nil)

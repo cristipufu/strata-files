@@ -11,11 +11,13 @@ extension BrowserWindowController {
     @objc func manageConnections(_ sender: Any?) {
         guard !isClosed, let window, window.attachedSheet == nil else { return }
         let origin = pane
+        let revision = origin.browser.navigationRevision
         let manager = ConnectionsController(remote: services.remote, editor: { [weak self, weak origin] definition in
-            guard let self, let origin, !isClosed, panes.contains(where: { $0 === origin }) else { return nil }
+            guard let self, let origin, !isClosed, origin.browser.navigationRevision == revision,
+                  panes.contains(where: { $0 === origin }) else { return nil }
             return serverController(editing: definition, in: origin)
         }, open: { [weak self, weak origin] server in
-            guard let self, let origin, !isClosed else { return }
+            guard let self, let origin, !isClosed, origin.browser.navigationRevision == revision else { return }
             openServer(server, in: origin)
         })
         contentViewController?.presentAsSheet(manager)

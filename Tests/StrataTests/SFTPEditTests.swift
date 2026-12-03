@@ -69,6 +69,49 @@ struct SFTPEditTests {
         #expect(files.snapshot() == before)
     }
 
+    @Test func occupiedStagingNameSurvivesARefusedExclusiveUpload() throws {
+        defer { client.close() }
+        let doc = try checkout()
+        let original = files.url("note")
+        let transaction = SFTPEditTransaction(original: original.path, client: client)
+        let staged = URL(fileURLWithPath: transaction.staged)
+        let foreign = Data("another writer".utf8)
+        let file = try FileHandle(forReadingFrom: doc.draft)
+        defer { try? file.close() }
+        #expect(throws: SFTPEditRecovery.self) {
+            try transaction.publish(stage: {
+                try foreign.write(to: staged, options: .withoutOverwriting)
+                try client.upload(file, to: transaction.staged, permissions: 0o600, exclusive: true, progress: { _ in }, stop: { false })
+                return doc.revision
+            }, checkClaim: { Issue.record("An occupied staging name cannot start installation") })
+        }
+        #expect(try Data(contentsOf: staged) == foreign)
+        #expect(try Data(contentsOf: original) == Data("note".utf8))
+        #expect(!FileManager.default.fileExists(atPath: transaction.previous))
+    }
+
+    @Test func exclusiveUploadSetsPermissionsOnItsHandleWhenTheNameChanges() throws {
+        defer { client.close() }
+        let staged = files.url("stage"), moved = files.url("moved"), other = files.url("note.txt")
+        let input = try FileHandle(forReadingFrom: files.url("note"))
+        defer { try? input.close() }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: other.path)
+        var movedStage = false
+        var replacementError: (any Error)?
+        try client.upload(input, to: staged.path, permissions: 0o660, exclusive: true, progress: { _ in
+            guard !movedStage else { return }
+            movedStage = true
+            do {
+                try FileManager.default.moveItem(at: staged, to: moved)
+                try FileManager.default.createSymbolicLink(at: staged, withDestinationURL: other)
+            } catch { replacementError = error }
+        }, stop: { false })
+        if let replacementError { throw replacementError }
+        #expect(try client.lstat(moved.path).permissions.map { $0 & 0o777 } == 0o660)
+        #expect(try client.lstat(other.path).permissions.map { $0 & 0o777 } == 0o600)
+        #expect(try Data(contentsOf: other) == Data("note.txt".utf8))
+    }
+
     @Test func aThirdWriterDuringInstallationKeepsAllThreeVersions() throws {
         defer { client.close() }
         let path = files.url("note").path
@@ -122,6 +165,31 @@ extension SFTPEditTests {
 }
 
 extension SFTPEditTests {
+    @MainActor @Test func stoppingAndRetryingFromStatusCallbacksBelongToTheirOwnSave() async throws {
+        defer { client.close() }
+        let doc = try checkout()
+        var attempts = 0
+        weak var owner: RemoteEditSession?
+        let session = RemoteEditSession(revision: doc.revision, publish: { _ in
+            attempts += 1
+            if attempts == 1 { throw POSIXError(.ENOTCONN) }
+            return .unchanged
+        }, update: { if case .failed = $0 { owner?.retry() } })
+        owner = session
+        session.changed()
+        await session.work?.value
+        await session.work?.value
+        #expect(attempts == 2)
+
+        let closing = RemoteEditSession(revision: doc.revision, publish: { _ in
+            Issue.record("A closed editor started a save")
+            return .unchanged
+        }, update: { if case .saving = $0 { owner?.stop() } })
+        owner = closing
+        closing.changed()
+        await closing.work?.value
+    }
+
     @MainActor @Test func theWatcherSeesBothInPlaceEditsAndAtomicEditorSaves() async throws {
         defer { client.close() }
         let doc = try checkout()

@@ -103,6 +103,7 @@ final class RemoteEditPanel: NSWindowController, NSWindowDelegate {
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
+                preparing = nil
                 guard current() else { return close() }
                 openingFailed(error)
             }
@@ -115,6 +116,7 @@ final class RemoteEditPanel: NSWindowController, NSWindowDelegate {
 
     private func openingFailed(_ error: Error) {
         session?.stop()
+        session = nil
         status.stringValue = RemoteFiles.message(for: error)
     }
 

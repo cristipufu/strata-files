@@ -22,7 +22,7 @@ struct FTPTests {
             let accepted = bytes.withUnsafeBytes { $0.baseAddress.map { sink.accept($0, count: bytes.count) } ?? false }
             #expect(accepted)
         }
-        let entries = try await backend.list("/docs")
+        let entries = try await backend.list("/docs/")
         #expect(entries.map(\.name) == [" a #", "d"] && entries.first?.modified != nil)
         let tree = try TestTree("sibling")
         try await backend.download("/docs/ a #", to: tree.url("new"), limit: 4, progress: { _ in }, stop: StopFlag())
@@ -35,6 +35,14 @@ struct FTPTests {
         backend.close()
         await #expect(throws: CancellationError.self) { _ = try await backend.list("/") }
         #expect(calls.withLock { $0.count } == 2 && tree.snapshot() == ["new", "sibling"])
+    }
+
+    @Test func choosingASavedAddressKeepsTheMatchingProfileAndProtection() throws {
+        let saved = try profile()
+        let again = try RemoteServer.ftpProfile(address: saved.address, protection: .explicit, name: "", start: "", editing: nil, saved: [saved])
+        #expect(again == saved)
+        let different = try RemoteServer.ftpProfile(address: "user@fixture.invalid", protection: .plain, name: "Fixture", start: "/docs", editing: nil, saved: [saved])
+        #expect(different.id != saved.id)
     }
 
     @Test func ipv6AndControlCharactersInCredentials() async throws {

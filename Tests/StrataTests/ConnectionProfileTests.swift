@@ -20,6 +20,7 @@ struct ConnectionProfileTests {
         #expect(try profile("sftp://dev@release-alias:2222/from-url", "", "").path == "/from-url")
         #expect(throws: RemoteServer.Problem.path) { try profile("release-alias", "", "../sibling") }
         #expect(throws: RemoteServer.Problem.path) { try profile("release-alias", "", "/a/../sibling") }
+        #expect(throws: RemoteServer.Problem.path) { try profile("sftp://dev@release-alias/a/../sibling", "", "") }
         let restored = try JSONDecoder().decode(RemoteServer.self, from: JSONEncoder().encode(edited))
         #expect(restored == edited)
     }

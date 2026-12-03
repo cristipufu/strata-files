@@ -417,6 +417,23 @@ struct RemoteConnectionTests {
         withExtendedLifetime((sheet, settings)) {}
     }
 
+    @Test func editingAnOutdatedProfileCannotRestoreItOrReplaceNewerSettings() async throws {
+        let settings = ServerConnectionSettings(preferences: try Prefs.isolated())
+        let original = try RemoteServer.sftp(from: "fixture.invalid").get()
+        let environment = Environment([original])
+        let sheet = ConnectToServerController(editing: original, settings: settings, mounts: ServerMountSession(mounter: .live),
+                                              connections: environment.connections, sshHosts: { [] })
+        let connect = try #require(views(sheet.view, of: NSButton.self).first { $0.action == NSSelectorFromString("connect:") })
+        var renamed = original
+        renamed.name = "New name"
+        for current in [[renamed], []] {
+            environment.store.servers = current
+            #expect(connect.sendAction(connect.action, to: connect.target))
+            #expect(sheet.connecting == nil && environment.store.servers == current)
+        }
+        #expect(await environment.factory.calls.isEmpty)
+    }
+
     @Test func releasingTheNativeSheetCancelsItsPrivateConnection() async throws {
         _ = NSApplication.shared
         let settings = ServerConnectionSettings(preferences: try Prefs.isolated())
@@ -439,6 +456,31 @@ struct RemoteConnectionTests {
         #expect(environment.store.servers == [original] && environment.store.saves.isEmpty)
         #expect(!(await environment.sessions.isConnected(original.id)))
         withExtendedLifetime(settings) {}
+    }
+
+    @Test func lateCredentialLookupCannotDisplaceANewerVerifiedAttempt() async throws {
+        let saved = s3(), environment = Environment([saved], secrets: [saved.id: "Working"])
+        let held = PreviewReadGate<String?>()
+        let store = environment.store.catalog
+        let catalog = RemoteConnectionCatalog(servers: store.servers, secret: { proposed in
+            if proposed.name == "First" { return try? await held.read() }
+            return await store.secret(proposed)
+        }, save: store.save)
+        let connections = RemoteConnections(catalog: catalog, sessions: environment.sessions, connector: environment.factory.connector,
+                                            discard: { _ in }, disconnected: { _ in })
+        var first = saved
+        first.name = "First"
+        let old = connections.connect(first)
+        await held.waitUntilStarted()
+        let latest = connections.connect(saved)
+        await environment.factory.waitForCalls(1)
+        #expect(old.isCancelled && !latest.isCancelled)
+        held.finish(.success("Old"))
+        await #expect(throws: CancellationError.self) { try await old.value }
+        await environment.factory.finish(0, Backend())
+        #expect(try await latest.value == saved)
+        #expect(await environment.factory.calls == [.init(server: saved, secret: "Working")])
+        await environment.sessions.disconnect(saved.id)
     }
 
     @Test func invalidRequestsDoNotCancelAnAlreadyValidAttempt() async throws {

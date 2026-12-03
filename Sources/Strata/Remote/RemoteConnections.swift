@@ -4,7 +4,7 @@ import Foundation
 /// point; a failed or cancelled attempt has no registry entry or keychain change to roll back.
 package struct RemoteConnectionCatalog {
     package let servers: () -> [RemoteServer]
-    package let secret: (RemoteServer) -> String?
+    package let secret: (RemoteServer) async -> String?
     package let save: (RemoteServer, String?) throws -> Void
 
     package static let live = RemoteConnectionCatalog(store: .shared)
@@ -12,7 +12,10 @@ package struct RemoteConnectionCatalog {
 
 extension RemoteConnectionCatalog {
     package init(store: RemoteServerStore) {
-        self.init(servers: { store.all }, secret: { store.credentials.secret(for: $0) },
+        let credentials = store.credentials
+        self.init(servers: { store.all }, secret: { server in
+            await OwnThread.runUnlessCancelled { credentials.secret(for: server) } ?? nil
+        },
                   save: { try store.save($0, secret: $1) })
     }
 }
@@ -54,6 +57,7 @@ package final class RemoteConnections {
     private let discard: @MainActor (String) async -> Void
     private let disconnected: (String) -> Void
     private var current: [String: RemoteConnectionRequest] = [:]
+    private var checkingCredentials: [String: [RemoteConnectionRequest]] = [:]
     package enum HandoffPhase { case queued, waiting, running }
     private final class HandoffProgress { var phase = HandoffPhase.queued }
     private struct Handoff { let id: UUID; let task: Task<Bool, Error>; let progress: HandoffProgress }
@@ -75,31 +79,30 @@ package final class RemoteConnections {
     }
 
     package var savedServers: [RemoteServer] { catalog.servers() }
-    package func hasSecret(for server: RemoteServer) -> Bool { catalog.secret(server) != nil }
 
     @discardableResult
     package func connect(_ server: RemoteServer, secret: String? = nil) -> RemoteConnectionRequest {
         let id = UUID(), stopped = StopFlag()
         let previous = savedServers.first { $0.id == server.id }
         let proposedSecret = server.usesKeychain ? secret : nil
-        let previousSecret: String?
-        do {
+        let task = Task { [self] in
+            defer {
+                removeCredentialCheck(id, for: server.id)
+                if current[server.id]?.id == id { current[server.id] = nil }
+            }
+            try Task.checkCancellation()
             guard RemoteServer.isValidID(server.id) else { throw RemoteError.unknownServer }
             if let problem = server.validate() { throw RemoteError.refused(problem.message) }
-            previousSecret = server.usesKeychain ? catalog.secret(server) : nil
+            let previousSecret = server.usesKeychain && previous != nil ? await catalog.secret(server) : nil
+            try Task.checkCancellation()
+            guard savedServers.first(where: { $0.id == server.id }) == previous else { throw CancellationError() }
             let recipientChanged = previous.map { $0.reachesSomewhereElse(than: server) } ?? false
             if server.kind == .ftp, proposedSecret == nil,
                (previousSecret != nil && recipientChanged) || (server.needsPassword && previousSecret == nil) {
                 throw RemoteError.refused(String(localized: "Enter the server password."))
             }
             if server.kind == .s3, proposedSecret == nil && previousSecret == nil { throw RemoteError.noSecret }
-        } catch {
-            return RemoteConnectionRequest(id: id, stopped: stopped, task: Task { throw error })
-        }
-        cancel(server.id)
-        let task = Task { [self] in
-            defer { if current[server.id]?.id == id { current[server.id] = nil } }
-            try checkCurrent(server.id, id: id, stopped: stopped)
+            try activateAfterCredentialCheck(id, for: server.id)
             let backend = try await connector.connect(server, proposedSecret ?? previousSecret)
             var installed = false
             defer { if !installed { backend.close() } }
@@ -112,12 +115,30 @@ package final class RemoteConnections {
             return server
         }
         let request = RemoteConnectionRequest(id: id, stopped: stopped, task: task)
-        current[server.id] = request
+        checkingCredentials[server.id, default: []].append(request)
         return request
     }
 
+    /// A valid attempt supersedes only earlier attempts. A missing credential never displaces a working login.
+    private func activateAfterCredentialCheck(_ id: UUID, for server: String) throws {
+        guard let waiting = checkingCredentials[server], let index = waiting.firstIndex(where: { $0.id == id })
+        else { throw CancellationError() }
+        let later = Array(waiting.dropFirst(index + 1))
+        checkingCredentials[server] = later.isEmpty ? nil : later
+        for older in waiting.prefix(index) { older.cancel() }
+        current.updateValue(waiting[index], forKey: server)?.cancel()
+    }
+
+    private func removeCredentialCheck(_ id: UUID, for server: String) {
+        checkingCredentials[server]?.removeAll { $0.id == id }
+        if checkingCredentials[server]?.isEmpty == true { checkingCredentials[server] = nil }
+    }
+
     /// Removing or explicitly disconnecting a saved server also stops private attempts that have not published yet.
-    package func cancel(_ serverID: String) { current.removeValue(forKey: serverID)?.cancel() }
+    package func cancel(_ serverID: String) {
+        checkingCredentials.removeValue(forKey: serverID)?.forEach { $0.cancel() }
+        current.removeValue(forKey: serverID)?.cancel()
+    }
 
     /// Confirmations retain a definition, not permission to affect whatever later reuses its ID. Register cleanup
     /// before changing saved settings: their observers can immediately start a new connection.
