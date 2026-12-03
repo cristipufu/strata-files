@@ -22,6 +22,17 @@ import os
 
     static func main() async {
         do {
+            if CommandLine.arguments.count == 3 {
+                let workload = try SustainedIndexCheck(URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
+                switch CommandLine.arguments[1] {
+                case "--sustained-seed": try workload.seed()
+                case "--sustained-generator": try workload.generate()
+                case "--sustained-writer": try await workload.writeAndExit()
+                case "--sustained-reopen": try await workload.reopen()
+                default: throw Failure("Unknown benchmark mode")
+                }
+                return
+            }
             for entries in [12_000, 120_000] { try await check(surroundingEntries: entries) }
         } catch {
             FileHandle.standardError.write(Data("Index replay check failed: \(error)\n".utf8))
@@ -115,7 +126,7 @@ import os
         return end
     }
 
-    private static func writes() throws -> rusage_info_v4 {
+    static func writes() throws -> rusage_info_v4 {
         var info = rusage_info_v4()
         let result = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }

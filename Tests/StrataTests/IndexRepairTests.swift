@@ -17,6 +17,18 @@ struct IndexRepairTests {
         #expect(result.status == 0 && !result.timedOut && !result.truncated && !result.failed, "\(output)")
     }
 
+    @Test func sustainedRepositoryChangesStayWithinBudgetAndSurviveAnAbruptExit() async throws {
+        let tree = try TestTree("sustained/")
+        let products = Bundle(for: IndexTestBundle.self).bundleURL.deletingLastPathComponent()
+        let check = products.appending(path: "StrataIndexReplayCheck")
+        for mode in ["--sustained-seed", "--sustained-writer", "--sustained-reopen"] {
+            let result = try await ProcessRunner.run(check.path, [mode, tree.url("sustained").path], timeout: 180)
+            let output = String(decoding: result.output, as: UTF8.self)
+            print(output)
+            try #require(result.status == 0 && !result.timedOut && !result.truncated && !result.failed, "\(output)")
+        }
+    }
+
     @Test func backgroundIndexingBoundsItsReadersAndRecoveryYieldsBetweenDirectoryBatches() async throws {
         let tree = try TestTree()
         try tree.add([".state/"] + (0..<160).map { "project/folder-\($0)/kept" })

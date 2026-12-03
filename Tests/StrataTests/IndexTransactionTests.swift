@@ -53,7 +53,7 @@ struct IndexTransactionTests {
         store.write { columns in
             for stamp in 2...21 { columns.mtime[5001] = UInt32(stamp) }
         }
-        #expect(try save(150) == 16 * 1024)
+        #expect(try save(150) == 8)
         let edited = try Data(contentsOf: file)
         #expect(changedBytes(baseline, edited) <= 64 * 1024)
         #expect(try save(90) == 0)
@@ -63,6 +63,57 @@ struct IndexTransactionTests {
         #expect(try Data(contentsOf: file) == rewound)
         let (loaded, header) = try IndexPersistence.load(from: file, storage: storage)
         #expect(header.eventID == 90 && loaded.read { $0.mtime[5001] } == 21)
+    }
+
+    @Test func denseUpdatesPreservePreviouslyCommittedSparseChangesAndStayWithinTheBacklogLimit() throws {
+        let tree = try TestTree("state/")
+        let storage = context(tree, "state"), file = storage.url(IndexPersistence.cacheName)
+        let store = index(entries: 120_000)
+        try IndexPersistence.save(store, eventID: 1, excluded: [], to: file, storage: storage)
+        store.write { $0.fileKey[110_000] = 77 }
+        try IndexPersistence.save(store, eventID: 2, excluded: [], to: file, storage: storage)
+        store.write { columns in
+            for i in 1..<columns.count {
+                columns.size[i] = 10
+                columns.allocated[i] = 8192
+                columns.mtime[i] = 5
+            }
+        }
+        try IndexPersistence.save(store, eventID: 3, excluded: [], to: file, storage: storage)
+        let (loaded, header) = try IndexPersistence.load(from: file, storage: storage)
+        #expect(header.eventID == 3)
+        #expect(loaded.read { $0.fileKey[110_000] == 77 && $0.size[12] == 10 && $0.allocated[118_000] == 8192 && $0.mtime[1] == 5 })
+        let db = try IndexDatabase(file: file, key: storage.databaseKey(for: file))
+        let count = try db.prepare("SELECT bytes FROM edit_budget")
+        let found = try count.next()
+        try #require(found)
+        #expect(try count.integer(at: 0) == 0)
+    }
+
+    @Test func repeatingACheckpointLeavesPendingEditsAloneWhenTheyNeedNoMoreSpace() throws {
+        let tree = try TestTree("state/")
+        let storage = context(tree, "state"), file = storage.url(IndexPersistence.cacheName)
+        let store = index(entries: 120_000)
+        try IndexPersistence.save(store, eventID: 1, excluded: [], to: file, storage: storage)
+        for stamp: UInt32 in 2...6 {
+            store.write { columns in
+                for index in 0..<columns.count { columns.mtime[index] = stamp }
+            }
+            try IndexPersistence.save(store, eventID: UInt64(stamp), excluded: [], to: file, storage: storage)
+        }
+        let database = try IndexDatabase(file: file, key: storage.databaseKey(for: file))
+        func pendingBytes() throws -> Int {
+            let query = try database.prepare("SELECT bytes FROM edit_budget WHERE id=1")
+            let found = try query.next()
+            try #require(found)
+            return try query.integer(at: 0)
+        }
+        let pending = try pendingBytes()
+        try #require(pending > IndexDeltaLog.maximumBacklog / 2)
+        let durable = try Data(contentsOf: file)
+        try IndexPersistence.save(store, eventID: 6, excluded: [], to: file, storage: storage)
+        #expect(try pendingBytes() == pending)
+        #expect(try Data(contentsOf: file) == durable)
     }
 
     @Test func aFailedCheckpointRollsBackItsBlocksAndRetriesThem() throws {
@@ -214,7 +265,7 @@ struct IndexTransactionTests {
         let updates = try observer.prepare("SELECT count(*) FROM updated_blocks")
         let counted = try updates.next()
         try #require(counted)
-        #expect(try updates.integer(at: 0) == 2)
+        #expect(try updates.integer(at: 0) == 1)
         let (loaded, header) = try IndexPersistence.load(from: file, storage: storage)
         #expect(header.eventID == 3 && loaded.read { $0.mtime[1] == 1 && $0.size[5] == 33 })
     }
@@ -388,6 +439,37 @@ struct IndexTransactionTests {
         try snapshot.write(to: file)
         try save(2)
         #expect(try IndexPersistence.load(from: file, storage: storage).0.read { $0.mtime[1] } == 3)
+    }
+
+    @Test func upgradingTheV9DatabasePreservesRowIDsCheckpointAndTheRunningOlderCopy() async throws {
+        let tree = try TestTree("state/")
+        let storage = context(tree, "state")
+        let old = storage.url("index-v9.sealed"), current = storage.url(IndexPersistence.cacheName)
+        try IndexPersistence.save(index(entries: 12_000), eventID: 77, journal: ["original"], excluded: [], to: old, storage: storage)
+        do {
+            // The v9 format has the same base blocks and no durable edit tables.
+            let database = try IndexDatabase(file: old, key: storage.databaseKey(for: old))
+            try database.transaction(writing: true) {
+                try database.execute("DROP TABLE edits")
+                try database.execute("DROP TABLE edit_budget")
+                let query = try database.prepare("SELECT data FROM metadata WHERE id=1")
+                let found = try query.next()
+                try #require(found)
+                var metadata = try #require(JSONSerialization.jsonObject(with: query.data(at: 0)) as? [String: Any])
+                metadata["version"] = 9
+                let encoded = try JSONSerialization.data(withJSONObject: metadata)
+                let update = try database.prepare("UPDATE metadata SET data=? WHERE id=1")
+                try encoded.withUnsafeBytes { try update.write(bytes: $0, at: 1) }
+            }
+        }
+        let original = try Data(contentsOf: old)
+        let worker = IndexWorker(watchesChanges: false)
+        let config = IndexConfig(roots: ["/project"], excluded: [], noise: [], file: current, storage: storage)
+        await withCheckedContinuation { done in worker.start(config) { done.resume() } }
+        let (loaded, header) = try IndexPersistence.load(from: current, storage: storage)
+        #expect(header.eventID == 77 && header.journal == ["original"])
+        #expect(loaded.read { $0.lookup("/project/file-11999.swift") } == 12_000)
+        #expect(try Data(contentsOf: old) == original)
     }
 
     @Test func anUpgradeSeedsTheDatabaseFromV8AndKeepsTheOriginal() async throws {

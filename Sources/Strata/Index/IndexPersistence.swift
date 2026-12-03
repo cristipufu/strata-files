@@ -12,7 +12,7 @@ nonisolated private enum IndexField: Int {
 
 /// The durable search index. Each committed revision owns its columns and replay checkpoint together.
 nonisolated package enum IndexPersistence {
-    package static let version: UInt32 = 9
+    package static let version: UInt32 = 10
     package static let cacheName = fileName(forVersion: version)
     package static let supersededCacheNames = supersededCacheNames(forVersion: version)
     /// Formats up to 6 were all saved as `index.sealed`, and each one since under its own number.
@@ -39,9 +39,15 @@ nonisolated package enum IndexPersistence {
     /// The unnumbered format and versions 7 and 8 were sealed streams. Only database formats have SQLite sidecars.
     private static let snapshotNames = Set(["index.sealed", fileName(forVersion: 7), fileName(forVersion: 8)])
 
-    package static func removeSuperseded(in storage: SecureStorage.Context) {
+    package static func removeSuperseded(in storage: SecureStorage.Context, preservingImport: Bool = false) {
         remove(storage.url("index.bin"), format: .plain)
+        // A direct v8 upgrade can still import its sealed snapshot until the first database exists.
+        var info = stat()
+        let awaitingDatabase = preservingImport && [cacheName, fileName(forVersion: 9)].allSatisfy {
+            lstat(storage.url($0).path, &info) < 0 && errno == ENOENT
+        }
         for name in supersededCacheNames {
+            if awaitingDatabase && name == fileName(forVersion: 8) { continue }
             remove(storage.url(name), format: snapshotNames.contains(name) ? .sealedSnapshot : .database)
         }
     }
@@ -81,8 +87,8 @@ nonisolated package enum IndexPersistence {
             Header(eventID: eventID, journal: journal, roots: roots.map { ($0.id, $0.path) }, excluded: excluded)
         }
 
-        func validate(fileBytes: Int) throws {
-            guard version == IndexPersistence.version, journal.count <= 10_000, roots.count <= 10_000,
+        func validate(fileBytes: Int, expectedVersion: UInt32) throws {
+            guard version == expectedVersion, journal.count <= 10_000, roots.count <= 10_000,
                   journal.allSatisfy({ $0.utf8.count <= 1 << 20 }), roots.allSatisfy({ $0.path.utf8.count <= 1 << 20 }),
                   excluded.count <= 1_024, excluded.allSatisfy({ $0.utf8.count <= Int(PATH_MAX) }),
                   entries >= 0, entries <= Int32.max, nameBytes >= 0, nameBytes <= UInt32.max,
@@ -128,20 +134,47 @@ nonisolated package enum IndexPersistence {
         }
     }
 
+    /// Materialize a complete checkpoint using the same bounded transactions as automatic maintenance.
+    /// The release workload uses this barrier so every deferred base and rollback-journal write is charged.
+    package static func foldPendingChanges(in url: URL, storage: SecureStorage.Context,
+                                           checkCancellation: () throws -> Void = {}) throws {
+        let key = try storage.databaseKey(for: url)
+        try IndexDatabaseFiles.withAccess(to: url, .exclusive, checkCancellation: checkCancellation) { _ in
+            let database = try IndexDatabase(file: url, key: key)
+            try IndexDeltaLog(database: database).makeRoom(for: nil, checkCancellation: checkCancellation)
+        }
+    }
+
     private static func commit(_ columns: borrowing IndexStore.Storage, metadata: Metadata, eventID: UInt64, repair: IndexRepair?,
                                in database: IndexDatabase, creating: Bool, checkCancellation: () throws -> Void) throws -> IndexStore.Commit {
-        try database.transaction(writing: true) {
+        let needsSnapshot = creating || columns.databaseRevision == nil
+        let previous = needsSnapshot ? nil : try read(Checkpoint.self, .checkpoint, in: database)
+        let diverged = !needsSnapshot && columns.databaseRevision != previous?.revision
+        let log = IndexDeltaLog(database: database)
+        var batch: IndexDeltaBatch?
+        if !needsSnapshot && !diverged {
+            batch = try columns.deltaBatch(checkCancellation: checkCancellation)
+            // A dense change can go straight to the base once earlier patches have been folded.
+            try log.makeRoom(for: batch, checkCancellation: checkCancellation)
+        }
+        return try database.transaction(writing: true) {
             try checkCancellation()
             if creating {
                 try database.execute("CREATE TABLE metadata(id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
                 try database.execute("CREATE TABLE blocks(col INTEGER, part INTEGER, data BLOB NOT NULL, PRIMARY KEY(col, part)) WITHOUT ROWID")
+                try log.create()
+            } else if needsSnapshot || diverged {
+                try log.clear()
+                if needsSnapshot { try database.execute("DELETE FROM blocks") }
             }
-            let needsSnapshot = creating || columns.databaseRevision == nil
-            let previous = needsSnapshot ? nil : try read(Checkpoint.self, .checkpoint, in: database)
-            let diverged = !needsSnapshot && columns.databaseRevision != previous?.revision
-            if needsSnapshot && !creating { try database.execute("DELETE FROM blocks") }
-            let submitted = try writeColumns(columns, in: database, snapshot: needsSnapshot, diverged: diverged,
+            let submitted: Int
+            if let batch {
+                try log.append(batch, checkCancellation: checkCancellation)
+                submitted = batch.entries.reduce(0) { $0 + $1.patch.data.count }
+            } else {
+                submitted = try writeColumns(columns, in: database, snapshot: needsSnapshot, diverged: diverged,
                                              checkCancellation: checkCancellation)
+            }
             try checkCancellation()
             let previousConfiguration = needsSnapshot ? nil : try read(Metadata.self, .configuration, in: database)
             let configurationChanged = metadata != previousConfiguration
@@ -164,12 +197,12 @@ nonisolated package enum IndexPersistence {
             : "INSERT OR REPLACE INTO blocks VALUES(?, ?, ?)"
         let update = try database.prepare(sql)
         let trim = diverged ? try database.prepare("DELETE FROM blocks WHERE col = ? AND part >= ?") : nil
-        return try columns.writeBlocks(all: snapshot || diverged, trim: { column, blockCount in
+        return try columns.writeRanges(all: snapshot || diverged, wholeBlocks: true, trim: { column, blockCount in
             guard let trim else { return }
             try trim.integer(column, at: 1)
             try trim.integer(blockCount, at: 2)
             try trim.run()
-        }) { column, part, bytes in
+        }) { column, part, _, bytes in
             try checkCancellation()
             try update.integer(column, at: 1)
             try update.integer(part, at: 2)
@@ -184,6 +217,12 @@ nonisolated package enum IndexPersistence {
             try files.sweepStaleTemporaries()
             var info = stat()
             if importingPreviousIndex, url.lastPathComponent == cacheName, lstat(url.path, &info) < 0, errno == ENOENT {
+                let v9 = storage.url(fileName(forVersion: 9))
+                if lstat(v9.path, &info) == 0 || errno != ENOENT {
+                    let loaded = try loadDatabase(from: v9, storage: storage, version: 9, checkCancellation: checkCancellation)
+                    loaded.0.write { $0.databaseRevision = nil }
+                    return loaded
+                }
                 let previous = url.deletingLastPathComponent().appending(path: fileName(forVersion: 8))
                 return try LegacyIndexSnapshot.load(from: previous, storage: storage, checkCancellation: checkCancellation)
             }
@@ -199,14 +238,14 @@ nonisolated package enum IndexPersistence {
         }
     }
 
-    private static func loadDatabase(from url: URL, storage: SecureStorage.Context,
+    private static func loadDatabase(from url: URL, storage: SecureStorage.Context, version: UInt32 = Self.version,
                                      checkCancellation: @escaping () throws -> Void) throws -> (IndexStore, Header) {
         try checkCancellation()
         let database = try IndexDatabase(file: url, key: storage.databaseKey(for: url))
         return try database.transaction(writing: false) {
             let metadata = try read(Metadata.self, .configuration, in: database)
             let checkpoint = try read(Checkpoint.self, .checkpoint, in: database)
-            try metadata.validate(fileBytes: database.fileSize())
+            try metadata.validate(fileBytes: database.fileSize(), expectedVersion: version)
             var header = metadata.header(at: checkpoint.eventID)
             if let repair = checkpoint.repair {
                 guard (0...metadata.entries).contains(repair.nextEntry), repair.journal.count <= 10_000,
@@ -219,7 +258,8 @@ nonisolated package enum IndexPersistence {
             let store = IndexStore()
             try store.write { columns in
                 let query = try database.prepare("SELECT col, part, data FROM blocks ORDER BY col, part")
-                var reader = try BlockReader(query, checkCancellation: checkCancellation)
+                let patches = version == 9 ? [:] : try IndexDeltaLog(database: database).replay(checkCancellation: checkCancellation)
+                var reader = try BlockReader(query, patches: patches, checkCancellation: checkCancellation)
                 columns.parent = try reader.load(.parent, count: metadata.entries)
                 columns.firstChild = try reader.load(.firstChild, count: metadata.entries)
                 columns.nextSibling = try reader.load(.nextSibling, count: metadata.entries)
@@ -247,11 +287,13 @@ nonisolated package enum IndexPersistence {
         let blocks: IndexDatabase.Statement
         let checkCancellation: () throws -> Void
         private var hasRow: Bool
-        var finished: Bool { !hasRow }
+        private var patches: [IndexDeltaBatch.Block: [Data]]
+        var finished: Bool { !hasRow && patches.isEmpty }
 
-        init(_ blocks: IndexDatabase.Statement, checkCancellation: @escaping () throws -> Void) throws {
+        init(_ blocks: IndexDatabase.Statement, patches: [IndexDeltaBatch.Block: [Data]], checkCancellation: @escaping () throws -> Void) throws {
             self.checkCancellation = checkCancellation
             self.blocks = blocks
+            self.patches = patches
             hasRow = try blocks.next()
         }
 
@@ -262,13 +304,21 @@ nonisolated package enum IndexPersistence {
                 while initialized < count {
                     try checkCancellation()
                     let elements = min(capacity, count - initialized)
-                    guard hasRow, try blocks.integer(at: 0) == column.rawValue, try blocks.integer(at: 1) == initialized / capacity
-                    else { throw IndexDatabase.Failure.invalidIndex }
+                    let key = IndexDeltaBatch.Block(field: column.rawValue, part: initialized / capacity)
                     guard let base = buffer.baseAddress else { throw IndexDatabase.Failure.invalidIndex }
-                    try blocks.copyBytes(at: 2, into: UnsafeMutableRawBufferPointer(start: base + initialized,
-                                                                                    count: elements * MemoryLayout<T>.stride))
+                    let destination = UnsafeMutableRawBufferPointer(start: base + initialized, count: elements * MemoryLayout<T>.stride)
+                    let matches = try hasRow && blocks.integer(at: 0) == key.field && blocks.integer(at: 1) == key.part
+                    if let edits = patches.removeValue(forKey: key) {
+                        var block = matches ? try blocks.data(at: 2) : Data()
+                        for edit in edits { try IndexBlockPatch.apply(edit, to: &block) }
+                        guard block.count == destination.count else { throw IndexDatabase.Failure.invalidIndex }
+                        _ = block.copyBytes(to: destination)
+                    } else {
+                        guard matches else { throw IndexDatabase.Failure.invalidIndex }
+                        try blocks.copyBytes(at: 2, into: destination)
+                    }
                     initialized += elements
-                    hasRow = try blocks.next()
+                    if matches { hasRow = try blocks.next() }
                 }
             }
             return IndexColumn(values)
@@ -337,13 +387,24 @@ nonisolated package enum IndexPersistence {
 }
 
 nonisolated extension IndexStore.Storage {
-    fileprivate func writeBlocks(all: Bool, trim: (Int, Int) throws -> Void,
-                                 _ write: (Int, Int, UnsafeRawBufferPointer) throws -> Void) throws -> Int {
+    fileprivate func deltaBatch(checkCancellation: () throws -> Void) throws -> IndexDeltaBatch? {
+        var batch = IndexDeltaBatch()
+        do {
+            _ = try writeRanges(all: false, wholeBlocks: false, trim: { _, _ in }) { field, part, offset, bytes in
+                try checkCancellation()
+                try batch.append(field: field, part: part, offset: offset, bytes: bytes)
+            }
+        } catch is IndexDeltaBatch.TooLarge { return nil }
+        return batch
+    }
+
+    fileprivate func writeRanges(all: Bool, wholeBlocks: Bool, trim: (Int, Int) throws -> Void,
+                                 _ write: (Int, Int, Int, UnsafeRawBufferPointer) throws -> Void) throws -> Int {
         var submitted = 0
         func column<T>(_ field: IndexField, _ values: IndexColumn<T>) throws {
             try trim(field.rawValue, values.blockCount)
-            try values.writeBlocks(all: all) { part, bytes in
-                try write(field.rawValue, part, bytes)
+            try values.writeRanges(all: all, wholeBlocks: wholeBlocks) { part, offset, bytes in
+                try write(field.rawValue, part, offset, bytes)
                 submitted += bytes.count
             }
         }

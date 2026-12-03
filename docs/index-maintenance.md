@@ -15,20 +15,27 @@ when every watched folder's volume still keeps the journal the index was saved w
 
 ## How changes reach disk
 
-Search and folder-size lookups use compact columns in memory. SQLCipher stores those columns in 16 KiB blocks.
-Each committed transaction saves the changed blocks and the event position they cover. A recovery that only
-rewinds the position updates a small checkpoint record. A repeated checkpoint with identical data writes nothing.
-Ordinary edits share a ten-second save timer. Sleep and quit can also commit outstanding changes. A rebuild or
-compaction that renumbers entries writes a complete set of blocks.
+Search and folder-size lookups read the live columns in memory. SQLCipher keeps a base snapshot in 16 KiB
+blocks. Each ordinary save records the latest values of changed entries and the filesystem event position
+in one encrypted transaction. Repeated changes to the same entry share a write. On restart Strata loads
+the base, replays its committed changes, validates the index and resumes filesystem events from that position.
+A rewind updates the checkpoint alone. A repeated checkpoint with identical data writes nothing.
+Ordinary edits share a one-minute save timer. Sleep, quit and event loss can trigger an earlier save.
 
-When two copies save different revisions, the later writer compares its blocks with the committed database and
-updates the differences, including any blocks it trimmed. An interrupted write rolls back its checkpoint and
-data together. If another SQLite connection is busy, the worker schedules a retry. A directory lock coordinates
-loading, publishing, and removing the database and its recovery files across running copies.
+The pending changes have a 4 MiB budget that includes a charge for each row. Folding starts at 2 MiB.
+Each fold handles up to 24 base blocks and 256 rows, stopping once it reaches 256 KiB of charged changes.
+Updating the base and retiring those rows share a transaction, so the next launch can resume between folds.
+A change batch larger than 2 MiB drains pending changes before writing the affected base blocks directly.
+A rebuild or a compaction that renumbers entries writes a complete snapshot.
 
-On upgrade, Strata can seed the database from the previous v8 snapshot and replay subsequent changes. A missing
-or unusable snapshot or a change of roots requires a new index. The v8 file stays
-available to older copies. Turning indexing off and on starts a fresh scan.
+When two copies save different revisions, the later writer compares its columns with the committed base,
+updates differences and trims obsolete blocks. The replacement and its checkpoint commit together. If another
+SQLite connection is busy, the worker schedules a retry. A directory lock coordinates loading, publishing,
+and removing the database and its recovery files across running copies.
+
+On upgrade, Strata imports the v9 database, preserving entry IDs and its filesystem checkpoint, and writes the
+v10 base once. The older copy keeps its v9 database. A direct upgrade from v8 can import its sealed snapshot.
+A missing or unusable index or a change of roots requires a new scan. Turning indexing off and on starts a fresh scan.
 
 ## Lost events
 
@@ -58,12 +65,23 @@ Between batches with directories it yields for the time the batch took, capped a
 and searches can proceed during that pause. Initial indexing and deep refreshes use up to two
 utility-priority readers per group. An explicitly requested folder search chooses its own parallelism.
 The comparison retains unchanged entries and their IDs. New directories join the end of the walk.
-A checkpoint commits the next entry ID together with the changed column blocks. The next launch resumes
+A checkpoint commits the next entry ID together with the changed values. The next launch resumes
 there if the volume journals still match. Compaction waits until the walk finishes.
 
-The release suite runs the replay check in an isolated executable. To repeat it locally, run
-`swift run -c release StrataIndexReplayCheck`. It replays 288,000 events at two index sizes,
-verifies search before and after reopening the database, and checks kernel process-write counters.
+## Disk-write release checks
+
+The release suite runs two process-isolated checks. The first replays 288,000 events at two index sizes
+and verifies search before and after reopening. The second edits source files, replaces simulated downloads and renames build outputs
+across eight repositories and 120,000 surrounding entries for 240 durable checkpoints. A separate process
+generates the inputs. The measured process folds all outstanding changes before its counters are read,
+including the cost of the SQLCipher rollback journal. The limits across those checkpoints are 90 MiB of
+physical writes and 75 MiB of logical writes. The check then interrupts the writer inside an open transaction.
+A new process verifies the last committed search results, replays the remaining filesystem changes and checks again.
+
+Run both with `swift test -c release --filter IndexRepairTests`. For issue #77, also compare the installed
+0.8.12 process with an optimized candidate overnight on the same active repositories and index scope.
+Record the one-time import separately, keep separate database files, and check a create, rename and deletion
+in both indexes. Report elapsed time, process disk writes and CPU for both builds alongside the test result.
 
 ## Excluded folders
 

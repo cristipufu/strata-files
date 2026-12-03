@@ -419,6 +419,10 @@ Searches propagate cancellation into their workers, bound workers and retained c
 retaining all of them. A leading dot includes hidden names, not every cache and build folder; name those folders or
 scope a search into them to include their contents.
 
+Index checkpoints commit changed values and the filesystem event cursor together. A fold updates the SQLCipher
+base and retires its rows in one transaction. Keep the sustained workload and abrupt-restart checks in
+`IndexRepairTests` within the process-write budgets in [Index maintenance](docs/index-maintenance.md).
+
 The index reads only what is on this Mac's own disk. A volume mounted inside its roots (`IndexMountedVolumes`, the
 system's mount table) is left out like an excluded folder, by the scan and by the file events that arrive from it.
 Only the worker reads that table, before it reads anything, and says which volumes it leaves out; `FileIndex` takes

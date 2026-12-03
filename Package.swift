@@ -110,6 +110,7 @@ let indexSources = [
     "FSEventsStream.swift",
     "IndexChanges.swift",
     "IndexColumn.swift",
+    "IndexDeltaLog.swift",
     "IndexDatabase.swift",
     "IndexDatabaseFiles.swift",
     "IndexEventInbox.swift",

@@ -1,14 +1,19 @@
 import Foundation
 
+/// Physical layout shared by v9 snapshots and the v10 base plus sparse updates.
+nonisolated enum IndexBlockLayout {
+    static let byteCapacity = 16 * 1024
+}
+
 /// A contiguous search column. Persisted blocks are dirtied at the subscript that changes them,
 /// so every mutation, including sibling links and ancestor totals, participates in the next commit.
 nonisolated package struct IndexColumn<Element: FixedWidthInteger & Sendable>: RandomAccessCollection,
     Equatable, ExpressibleByArrayLiteral, Sendable {
     private var values: ContiguousArray<Element>
     private var savedCount = 0
-    private var modified = Set<Int>()
+    private var modified = IndexSet()
     // The v9 storage format assigns 16 KiB to each block; its size is part of the on-disk layout.
-    static var blockCapacity: Int { (16 * 1024) / MemoryLayout<Element>.stride }
+    static var blockCapacity: Int { IndexBlockLayout.byteCapacity / MemoryLayout<Element>.stride }
 
     var blockCount: Int { (count + Self.blockCapacity - 1) / Self.blockCapacity }
 
@@ -26,7 +31,7 @@ nonisolated package struct IndexColumn<Element: FixedWidthInteger & Sendable>: R
     package subscript(index: Int) -> Element {
         get { values[index] }
         set {
-            if index < savedCount, newValue != values[index] { modified.insert(index / Self.blockCapacity) }
+            if index < savedCount, newValue != values[index] { modified.insert(index) }
             values[index] = newValue
         }
     }
@@ -44,24 +49,34 @@ nonisolated package struct IndexColumn<Element: FixedWidthInteger & Sendable>: R
 
     mutating func didCommit() {
         savedCount = count
-        modified.removeAll(keepingCapacity: true)
+        modified.removeAll()
     }
 
-    func writeBlocks(all: Bool, _ write: (Int, UnsafeRawBufferPointer) throws -> Void) rethrows {
+    /// Emit final values once, even if an entry changed repeatedly since the last durable checkpoint.
+    /// Appends form one contiguous range. Ranges never cross a snapshot block.
+    func writeRanges(all: Bool, wholeBlocks: Bool, _ write: (Int, Int, UnsafeRawBufferPointer) throws -> Void) rethrows {
         let capacity = Self.blockCapacity
-        let first = all ? 0 : savedCount / capacity
         try values.withUnsafeBufferPointer { buffer in
-            func block(_ number: Int) throws {
-                let start = number * capacity
-                let range = start..<Swift.min(buffer.count, start + capacity)
-                try write(number, UnsafeRawBufferPointer(UnsafeBufferPointer(rebasing: buffer[range])))
+            var lastEnd = 0
+            func emit(_ range: Range<Int>) throws {
+                var start = range.lowerBound
+                var end = range.upperBound
+                if wholeBlocks {
+                    start = Swift.max(lastEnd, start / capacity * capacity)
+                    end = Swift.min(count, ((end + capacity - 1) / capacity) * capacity)
+                    lastEnd = end
+                }
+                while start < end {
+                    let part = start / capacity
+                    let next = Swift.min(end, (part + 1) * capacity)
+                    let slice = UnsafeBufferPointer(rebasing: buffer[start..<next])
+                    try write(part, (start % capacity) * MemoryLayout<Element>.stride, UnsafeRawBufferPointer(slice))
+                    start = next
+                }
             }
-            if !all {
-                for number in modified where count == savedCount || number < first { try block(number) }
-            }
-            if all || count > savedCount {
-                for number in first..<blockCount { try block(number) }
-            }
+            if all { try emit(0..<count); return }
+            for range in modified.rangeView { try emit(range) }
+            if savedCount < count { try emit(savedCount..<count) }
         }
     }
 }

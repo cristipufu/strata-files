@@ -881,7 +881,7 @@ extension Notification.Name {
         excluded.insert(RealPath.of(copies.remoteCopies.root.path))
         excluded.insert(RealPath.of(copies.clipboardRoot.path))
         // The encrypted index replaces the plain index.bin of earlier builds, and its formats one another.
-        IndexPersistence.removeSuperseded(in: storage)
+        IndexPersistence.removeSuperseded(in: storage, preservingImport: true)
         return IndexConfig(roots: roots, excluded: excluded, noise: [home + "/Library"],
                            file: storage.url(IndexPersistence.cacheName), storage: storage)
     }

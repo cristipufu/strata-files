@@ -75,7 +75,9 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     /// The journal the event IDs here belong to: nil when the volume of a watched folder has none.
     private var followedJournal: [String]?
     private let schedule: Schedule?
-    package static let defaultSaveInterval: TimeInterval = 10
+    // Search observes reconciled changes immediately. After a sudden exit the last durable cursor replays
+    // events since this bounded checkpoint interval. Explicit saves, shutdown and loss markers bypass the timer.
+    package static let defaultSaveInterval: TimeInterval = 60
     private static let minimumSaveRetryInterval: TimeInterval = 1
     package static let defaultFastFlushInterval: TimeInterval = 0.25
     package static let compactionDelay: TimeInterval = 1

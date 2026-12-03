@@ -10244,14 +10244,14 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "version == IndexPersistence.version, journal.count <= 10_000",
-    "replace": "version == IndexPersistence.version, journal.count <= 10_001",
+    "find": "version == expectedVersion, journal.count <= 10_000",
+    "replace": "version == expectedVersion, journal.count <= 10_001",
     "rule": "The saved index: a header naming more journals than its limit is rejected",
     "tests": "IndexPersistenceSafetyTests/theJournalAnIndexFollowedIsSavedWithItAndTooManyAreRejected"
   },
   {
     "file": "Strata/Index/FileIndex.swift",
-    "find": "        IndexPersistence.removeSuperseded(in: storage)\n        return IndexConfig",
+    "find": "        IndexPersistence.removeSuperseded(in: storage, preservingImport: true)\n        return IndexConfig",
     "replace": "        return IndexConfig",
     "rule": "The saved index: the files of formats no copy still reads are removed",
     "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse|IndexWorkerTests/removingAnEarlierFormatsFileNeverRemovesWhatALinkInItsPlacePointsTo"
@@ -12437,16 +12437,44 @@
     "tests": "IndexSwitchTests/retiringAWorkerRemovesItsSavedIndexWithItsStaleTemporariesAndNothingBesideThem"
   },
   {
+    "file": "Strata/Index/IndexDeltaLog.swift",
+    "find": "if let batch, batch.entries.isEmpty { return }",
+    "replace": "// Fold even when the checkpoint needs no room.",
+    "rule": "Index delta transactions do no maintenance for a duplicate save",
+    "tests": "IndexTransactionTests/repeatingACheckpointLeavesPendingEditsAloneWhenTheyNeedNoMoreSpace"
+  },
+  {
+    "file": "Strata/Index/IndexDeltaLog.swift",
+    "find": "private static let rowsPerFold = 256",
+    "replace": "private static let rowsPerFold = 4096",
+    "rule": "Index delta transactions keep maintenance interruptible between bounded folds",
+    "tests": "IndexDeltaTests/foldingRetiresOnlyDurableBatchesAndResumesBetweenBoundedTransactions"
+  },
+  {
+    "file": "Strata/Index/IndexDeltaLog.swift",
+    "find": "try charge(batch.charge)",
+    "replace": "try charge(0)",
+    "rule": "Index delta transactions account for all durable changes within the backlog limit",
+    "tests": "IndexDeltaTests/foldingRetiresOnlyDurableBatchesAndResumesBetweenBoundedTransactions"
+  },
+  {
+    "file": "Strata/Index/IndexPersistence.swift",
+    "find": "for edit in edits { try IndexBlockPatch.apply(edit, to: &block) }",
+    "replace": "_ = edits",
+    "rule": "Index delta transactions replay sparse file changes after reopening",
+    "tests": "IndexTransactionTests/oneEditAndRepeatedRewindsHaveBoundedWriteVolume"
+  },
+  {
     "file": "Strata/Index/IndexColumn.swift",
-    "find": "if !all {\n                for number in modified",
-    "replace": "if false {\n                for number in modified",
+    "find": "for range in modified.rangeView { try emit(range) }",
+    "replace": "// Drop the edits to previously saved entries.",
     "rule": "Index transactions persist a changed block with its event checkpoint",
     "tests": "IndexTransactionTests/oneEditAndRepeatedRewindsHaveBoundedWriteVolume"
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "columns.writeBlocks(all: snapshot || diverged,",
-    "replace": "columns.writeBlocks(all: true,",
+    "find": "writeRanges(all: false, wholeBlocks: false,",
+    "replace": "writeRanges(all: false, wholeBlocks: true,",
     "rule": "Index transactions never rewrite unrelated blocks or the whole database for recovery",
     "tests": "IndexTransactionTests/oneEditAndRepeatedRewindsHaveBoundedWriteVolume"
   },
