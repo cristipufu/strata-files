@@ -24,7 +24,10 @@ Ordinary edits share a one-minute save timer. Sleep, quit and event loss can tri
 
 The pending changes have a 4 MiB budget that includes a charge for each row. Folding starts at 2 MiB.
 Each fold handles up to 24 base blocks and 256 rows, stopping once it reaches 256 KiB of charged changes.
-Updating the base and retiring those rows share a transaction, so the next launch can resume between folds.
+During cleanup, a bounded in-memory lookup groups pending row IDs by base block. A pass builds it once,
+applies each block’s edits oldest first, and releases it when the pass ends. Updating the base and retiring
+those exact rows share a transaction, so the next launch can resume between folds. The first successful
+checkpoint on a 0.8.13 database removes its old secondary index in place.
 A change batch larger than 2 MiB drains pending changes before writing the affected base blocks directly.
 A rebuild or a compaction that renumbers entries writes a complete snapshot.
 

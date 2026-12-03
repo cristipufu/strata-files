@@ -74,7 +74,7 @@ static int starts(const char *sql, const char *prefix) {
 // Match the table actually targeted by Strata's write statements. A new form is a reviewable
 // unknown. Do not assign bytes to individual tables sharing a commit.
 static unsigned mutation(const char *sql) {
-    if (starts(sql, "CREATE TABLE") || starts(sql, "CREATE INDEX")) return SCHEMA;
+    if (starts(sql, "CREATE TABLE") || starts(sql, "CREATE INDEX") || starts(sql, "DROP INDEX edits_by_block")) return SCHEMA;
     if (starts(sql, "INSERT OR REPLACE INTO metadata")) return METADATA;
     if (starts(sql, "INSERT INTO edits") || starts(sql, "UPDATE edits")) return EDIT;
     if (starts(sql, "DELETE FROM edits")) return RETIRE;

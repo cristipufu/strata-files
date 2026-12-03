@@ -29,7 +29,7 @@ python3 benchmarks/index-writes/run.py --operations rename atomic-save tree-move
 python3 benchmarks/index-writes/report.py build/index-before.json build/index-after.json
 ```
 
-For a storage experiment, change one database structure in a separate worktree. For example, to measure the cost of the pending-edit lookup index, build the candidate with just the `CREATE INDEX edits_by_block` statement omitted from `IndexDeltaLog.create()`. Run the following in both worktrees with different report paths. Each creates a new database with that revision’s schema. Compare checkpoint 800, the mixed workload, final cleanup, CPU and recovery before drawing a conclusion about that index. Existing installations also need an independently tested migration for a schema change.
+To reproduce the pending-edit lookup comparison, run the benchmark on stock 0.8.13 and on the build that groups edit row IDs in memory during cleanup. Use separate report paths and the same benchmark harness on both revisions. Each run creates a database with that revision’s schema. Compare checkpoint 800, the mixed workload, final cleanup, CPU and recovery. The one-time migration from an existing 0.8.13 database is a separate measurement.
 
 ```sh
 python3 benchmarks/index-writes/run.py --operations atomic-save --rounds 960 --batch 4 \

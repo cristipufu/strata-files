@@ -39,20 +39,23 @@ struct IndexDeltaTests {
         try fixture.database.transaction(writing: true) {
             for stamp in 1...400 {
                 var value = UInt32(stamp).littleEndian, batch = IndexDeltaBatch()
-                try withUnsafeBytes(of: &value) { try batch.append(field: 8, part: 0, offset: 0, bytes: $0) }
+                try withUnsafeBytes(of: &value) { bytes in
+                    try batch.append(field: 8, part: 0, offset: 0, bytes: bytes)
+                    try batch.append(field: 9, part: 0, offset: 0, bytes: bytes)
+                }
                 try log.append(batch, checkCancellation: {})
             }
         }
         let before = try fixture.scalar("SELECT count(*) FROM edits")
-        var passes = 0
+        let observer = try IndexDatabase(file: fixture.file, key: fixture.storage.databaseKey(for: fixture.file))
         #expect(throws: CancellationError.self) {
             try log.makeRoom(for: nil) {
-                passes += 1
-                if passes == 3 { throw CancellationError() }
+                let query = try observer.prepare("SELECT count(*) FROM edits")
+                if try query.next(), try query.integer(at: 0) < before { throw CancellationError() }
             }
         }
         let remaining = try fixture.scalar("SELECT count(*) FROM edits")
-        #expect(remaining > 0 && remaining < before)
+        #expect(before - remaining == 256)
         #expect(try fixture.savedStamp() == 400)
 
         try fixture.database.execute("CREATE TRIGGER stop_delete BEFORE DELETE ON edits BEGIN SELECT RAISE(ABORT,'held'); END")
@@ -63,7 +66,54 @@ struct IndexDeltaTests {
         try log.makeRoom(for: nil, checkCancellation: {})
         #expect(try fixture.scalar("SELECT bytes FROM edit_budget") == 0)
         #expect(try fixture.scalar("SELECT count(*) FROM edits") == 0)
-        #expect(try fixture.savedStamp() == 400)
+        let (reopened, _) = try IndexPersistence.load(from: fixture.file, storage: fixture.storage)
+        #expect(reopened.read { $0.mtime[0] == 400 && $0.fileKey[0] == 400 })
+    }
+
+    @Test func legacyLookupIsRemovedOnCommitAndSurvivesAFailedUpgrade() throws {
+        let fixture = try Fixture()
+        let schemaCount = "SELECT count(*) FROM sqlite_schema WHERE type='index' AND name='edits_by_block'"
+        #expect(try fixture.scalar(schemaCount) == 0)
+        fixture.store.write { $0.size[0] = 100 }
+        try IndexPersistence.save(fixture.store, eventID: 11, excluded: [], to: fixture.file, storage: fixture.storage)
+        try fixture.database.execute("CREATE INDEX edits_by_block ON edits(col, part)")
+        let (writer, header) = try IndexPersistence.load(from: fixture.file, storage: fixture.storage)
+        #expect(header.eventID == 11)
+        #expect(try fixture.scalar(schemaCount) == 1)
+        writer.write { $0.mtime[0] = 17 }
+        func save() throws {
+            try IndexPersistence.save(writer, eventID: 12, excluded: [], to: fixture.file, storage: fixture.storage)
+        }
+        try fixture.database.execute("CREATE TRIGGER reject_edit BEFORE INSERT ON edits BEGIN SELECT RAISE(ABORT,'held'); END")
+        #expect(throws: (any Error).self) { try save() }
+        #expect(try fixture.scalar(schemaCount) == 1)
+        #expect(try fixture.savedStamp() == 1)
+
+        try fixture.database.execute("DROP TRIGGER reject_edit")
+        try save()
+        #expect(try fixture.scalar(schemaCount) == 0)
+        #expect(try fixture.scalar("SELECT count(*) FROM edits") == 2)
+        let (reopened, checkpoint) = try IndexPersistence.load(from: fixture.file, storage: fixture.storage)
+        #expect(checkpoint.eventID == 12 && reopened.read { $0.lookup("/project") == 0 && $0.mtime[0] == 17 && $0.size[0] == 100 })
+        let upgraded = try Data(contentsOf: fixture.file)
+        try save()
+        #expect(try Data(contentsOf: fixture.file) == upgraded)
+    }
+
+    @Test(arguments: [-1, 1])
+    func aWrongBudgetRefusesCleanupBeforeRetiringAnyEdits(_ delta: Int) throws {
+        let fixture = try Fixture()
+        fixture.store.write { $0.mtime[0] = 9 }
+        try IndexPersistence.save(fixture.store, eventID: 2, excluded: [], to: fixture.file, storage: fixture.storage)
+        let actual = try fixture.scalar("SELECT bytes FROM edit_budget")
+        let damaged = actual + delta
+        try fixture.database.execute("UPDATE edit_budget SET bytes=\(damaged)")
+        let log = IndexDeltaLog(database: fixture.database)
+        #expect(throws: IndexDatabase.Failure.self) { try log.makeRoom(for: nil, checkCancellation: {}) }
+        #expect(try fixture.scalar("SELECT count(*) FROM edits") == 1)
+        try fixture.database.execute("UPDATE edit_budget SET bytes=\(actual)")
+        try log.makeRoom(for: nil, checkCancellation: {})
+        #expect(try fixture.savedStamp() == 9)
     }
 
     @Test(arguments: [

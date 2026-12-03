@@ -114,11 +114,13 @@ nonisolated final class IndexDatabase {
             try run()
         }
 
+        func reset() {
+            sqlite3_reset(handle)
+            sqlite3_clear_bindings(handle)
+        }
+
         func run() throws {
-            defer {
-                sqlite3_reset(handle)
-                sqlite3_clear_bindings(handle)
-            }
+            defer { reset() }
             guard try !next() else { throw Failure.invalidIndex }
         }
 

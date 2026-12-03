@@ -163,9 +163,12 @@ nonisolated package enum IndexPersistence {
                 try database.execute("CREATE TABLE metadata(id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
                 try database.execute("CREATE TABLE blocks(col INTEGER, part INTEGER, data BLOB NOT NULL, PRIMARY KEY(col, part)) WITHOUT ROWID")
                 try log.create()
-            } else if needsSnapshot || diverged {
-                try log.clear()
-                if needsSnapshot { try database.execute("DELETE FROM blocks") }
+            } else {
+                try log.removeLegacyLookup()
+                if needsSnapshot || diverged {
+                    try log.clear()
+                    if needsSnapshot { try database.execute("DELETE FROM blocks") }
+                }
             }
             let submitted: Int
             if let batch {

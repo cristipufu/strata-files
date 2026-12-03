@@ -64,9 +64,18 @@ nonisolated struct IndexDeltaLog {
 
     func create() throws {
         try database.execute("CREATE TABLE edits(id INTEGER PRIMARY KEY, col INTEGER NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL)")
-        try database.execute("CREATE INDEX edits_by_block ON edits(col, part)")
         try database.execute("CREATE TABLE edit_budget(id INTEGER PRIMARY KEY CHECK(id=1), bytes INTEGER NOT NULL)")
         try database.execute("INSERT INTO edit_budget VALUES(1,0)")
+    }
+
+    /// Runs on an existing store under the directory's writer lock. Read-only opens keep its schema intact.
+    func removeLegacyLookup() throws {
+        let exists: Bool
+        do {
+            let query = try database.prepare("SELECT 1 FROM sqlite_schema WHERE type='index' AND tbl_name='edits' AND name='edits_by_block'")
+            exists = try query.next()
+        }
+        if exists { try database.execute("DROP INDEX edits_by_block") }
     }
 
     private func backlog() throws -> Int {
@@ -106,10 +115,11 @@ nonisolated struct IndexDeltaLog {
         var pending = try backlog()
         let ceiling = batch.map { Self.maximumBacklog - $0.charge } ?? 0
         guard pending > ceiling || pending >= Self.foldThreshold else { return }
+        var lookup = try FoldLookup(database: database, pending: pending, checkCancellation: checkCancellation)
         repeat {
             try checkCancellation()
             let retired = try database.transaction(writing: true) {
-                let retired = try fold(checkCancellation: checkCancellation)
+                let retired = try fold(using: &lookup, checkCancellation: checkCancellation)
                 guard retired > 0, retired <= pending else { throw IndexDatabase.Failure.invalidIndex }
                 try charge(-retired)
                 return retired
@@ -120,7 +130,7 @@ nonisolated struct IndexDeltaLog {
 
     /// Keep a hot block's changes together so repeated edits pay for one base rewrite. Each transaction has
     /// independent limits on distinct blocks, decoded bytes and rows, including a single unusually fragmented block.
-    private func fold(checkCancellation: () throws -> Void) throws -> Int {
+    private func fold(using lookup: inout FoldLookup, checkCancellation: () throws -> Void) throws -> Int {
         var keys: [Block] = []
         do {
             let oldest = try database.prepare("SELECT col,part FROM edits ORDER BY id LIMIT \(Self.blocksPerFold)")
@@ -129,29 +139,29 @@ nonisolated struct IndexDeltaLog {
                 if !keys.contains(key) { keys.append(key) }
             }
         }
+        let read = try database.prepare("SELECT data FROM edits WHERE id=?")
+        let remove = try database.prepare("DELETE FROM edits WHERE id=?")
         var rows = 0, retired = 0
         for key in keys {
             try checkCancellation()
             if rows >= Self.rowsPerFold || retired >= Self.bytesPerFold { break }
             let base = try selectBlock("SELECT data FROM blocks WHERE col=? AND part=?", key)
             var block = try base.next() ? base.data(at: 0) : Data()
-            var lastID: Int?
-            do {
-                let changes = try selectBlock("SELECT id,data FROM edits WHERE col=? AND part=? ORDER BY id", key)
-                while rows < Self.rowsPerFold, retired < Self.bytesPerFold, try changes.next() {
-                    let patch = try changes.data(at: 1)
-                    try IndexBlockPatch.apply(patch, to: &block)
-                    retired += patch.count + IndexDeltaBatch.entryCharge
-                    rows += 1
-                    lastID = try changes.integer(at: 0)
-                }
+            guard lookup.contains(key) else { throw IndexDatabase.Failure.invalidIndex }
+            while rows < Self.rowsPerFold, retired < Self.bytesPerFold, let id = lookup.takeOldest(for: key) {
+                try checkCancellation()
+                try read.integer(id, at: 1)
+                guard try read.next() else { throw IndexDatabase.Failure.invalidIndex }
+                let patch = try read.data(at: 0)
+                read.reset()
+                try IndexBlockPatch.apply(patch, to: &block)
+                try remove.integer(id, at: 1)
+                try remove.run()
+                retired += patch.count + IndexDeltaBatch.entryCharge
+                rows += 1
             }
-            guard let lastID else { throw IndexDatabase.Failure.invalidIndex }
             let write = try selectBlock("INSERT INTO blocks VALUES(?,?,?) ON CONFLICT(col,part) DO UPDATE SET data=excluded.data", key)
             try block.withUnsafeBytes { try write.write(bytes: $0, at: 3) }
-            let remove = try selectBlock("DELETE FROM edits WHERE col=? AND part=? AND id<=?", key)
-            try remove.integer(lastID, at: 3)
-            try remove.run()
         }
         return retired
     }
@@ -179,4 +189,28 @@ nonisolated struct IndexDeltaLog {
         guard charge == expected else { throw IndexDatabase.Failure.invalidIndex }
         return patches
     }
+}
+
+/// Owned by one maintenance pass under the directory's writer lock. Only row IDs are retained.
+nonisolated private struct FoldLookup {
+    typealias Block = IndexDeltaBatch.Block
+    private var ids: [Block: [Int]] = [:]
+
+    init(database: IndexDatabase, pending: Int, checkCancellation: () throws -> Void) throws {
+        let rows = try database.prepare("SELECT id,col,part,length(data) FROM edits ORDER BY id DESC")
+        var remaining = pending
+        while try rows.next() {
+            try checkCancellation()
+            let size = try rows.integer(at: 3)
+            guard size > 0, size <= remaining - IndexDeltaBatch.entryCharge else { throw IndexDatabase.Failure.invalidIndex }
+            remaining -= size + IndexDeltaBatch.entryCharge
+            let block = Block(field: try rows.integer(at: 1), part: try rows.integer(at: 2))
+            ids[block, default: []].append(try rows.integer(at: 0))
+        }
+        guard remaining == 0 else { throw IndexDatabase.Failure.invalidIndex }
+    }
+
+    func contains(_ block: Block) -> Bool { ids[block]?.isEmpty == false }
+
+    mutating func takeOldest(for block: Block) -> Int? { ids[block]?.popLast() }
 }
