@@ -35,6 +35,7 @@ import StrataArchives
                          ejectFailed: @escaping VolumeEjector.Report = { _, _ in },
                          workspaceNotifications: NotificationCenter = NotificationCenter(), homeFolder: URL = Places.home,
                          cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
+                         git: GitStatusStore? = nil,
                          makeIndex: (@MainActor (CopyProviders) -> FileIndex)? = nil,
                          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
                          showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in }) -> BrowserServices {
@@ -51,7 +52,7 @@ import StrataArchives
                           directories: directories, mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
                           folderSizes: folderSizes, readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience,
                           ejectFailed: ejectFailed, workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders,
-                          index: index, showSetting: showSetting, showSettingsPage: showSettingsPage)
+                          git: git, index: index, showSetting: showSetting, showSettingsPage: showSettingsPage)
     }
 
     /// Explicit composition for custom providers and readers. The queue is the sole owner of preferences, History
@@ -196,7 +197,10 @@ import StrataArchives
         // An environment of its own reads its own: unstarted indexes in its History's storage, and stores no other window
         // shares.
         self.cloud = cloud ?? CloudStore()
-        let git = git ?? GitStatusStore(isEnabled: transfers.preferences.gitIntegration && GitRunner.isAvailable)
+        // The application's store is made before its preferences are read: it starts as they say too, not only once they change.
+        let gitWanted = transfers.preferences.gitIntegration && GitRunner.isAvailable
+        let git = git ?? GitStatusStore(isEnabled: gitWanted)
+        git.isEnabled = gitWanted
         self.git = git
         gitIntegrationObserver = transfers.preferences.notifications.addObserver(
             forName: .gitIntegrationChanged, object: transfers.preferences, queue: .main) { [weak git, preferences = transfers.preferences] _ in

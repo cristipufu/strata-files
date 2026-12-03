@@ -40,6 +40,23 @@ import Testing
         #expect(first.services.git.isEnabled == GitRunner.isAvailable)
     }
 
+    @Test func aStoreMadeBeforeThePreferencesWereReadStartsAsTheySayNotOnlyOnceTheyChange() throws {
+        guard GitRunner.isAvailable else { return }
+        // As the application's: the store exists and is on before anyone asks the preferences.
+        let off = try Prefs.isolated()
+        off.gitIntegration = false
+        let store = GitStatusStore(isEnabled: true)
+        let disabled = try IndependentEnvironment(preferences: off, git: store)
+        defer { withExtendedLifetime(disabled) {} }
+        #expect(!store.isEnabled)
+        off.gitIntegration = true
+        #expect(store.isEnabled)
+
+        let on = try IndependentEnvironment(preferences: Prefs.isolated(), git: GitStatusStore(isEnabled: false))
+        defer { withExtendedLifetime(on) {} }
+        #expect(on.services.git.isEnabled)
+    }
+
     @Test func aStoreTurnedOffFindsNothingAndForgetsWhatItKnew() async throws {
         let tree = try TestTree("repo/.git/HEAD", "repo/src/")
         let store = GitStatusStore(isEnabled: true)
