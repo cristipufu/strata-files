@@ -83,6 +83,8 @@ Run both with `swift test -c release --filter IndexRepairTests`. For issue #77, 
 Record the one-time import separately, keep separate database files, and check a create, rename and deletion
 in both indexes. Report elapsed time, process disk writes and CPU for both builds alongside the test result.
 
+The [index write benchmark](../benchmarks/index-writes/README.md) runs that same mixed workload for 960 checkpoints, then profiles creates, saves, moves and deletes individually. It records separate writer and indexer process counters, database and journal writes, and the fields changed by a selected checkpoint. The optimized CI and release workflows require the longer workload to stay within the same per-checkpoint budgets.
+
 ## Excluded folders
 
 The index leaves out its own state and copies, the folders macOS guards until you open them, and the folders you

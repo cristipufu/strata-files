@@ -22,13 +22,22 @@ import os
 
     static func main() async {
         do {
-            if CommandLine.arguments.count == 3 {
-                let workload = try SustainedIndexCheck(URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
-                switch CommandLine.arguments[1] {
+            let args = CommandLine.arguments
+            if args.count > 1 {
+                guard (3...4).contains(args.count), let rounds = args.count == 4 ? Int(args[3]) : SustainedIndexCheck.releaseRounds else {
+                    throw Failure("Supply a workload, fixture directory and optional positive checkpoint count")
+                }
+                let workload = try SustainedIndexCheck(URL(fileURLWithPath: args[2], isDirectory: true), rounds: rounds)
+                switch args[1] {
                 case "--sustained-seed": try workload.seed()
                 case "--sustained-generator": try workload.generate()
-                case "--sustained-writer": try await workload.writeAndExit()
-                case "--sustained-reopen": try await workload.reopen()
+                case "--sustained-writer": try await workload.writeAndExit(measuringTransactions: args.count == 4)
+                case "--sustained-reopen":
+                    let result = try await workload.reopen()
+                    var output = try JSONEncoder().encode(result)
+                    output.append(10)
+                    try FileHandle.standardOutput.write(contentsOf: output)
+                    if !result.withinBudget { exit(2) }
                 default: throw Failure("Unknown benchmark mode")
                 }
                 return

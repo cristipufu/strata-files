@@ -2,6 +2,7 @@ import CoreServices
 import CryptoKit
 import Darwin
 import Foundation
+import IndexBenchMetrics
 import os
 import StrataIndex
 import StrataModel
@@ -16,13 +17,25 @@ struct SustainedIndexCheck {
     }
 
     private static let repositories = 8
-    private static let rounds = 240
+    static let releaseRounds = 240
+    private let rounds: Int
     private static let filesPerRepository = 15_000
-    // 0.8.12 wrote 309 MB physically and 219 MB logically on this fixture. Budget each counter
-    // independently, including a forced final fold. Per eight-repository checkpoint these limits
-    // are 384 KiB physically and 320 KiB logically, well below the old 1.29 MB and 0.91 MB.
-    private static let physicalBudget = rounds * 384 * 1024
-    private static let logicalBudget = rounds * 320 * 1024
+    struct Measurement: Codable {
+        let checkpoints: Int
+        let repositories: Int
+        let physicalBytes: UInt64
+        let logicalBytes: UInt64
+        let finalFoldBytes: UInt64
+        let physicalLimitBytes: UInt64
+        let logicalLimitBytes: UInt64
+        let samples: [IndexWriteCounters]?
+
+        var withinBudget: Bool { physicalBytes < physicalLimitBytes && logicalBytes < logicalLimitBytes }
+    }
+
+    // Per eight-repository checkpoint, compared with 1.29 MB physically and 0.91 MB logically in 0.8.12.
+    private static let physicalBytesPerSave = 384 * 1024
+    private static let logicalBytesPerSave = 320 * 1024
     private nonisolated static let journal = ["sustained-fixture"]
     private static let start: UInt64 = 10
     private static let key = SymmetricKey(data: Data(repeating: 19, count: 32))
@@ -30,8 +43,10 @@ struct SustainedIndexCheck {
     private let root: URL
     private let config: IndexConfig
 
-    init(_ root: URL) throws {
+    init(_ root: URL, rounds: Int) throws {
+        guard rounds > 0, rounds <= Int.max / Self.physicalBytesPerSave else { throw Failure("Invalid sustained checkpoint count") }
         self.root = root
+        self.rounds = rounds
         // The parent test made a new, empty private directory for this exchange.
         guard root.lastPathComponent == "sustained", root.deletingLastPathComponent().lastPathComponent.hasPrefix("strata-test-"),
               RealPath.of(root.path) == root.path else { throw Failure("Expected a private sustained-workload fixture") }
@@ -42,6 +57,7 @@ struct SustainedIndexCheck {
 
     private func repo(_ n: Int) -> URL { root.appending(path: "repository-\(n)") }
     private var referenceFile: URL { config.file.deletingLastPathComponent().appending(path: "stable-entry-ids.json") }
+    private var measurementFile: URL { config.file.deletingLastPathComponent().appending(path: "write-measurement.json") }
     private func generated(_ n: Int) -> String { "artifact-\(n % 2).bin" }
     private func downloaded(_ n: Int) -> String { "download-\(n % 2).zip" }
 
@@ -98,18 +114,20 @@ struct SustainedIndexCheck {
         private let input: FileHandle
         private let reply: FileHandle
 
-        init(_ root: URL) throws {
+        init(_ root: URL, rounds: Int) throws {
             let commands = Pipe(), replies = Pipe()
             input = commands.fileHandleForWriting
             reply = replies.fileHandleForReading
             process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-            process.arguments = ["--sustained-generator", root.path]
+            process.arguments = ["--sustained-generator", root.path, String(rounds)]
             process.standardInput = commands
             process.standardOutput = replies
             try process.run()
             try commands.fileHandleForReading.close()
             try replies.fileHandleForWriting.close()
         }
+
+        var pid: pid_t { process.processIdentifier }
 
         func apply(_ round: Int) throws {
             try input.write(contentsOf: Data("\(round)\n".utf8))
@@ -125,7 +143,7 @@ struct SustainedIndexCheck {
 
     func generate() throws {
         while let command = readLine() {
-            guard let round = Int(command), (1...Self.rounds + 2).contains(round) else { throw Failure("Invalid workload round") }
+            guard let round = Int(command), (1...rounds + 2).contains(round) else { throw Failure("Invalid workload round") }
             let fm = FileManager.default
             for n in 0..<Self.repositories {
                 let folder = repo(n).appending(path: "build")
@@ -178,50 +196,58 @@ struct SustainedIndexCheck {
         }
     }
 
-    func writeAndExit() async throws {
+    func writeAndExit(measuringTransactions: Bool) async throws {
+        if measuringTransactions { try IndexWriteCounters.installTrace() }
+
         let (worker, store) = try await startWorker()
         worker.receive([.init(path: "", flags: UInt32(kFSEventStreamEventFlagHistoryDone), id: Self.start)])
-        let generator = try Generator(root)
+        let generator = try Generator(root, rounds: rounds)
+        var samples: [IndexWriteCounters]? = measuringTransactions ? [] : nil
+        try samples?.append(IndexWriteCounters(writerPID: generator.pid))
         let before = try IndexReplayCheck.writes()
-        for round in 1...Self.rounds {
+        for round in 1...rounds {
             try generator.apply(round)
             await reconcile(round, worker: worker)
+            try samples?.append(IndexWriteCounters(writerPID: generator.pid))
         }
         let beforeFold = try IndexReplayCheck.writes()
         try IndexPersistence.foldPendingChanges(in: config.file, storage: config.storage)
         let after = try IndexReplayCheck.writes()
+        try samples?.append(IndexWriteCounters(writerPID: generator.pid))
         let folding = after.ri_diskio_byteswritten - beforeFold.ri_diskio_byteswritten
         let physical = after.ri_diskio_byteswritten - before.ri_diskio_byteswritten
         let logical = after.ri_logical_writes - before.ri_logical_writes
-        guard physical < Self.physicalBudget, logical < Self.logicalBudget else {
-            throw Failure("Sustained saves exceeded budget: \(logical) logical, \(physical) physical bytes")
-        }
-        try verify(Self.rounds, store: store)
-        print("sustained repositories=\(Self.repositories) checkpoints=\(Self.rounds) logical=\(logical) physical=\(physical) finalFold=\(folding)")
-        fflush(stdout)
+        let measurement = Measurement(checkpoints: rounds, repositories: Self.repositories, physicalBytes: physical, logicalBytes: logical,
+                                      finalFoldBytes: folding, physicalLimitBytes: UInt64(rounds * Self.physicalBytesPerSave),
+                                      logicalLimitBytes: UInt64(rounds * Self.logicalBytesPerSave), samples: samples)
+        try JSONEncoder().encode(measurement).write(to: measurementFile)
+        try verify(rounds, store: store)
         // Leave one committed batch above the folded snapshot. Change disk again, then die inside
         // the next encrypted write. The next process must recover the first batch and replay the second.
-        try generator.apply(Self.rounds + 1)
-        await reconcile(Self.rounds + 1, worker: worker)
-        try generator.apply(Self.rounds + 2)
+        try generator.apply(rounds + 1)
+        await reconcile(rounds + 1, worker: worker)
+        try generator.apply(rounds + 2)
         try generator.finish()
         guard let id = store.read({ $0.lookup(repo(0).appending(path: "build/stable.swift").path) }) else { throw Failure("Missing stable file") }
         store.write { $0.size[Int(id)] = 999_999 }
         let rollback = config.file.path + "-journal"
-        try IndexPersistence.save(store, eventID: cursor(Self.rounds + 2, Self.repositories - 1), journal: Self.journal,
+        try IndexPersistence.save(store, eventID: cursor(rounds + 2, Self.repositories - 1), journal: Self.journal,
                                   excluded: config.excluded.sorted(), to: config.file, storage: config.storage) {
             if FileManager.default.fileExists(atPath: rollback) { _exit(0) }
         }
         throw Failure("Failed to interrupt an open disk transaction")
     }
 
-    func reopen() async throws {
+    func reopen() async throws -> Measurement {
         let (loaded, header) = try IndexPersistence.load(from: config.file, storage: config.storage)
-        guard header.eventID == cursor(Self.rounds + 1, Self.repositories - 1), header.journal == Self.journal else { throw Failure("Lost durable event cursor") }
-        try verify(Self.rounds + 1, store: loaded)
+        guard header.eventID == cursor(rounds + 1, Self.repositories - 1), header.journal == Self.journal else { throw Failure("Lost durable event cursor") }
+        try verify(rounds + 1, store: loaded)
         let (worker, store) = try await startWorker()
         worker.receive([.init(path: "", flags: UInt32(kFSEventStreamEventFlagHistoryDone), id: header.eventID)])
-        await reconcile(Self.rounds + 2, worker: worker)
-        try verify(Self.rounds + 2, store: store)
+        await reconcile(rounds + 2, worker: worker)
+        try verify(rounds + 2, store: store)
+        let measurement = try JSONDecoder().decode(Measurement.self, from: Data(contentsOf: measurementFile))
+        guard measurement.checkpoints == rounds else { throw Failure("Incorrect checkpoint count in the saved measurement") }
+        return measurement
     }
 }

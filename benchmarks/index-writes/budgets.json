@@ -1,0 +1,15 @@
+{
+  "workload": {"rounds": 16, "batch": 4, "fileBytes": 4096, "treeFiles": 32, "surrounding": 120000, "sync": "fsync"},
+  "operations": {
+    "append": {"physicalKiB": 1280, "sqlKiB": 768, "peakKiB": 96},
+    "atomic-save": {"physicalKiB": 2176, "sqlKiB": 1216, "peakKiB": 128},
+    "create": {"physicalKiB": 2048, "sqlKiB": 1088, "peakKiB": 128},
+    "cursor-only": {"physicalKiB": 640, "sqlKiB": 320, "peakKiB": 64},
+    "delete": {"physicalKiB": 1408, "sqlKiB": 768, "peakKiB": 96},
+    "move": {"physicalKiB": 2176, "sqlKiB": 1216, "peakKiB": 128},
+    "overwrite": {"physicalKiB": 1280, "sqlKiB": 704, "peakKiB": 96},
+    "rename": {"physicalKiB": 2176, "sqlKiB": 1216, "peakKiB": 128},
+    "touch": {"physicalKiB": 1280, "sqlKiB": 704, "peakKiB": 96},
+    "tree-move": {"physicalKiB": 2944, "sqlKiB": 1600, "peakKiB": 128}
+  }
+}

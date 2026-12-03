@@ -309,8 +309,12 @@ let package = Package(
         ),
         // The disk-write test launches this as a child process. Linking its async main into the test bundle
         // can replace the optimized Swift Testing runner's entry point.
-        .executableTarget(name: "StrataIndexReplayCheck", dependencies: ["StrataIndex", "StrataModel", "StrataSupport"],
+        .executableTarget(name: "StrataIndexReplayCheck", dependencies: ["StrataIndex", "StrataModel", "StrataSupport", "IndexBenchMetrics"],
                           path: "Tests/Benchmarks/IndexReplay", swiftSettings: strataSwiftSettings),
+        .target(name: "CIndexWriteTrace", dependencies: [sqlCipher], path: "benchmarks/index-writes/Trace"),
+        .target(name: "IndexBenchMetrics", dependencies: ["CIndexWriteTrace"], path: "benchmarks/index-writes/Metrics", swiftSettings: strataSwiftSettings),
+        .executableTarget(name: "StrataIndexWriteBench", dependencies: ["StrataIndex", "StrataModel", "StrataSupport", "IndexBenchMetrics", sqlCipher],
+                          path: "benchmarks/index-writes/Sources", swiftSettings: strataSwiftSettings + [.unsafeFlags(["-Xcc", "-DSQLITE_HAS_CODEC"])]),
         .executableTarget(name: "StrataResourceCheck", dependencies: ["StrataPreviews", "StrataTheme", "StrataSupport"],
                           swiftSettings: strataSwiftSettings),
         .target(name: "CPreviewTextTestSupport", dependencies: ["CPreviewText"], path: "Tests/CPreviewTextTestSupport",
