@@ -18,6 +18,12 @@ extension SidebarViewController: NSMenuDelegate {
         }
         guard let item = row as? SidebarItem else { return }
         addItemActions(item, to: menu)
+        if let key = item.hideKey {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let hide = menu.addItem(withTitle: String(localized: "Hide “\(item.title)”"), action: #selector(hideItem(_:)), keyEquivalent: "")
+            hide.target = self
+            hide.representedObject = Hidden.item(key)
+        }
         // Headers are unselectable. The selected child's menu also gives keyboard users access to its section.
         guard let section = outline.parent(forItem: item) as? SidebarSection else { return }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
@@ -28,9 +34,8 @@ extension SidebarViewController: NSMenuDelegate {
 
     /// Something you hid from the sidebar: a section, or a disk.
     private enum Hidden {
-        case recents
+        case item(String)
         case section(String)
-        case disk(URL)
     }
 
     private func addSectionActions(_ section: SidebarSection, to menu: NSMenu) {
@@ -45,60 +50,39 @@ extension SidebarViewController: NSMenuDelegate {
     private func addHiddenItems(to menu: NSMenu) {
         let hiddenSections = preferences.hiddenSidebarSections
         let sections = layout.defaults.filter { hiddenSections.contains($0.id) && !$0.items.isEmpty }
-        let hiddenDisks = preferences.hiddenSidebarDisks
-        let disks = services.places.snapshot.volumes.filter { hiddenDisks.contains(Self.diskKey($0.url)) }
-        let recentsHidden = !preferences.sidebarShowsRecents
-        guard recentsHidden || !sections.isEmpty || !disks.isEmpty else { return }
+        guard !hiddenRows.isEmpty || !sections.isEmpty else { return }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         let submenu = NSMenu(title: String(localized: "Hidden in Sidebar"))
-        if recentsHidden {
-            let show = submenu.addItem(withTitle: String(localized: "Show “\(String(localized: "Recents", comment: "Sidebar item: recently used files"))”"),
-                                       action: #selector(showHidden(_:)), keyEquivalent: "")
+        func addShow(_ title: String, _ hidden: Hidden) {
+            let show = submenu.addItem(withTitle: String(localized: "Show “\(title)”"), action: #selector(showHidden(_:)), keyEquivalent: "")
             show.target = self
-            show.representedObject = Hidden.recents
+            show.representedObject = hidden
         }
-        for section in sections {
-            let show = submenu.addItem(withTitle: String(localized: "Show “\(section.title)”"), action: #selector(showHidden(_:)), keyEquivalent: "")
-            show.target = self
-            show.representedObject = Hidden.section(section.id)
-        }
-        for disk in disks {
-            let show = submenu.addItem(withTitle: String(localized: "Show “\(disk.title)”"), action: #selector(showHidden(_:)), keyEquivalent: "")
-            show.target = self
-            show.representedObject = Hidden.disk(disk.url)
-        }
+        for row in hiddenRows { if let key = row.hideKey { addShow(row.title, .item(key)) } }
+        for section in sections { addShow(section.title, .section(section.id)) }
         menu.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "").submenu = submenu
     }
-
-    @objc private func hideRecents(_ sender: NSMenuItem) { preferences.sidebarShowsRecents = false }
 
     @objc private func hideSection(_ sender: NSMenuItem) {
         guard case .section(let id)? = sender.representedObject as? Hidden else { return }
         preferences.hiddenSidebarSections.insert(id)
     }
 
-    @objc private func hideDisk(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
-        preferences.hiddenSidebarDisks.insert(Self.diskKey(url))
+    @objc private func hideItem(_ sender: NSMenuItem) {
+        guard case .item(let key)? = sender.representedObject as? Hidden else { return }
+        preferences.hiddenSidebarItems.insert(key)
     }
 
     @objc private func showHidden(_ sender: NSMenuItem) {
         switch sender.representedObject as? Hidden {
-        case .recents?: preferences.sidebarShowsRecents = true
+        case .item(let key)?: preferences.hiddenSidebarItems.remove(key)
         case .section(let id)?: preferences.hiddenSidebarSections.remove(id)
-        case .disk(let url)?: preferences.hiddenSidebarDisks.remove(Self.diskKey(url))
         case nil: break
         }
     }
 
     private func addItemActions(_ item: SidebarItem, to menu: NSMenu) {
         if case .containers = item.target { return }
-        if case .recents = item.target {
-            let hide = NSMenuItem(title: String(localized: "Hide “\(item.title)”"), action: #selector(hideRecents(_:)), keyEquivalent: "")
-            hide.target = self
-            menu.addItem(hide)
-            return
-        }
         if case .workspace(let name) = item.target {
             addWorkspaceItems(name, to: menu)
             return
@@ -151,13 +135,7 @@ extension SidebarViewController: NSMenuDelegate {
             menu.addItem(.separator())
             add("Eject “\(item.title)”", #selector(ejectItem(_:)))
         }
-        if item.isDisk {
-            if !item.isEjectable { menu.addItem(.separator()) }
-            let hide = NSMenuItem(title: String(localized: "Hide “\(item.title)”"), action: #selector(hideDisk(_:)), keyEquivalent: "")
-            hide.target = self
-            hide.representedObject = url
-            menu.addItem(hide)
-        }
+
     }
 
     private struct SectionMove {

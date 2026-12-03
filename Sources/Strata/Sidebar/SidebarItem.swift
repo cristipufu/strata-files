@@ -41,8 +41,9 @@ final class SidebarItem {
     let target: SidebarTarget
     var symbol: String
     var isEjectable = false
-    /// A mounted disk (Locations, or Devices): the one kind of row that can be hidden on its own.
-    var isDisk = false
+    /// What names this row among the ones you hid (Hidden in Sidebar); nil for a row you remove instead, as a favorite or
+    /// a saved search.
+    var hideKey: String?
     /// A Finder tag's color for its dot (Tags section).
     var tint: NSColor?
     /// A Finder tag's stored name (Tags section): `title` shows it in your language, this is what's matched and removed.
@@ -62,6 +63,14 @@ final class SidebarItem {
         self.target = target
         self.symbol = symbol
     }
+
+    static let recentsKey = "recents"
+    static let containersKey = "containers"
+    static let largeFilesKey = "largeFiles"
+    static let duplicatesKey = "duplicates"
+
+    /// A folder row you can hide: a disk, a cloud folder or the Trash, by where it is.
+    static func hideKey(forFolder url: URL) -> String { "folder:" + url.lexicallyStandardized.path }
 
     var url: URL? {
         if case .folder(let url) = target { return url }

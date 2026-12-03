@@ -112,8 +112,7 @@ package final class Prefs: PreviewTextSettings {
         static let collapsedSidebarSections = "collapsedSidebarSections"
         static let sidebarSectionOrder = "sidebarSectionOrder"
         static let hiddenSidebarSections = "hiddenSidebarSections"
-        static let hiddenSidebarDisks = "hiddenSidebarDisks"
-        static let sidebarShowsRecents = "sidebarShowsRecents"
+        static let hiddenSidebarItems = "hiddenSidebarItems"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
         static let indexExcludedFolders = "indexExcludedFolders"
@@ -172,22 +171,13 @@ package final class Prefs: PreviewTextSettings {
         }
     }
 
-    /// Disks you've taken out of the sidebar, by mount path. A disk that isn't mounted stays on the list.
-    package var hiddenSidebarDisks: Set<String> {
-        get { Set(defaults.stringArray(forKey: Key.hiddenSidebarDisks) ?? []) }
+    /// Rows you've taken out of the sidebar (a disk, the Trash, Containers, Recents…), by `SidebarItem.hideKey`. A row
+    /// that isn't there at the moment, such as a disk that is unmounted, stays on the list.
+    package var hiddenSidebarItems: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.hiddenSidebarItems) ?? []) }
         set {
-            guard newValue != hiddenSidebarDisks else { return }
-            defaults.set(newValue.sorted(), forKey: Key.hiddenSidebarDisks)
-            notifications.post(name: .sidebarHiddenChanged, object: self)
-        }
-    }
-
-    /// Recents leads the sidebar's Favorites. On unless you've hidden it (right-click the sidebar to bring it back).
-    package var sidebarShowsRecents: Bool {
-        get { defaults.object(forKey: Key.sidebarShowsRecents) as? Bool ?? true }
-        set {
-            guard sidebarShowsRecents != newValue else { return }
-            defaults.set(newValue, forKey: Key.sidebarShowsRecents)
+            guard newValue != hiddenSidebarItems else { return }
+            defaults.set(newValue.sorted(), forKey: Key.hiddenSidebarItems)
             notifications.post(name: .sidebarHiddenChanged, object: self)
         }
     }

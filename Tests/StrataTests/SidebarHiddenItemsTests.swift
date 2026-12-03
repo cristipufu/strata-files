@@ -51,13 +51,13 @@ import Testing
         try choose(hideBackup, in: menu)
         #expect(locations(sidebar).prefix(2) == ["OrbStack", "Backup 2"])
         #expect(locations(sidebar).contains(String(localized: "Trash", comment: "Sidebar item: the Trash")))
-        #expect(environment.preferences.hiddenSidebarDisks == ["/Volumes/Backup"])
+        #expect(environment.preferences.hiddenSidebarItems == ["folder:/Volumes/Backup"])
     }
 
     @Test func aHiddenDiskIsShownAgainFromAnyMenuOfTheSidebar() async throws {
         let (sidebar, environment) = try await sidebar([Self.orbstack, Self.backup])
         defer { withExtendedLifetime(environment) {} }
-        environment.preferences.hiddenSidebarDisks = ["/Volumes/Backup"]
+        environment.preferences.hiddenSidebarItems = ["folder:/Volumes/Backup"]
         #expect(!locations(sidebar).contains("Backup"))
         let menu = NSMenu()
         sidebar.updateMenu(menu, for: try item("OrbStack", in: sidebar))
@@ -68,7 +68,7 @@ import Testing
         let hidden = try #require(hiddenMenu(menu))
         try choose(showBackup, in: hidden)
         #expect(locations(sidebar).prefix(2) == ["OrbStack", "Backup"])
-        #expect(environment.preferences.hiddenSidebarDisks.isEmpty)
+        #expect(environment.preferences.hiddenSidebarItems.isEmpty)
         sidebar.updateMenu(menu, for: nil)
         #expect(menu.items.isEmpty)
     }
@@ -76,11 +76,11 @@ import Testing
     @Test func aHiddenDiskThatIsNotMountedIsRememberedButNotOffered() async throws {
         let (sidebar, environment) = try await sidebar([Self.orbstack])
         defer { withExtendedLifetime(environment) {} }
-        environment.preferences.hiddenSidebarDisks = ["/Volumes/Backup"]
+        environment.preferences.hiddenSidebarItems = ["folder:/Volumes/Backup"]
         let menu = NSMenu()
         sidebar.updateMenu(menu, for: nil)
         #expect(menu.items.isEmpty)
-        #expect(environment.preferences.hiddenSidebarDisks == ["/Volumes/Backup"])
+        #expect(environment.preferences.hiddenSidebarItems == ["folder:/Volumes/Backup"])
     }
 
     @Test func aSectionIsHiddenFromItsTitleAndShownAgainFromTheEmptySpace() async throws {
@@ -130,16 +130,16 @@ import Testing
         let (first, one) = try await sidebar([Self.backup], preferences: Prefs.isolated(notifications: center))
         let (second, two) = try await sidebar([Self.backup], preferences: Prefs.isolated(notifications: center))
         defer { withExtendedLifetime((one, two)) {} }
-        one.preferences.hiddenSidebarDisks = ["/Volumes/Backup"]
+        one.preferences.hiddenSidebarItems = ["folder:/Volumes/Backup"]
         one.preferences.hiddenSidebarSections = ["tags"]
         #expect(!locations(first).contains("Backup") && locations(second).contains("Backup"))
         #expect(!first.sections.contains { $0.id == "tags" } && second.sections.contains { $0.id == "tags" })
         let reopened = Prefs(defaults: try #require(UserDefaults(suiteName: one.preferences.domainName)), domainName: one.preferences.domainName)
-        #expect(reopened.hiddenSidebarDisks == ["/Volumes/Backup"] && reopened.hiddenSidebarSections == ["tags"])
-        #expect(two.preferences.hiddenSidebarDisks.isEmpty)
+        #expect(reopened.hiddenSidebarItems == ["folder:/Volumes/Backup"] && reopened.hiddenSidebarSections == ["tags"])
+        #expect(two.preferences.hiddenSidebarItems.isEmpty)
     }
 
-    @Test func onlyDisksAndRecentsOfferToBeHidden() async throws {
+    @Test func onlyTheRowsYouCannotRemoveOfferToBeHidden() async throws {
         let tree = try TestTree("favorite/")
         let (sidebar, environment) = try await sidebar([Self.backup])
         defer { withExtendedLifetime(environment) {} }
@@ -151,7 +151,7 @@ import Testing
         for row in rows {
             sidebar.updateMenu(menu, for: row)
             let offered = menu.items.contains { $0.title == String(localized: "Hide “\(row.title)”") }
-            #expect(offered == (row.isDisk || row.target == .recents), "\(row.title)")
+            #expect(offered == (row.hideKey != nil), "\(row.title)")
         }
     }
 
@@ -163,17 +163,17 @@ import Testing
         let recents = String(localized: "Recents", comment: "Sidebar item: recently used files")
         func favorites() -> [String] { sidebar.sections.first { $0.id == "favorites" }?.items.map(\.title) ?? [] }
         sidebar.reload()
-        #expect(environment.preferences.sidebarShowsRecents && favorites() == [recents, "a", "b"])
+        #expect(!environment.preferences.hiddenSidebarItems.contains("recents") && favorites() == [recents, "a", "b"])
 
         let menu = NSMenu()
         sidebar.updateMenu(menu, for: try item(recents, in: sidebar))
         try choose(String(localized: "Hide “\(recents)”"), in: menu)
-        #expect(!environment.preferences.sidebarShowsRecents && favorites() == ["a", "b"])
+        #expect(environment.preferences.hiddenSidebarItems.contains("recents") && favorites() == ["a", "b"])
         sidebar.updateMenu(menu, for: try item("a", in: sidebar))
         #expect(!titles(menu).contains(String(localized: "Hide “\(recents)”")))
         sidebar.updateMenu(menu, for: nil)
         try choose(String(localized: "Show “\(recents)”"), in: try #require(hiddenMenu(menu)))
-        #expect(environment.preferences.sidebarShowsRecents && favorites() == [recents, "a", "b"])
+        #expect(!environment.preferences.hiddenSidebarItems.contains("recents") && favorites() == [recents, "a", "b"])
         sidebar.updateMenu(menu, for: nil)
         #expect(menu.items.isEmpty)
         #expect(tree.snapshot() == ["a/", "b/"])
@@ -185,7 +185,7 @@ import Testing
             let (sidebar, environment) = try await sidebar([])
             defer { withExtendedLifetime(environment) {} }
             environment.preferences.favoritePaths = ["a", "b"].map { tree.url($0).path }
-            environment.preferences.sidebarShowsRecents = shown
+            environment.preferences.hiddenSidebarItems = shown ? [] : ["recents"]
             let favorites = try #require(sidebar.sections.first { $0.id == "favorites" })
             let drag = FileDrag([], offering: .move)
             let writer = NSPasteboardItem()
@@ -206,10 +206,67 @@ import Testing
         let (first, one) = try await sidebar([], preferences: Prefs.isolated(notifications: center))
         let (second, two) = try await sidebar([], preferences: Prefs.isolated(notifications: center))
         defer { withExtendedLifetime((one, two)) {} }
-        one.preferences.sidebarShowsRecents = false
+        one.preferences.hiddenSidebarItems = ["recents"]
         func hasRecents(_ sidebar: SidebarViewController) -> Bool { sidebar.sections.flatMap(\.items).contains { $0.target == .recents } }
         #expect(!hasRecents(first) && hasRecents(second))
         let reopened = Prefs(defaults: try #require(UserDefaults(suiteName: one.preferences.domainName)), domainName: one.preferences.domainName)
-        #expect(!reopened.sidebarShowsRecents && two.preferences.sidebarShowsRecents)
+        #expect(reopened.hiddenSidebarItems == ["recents"] && two.preferences.hiddenSidebarItems.isEmpty)
+    }
+
+    @Test func theTrashContainersCloudFoldersAndInsightsCanBeHiddenAndShownAgain() async throws {
+        let tree = try TestTree("cloud/")
+        let cloud = CloudFolder(url: tree.url("cloud").lexicallyStandardized, title: "Cloud")
+        let engine = ContainerEngine(socket: "/run/engine.sock", name: "OrbStack", apiVersion: "1.41")
+        let environment = try IndependentEnvironment(readPlaces: { _ in PlaceChecks.Snapshot(volumes: [Self.backup]) },
+                                                     containerStore: ContainerStore(engine: engine), cloudFolders: { [cloud] })
+        defer { withExtendedLifetime(environment) {} }
+        environment.preferences.favoritePaths = []
+        environment.services.places.refresh()
+        await environment.services.places.task?.value
+        let sidebar = SidebarViewController(services: environment.services)
+        _ = sidebar.view
+        await sidebar.cloudRead?.value
+        let keys = [SidebarItem.hideKey(forFolder: Trash.home), SidebarItem.containersKey, SidebarItem.hideKey(forFolder: cloud.url),
+                    SidebarItem.largeFilesKey, SidebarItem.duplicatesKey]
+        func row(_ key: String) -> SidebarItem? { sidebar.sections.flatMap(\.items).first { $0.hideKey == key } }
+        let menu = NSMenu()
+        for key in keys {
+            let shown = try #require(row(key), "\(key)")
+            sidebar.updateMenu(menu, for: shown)
+            try choose(String(localized: "Hide “\(shown.title)”"), in: menu)
+            #expect(row(key) == nil && environment.preferences.hiddenSidebarItems.contains(key), "\(key)")
+            sidebar.updateMenu(menu, for: nil)
+            try choose(String(localized: "Show “\(shown.title)”"), in: try #require(hiddenMenu(menu)))
+            #expect(row(key)?.title == shown.title && environment.preferences.hiddenSidebarItems.isEmpty, "\(key)")
+        }
+        // The disk beside them is untouched all along, and so is the folder that only looks like the cloud one.
+        #expect(locations(sidebar).contains("Backup"))
+        #expect(tree.snapshot() == ["cloud/"])
+    }
+
+    @Test func aHiddenRowThatIsNotThereNowIsRememberedAndNotOffered() async throws {
+        let engine = ContainerEngine(socket: "/run/engine.sock", name: "OrbStack", apiVersion: "1.41")
+        let environment = try IndependentEnvironment(readPlaces: { _ in PlaceChecks.Snapshot(volumes: []) }, containerStore: ContainerStore(engine: engine))
+        defer { withExtendedLifetime(environment) {} }
+        environment.preferences.hiddenSidebarItems = [SidebarItem.containersKey, "folder:/Volumes/Gone"]
+        let sidebar = SidebarViewController(services: environment.services)
+        _ = sidebar.view
+        let menu = NSMenu()
+        sidebar.updateMenu(menu, for: nil)
+        #expect(sidebar.hiddenRows.map(\.hideKey) == [SidebarItem.containersKey])
+        #expect(environment.preferences.hiddenSidebarItems.count == 2)
+    }
+
+    @Test func aFavoriteIsRemovedNotHidden() async throws {
+        let tree = try TestTree("favorite/")
+        let (sidebar, environment) = try await sidebar([])
+        defer { withExtendedLifetime(environment) {} }
+        environment.preferences.favoritePaths = [tree.url("favorite").path]
+        sidebar.reload()
+        let row = try item("favorite", in: sidebar)
+        #expect(row.hideKey == nil)
+        let menu = NSMenu()
+        sidebar.updateMenu(menu, for: row)
+        #expect(!menu.items.contains { $0.title.hasPrefix("Hide") })
     }
 }
