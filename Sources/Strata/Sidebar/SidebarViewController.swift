@@ -152,6 +152,7 @@ final class SidebarViewController: NSViewController {
         preferences.notifications.addObserver(self, selector: #selector(collapsedSectionsChanged(_:)), name: .sidebarSectionsCollapsed, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(sectionOrderChanged), name: .sidebarSectionOrderChanged, object: preferences)
         preferences.notifications.addObserver(self, selector: #selector(hiddenItemsChanged(_:)), name: .sidebarHiddenChanged, object: preferences)
+        preferences.notifications.addObserver(self, selector: #selector(devicesChanged), name: .sidebarDevicesChanged, object: preferences)
         for name in [Notification.Name.trashChanged, .operationLogChanged, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged), name: name, object: nil)
         }
@@ -167,11 +168,13 @@ final class SidebarViewController: NSViewController {
         displaySections([
             SidebarSection(id: "favorites", title: String(localized: "Favorites", comment: "Sidebar section title"), items: favorites),
             workspacesSection(), searchesSection(), frequentSection(besides: pinned), insightsSection(),
-            locationsSection(besides: pinned), serversSection(), tagsSection(),
+            devicesSection(), locationsSection(besides: pinned), serversSection(), tagsSection(),
         ]) {
             if let current { highlight(current) }
         }
     }
+
+    @objc private func devicesChanged() { reload() }
 
     @objc private func sectionOrderChanged() {
         let selected = outline.item(atRow: outline.selectedRow) as? SidebarItem
@@ -229,8 +232,16 @@ final class SidebarViewController: NSViewController {
         ])
     }
 
-    /// Disks, cloud folders that aren't favorites (`pinned`), Containers while an engine (Docker Desktop, OrbStack…)
-    /// runs, like a disk, and the Trash.
+    /// The disks, when they have a section of their own (Settings ▸ General ▸ Sidebar).
+    private func devicesSection() -> SidebarSection {
+        SidebarSection(id: "devices", title: String(localized: "Devices", comment: "Sidebar section title: disks"),
+                       items: preferences.sidebarSeparatesDevices ? diskItems() : [])
+    }
+
+    private func diskItems() -> [SidebarItem] { services.places.snapshot.volumes.map { SidebarItem($0, canHide: true) } }
+
+    /// Disks (unless they have a section of their own), cloud folders that aren't favorites (`pinned`), Containers
+    /// while an engine (Docker Desktop, OrbStack…) runs, like a disk, and the Trash.
     private func locationsSection(besides pinned: Set<String>) -> SidebarSection {
         let containers = services.containerStore.engine.map { engine -> SidebarItem in
             let item = SidebarItem(title: String(localized: "Containers", comment: "Sidebar section title: Docker containers"), target: .containers,
@@ -241,7 +252,7 @@ final class SidebarViewController: NSViewController {
         let cloud = cloudFolders.filter { !pinned.contains($0.url.lexicallyStandardized.path) }.map {
             SidebarItem(Place(title: $0.title, url: $0.url, symbol: "icloud"), canHide: true)
         }
-        let disks = services.places.snapshot.volumes.map { SidebarItem($0, canHide: true) }
+        let disks = preferences.sidebarSeparatesDevices ? [] : diskItems()
         let trash = SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home),
                                 symbol: trashSymbol, hideKey: SidebarItem.hideKey(forFolder: Trash.home))
         return SidebarSection(id: "locations", title: String(localized: "Locations", comment: "Sidebar section title: disks and the Trash"),

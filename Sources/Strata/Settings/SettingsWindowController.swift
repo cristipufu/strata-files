@@ -210,6 +210,11 @@ private struct GeneralSettings: View {
                            caption: "Reads every copied file back and compares it with the original. Slower, but catches failing disks and cables.",
                            get: { Prefs.shared.verifyCopies }, set: { Prefs.shared.verifyCopies = $0 }).settingAnchor(.verifyCopies)
             }
+            Section("Sidebar") {
+                PrefToggle(title: "Devices in their own section",
+                           caption: "Lists disks in a Devices section above Locations, which keeps cloud folders, Containers and the Trash.",
+                           get: { preferences.sidebarSeparatesDevices }, set: { preferences.sidebarSeparatesDevices = $0 }).settingAnchor(.separateDevices)
+            }
             Section("Dock") {
                 PrefToggle(title: "Search box in the Dock",
                            caption: "A search box next to Strata in the Dock finds apps, files and folders as you type. Strata needs Accessibility access to place it, and keeps a few empty tiles in the Dock for it.",
