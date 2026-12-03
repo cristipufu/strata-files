@@ -101,6 +101,15 @@ package enum Trash {
     /// Access), read away from the main thread.
     @concurrent package static func homeSymbol() async -> String { isHomeEmpty ? "trash" : "trash.fill" }
 
+    /// How much the home Trash holds, read away from the main thread after a pause, so a burst of changes (a long
+    /// delete) is measured once it settles, and nil when it's empty or Strata can't look (that needs Full Disk Access).
+    /// Stops as soon as its task is cancelled.
+    @concurrent package static func homeSize() async -> Int64? {
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, !isHomeEmpty else { return nil }
+        return FolderSizer.measureFolder(homePath, isCancelled: { Task.isCancelled })?.bytes
+    }
+
     /// Whether the home Trash has anything in it (for its icon). Reads at most a few entries.
     package nonisolated static var isHomeEmpty: Bool {
         guard let dir = opendir(homePath) else { return true }

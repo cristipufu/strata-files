@@ -31,6 +31,35 @@ import Testing
         }
     }
 
+    private actor TrashSizes {
+        private(set) var asked = 0
+        private(set) var answered = 0
+        private var current: Int64?
+        private var held: [CheckedContinuation<Void, Never>] = []
+        private var holdFirst: Bool
+
+        init(_ current: Int64?, holdFirst: Bool = false) {
+            self.current = current
+            self.holdFirst = holdFirst
+        }
+
+        func set(_ size: Int64?) { current = size }
+
+        func read() async -> Int64? {
+            asked += 1
+            let size = current
+            if holdFirst, asked == 1 { await withCheckedContinuation { held.append($0) } }
+            answered += 1
+            return size
+        }
+
+        func release() {
+            holdFirst = false
+            for read in held { read.resume() }
+            held = []
+        }
+    }
+
     private actor Ticks {
         private var waiting: [CheckedContinuation<Void, Error>] = []
         private(set) var asked = 0
@@ -57,9 +86,10 @@ import Testing
         let window: SidebarTestWindow
     }
 
-    private func setUp(_ disks: [Place], reads: Capacity) async throws -> Setup {
+    private func setUp(_ disks: [Place], reads: Capacity, trash: TrashSizes? = nil) async throws -> Setup {
         let environment = try IndependentEnvironment(readPlaces: { _ in PlaceChecks.Snapshot(volumes: disks) },
-                                                     volumeSpace: VolumeSpaceReader(capacity: { await reads.read($0) }))
+                                                     volumeSpace: VolumeSpaceReader(capacity: { await reads.read($0) },
+                                                                                    trashSize: { await trash?.read() }))
         environment.preferences.favoritePaths = []
         let places = environment.services.places
         places.refresh()
@@ -123,6 +153,64 @@ import Testing
         #expect(name.frame.maxX <= space.frame.minX)
         #expect(space.frame.maxX <= button.frame.minX)
         #expect(button.frame.maxX <= cell.bounds.maxX)
+    }
+
+    private func trashRow(_ sidebar: SidebarViewController) throws -> SidebarItem {
+        try #require(sidebar.sections.flatMap(\.items).first { $0.url == Trash.home })
+    }
+
+    private func until(_ condition: () -> Bool) async throws {
+        for _ in 0..<1000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(condition())
+    }
+
+    @Test func theTrashRowShowsWhatTheTrashHoldsAndFollowsItsChanges() async throws {
+        let trash = TrashSizes(4_000_000_000)
+        let setup = try await setUp([], reads: Capacity([:]), trash: trash)
+        defer { withExtendedLifetime(setup) {} }
+        let sidebar = setup.sidebar
+        sidebar.viewDidAppear()
+        try await until { (try? trashRow(sidebar))?.detail == Format.bytes(4_000_000_000) }
+        #expect(try shownDetail(of: try trashRow(sidebar), in: sidebar) == Format.bytes(4_000_000_000))
+
+        await trash.set(nil)
+        NotificationCenter.default.post(name: .trashChanged, object: nil)
+        try await until { (try? trashRow(sidebar))?.detail == nil }
+        #expect(try shownDetail(of: try trashRow(sidebar), in: sidebar) == nil)
+        await trash.set(7_000_000)
+        NotificationCenter.default.post(name: .trashChanged, object: nil)
+        try await until { (try? trashRow(sidebar))?.detail == Format.bytes(7_000_000) }
+        // Rebuilding the sidebar keeps what was read.
+        sidebar.reload()
+        #expect(try trashRow(sidebar).detail == Format.bytes(7_000_000))
+    }
+
+    @Test func theTrashIsNotMeasuredWhileTheSidebarCannotBeSeen() async throws {
+        let trash = TrashSizes(1)
+        let setup = try await setUp([], reads: Capacity([:]), trash: trash)
+        defer { withExtendedLifetime(setup) {} }
+        setup.window.unobscured = false
+        NotificationCenter.default.post(name: .trashChanged, object: nil)
+        setup.sidebar.viewDidAppear()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(await trash.asked == 0)
+        #expect(try trashRow(setup.sidebar).detail == nil)
+    }
+
+    @Test func aMeasurementThatFinishesLateNeverReplacesANewerOne() async throws {
+        let trash = TrashSizes(111, holdFirst: true)
+        let setup = try await setUp([], reads: Capacity([:]), trash: trash)
+        defer { withExtendedLifetime(setup) {} }
+        let sidebar = setup.sidebar
+        sidebar.viewDidAppear()
+        while await trash.asked < 1 { await Task.yield() }
+        await trash.set(222)
+        NotificationCenter.default.post(name: .trashChanged, object: nil)
+        try await until { (try? trashRow(sidebar))?.detail == Format.bytes(222) }
+        await trash.release()
+        while await trash.answered < 2 { await Task.yield() }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(try trashRow(sidebar).detail == Format.bytes(222))
     }
 
     @Test func nothingIsReadWhileTheSidebarCannotBeSeen() async throws {

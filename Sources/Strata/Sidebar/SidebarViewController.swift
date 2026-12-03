@@ -3,7 +3,9 @@ import AppKit
 final class SidebarViewController: NSViewController {
     /// The home Trash's symbol as last read (`Trash.homeSymbol`), and which read that was.
     private var trashSymbol = "trash"
+    private var trashSize: Int64?
     private var trashReads = 0
+    private var trashRead: Task<Void, Never>?
     let services: BrowserServices
     var preferences: Prefs { services.preferences }
 
@@ -93,6 +95,7 @@ final class SidebarViewController: NSViewController {
     override func viewDidAppear() {
         super.viewDidAppear()
         diskSpace.refresh()
+        trashMayHaveChanged()
     }
 
     /// Only while someone can see the rows: the window is on screen and the list, not the tree, is shown.
@@ -182,6 +185,7 @@ final class SidebarViewController: NSViewController {
     @objc private func windowOcclusionChanged(_ notification: Notification) {
         guard notification.object as AnyObject? === viewIfLoaded?.window else { return }
         diskSpace.refresh()
+        trashMayHaveChanged()
     }
 
     func reload() {
@@ -270,7 +274,13 @@ final class SidebarViewController: NSViewController {
         }
         return SidebarSection(id: "locations", title: String(localized: "Locations", comment: "Sidebar section title: disks and the Trash"),
                               items: disks + cloud + [containers].compactMap { $0 }
-            + [SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home), symbol: trashSymbol)])
+            + [trashItem()])
+    }
+
+    private func trashItem() -> SidebarItem {
+        let item = SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home), symbol: trashSymbol)
+        item.detail = trashSize.map(Format.bytes)
+        return item
     }
 
     private func show(_ space: VolumeSpace?, on item: SidebarItem) {
@@ -745,7 +755,9 @@ final class SidebarCellView: NSTableCellView {
     private let labelBeforeEjectButton: NSLayoutConstraint
     private lazy var labelAtEdge = label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
     private lazy var labelBeforeDetail = label.trailingAnchor.constraint(equalTo: detailLabel.leadingAnchor, constant: -6)
-    private lazy var detailAtEdge = detailLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(SidebarRowView.selectionInset + 4))
+    /// A cell ends a few points inside the selection's rounded highlight; this puts the text as far from the highlight's
+    /// edge as Finder does.
+    private lazy var detailAtEdge = detailLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
     private lazy var detailBeforeEjectButton = detailLabel.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
     private var ejection: Ejection?
 
@@ -922,14 +934,29 @@ extension SidebarViewController {
         diskSpace.refresh()
         trashReads += 1
         let read = trashReads
-        Task { [weak self] in
+        trashRead?.cancel()
+        let measure = showsDiskSpace ? services.volumeSpace.trashSize : nil
+        trashRead = Task { [weak self] in
             let symbol = await Trash.homeSymbol()
-            guard let self, read == trashReads else { return }
+            guard let self, read == trashReads, !Task.isCancelled else { return }
             trashSymbol = symbol
-            guard let item = sections.lazy.flatMap(\.items).first(where: { $0.url == Trash.home }), item.symbol != symbol else { return }
-            item.symbol = symbol
-            outline.reloadItem(item)
+            showTrash()
+            guard let measure else { return }
+            let size = await measure()
+            guard read == trashReads, !Task.isCancelled else { return }
+            trashSize = size
+            showTrash()
         }
+    }
+
+    /// The Trash row says whether it's full and how much it holds, without rebuilding the sidebar.
+    private func showTrash() {
+        guard let item = sections.lazy.flatMap(\.items).first(where: { $0.url == Trash.home }) else { return }
+        let detail = trashSize.map(Format.bytes)
+        guard item.symbol != trashSymbol || item.detail != detail else { return }
+        item.symbol = trashSymbol
+        item.detail = detail
+        outline.reloadItem(item)
     }
 
     /// Files dropped on the Trash go there like ⌘⌫: undoable, in History, and Put Back knows where they came from.

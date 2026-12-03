@@ -18,11 +18,15 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
 nonisolated struct VolumeSpaceReader: Sendable {
     let capacity: @Sendable (URL) async -> VolumeSpace?
     let includingReclaimable: @Sendable (URL) async -> Int64?
+    /// What the home Trash holds; the sidebar shows it on the Trash row.
+    let trashSize: @Sendable () async -> Int64?
 
     init(capacity: @escaping @Sendable (URL) async -> VolumeSpace? = Self.readCapacity,
-         includingReclaimable: @escaping @Sendable (URL) async -> Int64? = Self.readIncludingReclaimable) {
+         includingReclaimable: @escaping @Sendable (URL) async -> Int64? = Self.readIncludingReclaimable,
+         trashSize: @escaping @Sendable () async -> Int64? = Trash.homeSize) {
         self.capacity = capacity
         self.includingReclaimable = includingReclaimable
+        self.trashSize = trashSize
     }
 
     static func readCapacity(_ folder: URL) async -> VolumeSpace? {
