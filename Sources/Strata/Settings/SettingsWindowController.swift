@@ -206,6 +206,10 @@ private struct GeneralSettings: View {
                            caption: "Reads every copied file back and compares it with the original. Slower, but catches failing disks and cables.",
                            get: { Prefs.shared.verifyCopies }, set: { Prefs.shared.verifyCopies = $0 }).settingAnchor(.verifyCopies)
             }
+            Section("Sidebar") {
+                PrefToggle(title: "Recents in Favorites", caption: nil,
+                           get: { preferences.sidebarShowsRecents }, set: { preferences.sidebarShowsRecents = $0 }).settingAnchor(.sidebarRecents)
+            }
             Section("Dock") {
                 PrefToggle(title: "Search box in the Dock",
                            caption: "A search box next to Strata in the Dock finds apps, files and folders as you type. Strata needs Accessibility access to place it, and keeps a few empty tiles in the Dock for it.",

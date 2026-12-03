@@ -13,6 +13,7 @@ extension SidebarViewController: NSMenuDelegate {
         menu.removeAllItems()
         if let section = row as? SidebarSection {
             addSectionMoves(section, to: menu)
+            addShowRecents(to: menu, in: section)
             return
         }
         guard let item = row as? SidebarItem else { return }
@@ -22,11 +23,18 @@ extension SidebarViewController: NSMenuDelegate {
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         let submenu = NSMenu(title: section.title)
         addSectionMoves(section, to: submenu)
+        addShowRecents(to: submenu, in: section)
         menu.addItem(withTitle: section.title, action: nil, keyEquivalent: "").submenu = submenu
     }
 
     private func addItemActions(_ item: SidebarItem, to menu: NSMenu) {
         if case .containers = item.target { return }
+        if case .recents = item.target {
+            let hide = NSMenuItem(title: String(localized: "Hide Recents", comment: "Sidebar menu: take Recents out of Favorites"), action: #selector(hideRecents(_:)), keyEquivalent: "")
+            hide.target = self
+            menu.addItem(hide)
+            return
+        }
         if case .workspace(let name) = item.target {
             addWorkspaceItems(name, to: menu)
             return
@@ -101,6 +109,19 @@ extension SidebarViewController: NSMenuDelegate {
         add(String(localized: "Move Section Up", comment: "Sidebar menu: move this section above the previous one"), .up)
         add(String(localized: "Move Section Down", comment: "Sidebar menu: move this section below the next one"), .down)
     }
+
+    /// Favorites offers Recents back once it's been hidden.
+    private func addShowRecents(to menu: NSMenu, in section: SidebarSection) {
+        guard section.id == "favorites", !preferences.sidebarShowsRecents else { return }
+        menu.addItem(.separator())
+        let show = menu.addItem(withTitle: String(localized: "Show Recents", comment: "Sidebar menu: put Recents back in Favorites"),
+                                action: #selector(showRecents(_:)), keyEquivalent: "")
+        show.target = self
+    }
+
+    @objc private func hideRecents(_ sender: NSMenuItem) { preferences.sidebarShowsRecents = false }
+
+    @objc private func showRecents(_ sender: NSMenuItem) { preferences.sidebarShowsRecents = true }
 
     @objc private func moveSection(_ sender: NSMenuItem) {
         guard let move = sender.representedObject as? SectionMove, let order = move.order(in: layout) else { return }

@@ -19,7 +19,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
 nonisolated enum SettingID: String, CaseIterable, Sendable {
     case tags
     case language, hiddenFiles, foldersFirst, addressBars, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, newWindowFolder
-    case newFileExtension, updates, verifyCopies, dockSearch, defaultFileBrowser, commandLine
+    case newFileExtension, updates, verifyCopies, sidebarRecents, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
     case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, shortcuts
     case folderView, folderGrouping, folderSort, iconSize, itemInfo, folderInfo, listColumns, nameExtensions, fitColumnWidths
@@ -50,6 +50,7 @@ enum SettingsCatalog {
         entry(.newFileExtension, .general, "Extension", "new file default extension txt markdown"),
         entry(.updates, .general, "Updates", "automatic updates download release"),
         entry(.verifyCopies, .general, "Verify copies", "verify copies checksum integrity copying"),
+        entry(.sidebarRecents, .general, "Recents in Favorites", "sidebar recents recent files favorites hide show"),
         entry(.dockSearch, .general, "Search box in the Dock", "dock search accessibility"),
         entry(.defaultFileBrowser, .general, "Open “Reveal in Finder” in Strata", "default file browser reveal finder"),
         entry(.commandLine, .general, "Command Line", "cli shell command line install strata"),

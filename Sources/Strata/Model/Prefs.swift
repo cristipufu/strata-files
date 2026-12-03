@@ -15,6 +15,7 @@ extension Notification.Name {
     package static let previewOptionsChanged = Notification.Name("StrataPreviewOptionsChanged")
     /// A sidebar section was hidden or shown: every window's sidebar follows.
     package static let sidebarSectionsCollapsed = Notification.Name("StrataSidebarSectionsCollapsed")
+    package static let sidebarRecentsChanged = Notification.Name("StrataSidebarRecentsChanged")
     package static let sidebarSectionOrderChanged = Notification.Name("StrataSidebarSectionOrderChanged")
     /// The folders excluded from the file index changed (Settings ▸ Search & Index); posted by the preferences that changed.
     package static let indexExclusionsChanged = Notification.Name("StrataIndexExclusionsChanged")
@@ -109,6 +110,7 @@ package final class Prefs: PreviewTextSettings {
         static let dockSearch = "dockSearch"
         static let collapsedSidebarSections = "collapsedSidebarSections"
         static let sidebarSectionOrder = "sidebarSectionOrder"
+        static let sidebarShowsRecents = "sidebarShowsRecents"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
         static let indexExcludedFolders = "indexExcludedFolders"
@@ -153,6 +155,16 @@ package final class Prefs: PreviewTextSettings {
             guard newValue != sidebarSectionOrder else { return }
             defaults.set(newValue, forKey: Key.sidebarSectionOrder)
             notifications.post(name: .sidebarSectionOrderChanged, object: self)
+        }
+    }
+
+    /// Recents leads the sidebar's Favorites. On unless hidden from its menu or Settings ▸ General ▸ Sidebar.
+    package var sidebarShowsRecents: Bool {
+        get { defaults.object(forKey: Key.sidebarShowsRecents) as? Bool ?? true }
+        set {
+            guard sidebarShowsRecents != newValue else { return }
+            defaults.set(newValue, forKey: Key.sidebarShowsRecents)
+            notifications.post(name: .sidebarRecentsChanged, object: self)
         }
     }
 
