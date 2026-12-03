@@ -28,6 +28,13 @@ struct IndexTransactionTests {
         return store
     }
 
+    private func pendingBytes(in database: IndexDatabase) throws -> Int {
+        let query = try database.prepare("SELECT bytes FROM edit_budget WHERE id=1")
+        let found = try query.next()
+        try #require(found)
+        return try query.integer(at: 0)
+    }
+
     /// Count changed physical database pages, including SQLite's own bookkeeping and encryption.
     private func changedBytes(_ before: Data, _ after: Data) -> Int {
         let page = 4096
@@ -84,10 +91,7 @@ struct IndexTransactionTests {
         #expect(header.eventID == 3)
         #expect(loaded.read { $0.fileKey[110_000] == 77 && $0.size[12] == 10 && $0.allocated[118_000] == 8192 && $0.mtime[1] == 5 })
         let db = try IndexDatabase(file: file, key: storage.databaseKey(for: file))
-        let count = try db.prepare("SELECT bytes FROM edit_budget")
-        let found = try count.next()
-        try #require(found)
-        #expect(try count.integer(at: 0) == 0)
+        #expect(try pendingBytes(in: db) == 0)
     }
 
     @Test func repeatingACheckpointLeavesPendingEditsAloneWhenTheyNeedNoMoreSpace() throws {
@@ -102,18 +106,34 @@ struct IndexTransactionTests {
             try IndexPersistence.save(store, eventID: UInt64(stamp), excluded: [], to: file, storage: storage)
         }
         let database = try IndexDatabase(file: file, key: storage.databaseKey(for: file))
-        func pendingBytes() throws -> Int {
-            let query = try database.prepare("SELECT bytes FROM edit_budget WHERE id=1")
-            let found = try query.next()
-            try #require(found)
-            return try query.integer(at: 0)
-        }
-        let pending = try pendingBytes()
+        let pending = try pendingBytes(in: database)
         try #require(pending > IndexDeltaLog.maximumBacklog / 2)
         let durable = try Data(contentsOf: file)
         try IndexPersistence.save(store, eventID: 6, excluded: [], to: file, storage: storage)
-        #expect(try pendingBytes() == pending)
+        #expect(try pendingBytes(in: database) == pending)
         #expect(try Data(contentsOf: file) == durable)
+    }
+
+    @Test func successiveNearLimitBatchesReserveRoomBeforeAdvancingTheCheckpoint() throws {
+        let tree = try TestTree("state/")
+        let storage = context(tree, "state"), file = storage.url(IndexPersistence.cacheName)
+        let store = index(entries: 120_000)
+        try IndexPersistence.save(store, eventID: 1, excluded: [], to: file, storage: storage)
+        let observer = try IndexDatabase(file: file, key: storage.databaseKey(for: file))
+        for value: Int64 in 2...5 {
+            store.write { columns in
+                for index in 0..<columns.count {
+                    columns.size[index] = value
+                    columns.allocated[index] = value * 4096
+                }
+            }
+            try IndexPersistence.save(store, eventID: UInt64(value), excluded: [], to: file, storage: storage)
+            let pending = try pendingBytes(in: observer)
+            #expect(pending > 0 && pending <= IndexDeltaLog.maximumBacklog)
+            let (loaded, header) = try IndexPersistence.load(from: file, storage: storage)
+            #expect(header.eventID == UInt64(value))
+            #expect(loaded.read { $0.size[1] == value && $0.allocated[120_000] == value * 4096 })
+        }
     }
 
     @Test func aFailedCheckpointRollsBackItsBlocksAndRetriesThem() throws {

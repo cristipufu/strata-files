@@ -12445,6 +12445,13 @@
   },
   {
     "file": "Strata/Index/IndexDeltaLog.swift",
+    "find": "let ceiling = batch.map { Self.maximumBacklog - $0.charge } ?? 0",
+    "replace": "let ceiling = batch == nil ? 0 : Self.maximumBacklog",
+    "rule": "Index delta transactions reserve space for the whole incoming batch",
+    "tests": "IndexTransactionTests/successiveNearLimitBatchesReserveRoomBeforeAdvancingTheCheckpoint"
+  },
+  {
+    "file": "Strata/Index/IndexDeltaLog.swift",
     "find": "private static let rowsPerFold = 256",
     "replace": "private static let rowsPerFold = 4096",
     "rule": "Index delta transactions keep maintenance interruptible between bounded folds",
