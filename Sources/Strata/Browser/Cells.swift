@@ -138,7 +138,7 @@ final class NameCellView: NSTableCellView, ColorThemeUpdating {
     private func render() {
         let selected = backgroundStyle == .emphasized
         var color: NSColor = selected ? ThemeStyle.selectedText : .labelColor
-        if dimmed { color = color.withAlphaComponent(0.5) }
+        if dimmed { color = color.following(alpha: 0.5) }
         let font = typography.font
         // The field's own font too: renaming edits at the size the name is shown.
         label.font = font
@@ -212,7 +212,7 @@ final class TextCellView: NSTableCellView, ColorThemeUpdating {
     private func updateColor() {
         let selected = backgroundStyle == .emphasized
         let base: NSColor = selected ? ThemeStyle.selectedText.withAlphaComponent(0.85) : .secondaryLabelColor
-        label.textColor = dimmed ? base.withAlphaComponent(0.5) : base
+        label.textColor = dimmed ? base.following(alpha: 0.5) : base
     }
 
     func updateColorTheme() { updateColor() }
