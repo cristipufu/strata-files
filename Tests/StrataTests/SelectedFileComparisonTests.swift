@@ -79,7 +79,9 @@ struct SelectedFileComparisonTests {
         _ = sheet.view
         sheet.viewWillAppear()
         await sheet.request?.value
+        sheet.view.setFrameSize(sheet.preferredContentSize)
         sheet.view.layoutSubtreeIfNeeded()
+        try checkComparisonRowLayout(in: sheet)
         let gate = PreviewReadGate<SelectedFileComparison.Outcome>()
         let retiring = SelectedFilesController(pair: pair, preferences: env.services.preferences) { _, _ in try await gate.read() }
         _ = retiring.view
@@ -92,7 +94,10 @@ struct SelectedFileComparisonTests {
         #expect(pending.isCancelled && retiring.request == nil)
 
         let captured = try #require(left.makeContextMenu().items.first { $0.action == menu.action })
+        let palette = try #require(window.paletteCommand(.compareSelectedFiles))
         left.select([tree.url("left/extra")])
+        palette.run()
+        #expect(window.window?.attachedSheet == nil)
         window.compareSelectedFiles(captured)
         #expect(window.window?.attachedSheet == nil)
         right.select([tree.url("right/folder")])
@@ -100,5 +105,45 @@ struct SelectedFileComparisonTests {
         right.select([tree.url("right/b")])
         left.select([tree.url("left/a"), tree.url("left/extra")])
         #expect(!window.validateMenuItem(menu))
+    }
+
+    private func checkComparisonRowLayout(in sheet: SelectedFilesController) throws {
+        let stack = try #require(sheet.view as? NSStackView)
+        let tables = stack.arrangedSubviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }
+        let table = try #require(tables.first)
+        let row = table.rect(ofRow: 0)
+        for column in table.tableColumns.indices {
+            let cell = try #require(table.view(atColumn: column, row: 0, makeIfNecessary: true) as? NSTableCellView)
+            cell.layoutSubtreeIfNeeded()
+            let source = try #require(cell.textField)
+            let text = source.convert(source.bounds, to: table)
+            #expect(abs(text.midY - row.midY) <= 1)
+            #expect(row.height >= text.height)
+            #expect(row.height + table.intercellSpacing.height <= text.height + 4)
+        }
+    }
+
+    @Test func reusedDiffCellsKeepCodeAlignedAndClearMissingLines() throws {
+        let left = (1...10).map(String.init).joined(separator: "\n")
+        let right = left + "\nextra"
+        let diff = try #require(LineDiff.compute(old: left, new: right))
+        let rows = LineDiff.Columns(diff.rows).pairs
+        let cell = FileComparisonCell(frame: NSRect(x: 0, y: 0, width: 320, height: FileComparisonCell.rowHeight))
+        let source = try #require(cell.textField)
+        var origins: [CGFloat] = []
+        for row in rows {
+            cell.show(row, isLeft: false)
+            cell.layoutSubtreeIfNeeded()
+            origins.append(source.frame.minX)
+        }
+        #expect(Set(origins).count == 1)
+        #expect(source.stringValue == "extra")
+        let added = try #require(rows.last)
+        cell.show(added, isLeft: true)
+        #expect(cell.subviews.compactMap { $0 as? NSTextField }.allSatisfy { $0.stringValue.isEmpty })
+        let gap = try #require(rows.first { $0.gap != nil })
+        cell.show(gap, isLeft: true)
+        #expect(!source.stringValue.isEmpty)
+        #expect(cell.subviews.compactMap { $0 as? NSTextField }.filter { !$0.stringValue.isEmpty }.count == 1)
     }
 }

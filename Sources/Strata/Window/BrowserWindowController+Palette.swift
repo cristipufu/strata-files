@@ -119,10 +119,14 @@ extension BrowserWindowController {
     func paletteCommand(_ command: StrataCommand, title: String? = nil, subtitle: String = "",
                         shortcut: String? = nil, keywords: [String] = [], selection: [URL]? = nil) -> PaletteItem? {
         let item = command.menuItem()
+        if command.action == StrataCommand.compareSelectedFiles.action {
+            item.representedObject = SelectedFilePair(panes: panes)
+        }
         guard validateCommand(command, item: item) else { return nil }
         let image = (command.image ?? NSImage(systemSymbolName: "command", accessibilityDescription: nil) ?? NSImage())
             .withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? NSImage()
         let source = browser
+        let revision = source.navigationRevision
         let folder = source.targetDirectory
         let selection = selection ?? source.selectedURLs
         let results = source.isShowingResults
@@ -131,7 +135,8 @@ extension BrowserWindowController {
             guard let self, self.validateCommand(command, item: item), let target = self.commandTarget(command) else { return }
             // A palette row describes the selection it was made for. A tab/pane/folder change must not redirect it.
             if command.owner == .browser {
-                guard let source, self.browser === source, source.targetDirectory == folder, source.selectedURLs == selection,
+                guard let source, self.browser === source, source.navigationRevision == revision,
+                      source.targetDirectory == folder, source.selectedURLs == selection,
                       source.isShowingResults == results else { return }
             }
             NSApp.sendAction(command.action, to: target, from: item)

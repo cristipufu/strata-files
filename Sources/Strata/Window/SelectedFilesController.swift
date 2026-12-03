@@ -17,6 +17,7 @@ struct SelectedFilePair: Equatable {
     }
 
     private static func file(in pane: Pane) -> URL? {
+        guard !pane.browser.isLoadingFolder else { return nil }
         let entries = pane.browser.selectedEntries
         guard entries.count == 1, let file = entries.first, file.isRegular, !file.isAlias, !file.isSymlink,
               !ReadOnlyCopies.contains(file.url, copies: pane.browser.services.copies) else { return nil }
@@ -26,6 +27,7 @@ struct SelectedFilePair: Equatable {
 
 /// A sheet owns one cancellable comparison. Rows are prepared off the main actor and materialized as they scroll.
 final class SelectedFilesController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    private static let leftColumn = NSUserInterfaceItemIdentifier("left")
     let pair: SelectedFilePair
     typealias Reader = @Sendable (URL, URL) async throws -> SelectedFileComparison.Outcome
     private let preferences: Prefs
@@ -55,11 +57,16 @@ final class SelectedFilesController: NSViewController, NSTableViewDataSource, NS
     override func loadView() {
         table.dataSource = self
         table.delegate = self
+        table.style = .plain
+        table.rowSizeStyle = .custom
+        table.rowHeight = FileComparisonCell.rowHeight
+        table.intercellSpacing = .zero
+        table.gridStyleMask = .solidVerticalGridLineMask
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        table.usesAlternatingRowBackgroundColors = true
-        for (id, url) in [("left", pair.left), ("right", pair.right)] {
-            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
+        for (id, url) in [(Self.leftColumn, pair.left), (.init("right"), pair.right)] {
+            let column = NSTableColumn(identifier: id)
             column.title = Format.tildePath(url)
+            column.minWidth = 80
             column.width = 380
             table.addTableColumn(column)
         }
@@ -188,24 +195,11 @@ final class SelectedFilesController: NSViewController, NSTableViewDataSource, NS
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard rows.pairs.indices.contains(row), let tableColumn else { return nil }
-        let pair = rows.pairs[row]
-        let label = tableView.makeView(withIdentifier: tableColumn.identifier, owner: self) as? NSTextField
-            ?? NSTextField(labelWithString: "")
-        label.identifier = tableColumn.identifier
-        label.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        label.lineBreakMode = .byTruncatingTail
-        if let count = pair.gap {
-            label.stringValue = String(localized: "\(count) unchanged lines", comment: "plural")
-            label.textColor = .secondaryLabelColor
-        } else {
-            let left = tableColumn === tableView.tableColumns.first
-            let line = left ? pair.left : pair.right
-            let number = left ? line?.oldNumber : line?.newNumber
-            let marker = line?.kind == .added ? "+" : line?.kind == .removed ? "−" : " "
-            label.stringValue = line.map { "\(number.map(String.init) ?? "")   \(marker) \($0.text)" } ?? ""
-            label.textColor = line?.kind == .added ? .systemGreen : line?.kind == .removed ? .systemRed : .labelColor
-        }
-        return label
+        let cell = tableView.makeView(withIdentifier: tableColumn.identifier, owner: self) as? FileComparisonCell
+            ?? FileComparisonCell(frame: .zero)
+        cell.identifier = tableColumn.identifier
+        cell.show(rows.pairs[row], isLeft: tableColumn.identifier == Self.leftColumn)
+        return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) { updateButtons() }
