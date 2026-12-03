@@ -25,6 +25,7 @@ final class BrowserServices {
                          connector: RemoteConnector, clipboard: Clipboard,
                          containers: ContainerFiles? = nil, containerStore: ContainerStore = ContainerStore(),
                          windows: BrowserWindows = .headless, directories: DirectoryReader? = nil,
+                         volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
                          mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
                          mediaDetailsReader: @escaping MediaDetails.Reader = ArchiveMetadata.readDetails,
                          mediaAnalysis: MediaAnalysisReader = MediaAnalysisReader(),
@@ -47,7 +48,8 @@ final class BrowserServices {
         let index = makeIndex?(copies)
         return configured(transfers: transfers, visits: Frecency(preferences: preferences.defaults), windows: windows,
                           remote: remote, containers: containers, containerStore: containerStore, clipboard: clipboard,
-                          directories: directories, mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
+                          directories: directories, volumeSpace: volumeSpace, mediaReader: mediaReader,
+                          mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
                           folderSizes: folderSizes, readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience,
                           ejectFailed: ejectFailed, workspaceNotifications: workspaceNotifications, homeFolder: homeFolder,
                           index: index, showSetting: showSetting, showSettingsPage: showSettingsPage)

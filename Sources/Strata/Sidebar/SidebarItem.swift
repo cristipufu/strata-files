@@ -47,6 +47,8 @@ final class SidebarItem {
     var tagName: String?
     /// Shown on hover and read by VoiceOver.
     var help: String?
+    /// Quieter text at the row's end: a disk's free space.
+    var detail: String?
 
     init(_ place: Place) {
         title = place.title

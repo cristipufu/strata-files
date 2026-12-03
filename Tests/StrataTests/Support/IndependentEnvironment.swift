@@ -24,6 +24,7 @@ final class IndependentEnvironment {
          folderSizes: @escaping FolderSizer.Reader = FolderSizer.measureFolder,
          indexedFolders: (home: URL, applications: URL)? = nil,
          readPlaces: @escaping PlaceChecks.Read = PlaceChecks.read,
+         volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
          unmount: @escaping VolumeEjector.Unmount = VolumeEjector.refuseToUnmount,
          ejectPatience: @escaping VolumeEjector.Patience = VolumeEjector.waitBeforeGivingUp,
          ejectFailed: @escaping VolumeEjector.Report = { _, _ in },
@@ -53,7 +54,7 @@ final class IndependentEnvironment {
         services = BrowserServices.isolated(preferences: preferences, storage: storage, credentials: credentials,
             connector: RemoteConnector { _, _ in throw RemoteError.unknownServer },
             clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), containers: containers,
-            directories: directories, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
+            directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
             workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, makeIndex: makeIndex,
             showSetting: showSetting, showSettingsPage: showSettingsPage)

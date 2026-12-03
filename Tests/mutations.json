@@ -12130,10 +12130,24 @@
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "        NSLayoutConstraint.activate([shown ? labelBeforeEjectButton : labelAtEdge])",
-    "replace": "        NSLayoutConstraint.activate([labelAtEdge])",
+    "find": "        ejectButton.isHidden = !shown",
+    "replace": "        ejectButton.isHidden = false",
+    "rule": "Eject: only an ejectable disk shows the eject button",
+    "tests": "VolumeEjectorTests/placesShowAnEjectButtonOnlyOnEjectableDisksAndAClickEjectsThatDiskWithoutSelectingIt"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        case (true, true): NSLayoutConstraint.activate([labelBeforeEjectButton])",
+    "replace": "        case (true, true): NSLayoutConstraint.activate([labelAtEdge])",
     "rule": "Eject: a long disk name runs under its eject button",
     "tests": "VolumeEjectorTests/placesShowAnEjectButtonOnlyOnEjectableDisksAndAClickEjectsThatDiskWithoutSelectingIt"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        case (false, true): NSLayoutConstraint.activate([labelBeforeDetail, detailBeforeEjectButton])",
+    "replace": "        case (false, true): NSLayoutConstraint.activate([labelBeforeDetail, detailAtEdge])",
+    "rule": "Eject: a disk's free space runs under its eject button",
+    "tests": "SidebarDiskSpaceTests/aDisksFreeSpaceStaysClearOfItsEjectButtonAndTheNameGivesWay"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",

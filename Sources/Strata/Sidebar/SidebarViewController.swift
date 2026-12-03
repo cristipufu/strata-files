@@ -22,6 +22,9 @@ final class SidebarViewController: NSViewController {
 
     isolated deinit { cloudRead?.cancel() }
 
+    /// What each disk row shows beside its name.
+    private(set) lazy var diskSpace = SidebarDiskSpace(reader: services.volumeSpace) { [weak self] in self?.showsDiskSpace ?? false }
+
     var onSelect: ((SidebarTarget) -> Void)?
     /// "Open in New Tab" from the context menu.
     var onOpenInNewTab: ((URL) -> Void)?
@@ -84,6 +87,18 @@ final class SidebarViewController: NSViewController {
         showMode()
         observeChanges()
         trashMayHaveChanged()
+        if NSApp.isActive { diskSpace.startTicking() }
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        diskSpace.refresh()
+    }
+
+    /// Only while someone can see the rows: the window is on screen and the list, not the tree, is shown.
+    private var showsDiskSpace: Bool {
+        guard let window = viewIfLoaded?.window else { return false }
+        return window.isVisible && window.occlusionState.contains(.visible) && !outline.isHiddenOrHasHiddenAncestor
     }
 
     /// Places as a source list: rows open, take drops and are dragged to reorder favorites.
@@ -154,9 +169,23 @@ final class SidebarViewController: NSViewController {
         for name in [Notification.Name.trashChanged, .operationLogChanged, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged), name: name, object: nil)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationBecameActive), name: NSApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationResigned), name: NSApplication.didResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowOcclusionChanged(_:)), name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        diskSpace.changed = { [weak self] in self?.showDiskSpace() }
+    }
+
+    @objc private func applicationBecameActive() { diskSpace.startTicking() }
+
+    @objc private func applicationResigned() { diskSpace.stopTicking() }
+
+    @objc private func windowOcclusionChanged(_ notification: Notification) {
+        guard notification.object as AnyObject? === viewIfLoaded?.window else { return }
+        diskSpace.refresh()
     }
 
     func reload() {
+        diskSpace.follow(services.places.snapshot.volumes)
         let favorites = [SidebarItem(title: String(localized: "Recents", comment: "Sidebar item: recently used files"), target: .recents, symbol: "clock")]
             + Places.favorites(preferences: preferences, checks: services.places).map(SidebarItem.init)
         let pinned = Set(favorites.compactMap(\.url?.path))
@@ -234,9 +263,30 @@ final class SidebarViewController: NSViewController {
         let cloud = cloudFolders.filter { !pinned.contains($0.url.lexicallyStandardized.path) }.map {
             SidebarItem(Place(title: $0.title, url: $0.url, symbol: "icloud"))
         }
+        let disks = services.places.snapshot.volumes.map { place -> SidebarItem in
+            let item = SidebarItem(place)
+            show(diskSpace.space(of: place.url), on: item)
+            return item
+        }
         return SidebarSection(id: "locations", title: String(localized: "Locations", comment: "Sidebar section title: disks and the Trash"),
-                              items: services.places.snapshot.volumes.map(SidebarItem.init) + cloud + [containers].compactMap { $0 }
+                              items: disks + cloud + [containers].compactMap { $0 }
             + [SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home), symbol: trashSymbol)])
+    }
+
+    private func show(_ space: VolumeSpace?, on item: SidebarItem) {
+        item.detail = space.map { Format.bytes($0.free) }
+        item.help = space.map { String(localized: "\(Format.bytes($0.free)) free", comment: "Status bar: physically free space on the folder’s disk") }
+    }
+
+    /// A read found a disk's free space changed: the rows say so without being rebuilt.
+    private func showDiskSpace() {
+        for item in sections.flatMap(\.items) {
+            guard let url = item.url, services.places.snapshot.volumes.contains(where: { $0.url.lexicallyStandardized == url }) else { continue }
+            show(diskSpace.space(of: url), on: item)
+            let row = outline.row(forItem: item)
+            guard row >= 0 else { continue }
+            (outline.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView)?.show(detail: item.detail, help: item.help)
+        }
     }
 
     /// Servers you've connected to: an SFTP server or a bucket each, green while connected.
@@ -295,7 +345,10 @@ final class SidebarViewController: NSViewController {
         if hadFocus { view.window?.makeFirstResponder(showsTree ? tree.focusView : outline) }
     }
 
-    @objc private func prefsChanged() { showMode() }
+    @objc private func prefsChanged() {
+        showMode()
+        diskSpace.refresh()
+    }
 
     /// Selects the row for `target` (or nothing) without navigating.
     func highlight(_ target: SidebarTarget?) {
@@ -464,7 +517,8 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             cell.identifier = id
             return cell
         }()
-        cell.configure(title: item.title, symbol: item.symbol, tint: item.tint, help: item.help, ejection: ejection(for: item))
+        cell.configure(title: item.title, symbol: item.symbol, tint: item.tint, help: item.help, detail: item.detail,
+                       ejection: ejection(for: item))
         return cell
     }
 
@@ -684,11 +738,15 @@ final class SidebarCellView: NSTableCellView {
 
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(labelWithString: "")
     private let ejectButton = NSButton()
     private let iconWidth: NSLayoutConstraint
     private let ejectButtonSize: NSLayoutConstraint
     private let labelBeforeEjectButton: NSLayoutConstraint
     private lazy var labelAtEdge = label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+    private lazy var labelBeforeDetail = label.trailingAnchor.constraint(equalTo: detailLabel.leadingAnchor, constant: -6)
+    private lazy var detailAtEdge = detailLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(SidebarRowView.selectionInset + 4))
+    private lazy var detailBeforeEjectButton = detailLabel.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
     private var ejection: Ejection?
 
     /// Explicit colors: the source-list style recolors the semantic label color with the accent on selection.
@@ -704,9 +762,15 @@ final class SidebarCellView: NSTableCellView {
         icon.translatesAutoresizingMaskIntoConstraints = false
         label.translatesAutoresizingMaskIntoConstraints = false
         label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        detailLabel.translatesAutoresizingMaskIntoConstraints = false
+        detailLabel.isHidden = true
+        detailLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        detailLabel.setContentHuggingPriority(.required, for: .horizontal)
         setUpEjectButton()
         addSubview(icon)
         addSubview(label)
+        addSubview(detailLabel)
         addSubview(ejectButton)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
@@ -715,6 +779,7 @@ final class SidebarCellView: NSTableCellView {
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
             labelAtEdge,
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            detailLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             // Inside the selection's rounded highlight, as in Finder.
             ejectButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(SidebarRowView.selectionInset + 4)),
             ejectButton.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -742,17 +807,31 @@ final class SidebarCellView: NSTableCellView {
 
     private var tint: NSColor?
 
-    func configure(title: String, symbol: String, tint: NSColor? = nil, help: String? = nil, ejection: Ejection? = nil) {
+    func configure(title: String, symbol: String, tint: NSColor? = nil, help: String? = nil, detail: String? = nil,
+                   ejection: Ejection? = nil) {
         label.stringValue = title
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         self.tint = tint
         toolTip = help
         setAccessibilityHelp(help)
+        detailLabel.stringValue = detail ?? ""
+        detailLabel.isHidden = detail == nil
         self.ejection = ejection
         showEjectButton(named: title)
         applySize()
         applyColors()
     }
+
+    /// New text at the row's end, with the rest of the row left as it is.
+    func show(detail: String?, help: String?) {
+        toolTip = help
+        setAccessibilityHelp(help)
+        detailLabel.stringValue = detail ?? ""
+        detailLabel.isHidden = detail == nil
+        placeTrailingViews()
+    }
+
+    var detailText: String? { detailLabel.isHidden ? nil : detailLabel.stringValue }
 
     private func refreshEjectButton() {
         ejectButton.isEnabled = ejection?.isUnderway() == false
@@ -768,8 +847,19 @@ final class SidebarCellView: NSTableCellView {
         setAccessibilityCustomActions(shown ? [NSAccessibilityCustomAction(name: String(localized: "Eject"), target: self,
                                                                             selector: #selector(performEjection))] : [])
         refreshEjectButton()
-        NSLayoutConstraint.deactivate([shown ? labelAtEdge : labelBeforeEjectButton])
-        NSLayoutConstraint.activate([shown ? labelBeforeEjectButton : labelAtEdge])
+        placeTrailingViews()
+    }
+
+    /// The label gives way first: the free space and the eject button keep their room.
+    private func placeTrailingViews() {
+        NSLayoutConstraint.deactivate([labelAtEdge, labelBeforeEjectButton, labelBeforeDetail, detailAtEdge, detailBeforeEjectButton])
+        let hasEjectButton = !ejectButton.isHidden
+        switch (detailLabel.isHidden, hasEjectButton) {
+        case (true, false): NSLayoutConstraint.activate([labelAtEdge])
+        case (true, true): NSLayoutConstraint.activate([labelBeforeEjectButton])
+        case (false, false): NSLayoutConstraint.activate([labelBeforeDetail, detailAtEdge])
+        case (false, true): NSLayoutConstraint.activate([labelBeforeDetail, detailBeforeEjectButton])
+        }
     }
 
     /// The eject button, when it's shown at `point` (in this cell).
@@ -793,6 +883,7 @@ final class SidebarCellView: NSTableCellView {
     private func applySize() {
         let metrics = SidebarMetrics(rowSizeStyle)
         label.font = .systemFont(ofSize: metrics.textSize)
+        detailLabel.font = .monospacedDigitSystemFont(ofSize: metrics.textSize - 2, weight: .regular)
         icon.symbolConfiguration = tint == nil ? .init(pointSize: metrics.symbolSize, weight: .regular)
             : .init(pointSize: metrics.tagDotSize, weight: .semibold)
         iconWidth.constant = metrics.symbolWidth
@@ -806,6 +897,7 @@ final class SidebarCellView: NSTableCellView {
 
     private func applyColors() {
         label.textColor = Self.ink
+        detailLabel.textColor = Self.iconInk
         icon.contentTintColor = tint ?? Self.iconInk
         ejectButton.contentTintColor = Self.iconInk
     }
@@ -827,6 +919,7 @@ extension SidebarViewController {
     }
 
     @objc private func trashMayHaveChanged() {
+        diskSpace.refresh()
         trashReads += 1
         let read = trashReads
         Task { [weak self] in
