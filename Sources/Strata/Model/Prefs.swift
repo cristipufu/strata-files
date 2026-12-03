@@ -113,6 +113,7 @@ package final class Prefs: PreviewTextSettings {
         static let sidebarSectionOrder = "sidebarSectionOrder"
         static let hiddenSidebarSections = "hiddenSidebarSections"
         static let hiddenSidebarDisks = "hiddenSidebarDisks"
+        static let sidebarShowsRecents = "sidebarShowsRecents"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
         static let indexExcludedFolders = "indexExcludedFolders"
@@ -177,6 +178,16 @@ package final class Prefs: PreviewTextSettings {
         set {
             guard newValue != hiddenSidebarDisks else { return }
             defaults.set(newValue.sorted(), forKey: Key.hiddenSidebarDisks)
+            notifications.post(name: .sidebarHiddenChanged, object: self)
+        }
+    }
+
+    /// Recents leads the sidebar's Favorites. On unless you've hidden it (right-click the sidebar to bring it back).
+    package var sidebarShowsRecents: Bool {
+        get { defaults.object(forKey: Key.sidebarShowsRecents) as? Bool ?? true }
+        set {
+            guard sidebarShowsRecents != newValue else { return }
+            defaults.set(newValue, forKey: Key.sidebarShowsRecents)
             notifications.post(name: .sidebarHiddenChanged, object: self)
         }
     }

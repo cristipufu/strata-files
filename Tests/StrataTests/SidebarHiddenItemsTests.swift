@@ -139,7 +139,7 @@ import Testing
         #expect(two.preferences.hiddenSidebarDisks.isEmpty)
     }
 
-    @Test func onlyDisksOfferToBeHidden() async throws {
+    @Test func onlyDisksAndRecentsOfferToBeHidden() async throws {
         let tree = try TestTree("favorite/")
         let (sidebar, environment) = try await sidebar([Self.backup])
         defer { withExtendedLifetime(environment) {} }
@@ -151,7 +151,65 @@ import Testing
         for row in rows {
             sidebar.updateMenu(menu, for: row)
             let offered = menu.items.contains { $0.title == String(localized: "Hide “\(row.title)”") }
-            #expect(offered == row.isDisk, "\(row.title)")
+            #expect(offered == (row.isDisk || row.target == .recents), "\(row.title)")
         }
+    }
+
+    @Test func recentsIsHiddenFromItsMenuAndShownAgainFromHiddenInSidebar() async throws {
+        let tree = try TestTree("a/", "b/")
+        let (sidebar, environment) = try await sidebar([])
+        defer { withExtendedLifetime(environment) {} }
+        environment.preferences.favoritePaths = ["a", "b"].map { tree.url($0).path }
+        let recents = String(localized: "Recents", comment: "Sidebar item: recently used files")
+        func favorites() -> [String] { sidebar.sections.first { $0.id == "favorites" }?.items.map(\.title) ?? [] }
+        sidebar.reload()
+        #expect(environment.preferences.sidebarShowsRecents && favorites() == [recents, "a", "b"])
+
+        let menu = NSMenu()
+        sidebar.updateMenu(menu, for: try item(recents, in: sidebar))
+        try choose(String(localized: "Hide “\(recents)”"), in: menu)
+        #expect(!environment.preferences.sidebarShowsRecents && favorites() == ["a", "b"])
+        sidebar.updateMenu(menu, for: try item("a", in: sidebar))
+        #expect(!titles(menu).contains(String(localized: "Hide “\(recents)”")))
+        sidebar.updateMenu(menu, for: nil)
+        try choose(String(localized: "Show “\(recents)”"), in: try #require(hiddenMenu(menu)))
+        #expect(environment.preferences.sidebarShowsRecents && favorites() == [recents, "a", "b"])
+        sidebar.updateMenu(menu, for: nil)
+        #expect(menu.items.isEmpty)
+        #expect(tree.snapshot() == ["a/", "b/"])
+    }
+
+    @Test func aFolderDroppedBetweenFavoritesLandsThereWithOrWithoutRecents() async throws {
+        let tree = try TestTree("a/", "b/", "often/")
+        for shown in [true, false] {
+            let (sidebar, environment) = try await sidebar([])
+            defer { withExtendedLifetime(environment) {} }
+            environment.preferences.favoritePaths = ["a", "b"].map { tree.url($0).path }
+            environment.preferences.sidebarShowsRecents = shown
+            let favorites = try #require(sidebar.sections.first { $0.id == "favorites" })
+            let drag = FileDrag([], offering: .move)
+            let writer = NSPasteboardItem()
+            writer.setString(tree.url("often").path, forType: .sidebarFavorite)
+            drag.draggingPasteboard.clearContents()
+            #expect(drag.draggingPasteboard.writeObjects([writer]))
+            let beforeB = shown ? 2 : 1
+            #expect(sidebar.outlineView(sidebar.outline, validateDrop: drag, proposedItem: favorites, proposedChildIndex: beforeB) == .move)
+            #expect(sidebar.outlineView(sidebar.outline, acceptDrop: drag, item: favorites, childIndex: beforeB))
+            for _ in 0..<500 where environment.preferences.favoritePaths?.count != 3 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(environment.preferences.favoritePaths?.map { URL(filePath: $0).lastPathComponent } == ["a", "often", "b"], "shown: \(shown)")
+        }
+        #expect(tree.snapshot() == ["a/", "b/", "often/"])
+    }
+
+    @Test func recentsFollowsEachWindowsOwnSettingAndIsKept() async throws {
+        let center = NotificationCenter()
+        let (first, one) = try await sidebar([], preferences: Prefs.isolated(notifications: center))
+        let (second, two) = try await sidebar([], preferences: Prefs.isolated(notifications: center))
+        defer { withExtendedLifetime((one, two)) {} }
+        one.preferences.sidebarShowsRecents = false
+        func hasRecents(_ sidebar: SidebarViewController) -> Bool { sidebar.sections.flatMap(\.items).contains { $0.target == .recents } }
+        #expect(!hasRecents(first) && hasRecents(second))
+        let reopened = Prefs(defaults: try #require(UserDefaults(suiteName: one.preferences.domainName)), domainName: one.preferences.domainName)
+        #expect(!reopened.sidebarShowsRecents && two.preferences.sidebarShowsRecents)
     }
 }

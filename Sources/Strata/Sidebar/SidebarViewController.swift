@@ -158,7 +158,8 @@ final class SidebarViewController: NSViewController {
     }
 
     func reload() {
-        let favorites = [SidebarItem(title: String(localized: "Recents", comment: "Sidebar item: recently used files"), target: .recents, symbol: "clock")]
+        let recents = [SidebarItem(title: String(localized: "Recents", comment: "Sidebar item: recently used files"), target: .recents, symbol: "clock")]
+        let favorites = (preferences.sidebarShowsRecents ? recents : [])
             + Places.favorites(preferences: preferences, checks: services.places).map(SidebarItem.init)
         let pinned = Set(favorites.compactMap(\.url?.path))
         displaySections([
@@ -528,11 +529,14 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         return !isFavorite(item)
     }
 
+    /// The rows ahead of the favorite folders: Recents, while it's shown.
+    private var rowsBeforeFavoriteFolders: Int { preferences.sidebarShowsRecents ? 1 : 0 }
+
     /// Where between the favorites a drop lands (Recents stays first), or nil when it isn't between them.
     private func favoriteIndex(_ item: Any?, _ childIndex: Int) -> Int? {
         guard let section = item as? SidebarSection, section === favoritesSection, childIndex != NSOutlineViewDropOnItemIndex
         else { return nil }
-        return max(0, childIndex - 1)
+        return max(0, childIndex - rowsBeforeFavoriteFolders)
     }
 
     // Folders dropped between favorites are added there; files dropped on a location move or copy with Finder's rules
@@ -562,7 +566,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             // Reordering only: retarget a drop anywhere else in Favorites to just below its first row.
             if let favorite = item as? SidebarItem, isFavorite(favorite),
                let row = favoritesSection?.items.firstIndex(where: { $0 === favorite }) {
-                outlineView.setDropItem(favoritesSection, dropChildIndex: max(1, row))
+                outlineView.setDropItem(favoritesSection, dropChildIndex: max(rowsBeforeFavoriteFolders, row))
                 return .move
             }
             return []
