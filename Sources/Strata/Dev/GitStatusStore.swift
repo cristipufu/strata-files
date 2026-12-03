@@ -5,6 +5,9 @@ import StrataSupport
 extension Notification.Name {
     /// Posted on the main thread when a repository's status changed. `userInfo["root"]` is the work tree URL.
     package static let gitStatusDidChange = Notification.Name("StrataGitStatusDidChange")
+    /// Posted on the main thread when a store was turned on or off: it knows nothing of any repository yet (or any
+    /// more), so whoever drew its answers draws them again and observes the folder it shows.
+    package static let gitIntegrationDidChange = Notification.Name("StrataGitIntegrationDidChange")
 }
 
 /// Caches `git status` per repository and answers per-URL questions for the file list.
@@ -16,7 +19,9 @@ extension Notification.Name {
 package final class GitStatusStore {
     package static let shared = GitStatusStore()
 
-    package init() {}
+    package init(isEnabled: Bool = GitRunner.isAvailable) {
+        self.isEnabled = isEnabled
+    }
 
     package var timeout: TimeInterval = 3
     package var ignoredMode: GitIgnoredMode = .matching
@@ -24,8 +29,17 @@ package final class GitStatusStore {
     package var timeoutBackoff: TimeInterval = 30
     /// A snapshot younger than this is reused when navigating between folders of the same repository.
     package var maximumAge: TimeInterval = 2
-    /// Off when no git binary is installed.
-    package var isEnabled = GitRunner.isAvailable
+    /// Off when no git binary is installed, or when it's turned off. Turning it off forgets everything and stops every
+    /// run and watcher; turning it on starts from nothing, as a window that was just opened would.
+    package var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            forgetEverything()
+            NotificationCenter.default.post(name: .gitIntegrationDidChange, object: self)
+        }
+    }
+    /// Which generation of answers a run belongs to: one that ends after `forgetEverything` records nothing.
+    private var generation = 0
     /// Number of status runs so far, for diagnostics.
     package private(set) var completedRuns = 0
 
@@ -41,6 +55,22 @@ package final class GitStatusStore {
     private var watchers: [String: (watcher: GitRepoWatcher, count: Int)] = [:]
 
     private static func key(_ url: URL) -> String { url.lexicallyStandardized.path }
+
+    private func forgetEverything() {
+        generation += 1
+        for task in running.values { task.cancel() }
+        for lookup in finding.values { lookup.task.cancel() }
+        running.removeAll()
+        finding.removeAll()
+        rerun.removeAll()
+        stale.removeAll()
+        lastStart.removeAll()
+        lastFailure.removeAll()
+        snapshots.removeAll()
+        repositoriesByFolder.removeAll()
+        repositoriesByRoot.removeAll()
+        watchers.removeAll()
+    }
 
     // MARK: - Repositories
 
@@ -127,7 +157,7 @@ package final class GitStatusStore {
     /// staging, commits and checkouts made anywhere refresh it, and runs status unless a watched snapshot is already
     /// current. Returns nil outside a repository.
     package func observe(_ folder: URL) async -> GitObservation? {
-        guard let repository = await find(folder.lexicallyStandardized.path, fresh: true).value else { return nil }
+        guard let repository = await find(folder.lexicallyStandardized.path, fresh: true).value, isEnabled else { return nil }
         // Read before anything's decided: no await comes between finding there's no watcher and making one.
         let filter = await GitEventFilter.read(repository)
         let root = repository.rootPath
@@ -190,12 +220,15 @@ package final class GitStatusStore {
         let delay = max(0, minimumInterval - Date().timeIntervalSince(lastStart[root] ?? .distantPast))
         let mode = ignoredMode
         let timeout = timeout
+        let generation = generation
         running[root] = Task {
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-            self.lastStart[root] = Date()
-            self.stale.remove(root)
+            if self.generation == generation {
+                self.lastStart[root] = Date()
+                self.stale.remove(root)
+            }
             let snapshot = await GitStatusLoader.load(repository, mode: mode, timeout: timeout)
-            self.finish(snapshot)
+            if self.generation == generation { self.finish(snapshot) }
             return snapshot
         }
     }

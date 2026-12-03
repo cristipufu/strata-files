@@ -661,6 +661,11 @@ final class InspectorViewController: NSViewController {
         loadProject(projectFolder, force: true)
     }
 
+    /// Git was turned on or off: the Git card and which artifacts count as untracked change with it.
+    func gitIntegrationChanged() {
+        if projectFolder != nil { reloadProject() }
+    }
+
     /// A repository's status changed: refresh the git part only (no rescans).
     func gitStatusChanged(_ notification: Notification) {
         guard let info = projectView.info, let root = notification.userInfo?["root"] as? URL else { return }

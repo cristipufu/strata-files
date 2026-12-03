@@ -210,6 +210,11 @@ private struct GeneralSettings: View {
                            caption: "Reads every copied file back and compares it with the original. Slower, but catches failing disks and cables.",
                            get: { Prefs.shared.verifyCopies }, set: { Prefs.shared.verifyCopies = $0 }).settingAnchor(.verifyCopies)
             }
+            Section("Git") {
+                PrefToggle(title: "Git integration",
+                           caption: "Shows each file’s status, the branch in the path bar and the Git card in the inspector. Turned off, Strata never runs git, and project cleanup offers nothing, since it can’t tell what git tracks.",
+                           get: { preferences.gitIntegration }, set: { preferences.gitIntegration = $0 }).settingAnchor(.gitIntegration)
+            }
             Section("Dock") {
                 PrefToggle(title: "Search box in the Dock",
                            caption: "A search box next to Strata in the Dock finds apps, files and folders as you type. Strata needs Accessibility access to place it, and keeps a few empty tiles in the Dock for it.",

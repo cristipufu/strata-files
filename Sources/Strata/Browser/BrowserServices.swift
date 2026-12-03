@@ -3,7 +3,7 @@ import StrataArchives
 
 /// Services shared by a window and its panes. Production windows share one set; headless windows can own independent
 /// preferences, transfers and visit history without changing AppKit's responder chain or presentation controllers.
-final class BrowserServices {
+@MainActor final class BrowserServices {
     static let shared = application()
     let expandedFolderBudget = FolderWatchers.Budget()
 
@@ -131,6 +131,7 @@ final class BrowserServices {
     let tags: TagStore
     let cloud: CloudStore
     let git: GitStatusStore
+    private var gitIntegrationObserver: NSObjectProtocol?
     let index: FileIndex
     let contentIndex: SemanticIndex
     var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git) }
@@ -195,9 +196,18 @@ final class BrowserServices {
         // An environment of its own reads its own: unstarted indexes in its History's storage, and stores no other window
         // shares.
         self.cloud = cloud ?? CloudStore()
-        self.git = git ?? GitStatusStore()
+        let git = git ?? GitStatusStore(isEnabled: transfers.preferences.gitIntegration && GitRunner.isAvailable)
+        self.git = git
+        gitIntegrationObserver = transfers.preferences.notifications.addObserver(
+            forName: .gitIntegrationChanged, object: transfers.preferences, queue: .main) { [weak git, preferences = transfers.preferences] _ in
+            MainActor.assumeIsolated { git?.isEnabled = preferences.gitIntegration && GitRunner.isAvailable }
+        }
         self.index = index ?? FileIndex(storage: transfers.history.storage, copies: transfers.copies,
                                         preferences: transfers.preferences)
         self.contentIndex = contentIndex ?? SemanticIndex(configuration: .init(roots: [], storage: transfers.history.storage))
+    }
+
+    isolated deinit {
+        if let gitIntegrationObserver { preferences.notifications.removeObserver(gitIntegrationObserver) }
     }
 }

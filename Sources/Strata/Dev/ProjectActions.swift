@@ -28,6 +28,8 @@ extension ProjectInfo {
             info.git = ProjectGitSummary(snapshot, folder: folder)
             info.artifacts = await untrackedArtifacts(info.artifacts, snapshot: snapshot, timeout: store.timeout)
         }
+        // Turned off, git can't say which folders it tracks: nothing is offered for cleaning that it might.
+        if !store.isEnabled, GitRunner.isAvailable { info.artifacts = [] }
         guard !Task.isCancelled else { return nil }
 
         // Sizes already known: measured here recently, or by the list's size column.

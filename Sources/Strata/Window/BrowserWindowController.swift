@@ -133,6 +133,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(indexChanged), name: .indexDidChange, object: services.index)
         NotificationCenter.default.addObserver(self, selector: #selector(indexSwitched), name: .indexDidSwitch, object: services.index)
         NotificationCenter.default.addObserver(self, selector: #selector(gitStatusChanged), name: .gitStatusDidChange, object: services.git)
+        NotificationCenter.default.addObserver(self, selector: #selector(gitIntegrationChanged), name: .gitIntegrationDidChange, object: services.git)
         NotificationCenter.default.addObserver(self, selector: #selector(folderNamesRead), name: .folderNamesRead,
                                                object: services.folderNames)
         services.preferences.notifications.addObserver(self, selector: #selector(sidebarModePrefChanged), name: .prefsChanged, object: nil)
@@ -852,6 +853,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     @objc private func gitStatusChanged(_ notification: Notification) {
         updateGitChrome()
         split.inspector.gitStatusChanged(notification)
+    }
+
+    @objc private func gitIntegrationChanged() {
+        updateGitChrome()
+        split.inspector.gitIntegrationChanged()
     }
 
     /// Branch pill after the repository's crumb: from the last status, or straight from HEAD until it arrives.

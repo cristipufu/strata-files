@@ -432,6 +432,13 @@ extension BrowserViewController {
         reloadVisibleCells(reconfigure: false)
     }
 
+    /// Git was turned on or off: badges and dimming are drawn again, and the shown folder's repository is looked for.
+    @objc func gitIntegrationChanged() {
+        reloadVisibleCells(reconfigure: false)
+        guard let folder = watching.folder else { return }
+        watching.observeRepository(of: folder, in: services.git, isCurrent: { [weak self] in self?.directory == folder })
+    }
+
     /// Reads the shown folder's tags again (Finder may have changed them while Strata was in the background).
     func rereadTags() {
         guard let directory, !isShowingResults else { return }

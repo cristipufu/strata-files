@@ -3,6 +3,7 @@ import AppKit
 extension Notification.Name {
     package static let alternatingRowsChanged = Notification.Name("StrataAlternatingRowsChanged")
     package static let cloudRootCrumbsChanged = Notification.Name("StrataCloudRootCrumbsChanged")
+    package static let gitIntegrationChanged = Notification.Name("StrataGitIntegrationChanged")
     package static let fitColumnWidthsChanged = Notification.Name("StrataFitColumnWidthsChanged")
     package static let listNamesChanged = Notification.Name("StrataListNamesChanged")
     package static let prefsChanged = Notification.Name("StrataPrefsChanged")
@@ -89,6 +90,7 @@ package final class Prefs: PreviewTextSettings {
         static let previewBrowserFraction = "previewBrowserFraction"
         static let previewColumnWidths = "previewColumnWidths"
         static let verifyCopies = "verifyCopies"
+        static let gitIntegration = "gitIntegration"
         static let favoritePaths = "favoritePaths"
         static let reopenWindows = "reopenWindows"
         static let openArchivesAsFolders = "openArchivesAsFolders"
@@ -448,6 +450,16 @@ package final class Prefs: PreviewTextSettings {
     package var verifyCopies: Bool {
         get { defaults.bool(forKey: Key.verifyCopies) }
         set { defaults.set(newValue, forKey: Key.verifyCopies) }
+    }
+
+    /// Git status badges, the branch in the path bar and the project inspector's Git card. On unless turned off.
+    package var gitIntegration: Bool {
+        get { defaults.object(forKey: Key.gitIntegration) as? Bool ?? true }
+        set {
+            guard gitIntegration != newValue else { return }
+            defaults.set(newValue, forKey: Key.gitIntegration)
+            notifications.post(name: .gitIntegrationChanged, object: self)
+        }
     }
 
     package var newWindowLocation: NewWindowLocation {
