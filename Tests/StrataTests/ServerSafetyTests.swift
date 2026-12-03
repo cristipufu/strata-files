@@ -70,14 +70,6 @@ extension RemoteFilesTests {
         #expect(recorder.changes == ["remove /chosen.txt"])
     }
 
-    @Test func copyingOntoTakenNamesAsksOrLeavesThem() {
-        #expect(ServerCommands.uploadChoice(clashing: [], canAsk: true) == .upload(skipping: []))
-        #expect(ServerCommands.uploadChoice(clashing: [], canAsk: false) == .upload(skipping: []))
-        #expect(ServerCommands.uploadChoice(clashing: ["note.txt"], canAsk: true) == .ask)
-        // No window to ask in: what's on the server stays.
-        #expect(ServerCommands.uploadChoice(clashing: ["note.txt", "docs"], canAsk: false) == .upload(skipping: ["note.txt", "docs"]))
-    }
-
     @Test func somethingOnNoServerIsRefused() async throws {
         defer { cleanUp() }
         let recorder = RecordingBackend()
@@ -86,6 +78,16 @@ extension RemoteFilesTests {
         await #expect(throws: RemoteError.unknownServer) { try await recorded.delete([tree.url("local.txt")]) }
         #expect(recorder.changes.isEmpty)
         #expect(tree.snapshot() == ["local.txt"])
+    }
+}
+
+struct ServerSafetyTests {
+    @Test func copyingOntoTakenNamesAsksOrLeavesThem() {
+        #expect(ServerCommands.uploadChoice(clashing: [], canAsk: true) == .upload(skipping: []))
+        #expect(ServerCommands.uploadChoice(clashing: [], canAsk: false) == .upload(skipping: []))
+        #expect(ServerCommands.uploadChoice(clashing: ["note.txt"], canAsk: true) == .ask)
+        // No window to ask in: what's on the server stays.
+        #expect(ServerCommands.uploadChoice(clashing: ["note.txt", "docs"], canAsk: false) == .upload(skipping: ["note.txt", "docs"]))
     }
 }
 

@@ -560,7 +560,7 @@
     "find": "return canAsk ? .ask : .upload(skipping: Set(clashing))",
     "replace": "return canAsk ? .ask : .upload(skipping: [])",
     "rule": "An upload replaces taken names when there's no window to ask in",
-    "tests": "RemoteFilesTests/copyingOnto"
+    "tests": "ServerSafetyTests/copyingOnto"
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
