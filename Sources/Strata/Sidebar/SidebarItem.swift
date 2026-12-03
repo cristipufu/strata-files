@@ -41,6 +41,8 @@ final class SidebarItem {
     let target: SidebarTarget
     var symbol: String
     var isEjectable = false
+    /// A mounted disk (Locations, or Devices): the one kind of row that can be hidden on its own.
+    var isDisk = false
     /// A Finder tag's color for its dot (Tags section).
     var tint: NSColor?
     /// A Finder tag's stored name (Tags section): `title` shows it in your language, this is what's matched and removed.

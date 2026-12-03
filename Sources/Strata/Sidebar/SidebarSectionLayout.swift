@@ -5,12 +5,12 @@ struct SidebarSectionLayout {
     let visible: [SidebarSection]
     private let order: [String]
 
-    init(_ sections: [SidebarSection], saved: [String]) {
+    init(_ sections: [SidebarSection], saved: [String], hidden: Set<String> = []) {
         defaults = sections
         let byID = Dictionary(uniqueKeysWithValues: sections.map { ($0.id, $0) })
         var seen = Set<String>()
         order = (saved + sections.map(\.id)).filter { byID[$0] != nil && seen.insert($0).inserted }
-        visible = order.compactMap { byID[$0] }.filter { !$0.items.isEmpty }
+        visible = order.compactMap { byID[$0] }.filter { !$0.items.isEmpty && !hidden.contains($0.id) }
     }
 
     /// AppKit numbers gaps before removing the dragged row. Anchor the move to the visible neighbor

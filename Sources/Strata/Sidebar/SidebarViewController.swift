@@ -151,6 +151,7 @@ final class SidebarViewController: NSViewController {
                                                object: services.volumeEjector)
         preferences.notifications.addObserver(self, selector: #selector(collapsedSectionsChanged(_:)), name: .sidebarSectionsCollapsed, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(sectionOrderChanged), name: .sidebarSectionOrderChanged, object: preferences)
+        preferences.notifications.addObserver(self, selector: #selector(hiddenChanged), name: .sidebarHiddenChanged, object: preferences)
         for name in [Notification.Name.trashChanged, .operationLogChanged, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged), name: name, object: nil)
         }
@@ -169,6 +170,8 @@ final class SidebarViewController: NSViewController {
         }
     }
 
+    @objc private func hiddenChanged() { volumesChanged() }
+
     @objc private func sectionOrderChanged() {
         let selected = outline.item(atRow: outline.selectedRow) as? SidebarItem
         displaySections(layout.defaults) {
@@ -180,7 +183,7 @@ final class SidebarViewController: NSViewController {
         let wasSuppressed = suppressSelection
         suppressSelection = true
         defer { suppressSelection = wasSuppressed }
-        layout = SidebarSectionLayout(defaults, saved: preferences.sidebarSectionOrder)
+        layout = SidebarSectionLayout(defaults, saved: preferences.sidebarSectionOrder, hidden: preferences.hiddenSidebarSections)
         applyingCollapsed = true
         outline.reloadData()
         applyingCollapsed = false
@@ -235,9 +238,21 @@ final class SidebarViewController: NSViewController {
             SidebarItem(Place(title: $0.title, url: $0.url, symbol: "icloud"))
         }
         return SidebarSection(id: "locations", title: String(localized: "Locations", comment: "Sidebar section title: disks and the Trash"),
-                              items: services.places.snapshot.volumes.map(SidebarItem.init) + cloud + [containers].compactMap { $0 }
+                              items: shownDisks() + cloud + [containers].compactMap { $0 }
             + [SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home), symbol: trashSymbol)])
     }
+
+    /// The mounted disks you haven't hidden.
+    private func shownDisks() -> [SidebarItem] {
+        let hidden = preferences.hiddenSidebarDisks
+        return services.places.snapshot.volumes.filter { !hidden.contains(Self.diskKey($0.url)) }.map { place in
+            let item = SidebarItem(place)
+            item.isDisk = true
+            return item
+        }
+    }
+
+    static func diskKey(_ url: URL) -> String { url.lexicallyStandardized.path }
 
     /// Servers you've connected to: an SFTP server or a bucket each, green while connected.
     private func serversSection() -> SidebarSection {

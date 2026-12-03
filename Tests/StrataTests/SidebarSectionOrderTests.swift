@@ -121,7 +121,7 @@ struct SidebarSectionOrderTests {
         searches.save(search)
         let group = try section("searches", in: sidebar)
         sidebar.updateMenu(menu, for: group)
-        let down = try #require(menu.items.last)
+        let down = menu.items[1]
         #expect(sidebar.validateMenuItem(down))
         menu.performActionForItem(at: menu.index(of: down))
         let withSearches = sidebar.sections.map(\.id)
@@ -141,7 +141,7 @@ struct SidebarSectionOrderTests {
         let returned = sidebar.sections.map(\.id)
         #expect(returned == withSearches.filter { $0 != "locations" } + ["locations"])
         sidebar.updateMenu(menu, for: try section("locations", in: sidebar))
-        #expect(!sidebar.validateMenuItem(try #require(menu.items.last)))
+        #expect(!sidebar.validateMenuItem(menu.items[1]))
         menu.performActionForItem(at: 0)
         #expect(sidebar.sections.map(\.id) == withSearches)
         sidebar.updateMenu(menu, for: sidebar.sections.first)
