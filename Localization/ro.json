@@ -938,7 +938,7 @@
     "Duration": "Durată",
     "Dynamic range": "Interval dinamic",
     "Edit": "Editare",
-    "Edit in External Editor…": "Editează într-un editor extern…",
+    "Edit in Local Editor…": "Editează într-un editor local…",
     "Edit Location": "Editează locația",
     "Edit “%@”": "Editează „%@”",
     "Editor saves upload while this window is open.": "Cât timp această fereastră este deschisă, modificările salvate în editor se încarcă pe server.",

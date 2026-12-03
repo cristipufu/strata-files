@@ -732,7 +732,7 @@
     "Duration": "时长",
     "Dynamic range": "动态范围",
     "Edit": "编辑",
-    "Edit in External Editor…": "在外部编辑器中编辑…",
+    "Edit in Local Editor…": "在本地编辑器中编辑…",
     "Edit Location": "编辑位置",
     "Edit “%@”": "编辑“%@”",
     "Editor saves upload while this window is open.": "此窗口打开时，在编辑器中保存的更改会上传到服务器。",

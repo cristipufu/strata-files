@@ -835,7 +835,7 @@
     "Duration": "Durée",
     "Dynamic range": "Plage dynamique",
     "Edit": "Édition",
-    "Edit in External Editor…": "Modifier dans un éditeur externe…",
+    "Edit in Local Editor…": "Modifier dans un éditeur local…",
     "Edit Location": "Modifier l’emplacement",
     "Edit “%@”": "Modifier « %@ »",
     "Editor saves upload while this window is open.": "Tant que cette fenêtre est ouverte, les modifications enregistrées dans l’éditeur sont envoyées au serveur.",

@@ -938,7 +938,7 @@
     "Duration": "Délka",
     "Dynamic range": "Dynamický rozsah",
     "Edit": "Úpravy",
-    "Edit in External Editor…": "Upravit v externím editoru…",
+    "Edit in Local Editor…": "Upravit v místním editoru…",
     "Edit Location": "Upravit umístění",
     "Edit “%@”": "Upravit „%@“",
     "Editor saves upload while this window is open.": "Dokud je toto okno otevřené, změny uložené v editoru se nahrávají na server.",

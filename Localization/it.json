@@ -835,7 +835,7 @@
     "Duration": "Durata",
     "Dynamic range": "Gamma dinamica",
     "Edit": "Modifica",
-    "Edit in External Editor…": "Modifica in un editor esterno…",
+    "Edit in Local Editor…": "Modifica in un editor locale…",
     "Edit Location": "Modifica posizione",
     "Edit “%@”": "Modifica “%@”",
     "Editor saves upload while this window is open.": "Finché questa finestra è aperta, le modifiche salvate nell’editor vengono caricate sul server.",

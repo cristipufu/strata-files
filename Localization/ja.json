@@ -732,7 +732,7 @@
     "Duration": "再生時間",
     "Dynamic range": "ダイナミックレンジ",
     "Edit": "編集",
-    "Edit in External Editor…": "外部エディタで編集…",
+    "Edit in Local Editor…": "ローカルエディタで編集…",
     "Edit Location": "場所を編集",
     "Edit “%@”": "「%@」を編集",
     "Editor saves upload while this window is open.": "このウインドウを開いている間は、エディタで保存した変更がアップロードされます。",

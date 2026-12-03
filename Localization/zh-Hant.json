@@ -732,7 +732,7 @@
     "Duration": "持續時間",
     "Dynamic range": "動態範圍",
     "Edit": "編輯",
-    "Edit in External Editor…": "在外部編輯器中編輯…",
+    "Edit in Local Editor…": "在本機編輯器中編輯…",
     "Edit Location": "編輯位置",
     "Edit “%@”": "編輯「%@」",
     "Editor saves upload while this window is open.": "此視窗開啟時，在編輯器中儲存的變更會上傳到伺服器。",

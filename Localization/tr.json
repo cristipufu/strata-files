@@ -835,7 +835,7 @@
     "Duration": "Süre",
     "Dynamic range": "Dinamik aralık",
     "Edit": "Düzen",
-    "Edit in External Editor…": "Harici düzenleyicide düzenle…",
+    "Edit in Local Editor…": "Yerel düzenleyicide düzenle…",
     "Edit Location": "Konumu Düzenle",
     "Edit “%@”": "“%@” Öğesini Düzenle",
     "Editor saves upload while this window is open.": "Bu pencere açıkken düzenleyicide kaydedilen değişiklikler sunucuya yüklenir.",
