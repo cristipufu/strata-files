@@ -43,7 +43,15 @@ enum PaneCommandAvailability {
 
     private typealias Pane = BrowserViewController
 
+    static func browsableContents(in pane: some PaneCommandState) -> BrowsableContents? {
+        guard !pane.isLoadingFolder, !pane.isEditingText else { return nil }
+        return BrowsableContents(pane.selectedEntries, isProviderCopy: pane.isOnServer || pane.isInContainerCopy)
+    }
+
     static func answer(for action: Selector, represented: Any?, in pane: some PaneCommandState) -> Answer {
+        if action == StrataCommand.showPackageContents.action || action == StrataCommand.openArchiveAsFolder.action {
+            return Answer(isEnabled: browsableContents(in: pane)?.command.action == action)
+        }
         if action == #selector(Pane.editRemoteFile(_:)) {
             let entries = pane.selectedEntries
             return Answer(isEnabled: pane.serverKind == .sftp && !pane.isLoadingFolder && !pane.isEditingText &&
@@ -131,8 +139,6 @@ enum PaneCommandAvailability {
             return Answer(isEnabled: pane.selectedContainers.contains { chosen.applies(to: $0.state) && !pane.isBusy($0) })
         case #selector(Pane.duplicate(_:)):
             return Answer(isEnabled: hasSelection && !pane.isShowingTrash)
-        case #selector(Pane.showPackageContents(_:)):
-            return Answer(isEnabled: selected.count == 1 && selected[0].isPackage)
         case #selector(Pane.editTags(_:)):
             return Answer(isEnabled: pane.canTagSelection)
         case #selector(Pane.compress(_:)):

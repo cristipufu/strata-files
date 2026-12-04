@@ -64,6 +64,7 @@ struct StrataCommand {
     static let newFile = Self(String(localized: "New File"), #selector(BrowserViewController.newFile(_:)), .browser, "n", [.command, .option], symbol: "doc.badge.plus")
     static let openSelection = Self(String(localized: "Open"), #selector(BrowserViewController.openSelection(_:)), .browser, "o", symbol: "arrow.up.forward.app")
     static let showPackageContents = Self(String(localized: "Show Package Contents"), #selector(BrowserViewController.showPackageContents(_:)), .browser, symbol: "shippingbox")
+    static let openArchiveAsFolder = Self(String(localized: "Open as Folder"), #selector(BrowserViewController.openArchiveAsFolder(_:)), .browser, symbol: "archivebox")
     static let editRemoteFile = Self(String(localized: "Edit in Local Editor…", comment: "Edit an SFTP file with an editor on this Mac"), #selector(BrowserViewController.editRemoteFile(_:)), .browser, symbol: "square.and.pencil")
     static let openInTerminal = Self(String(localized: "Open in Terminal"), #selector(BrowserViewController.openInTerminal(_:)), .browser, "t", [.command, .control], symbol: "terminal")
     static let askStrata = Self(String(localized: "Ask Strata…"), #selector(BrowserWindowController.askStrata(_:)), .window, "a", [.command, .option], symbol: "sparkles")

@@ -4,19 +4,23 @@ extension BrowserViewController {
     struct SelectionTarget {
         private weak var browser: BrowserViewController?
         private let revision: Int
+        private let folder: URL?
+        private let results: Bool
         private let mode: BrowserViewMode
         private let urls: [URL]
 
         init(browser: BrowserViewController, urls: [URL]) {
             self.browser = browser
             revision = browser.navigationRevision
+            folder = browser.targetDirectory
+            results = browser.isShowingResults
             mode = browser.effectiveMode
             self.urls = urls
         }
 
         func matches(_ browser: BrowserViewController) -> Bool {
             self.browser === browser && revision == browser.navigationRevision && mode == browser.effectiveMode
-                && urls == browser.selectedURLs
+                && folder == browser.targetDirectory && results == browser.isShowingResults && urls == browser.selectedURLs
         }
     }
 
@@ -46,8 +50,9 @@ extension BrowserViewController {
             self?.toggle(tag, on: urls)
         }.make()
         let selection = SelectionTarget(browser: self, urls: urls)
-        for action in [StrataCommand.getInfo.action, StrataCommand.editRemoteFile.action] {
-            menu.items.first { $0.action == action }?.representedObject = selection
+        let boundCommands: [StrataCommand] = [.getInfo, .editRemoteFile, .showPackageContents, .openArchiveAsFolder]
+        for command in boundCommands {
+            menu.items.first { $0.action == command.action }?.representedObject = selection
         }
         menu.items.first { $0.action == StrataCommand.calculateSize.action }?.representedObject = calculation
         if let owner = viewIfLoaded?.window?.windowController as? BrowserWindowController,
@@ -227,6 +232,7 @@ extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
             return (item.representedObject as? SizeCalculation)?.target.matches(self) == true && !services.index.isOn
         }
         if action == StrataCommand.getInfo.action { return canGetInfo(item.representedObject) }
+        if let captured = item.representedObject as? SelectionTarget, !captured.matches(self) { return false }
         if let shown = validateViewOption(item, action) { return shown }
         let answer = PaneCommandAvailability.answer(for: action, represented: item.representedObject, in: self)
         if let title = answer.title { item.title = title }

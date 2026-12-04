@@ -2,7 +2,7 @@ import AppKit
 
 extension BrowserWindowController: BrowserViewControllerDelegate {
     func browser(_ browser: BrowserViewController, navigateTo url: URL) {
-        guard let owner = panes.first(where: { $0.browser === browser }) else { return }
+        guard !isClosed, let owner = panes.first(where: { $0.browser === browser }) else { return }
         activate(owner)
         navigate(to: url)
     }
@@ -32,9 +32,8 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
     }
 
     func browser(_ browser: BrowserViewController, reveal url: URL) {
-        guard let owner = panes.first(where: { $0.browser === browser }) else { return }
-        activate(owner)
-        navigate(to: url.deletingLastPathComponent(), select: url)
+        guard !isClosed, let owner = panes.first(where: { $0.browser === browser }) else { return }
+        go(.folder(url.deletingLastPathComponent().lexicallyStandardized), in: owner, select: url)
     }
 
     /// The folders every window's panes show.

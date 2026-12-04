@@ -1,4 +1,3 @@
-import StrataArchives
 import AppKit
 
 /// What a pane's context menu offers, decided from what's true of the pane and its selection (`Facts`, which the
@@ -169,13 +168,8 @@ struct BrowserContextMenu {
             add(.openInTerminal, to: menu)
             menu.addItem(.separator())
         }
-        if selected.count == 1, let entry = selected.first, entry.isPackage, !facts.isOnServer {
-            add(.showPackageContents, to: menu)
-        }
-        // Browsing an archive is a click away whatever Settings say about double-clicking one.
-        if selected.count == 1, let entry = selected.first, !entry.isFolder,
-           ArchiveKind(fileName: entry.name) != nil {
-            addTitled(String(localized: "Open as Folder"), #selector(BrowserViewController.openArchiveAsFolder(_:)), "archivebox", to: menu)
+        if let contents = BrowsableContents(selected, isProviderCopy: facts.isOnServer || facts.isInContainerCopy) {
+            add(contents.command, to: menu)
         }
         if let first = selected.first, !first.isFolder {
             let file = first.url

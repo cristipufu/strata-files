@@ -50,6 +50,32 @@ import Testing
         #expect(!answer(show, FakePane(selectedEntries: [package, entry(here)])).isEnabled)
     }
 
+    @Test func contentsCommandsRequireAReadySelectionAndRespectItsProvider() {
+        let package = FileEntry(url: here.appending(path: "Tool.app"), name: "Tool.app", isDirectory: true, isPackage: true,
+                                isHidden: false, isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil,
+                                added: nil, kind: "", contentType: nil)
+        let zip = entry(here.appending(path: "file.zip"))
+        for (command, selection) in [(StrataCommand.showPackageContents, package), (.openArchiveAsFolder, zip)] {
+            let ready = FakePane(selectedEntries: [selection])
+            #expect(answer(command.action, ready).isEnabled)
+            var loading = ready
+            loading.isLoadingFolder = true
+            var editing = ready
+            editing.isEditingText = true
+            for pane in [loading, editing] { #expect(!answer(command.action, pane).isEnabled) }
+            var server = ready
+            server.isOnServer = true
+            var copy = ready
+            copy.isInContainerCopy = true
+            for pane in [server, copy] {
+                #expect(answer(command.action, pane).isEnabled == (command.id == StrataCommand.openArchiveAsFolder.id))
+            }
+        }
+        let archive = StrataCommand.openArchiveAsFolder.action
+        #expect(!answer(archive, FakePane(selectedEntries: [zip, zip])).isEnabled)
+        #expect(!answer(archive, FakePane(selectedEntries: [package])).isEnabled)
+    }
+
     @Test func whileANameIsEditedOrAnotherFolderLoadsTheFileCommandsAreOff() {
         let commands = [#selector(Pane.getInfo(_:)), #selector(Pane.moveToTrash(_:)), #selector(Pane.deleteImmediately(_:)), #selector(Pane.duplicate(_:)),
                         #selector(Pane.newFolder(_:)), #selector(Pane.paste(_:)), #selector(Pane.renameSelection(_:))]

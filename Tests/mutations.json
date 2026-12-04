@@ -1157,15 +1157,15 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController+Palette.swift",
-    "find": "guard let self, self.validateCommand(command, item: item), let target = self.commandTarget(command) else { return }",
-    "replace": "guard let self, let target = self.commandTarget(command) else { return }",
+    "find": "validateCommand(command, item: item), let target = commandTarget(command) else { return }",
+    "replace": "let target = commandTarget(command) else { return }",
     "rule": "Palette command catalog runs an action that became unavailable",
     "tests": "CommandCatalogTests/aCapturedCommandRechecksAvailability"
   },
   {
     "file": "Strata/Window/BrowserWindowController+Palette.swift",
-    "find": "if command.owner == .browser {",
-    "replace": "if false {",
+    "find": "            if let origin, !origin.matches(browser) { return }",
+    "replace": "",
     "rule": "Palette command catalog redirects a captured file action to another folder",
     "tests": "CommandCatalogTests/commandsCapturedBeforeResultsOrNavigation"
   },
@@ -3962,19 +3962,32 @@
     "tests": "AsyncActionContextTests/archiveBrowsingOpensInItsOriginatingPaneAndStopsWhenNavigationContextChanges"
   },
   {
+    "file": "Strata/Browser/BrowserViewController+ArchiveBrowsing.swift",
+    "find": "        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return nil }",
+    "replace": "",
+    "rule": "Contents browsing redirects a captured menu action to the new selection",
+    "tests": "ShowPackageContentsTests/contentsCommandsKeepTheirSelectionViewAndPane"
+  },
+  {
     "file": "Strata/Browser/ArchiveOpening.swift",
-    "edits": [
-      {
-        "find": "        let startedRevision = pane.navigationRevision\n",
-        "replace": "        let startedRevision = pane.navigationRevision\n        let startedAt = (pane as? BrowserViewController)?.directory?.lexicallyStandardized.path\n"
-      },
-      {
-        "find": "            guard let pane, pane.navigationRevision == startedRevision else { return }\n            pane.showArchiveCopy(copy)\n",
-        "replace": "            guard let pane, (pane as? BrowserViewController)?.directory?.lexicallyStandardized.path == startedAt else { return }\n            pane.showArchiveCopy(copy)\n"
-      }
-    ],
+    "find": "        if activeWaiter == nil {",
+    "replace": "        if true {",
+    "rule": "Contents browsing cancels every pane when one pane stops",
+    "tests": "ArchiveOpeningOwnershipTests/stoppingOneOfTwoPanesPreservesTheOtherPanesBrowse"
+  },
+  {
+    "file": "Strata/Browser/ArchiveOpening.swift",
+    "find": "            guard let pane, pane.archiveOpenRevision == revision else { return nil }",
+    "replace": "            guard let pane else { return nil }",
     "rule": "Async action context ownership archive browsing completes after leaving and returning to the same folder",
-    "tests": "AsyncActionContextTests/archiveBrowsingOpensInItsOriginatingPaneAndStopsWhenNavigationContextChanges"
+    "tests": "AsyncActionContextTests/archiveBrowsingOpensInItsOriginatingPaneAndStopsWhenNavigationContextChanges|ArchiveOpeningOwnershipTests/extractRequiresTheRequestThatWasConfirmed"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+ArchiveBrowsing.swift",
+    "find": "            guard let self, archiveOpenRevision == revision, job.state == .finished, let result = job.result else { return }",
+    "replace": "            guard let self, job.state == .finished, let result = job.result else { return }",
+    "rule": "Contents browsing reveals a completed extraction after navigation",
+    "tests": "AsyncActionContextTests/completedExtractionRevealsOnlyInThePaneThatStillWantsIt"
   },
   {
     "file": "Strata/Browser/PaneFetches.swift",

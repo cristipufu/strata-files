@@ -4,9 +4,10 @@ import AppKit
 /// What opening an archive as a folder needs of the pane it's opened from: which navigation it's on, its window and
 /// queue, and showing the copy, that it's opening, or Extract instead.
 @MainActor protocol ArchiveOpeningPane: AnyObject {
-    var navigationRevision: Int { get }
+    var archiveOpenRevision: Int { get }
     var commandWindow: NSWindow? { get }
-    var services: BrowserServices { get }
+    var archiveQueue: TransferQueue { get }
+    func browseArchive(_ archive: URL)
     func showArchiveCopy(_ folder: URL)
     func showOpening(_ archive: URL?, stop: (() -> Void)?)
     func extractArchive(_ archive: URL)
@@ -16,20 +17,40 @@ import AppKit
 /// is extracted once, safely, into Strata's caches (see `ArchiveCache`), and nothing inside is changed from Strata. A
 /// second open of the same archive (a double double-click, the other pane) waits for the first instead of starting
 /// over and deleting what it's making.
-enum ArchiveOpening {
+@MainActor final class ArchiveOpening {
     private struct Waiter {
         weak var pane: (any ArchiveOpeningPane)?
         let revision: Int
-        let show: (URL) -> Void
+        let id = UUID()
 
-        var isActive: Bool {
-            guard let pane else { return false }
-            return pane.navigationRevision == revision
+        var current: (any ArchiveOpeningPane)? {
+            guard let pane, pane.archiveOpenRevision == revision else { return nil }
+            return pane
         }
     }
 
-    /// The panes waiting for each copy being made, by its folder.
-    private static var waiters: [String: [Waiter]] = [:]
+    private static var openings: [URL: ArchiveOpening] = [:]
+    private let archive: URL
+    private let folder: URL
+    private var waiters: [Waiter] = []
+    private weak var job: ArchiveJob?
+    private var stoppedByLastWaiter = false
+
+    private var activeWaiter: Waiter? { waiters.first { $0.current != nil } }
+
+    /// Small archives can finish in the background after navigation, while their window is still open.
+    private var queue: TransferQueue? {
+        if let pane = activeWaiter?.current { return pane.archiveQueue }
+        for waiter in waiters {
+            if let pane = waiter.pane, FileAlerts.canStillAsk(in: pane.commandWindow) { return pane.archiveQueue }
+        }
+        return nil
+    }
+
+    private init(archive: URL, folder: URL) {
+        self.archive = archive
+        self.folder = folder
+    }
 
     /// Unpacking more than this asks first.
     private static let largeArchive: Int64 = 2 << 30
@@ -43,53 +64,83 @@ enum ArchiveOpening {
 
     /// Shows what's in `archive` in `pane`: right away when its copy (`found`, read away from the main thread) is
     /// finished, otherwise once it's extracted. Big ones ask first.
-    static func open(_ archive: URL, copy found: (folder: URL, finished: Bool)?, from pane: any ArchiveOpeningPane) {
-        let window = pane.commandWindow
-        // Read away from the main thread, the answer can be older than a job that finished it meanwhile: a copy is
-        // recorded before its waiters are let go, so it's either still being made (waiters) or known finished here.
+    typealias Inspect = @Sendable (URL) async -> Archiver.Inspection
+    typealias Confirm = @MainActor (URL, Archiver.Inspection, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void
+
+    @discardableResult
+    static func open(_ archive: URL, copy found: (folder: URL, finished: Bool)?, from pane: any ArchiveOpeningPane,
+                     inspect: @escaping Inspect = { await Archiver.inspect($0) },
+                     confirm: @escaping Confirm = confirmOpening) -> Task<Void, Never>? {
         if let found, found.finished || ArchiveCache.isFinished(found.folder) {
             pane.showArchiveCopy(found.folder)
-            return
+            return nil
         }
         guard let folder = found?.folder, ArchiveKind(fileName: archive.lastPathComponent) != nil else {
-            return showUnreadable(archive, in: window)
+            if let window = pane.commandWindow, FileAlerts.canStillAsk(in: window) { showUnreadable(archive, in: window) }
+            return nil
         }
-        let key = folder.path
-        let startedRevision = pane.navigationRevision
-        let waiter = Waiter(pane: pane, revision: startedRevision) { [weak pane] copy in
-            // Only if you're still where you opened it: a slow archive mustn't pull you away from elsewhere.
-            guard let pane, pane.navigationRevision == startedRevision else { return }
-            pane.showArchiveCopy(copy)
+        if let opening = openings[folder] {
+            opening.join(pane)
+            return nil
         }
-        if waiters[key] != nil {
-            waiters[key]?.append(waiter)
-            return
-        }
-        waiters[key] = [waiter]
-        pane.showOpening(archive, stop: nil)
-        Task { [weak pane] in
-            let inspection = await Archiver.inspect(archive)
-            // Keep unpacking while the opening pane or any waiting pane is still alive.
-            guard let activeOwner = owner(pane, startedRevision, key).pane else {
-                waiters[key] = nil
+        let opening = ArchiveOpening(archive: archive, folder: folder)
+        openings[folder] = opening
+        opening.join(pane)
+        return Task {
+            let inspection = await inspect(archive)
+            if asksBeforeOpening(inspection), !(await opening.confirmBrowse(inspection, confirm: confirm)) {
+                opening.finish()
                 return
             }
-            if asksBeforeOpening(inspection) {
-                let response = await confirmOpening(archive, inspection, in: activeOwner.commandWindow ?? window)
-                guard response == .alertFirstButtonReturn else {
-                    stopOpening(key)
-                    if response == .alertSecondButtonReturn { activeOwner.extractArchive(archive) }
-                    return
-                }
-            }
-            let (runner, waiting) = owner(pane, startedRevision, key)
-            guard let runner else {
-                waiters[key] = nil
-                return
-            }
-            let runnerRevision = runner === pane ? startedRevision : (waiting?.revision ?? runner.navigationRevision)
-            await unpack(archive, into: folder, key: key, by: runner, startedRevision: runnerRevision)
+            guard let queue = opening.queue else { opening.finish(); return }
+            await opening.unpack(on: queue)
         }
+    }
+
+    private func join(_ pane: any ArchiveOpeningPane) {
+        waiters.removeAll { $0.current == nil || $0.pane === pane }
+        let waiter = Waiter(pane: pane, revision: pane.archiveOpenRevision)
+        waiters.append(waiter)
+        showProgress(to: waiter)
+    }
+
+    private func showProgress(to waiter: Waiter) {
+        guard let pane = waiter.current else { return }
+        guard job != nil, !stoppedByLastWaiter else { return pane.showOpening(archive, stop: nil) }
+        pane.showOpening(archive) { [weak self] in self?.stop(waiter) }
+    }
+
+    private func stop(_ waiter: Waiter) {
+        guard waiter.current != nil, waiters.contains(where: { $0.id == waiter.id }) else { return }
+        detach(waiter)
+        if activeWaiter == nil {
+            stoppedByLastWaiter = true
+            job?.cancel()
+        }
+    }
+
+    private func detach(_ waiter: Waiter) {
+        waiters.removeAll { $0.id == waiter.id }
+        waiter.current?.showOpening(nil, stop: nil)
+    }
+
+    /// The answer belongs to the pane that saw the sheet. Another waiting pane can make its own decision.
+    private func confirmBrowse(_ inspection: Archiver.Inspection, confirm: Confirm) async -> Bool {
+        while let waiter = activeWaiter {
+            let response = await withCheckedContinuation { continuation in
+                guard let window = waiter.current?.commandWindow, FileAlerts.canStillAsk(in: window),
+                      window.attachedSheet == nil else { return continuation.resume(returning: NSApplication.ModalResponse.cancel) }
+                confirm(archive, inspection, window) { continuation.resume(returning: $0) }
+            }
+            guard let pane = waiter.current, FileAlerts.canStillAsk(in: pane.commandWindow) else {
+                detach(waiter)
+                continue
+            }
+            if response == .alertFirstButtonReturn { return true }
+            detach(waiter)
+            if response == .alertSecondButtonReturn { waiter.current?.extractArchive(archive) }
+        }
+        return false
     }
 
     private static func showUnreadable(_ archive: URL, in window: NSWindow?) {
@@ -99,17 +150,9 @@ enum ArchiveOpening {
         FileAlerts.present(alert, in: window) { _ in }
     }
 
-    /// Who unpacks the copy: the pane that opened it while it's still where it opened it, else the first pane still
-    /// waiting for it (`waiting`), else the opening pane if it's still there.
-    private static func owner(_ opener: (any ArchiveOpeningPane)?, _ startedRevision: Int, _ key: String)
-        -> (pane: (any ArchiveOpeningPane)?, waiting: Waiter?) {
-        let waiting = (waiters[key] ?? []).first(where: \.isActive)
-        return ((opener?.navigationRevision == startedRevision ? opener : nil) ?? waiting?.pane ?? opener, waiting)
-    }
-
     /// A big archive asks before it's unpacked into Strata's caches: Open, Extract (next to it) or Cancel.
-    private static func confirmOpening(_ archive: URL, _ inspection: Archiver.Inspection,
-                                       in window: NSWindow?) async -> NSApplication.ModalResponse {
+    private static func confirmOpening(_ archive: URL, _ inspection: Archiver.Inspection, in window: NSWindow,
+                                       completion: @escaping (NSApplication.ModalResponse) -> Void) {
         let size = ByteCountFormatter.string(fromByteCount: inspection.bytes, countStyle: .file)
         let alert = NSAlert()
         alert.messageText = inspection.complete
@@ -120,20 +163,28 @@ enum ArchiveOpening {
         alert.addButton(withTitle: String(localized: "Open", comment: "Alert button: open the archive as a folder"))
         alert.addButton(withTitle: String(localized: "Extract", comment: "Alert button: unpack the archive next to it"))
         alert.addButton(withTitle: String(localized: "Cancel"))
-        return await withCheckedContinuation { continuation in
-            FileAlerts.present(alert, in: window) { continuation.resume(returning: $0) }
+        let close = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak alert] _ in
+            MainActor.assumeIsolated {
+                guard let sheet = alert?.window else { return }
+                sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
+            }
+        }
+        alert.beginSheetModal(for: window) { response in
+            NotificationCenter.default.removeObserver(close)
+            completion(response)
         }
     }
 
-    /// Every pane still waiting for the copy stops showing that it's opening; returns the panes that were waiting.
     @discardableResult
-    private static func stopOpening(_ key: String) -> [Waiter] {
-        let stopped = waiters.removeValue(forKey: key) ?? []
-        for waiter in stopped where waiter.isActive { waiter.pane?.showOpening(nil, stop: nil) }
+    private func finish() -> [Waiter] {
+        Self.openings.removeValue(forKey: folder)
+        let stopped = waiters
+        waiters.removeAll()
+        for waiter in stopped { waiter.current?.showOpening(nil, stop: nil) }
         return stopped
     }
 
-    /// Nothing else is making this copy (it would be in `waiters`): what's at `entry` is left from an earlier attempt.
+    /// Nothing else is making this copy (it would already have an opening): what's at `entry` is left from an earlier attempt.
     /// Never extracted into: it's set aside, or the copy isn't made.
     @concurrent private static func prepareCopy(at entry: URL) async -> (any Error)? {
         let fm = FileManager.default
@@ -148,37 +199,39 @@ enum ArchiveOpening {
         }
     }
 
-    private static func unpack(_ archive: URL, into folder: URL, key: String, by runner: any ArchiveOpeningPane,
-                               startedRevision: Int) async {
-        let entry = folder.deletingLastPathComponent()
-        let window = runner.commandWindow
-        if let error = await prepareCopy(at: entry) {
-            stopOpening(key)
-            return FileAlerts.report([(archive, error)], .open, in: window)
+    private func unpack(on queue: TransferQueue) async {
+        if let error = await Self.prepareCopy(at: folder.deletingLastPathComponent()) {
+            if let window = finish().compactMap({ $0.current?.commandWindow }).first, FileAlerts.canStillAsk(in: window) {
+                FileAlerts.report([(archive, error)], .open, in: window)
+            }
+            return
         }
         let job = ArchiveJob(.browse(archive, at: folder), undo: nil)
-        for waiter in waiters[key] ?? [] where waiter.isActive {
-            waiter.pane?.showOpening(archive) { job.cancel() }
+        self.job = job
+        job.onFinish = { [weak self] job in self?.completed(job) }
+        queue.add(job)
+        for waiter in waiters { showProgress(to: waiter) }
+    }
+
+    private func completed(_ job: ArchiveJob) {
+        let stopped = finish()
+        if job.state == .cancelled, stoppedByLastWaiter {
+            // Callers who joined while cancellation was draining get a fresh lookup once the writer has finished.
+            for waiter in stopped { waiter.current?.browseArchive(archive) }
+            return
         }
-        job.onFinish = { [weak runner] job in
-            let waited = stopOpening(key)
-            if let runner, runner.navigationRevision == startedRevision { runner.showOpening(nil, stop: nil) }
-            // The job records its finished copy, or sets aside one it didn't finish, away from the main thread.
-            guard job.state == .finished else {
-                if job.state == .failed, let message = job.errorMessage {
-                    let alert = NSAlert()
-                    alert.messageText = String(localized: "“\(archive.lastPathComponent)” couldn’t be opened.")
-                    alert.informativeText = message
-                    let targetWindow = waited.first(where: \.isActive)?.pane?.commandWindow ?? window
-                    FileAlerts.present(alert, in: targetWindow) { _ in }
-                }
-                return
+        guard job.state == .finished else {
+            if job.state == .failed, let message = job.errorMessage,
+               let window = stopped.compactMap({ $0.current?.commandWindow }).first, FileAlerts.canStillAsk(in: window) {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "“\(archive.lastPathComponent)” couldn’t be opened.")
+                alert.informativeText = message
+                FileAlerts.present(alert, in: window) { _ in }
             }
-            waited.forEach { $0.show(folder) }
-            // Keeps the cache in check while Strata stays open (launch isn't the only time).
-            let keep = Set(waiters.keys).union(BrowserWindowController.archiveCopiesShown())
-            DispatchQueue.global(qos: .utility).async { ArchiveCache.prune(keeping: keep) }
+            return
         }
-        runner.services.transfers.add(job)
+        for waiter in stopped { waiter.current?.showArchiveCopy(folder) }
+        let keep = Set(Self.openings.keys.map(\.path)).union(BrowserWindowController.archiveCopiesShown())
+        DispatchQueue.global(qos: .utility).async { ArchiveCache.prune(keeping: keep) }
     }
 }
