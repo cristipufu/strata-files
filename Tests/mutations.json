@@ -12998,6 +12998,20 @@
     "tests": "BackgroundTabTests/commandsGetExactlyTheShownTabsSelection"
   },
   {
+    "file": "Strata/Model/Workspace.swift",
+    "find": "              paneTabs[tab].count == tabs[tab].count, paneTabs[tab].indices.contains(pane) else { return nil }",
+    "replace": "              paneTabs[tab].indices.contains(pane) else { return nil }",
+    "rule": "Saved pane tabs with another number of sides than their window tab has panes open on the wrong side",
+    "tests": "WorkspaceTests/anEntryWithAnotherNumberOfSidesThanItsTabHasPanesEmptiesOnlyItself|SessionNavigationTests/invalidBackgroundTabsAreDroppedAndTheShapeFollowsTheTabs"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController.swift",
+    "find": "            guard let self, let pane, !isClosed, side(of: pane) != nil else { return nil }",
+    "replace": "            guard let self, let pane, side(of: pane) != nil else { return nil }",
+    "rule": "A tab in the background asks its question on a window that has closed",
+    "tests": "BackgroundTabTests/aBackgroundTabOfAClosedWindowHasNoWindowToAskIn"
+  },
+  {
     "file": "Strata/Browser/BrowserViewController.swift",
     "find": "node(for: $0) != nil }), isOnShow() else { return }",
     "replace": "node(for: $0) != nil }) else { return }",

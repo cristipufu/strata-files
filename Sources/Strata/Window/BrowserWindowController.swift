@@ -209,7 +209,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             return isOnShow(pane)
         }
         pane.browser.owningWindow = { [weak self, weak pane] in
-            guard let self, let pane, side(of: pane) != nil else { return nil }
+            guard let self, let pane, !isClosed, side(of: pane) != nil else { return nil }
             return window
         }
         // Each pane keeps its search's line; the active pane's shows (the other's when you switch).

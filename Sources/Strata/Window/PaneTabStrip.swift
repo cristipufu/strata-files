@@ -152,15 +152,15 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
     override func mouseDown(with event: NSEvent) {
         pressedAt = convert(event.locationInWindow, from: nil)
         pressed = target(at: pressedAt)
-        if case .tab(let id) = pressed { onSelect?(id) }
     }
 
+    // A press that becomes a drag is no click: dragging a tab in the background leaves the one on show alone.
     override func mouseDragged(with event: NSEvent) {
-        guard case .tab(let id) = pressed, let item = dragItem(for: id) else { return }
+        guard case .tab(let id) = pressed else { return }
         let point = convert(event.locationInWindow, from: nil)
-        guard hypot(point.x - pressedAt.x, point.y - pressedAt.y) > Self.dragThreshold,
-              let frame = tabFrame(id) else { return }
+        guard hypot(point.x - pressedAt.x, point.y - pressedAt.y) > Self.dragThreshold else { return }
         pressed = nil
+        guard let item = dragItem(for: id), let frame = tabFrame(id) else { return }
         let dragging = NSDraggingItem(pasteboardWriter: item)
         dragging.setDraggingFrame(frame, contents: tabs[id].map(snapshot))
         beginDraggingSession(with: [dragging], event: event, source: self)
@@ -206,7 +206,7 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
         switch pressed {
         case .close(let id): onClose?(id)
         case .new: onNew?()
-        case .tab: break
+        case .tab(let id): onSelect?(id)
         }
     }
 

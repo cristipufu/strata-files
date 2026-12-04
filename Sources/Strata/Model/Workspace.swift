@@ -44,8 +44,11 @@ package nonisolated struct Workspace: Codable, Equatable, Sendable {
         return navigation[tab][pane]
     }
 
+    /// A window tab's entry with another number of sides than the tab has panes can't say which side is whose: it reads
+    /// as unreadable, for decoding, planning and bounding alike.
     package func backgroundTabs(tab: Int, pane: Int) -> SavedPaneTabs? {
-        guard let paneTabs, paneTabs.indices.contains(tab), paneTabs[tab].indices.contains(pane) else { return nil }
+        guard let paneTabs, paneTabs.indices.contains(tab), tabs.indices.contains(tab),
+              paneTabs[tab].count == tabs[tab].count, paneTabs[tab].indices.contains(pane) else { return nil }
         return paneTabs[tab][pane]
     }
 

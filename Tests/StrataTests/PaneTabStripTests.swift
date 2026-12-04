@@ -106,6 +106,29 @@ struct PaneTabStripTests {
         #expect(asked == [f.ids[2]])
     }
 
+    /// Dragging a tab in the background never shows it first: only a completed click selects.
+    @Test func aTabIsSelectedOnReleaseAndAPressThatBecomesADragSelectsNothing() throws {
+        let f = fixture(count: 3, shown: 0)
+        var selected: [ObjectIdentifier] = []
+        f.strip.onSelect = { selected.append($0) }
+        // Without a token there is nothing to drag, so no real drag session starts.
+        f.strip.dragToken = { _ in nil }
+        let tab = center(try #require(f.strip.tabFrame(f.ids[2])))
+
+        f.strip.mouseDown(with: try event(.leftMouseDown, at: tab, in: f))
+        #expect(selected.isEmpty)
+        f.strip.mouseDragged(with: try event(.leftMouseDragged, at: NSPoint(x: tab.x + 12, y: tab.y), in: f))
+        f.strip.mouseUp(with: try event(.leftMouseUp, at: tab, in: f))
+        #expect(selected.isEmpty)
+
+        // A press that moves less than a drag is still a click.
+        f.strip.mouseDown(with: try event(.leftMouseDown, at: tab, in: f))
+        f.strip.mouseDragged(with: try event(.leftMouseDragged, at: NSPoint(x: tab.x + 2, y: tab.y), in: f))
+        #expect(selected.isEmpty)
+        f.strip.mouseUp(with: try event(.leftMouseUp, at: tab, in: f))
+        #expect(selected == [f.ids[2]])
+    }
+
     @Test func aCloseButtonOfATabThatIsNeitherShownNorHoveredIsNotClickable() throws {
         let f = fixture(count: 2, shown: 0)
         var closed = 0

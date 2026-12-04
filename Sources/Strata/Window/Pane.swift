@@ -95,13 +95,14 @@ final class Pane {
 
     /// Short description for the pane header.
     var title: (text: String, symbol: String) {
-        switch destination {
+        let described = deferred ?? destination
+        switch described {
         case .folder(let url):
             let shown = (browser.mode == .columns ? columnLocation : nil) ?? url
             let name = Places.displayName(shown, copies: browser.services.copies, names: browser.services.folderNames)
             return (name, Trash.isTrash(shown) ? "trash" : "folder")
         case .search, .recents, .duplicates:
-            let title = ResultsTitle(destination)
+            let title = ResultsTitle(described)
             return (title?.window ?? "", title?.symbol ?? "")
         }
     }

@@ -455,14 +455,22 @@ import Testing
         var extracted: [URL] = []
         var shownCopies: [URL] = []
         init(_ tab: Pane) { self.tab = tab }
-        var navigationRevision: Int { tab.browser.navigationRevision }
+        var archiveOpenRevision: Int { tab.browser.archiveOpenRevision }
         var commandWindow: NSWindow? { tab.browser.commandWindow }
-        var transferWindow: NSWindow? { tab.browser.transferWindow }
-        var isOnShow: () -> Bool { tab.browser.isOnShow }
-        var services: BrowserServices { tab.browser.services }
+        var archiveQueue: TransferQueue { tab.browser.archiveQueue }
+        func browseArchive(_ archive: URL) {}
         func showArchiveCopy(_ folder: URL) { shownCopies.append(folder) }
         func showOpening(_ archive: URL?, stop: (() -> Void)?) { if archive == nil { stopped = true } }
         func extractArchive(_ archive: URL) { extracted.append(archive) }
+    }
+
+    /// Asks about a big archive through the fixture's window boundary, which records the question.
+    private static func confirm(through windows: RecordingWindows) -> ArchiveOpening.Confirm {
+        { [weak windows] archive, _, window, answer in
+            let alert = NSAlert()
+            alert.messageText = archive.lastPathComponent
+            windows?.boundary.alert(alert, window, answer)
+        }
     }
 
     /// A trash that waits for the test, then finds the disk has no Trash.
@@ -519,7 +527,7 @@ import Testing
         ArchiveOpening.open(archive, copy: (folder, false), from: opening, inspect: { _ in
             _ = try? await inspection.read()
             return Archiver.Inspection(entries: 1, bytes: 3 << 30, complete: true)
-        })
+        }, confirm: Self.confirm(through: fixture.windows))
         await inspection.waitUntilStarted()
         let other = try #require(controller.openPaneTab(at: fixture.url("b")))
         await other.browser.directoryReads.task?.value
@@ -563,6 +571,85 @@ import Testing
         await tab.browser.commandWork?.value
         #expect(fixture.windows.alerts.count == 1)
         #expect(fixture.tree.snapshot() == before)
+    }
+
+    /// A big archive whose opening tab went to the background is asked about for a pane on show that waits for it too;
+    /// with no waiting pane on show, nobody is asked and nothing is unpacked.
+    @Test(arguments: [true, false])
+    func aBigArchiveIsAskedAboutForAWaitingPaneOnShow(waiterOnShow: Bool) async throws {
+        let fixture = try Fixture(Self.files + ["big.zip"], secondPane: "c")
+        defer { fixture.close() }
+        let controller = fixture.controller
+        await fixture.loaded()
+        let before = fixture.tree.snapshot()
+        let archive = fixture.url("big.zip"), folder = fixture.url("cache/big/contents")
+        let inspection = PreviewReadGate<Void>()
+        let inspect: @Sendable (URL) async -> Archiver.Inspection = { _ in
+            _ = try? await inspection.read()
+            return Archiver.Inspection(entries: 1, bytes: 3 << 30, complete: true)
+        }
+        let opener = OpeningPane(controller.sides[0].pane), waiting = OpeningPane(controller.sides[1].pane)
+        ArchiveOpening.open(archive, copy: (folder, false), from: opener, inspect: inspect, confirm: Self.confirm(through: fixture.windows))
+        await inspection.waitUntilStarted()
+        ArchiveOpening.open(archive, copy: (folder, false), from: waiting, inspect: inspect, confirm: Self.confirm(through: fixture.windows))
+        try #require(controller.openPaneTab(at: fixture.url("b"), inSide: 0) != nil)
+        if !waiterOnShow { try #require(controller.openPaneTab(at: fixture.url("b"), inSide: 1) != nil) }
+        await fixture.loaded()
+        #expect(!controller.isOnShow(opener.tab) && controller.isOnShow(waiting.tab) == waiterOnShow)
+
+        inspection.finish(.success(()))
+        try await until { opener.stopped || !fixture.windows.alerts.isEmpty }
+        if waiterOnShow {
+            let alert = try #require(fixture.windows.alerts.first)
+            #expect(fixture.windows.alerts.count == 1 && alert.window === controller.window)
+            alert.answer(.alertThirdButtonReturn)
+            fixture.windows.alerts.removeAll()
+            try await until { opener.stopped && waiting.stopped }
+        } else {
+            #expect(fixture.windows.alerts.isEmpty)
+        }
+        #expect(waiting.stopped)
+        #expect(opener.extracted.isEmpty && waiting.extracted.isEmpty)
+        #expect(opener.shownCopies.isEmpty && waiting.shownCopies.isEmpty)
+        #expect(fixture.tree.snapshot() == before)
+    }
+
+    @Test func onlyATabOnShowDecidesWhereTheNextWindowOpens() async throws {
+        let reads = ControlledDirectoryReads()
+        let fixture = try Fixture(at: "b", reads: Self.heldReads(reads))
+        defer { reads.stop(); fixture.close() }
+        let controller = fixture.controller
+        let preferences = fixture.services.preferences
+        let shown = controller.pane
+        let shownRead = try await reads.request(for: fixture.url("b"))
+        let hidden = try #require(controller.openPaneTab(at: fixture.url("c")))
+        let hiddenRead = try await reads.request(for: fixture.url("c"))
+        #expect(controller.showTab(shown))
+        let shownTask = shown.browser.directoryReads.task, hiddenTask = hidden.browser.directoryReads.task
+
+        shownRead.finish(.success([try await entry(fixture.url("b/two.txt"))]))
+        await shownTask?.value
+        #expect(preferences.lastLocation.map(PathSpelling.short) == PathSpelling.short(fixture.url("b")))
+        hiddenRead.finish(.success([]))
+        await hiddenTask?.value
+        #expect(shows(hidden, fixture.url("c")) && !controller.isOnShow(hidden))
+        #expect(preferences.lastLocation.map(PathSpelling.short) == PathSpelling.short(fixture.url("b")))
+        #expect(fixture.tree.snapshot() == Self.files)
+    }
+
+    /// A closed window is no window to ask in: a question for a tab in the background takes its fallback then.
+    @Test func aBackgroundTabOfAClosedWindowHasNoWindowToAskIn() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller
+        controller.window?.isReleasedWhenClosed = false
+        await fixture.loaded()
+        let hidden = controller.pane
+        try #require(controller.openPaneTab(at: fixture.url("b")) != nil)
+        await fixture.loaded()
+        #expect(hidden.browser.commandWindow == nil && hidden.browser.transferWindow === controller.window)
+        controller.close()
+        #expect(hidden.browser.transferWindow == nil)
     }
 
     @Test(arguments: [false, true])

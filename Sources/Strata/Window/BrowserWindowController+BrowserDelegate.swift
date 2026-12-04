@@ -118,7 +118,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         guard !ReadOnlyCopies.contains(folder, copies: services.copies) else { return }
         if p.countsVisitOnLanding { services.visits.record(folder) }
         p.countsVisitOnLanding = false
-        services.preferences.lastLocation = folder
+        if isOnShow(p) { services.preferences.lastLocation = folder }
     }
 
     func browser(_ browser: BrowserViewController, columnLocationChanged url: URL) {

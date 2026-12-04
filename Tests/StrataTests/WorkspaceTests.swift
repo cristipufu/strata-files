@@ -91,6 +91,29 @@ struct WorkspaceTests {
         #expect(opened.tabs[0][0].after.map(\.path) == ["/a1"] && opened.tabs[1][0].after.isEmpty)
     }
 
+    /// One side's tabs for a two-pane window tab, or three sides: which side is whose can't be told, so that entry is
+    /// read as unreadable and the window tab next to it keeps its own, decoded, planned and bounded alike.
+    @Test(arguments: [#"[{"after":[{"path":"/a1"}]}]"#,
+                      #"[{"after":[{"path":"/a1"}]},{"after":[{"path":"/b1"}]},{"after":[{"path":"/x1"}]}]"#])
+    func anEntryWithAnotherNumberOfSidesThanItsTabHasPanesEmptiesOnlyItself(entry: String) throws {
+        let json = #"{"name":"W","tabs":[["/a","/b"],["/c","/d"]],"paneTabs":["# + entry
+            + #",[{"before":[{"path":"/c0"}]},{"after":[{"path":"/d1"}]}]]}"#
+        let neighbour = [SavedPaneTabs(before: [SavedPaneTab(path: "/c0")]), SavedPaneTabs(after: [SavedPaneTab(path: "/d1")])]
+        let workspace = try JSONDecoder().decode(Workspace.self, from: Data(json.utf8))
+        #expect(workspace.backgroundTabs(tab: 0, pane: 0) == nil && workspace.backgroundTabs(tab: 0, pane: 1) == nil)
+        #expect(workspace.backgroundTabs(tab: 1, pane: 0) == neighbour[0] && workspace.backgroundTabs(tab: 1, pane: 1) == neighbour[1])
+
+        let opened = plan(workspace, existing: ["/a", "/b", "/c", "/d", "/a1", "/b1", "/x1", "/c0", "/d1"])
+        #expect(opened.tabs.map { $0.map(\.path) } == [["/a", "/b"], ["/c", "/d"]])
+        #expect(opened.tabs[0].allSatisfy { $0.before.isEmpty && $0.after.isEmpty })
+        #expect(opened.tabs[1].map { ($0.before + $0.after).map(\.path) } == [["/c0"], ["/d1"]])
+
+        let data = Data(("[" + json + "]").utf8)
+        let session = try #require(SessionStorage.decode(data)?.first)
+        #expect(session.paneTabs == [[SavedPaneTabs(), SavedPaneTabs()], neighbour])
+        #expect(data == Data(("[" + json + "]").utf8))
+    }
+
     @Test func roundTripsEverything() throws {
         let workspace = Workspace(name: "Site", tabs: [["/a", "/b"]], modes: [[1, 2]], saved: Date(timeIntervalSince1970: 1000),
                                   shares: ["/Volumes/NAS": "smb://nas.local/share"])

@@ -112,6 +112,10 @@ import Testing
         guard case .search("one", let scope?) = results.deferred else { Issue.record("No search waits"); return }
         #expect(PathSpelling.short(scope) == PathSpelling.short(fixture.url("a")))
         #expect(results.search.latest == 0 && shows(results, fixture.url("e")))
+        // Its tab names the search it waits for, not the folder it stands in meanwhile.
+        let searchTitle = try #require(ResultsTitle(.search("one", scope: scope)))
+        #expect(results.title.text == searchTitle.window && results.title.symbol == searchTitle.symbol)
+        #expect(restored.sides[1].container.strip.items.map(\.title).last == searchTitle.window)
         #expect(restored.showTab(results))
         #expect(results.search.latest == 1 && results.deferred == nil)
         if case .search("one", _) = results.destination {} else { Issue.record("The search didn't run") }

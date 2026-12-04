@@ -159,11 +159,14 @@ struct SessionNavigationTests {
         let long = "/" + String(repeating: "x", count: 4096)
         let saved = Workspace(name: "", tabs: [["/a"]],
                               paneTabs: [[SavedPaneTabs(before: [SavedPaneTab(path: "relative"), SavedPaneTab(path: "/ok")],
-                                                        after: [SavedPaneTab(path: "/nul\0"), SavedPaneTab(path: long), SavedPaneTab(path: "")]),
-                                          backgroundTabs("extra-side", before: 1, after: 0)],
+                                                        after: [SavedPaneTab(path: "/nul\0"), SavedPaneTab(path: long), SavedPaneTab(path: "")])],
                                          [backgroundTabs("extra-tab", before: 1, after: 0)]])
         let window = try #require(SessionStorage.bounded([saved]).first)
         #expect(window.paneTabs == [[SavedPaneTabs(before: [SavedPaneTab(path: "/ok")])]])
+        // A side more than the window tab has panes can't say which side is whose: the entry is left out, not cut.
+        let extraSide = Workspace(name: "", tabs: [["/a"]], paneTabs: [[SavedPaneTabs(before: [SavedPaneTab(path: "/ok")]),
+                                                                       backgroundTabs("extra-side", before: 1, after: 0)]])
+        #expect(try #require(SessionStorage.bounded([extraSide]).first).paneTabs == nil)
         let empty = Workspace(name: "", tabs: [["/a"]], paneTabs: [[SavedPaneTabs(before: [SavedPaneTab(path: "relative")])]])
         let bytes = try #require(SessionStorage.encode([empty]))
         #expect(bytes == SessionStorage.encode([Workspace(name: "", tabs: [["/a"]])]))
