@@ -44,7 +44,10 @@ package nonisolated protocol RemoteBackend: AnyObject, Sendable {
     func close()
 }
 
-package nonisolated protocol RemoteDownloadLinks: RemoteBackend {
+package nonisolated protocol ObjectStorageBackend: RemoteBackend {
+    func metadata(for path: String) async throws -> ObjectMetadata
+    func revisions(for path: String) async throws -> [ObjectRevision]
+    func restore(_ revision: ObjectRevision, path: String, expected: ObjectMetadata) async throws
     func downloadLink(for path: String, expires: Int) async throws -> URL
 }
 
@@ -276,7 +279,7 @@ package nonisolated final class SFTPBackend: RemoteBackend {
 // MARK: - S3
 
 /// A bucket on S3 or an S3-compatible service. Nothing here ever acts on the bucket itself: every change needs a key.
-package nonisolated final class S3Backend: RemoteDownloadLinks {
+package nonisolated final class S3Backend: ObjectStorageBackend {
     private let client: S3Client
 
     package convenience init(_ server: RemoteServer, credentials: RemoteKeychain) throws {
@@ -298,6 +301,18 @@ package nonisolated final class S3Backend: RemoteDownloadLinks {
 
     package var isAlive: Bool { client.isOpen }
     package func close() { client.close() }
+
+    package func metadata(for path: String) async throws -> ObjectMetadata {
+        try await client.metadata(for: Self.changeable(path))
+    }
+
+    package func revisions(for path: String) async throws -> [ObjectRevision] {
+        try await client.revisions(for: Self.changeable(path))
+    }
+
+    package func restore(_ revision: ObjectRevision, path: String, expected: ObjectMetadata) async throws {
+        try await client.restore(revision, key: Self.changeable(path), expected: expected)
+    }
 
     package func downloadLink(for path: String, expires: Int) async throws -> URL {
         try client.downloadLink(for: Self.changeable(path), expires: expires)

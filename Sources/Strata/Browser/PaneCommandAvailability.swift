@@ -52,9 +52,9 @@ enum PaneCommandAvailability {
         if action == StrataCommand.showPackageContents.action || action == StrataCommand.openArchiveAsFolder.action {
             return Answer(isEnabled: browsableContents(in: pane)?.command.action == action)
         }
-        if action == StrataCommand.copyDownloadLink.action || action == StrataCommand.editRemoteFile.action {
+        if [StrataCommand.copyDownloadLink.action, StrataCommand.objectDetails.action, StrataCommand.editRemoteFile.action].contains(action) {
             let entries = pane.selectedEntries
-            let requiredKind: RemoteServer.Kind = action == StrataCommand.copyDownloadLink.action ? .s3 : .sftp
+            let requiredKind: RemoteServer.Kind = action == StrataCommand.editRemoteFile.action ? .sftp : .s3
             return Answer(isEnabled: pane.serverKind == requiredKind && !pane.isLoadingFolder && !pane.isEditingText &&
                 entries.count == 1 && entries[0].isRegular && !entries[0].isSymlink && !entries[0].isAlias)
         }

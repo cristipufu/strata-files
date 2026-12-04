@@ -339,14 +339,32 @@ package actor RemoteFiles {
         }
     }
 
-    package func downloadLink(for url: URL, expected: RemoteServer, expires: Int) async throws -> URL {
+    private func withObject<Value: Sendable>(_ url: URL, expected: RemoteServer,
+            _ action: @Sendable (any ObjectStorageBackend, String) async throws -> Value) async throws -> Value {
         let (server, top, path) = try target(url)
         guard server == expected else { throw CancellationError() }
-        guard let backend = try await serverBackends(server) as? any RemoteDownloadLinks else { throw RemoteError.unknownServer }
+        guard let backend = try await serverBackends(server) as? any ObjectStorageBackend else { throw RemoteError.unknownServer }
         try ensureCurrent(server, top: top)
-        let link = try await backend.downloadLink(for: path, expires: expires)
+        let result = try await action(backend, path)
         try ensureCurrent(server, top: top)
-        return link
+        return result
+    }
+
+    package func downloadLink(for url: URL, expected: RemoteServer, expires: Int) async throws -> URL {
+        try await withObject(url, expected: expected) { try await $0.downloadLink(for: $1, expires: expires) }
+    }
+
+    package func metadata(for url: URL, expected: RemoteServer) async throws -> ObjectMetadata {
+        try await withObject(url, expected: expected) { try await $0.metadata(for: $1) }
+    }
+
+    package func revisions(for url: URL, expected: RemoteServer) async throws -> [ObjectRevision] {
+        try await withObject(url, expected: expected) { try await $0.revisions(for: $1) }
+    }
+
+    package func restore(_ revision: ObjectRevision, at url: URL, server: RemoteServer, expected: ObjectMetadata) async throws {
+        try await withObject(url, expected: server) { try await $0.restore(revision, path: $1, expected: expected) }
+        await relist(url.deletingLastPathComponent())
     }
 
     /// Lists `folder` again now (after a change).

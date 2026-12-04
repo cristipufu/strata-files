@@ -1,5 +1,12 @@
 [
   {
+    "file": "Strata/Remote/ObjectVersions.swift",
+    "find": "guard expected.version == current.version, etag == current.etag else",
+    "replace": "guard etag == current.etag else",
+    "rule": "Object revision restore disregards a replacement with matching contents",
+    "tests": "S3Tests/restoringAnObjectVersionOnly"
+  },
+  {
     "file": "Strata/Remote/S3Upload.swift",
     "find": "guard response.expectedContentLength <= Int64(maximumBytes) else {",
     "replace": "guard true else {",

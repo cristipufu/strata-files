@@ -293,6 +293,14 @@ package nonisolated final class S3Client: Sendable {
         }
     }
 
+    func checkedRequest(_ method: String, key: String, query: [(String, String)] = [],
+                        headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
+        let (body, response) = try await send(request(method, key: key, query: query, headers: headers))
+        try Self.check(response, body)
+        guard let http = response as? HTTPURLResponse else { throw S3Error.badResponse }
+        return (body, http)
+    }
+
     // MARK: - Operations
 
     /// The account's general-purpose buckets. Service pages use ContinuationToken, distinct from ListObjectsV2.

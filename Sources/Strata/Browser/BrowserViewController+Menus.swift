@@ -52,7 +52,7 @@ extension BrowserViewController {
         let menu = BrowserContextMenu(facts: facts, target: self) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make(in: contextMenu)
-        let boundCommands: [StrataCommand] = [.getInfo, .editRemoteFile, .copyDownloadLink, .showPackageContents, .openArchiveAsFolder]
+        let boundCommands: [StrataCommand] = [.getInfo, .editRemoteFile, .copyDownloadLink, .objectDetails, .showPackageContents, .openArchiveAsFolder]
         for command in boundCommands {
             menu.items.first { $0.action == command.action }?.representedObject = selection
         }

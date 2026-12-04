@@ -191,7 +191,10 @@ struct BrowserContextMenu {
     }
 
     private func addServerSelectionItems(to menu: NSMenu) {
-        if facts.offersDownloadLink { add(.copyDownloadLink, to: menu) }
+        if facts.offersDownloadLink {
+            add(.copyDownloadLink, to: menu)
+            add(.objectDetails, to: menu)
+        }
         if facts.serverHasShell, facts.selection.count == 1, let file = facts.selection.first, file.isRegular, !file.isAlias, !file.isSymlink {
             add(.editRemoteFile, to: menu)
         }
