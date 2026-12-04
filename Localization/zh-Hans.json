@@ -806,7 +806,6 @@
     "Files": "文件",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "%2$@上“%1$@”中的文件：浏览时从容器中读取的只读副本。",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "磁盘为只读时，无法将其中的文件移到废纸篓或删除。",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "暂不支持将超过5 GB的文件上传到存储桶。",
     "Filter": "过滤",
     "Filters loaded items only.": "仅筛选已加载的项目。",
     "Filters…": "筛选条件…",

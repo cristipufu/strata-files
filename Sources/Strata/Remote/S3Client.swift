@@ -39,7 +39,7 @@ package nonisolated enum S3Error: Error, Equatable, LocalizedError {
                 : String(message.prefix(300))
             }
         case .badResponse: String(localized: "The storage service sent something Strata doesn’t understand.")
-        case .tooLarge: String(localized: "Files over 5 GB can’t be uploaded to a bucket yet.")
+        case .tooLarge: CocoaError(.fileReadTooLarge).localizedDescription
         case .insecure: String(localized: "Strata only sends credentials over a secure (https) connection.")
         case .changed: String(localized: "It changed in the bucket while it was being read. Reload the folder and try again.")
         }
@@ -419,16 +419,46 @@ package nonisolated final class S3Client: Sendable {
     }
 
     /// The local file at `source` to `key` (replacing what's there). Up to 5 GB. `progress` gets the bytes sent.
-    @concurrent package func upload(_ source: URL, to key: String, progress: @escaping @Sendable (Int64) -> Void = { _ in }) async throws {
-        let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= 5 << 30 else { throw S3Error.tooLarge }
+    @concurrent package func upload(_ source: URL, to key: String, journal: UploadJournal? = nil, stop: StopFlag = StopFlag(),
+                                    progress: @escaping @Sendable (Int64) -> Void = { _ in }) async throws {
+        let file = try UploadSource(source)
+        if let expected = journal?.expectedSource, expected != file.fingerprint { throw S3Error.changed }
+        let size = file.fingerprint.size
+        if journal != nil || size >= Self.multipartThreshold {
+            let lease = try lease(for: source, key: key, journal: journal)
+            return try await uploadMultipart(file, key: key, lease: lease, mayReplace: journal?.mayReplace ?? true, stop: stop, progress: progress)
+        }
+        let data = size == 0 ? Data() : try file.read(offset: 0, length: Int(size))
+        try file.verify()
         var request = try request("PUT", key: key, headers: ["Content-Length": String(size)], payloadHash: S3Signer.unsignedPayload)
         request.timeoutInterval = 3600
         let (body, response) = try await transport.perform { [request] session in
-            let task = session.uploadTask(with: request, fromFile: source)
+            let task = session.uploadTask(with: request, from: data)
             return try await S3Upload.response(to: task, maximumBytes: Self.maxBody, progress: progress)
         }
         try Self.check(response, body)
+    }
+
+    func lease(for source: URL, key: String, journal: UploadJournal?) throws -> UploadJournal.Lease? {
+        try journal?.lease(for: [host, String(port ?? 0), bucket, region, credentials.accessKeyID, key, source.path])
+    }
+
+    func discardUpload(_ source: URL, key: String, journal: UploadJournal) async throws {
+        guard let lease = try lease(for: source, key: key, journal: journal), let receipt = try lease.read() else { return }
+        if !receipt.completed { try await abortUpload(key: key, id: receipt.uploadID) }
+        try lease.clear()
+    }
+
+    func uploadBytes(_ bytes: Data, method: String, key: String, query: [(String, String)], headers: [String: String] = [:],
+                     progress: @escaping @Sendable (Int64) -> Void = { _ in }) async throws -> (Data, HTTPURLResponse) {
+        let hash = S3Signer.hex(SHA256.hash(data: bytes))
+        let request = try request(method, key: key, query: query, headers: headers, payloadHash: hash)
+        let (body, response) = try await transport.perform { session in
+            try await S3Upload.response(to: session.uploadTask(with: request, from: bytes), maximumBytes: Self.maxBody, progress: progress)
+        }
+        try Self.check(response, body)
+        guard let http = response as? HTTPURLResponse else { throw S3Error.badResponse }
+        return (body, http)
     }
 
     /// An empty "folder/" marker, so a new folder shows before anything is in it.

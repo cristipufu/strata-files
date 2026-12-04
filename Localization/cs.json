@@ -1018,7 +1018,6 @@
     "Files": "Soubory",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "Soubory kontejneru „%@“ (%@): kopie jen pro čtení, načítaná z kontejneru během procházení.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "Soubory na tomto disku nelze přesunout do koše ani smazat, dokud je disk jen pro čtení.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "Soubory větší než 5 GB zatím nelze nahrát do bucketu.",
     "Filter": "Filtr",
     "Filters loaded items only.": "Filtruje pouze načtené položky.",
     "Filters…": "Filtry…",

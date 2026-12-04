@@ -1124,7 +1124,6 @@
     "Files": "Pliki",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "Pliki kontenera „%@” (%@): kopia tylko do odczytu, wczytywana z kontenera podczas przeglądania.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "Plików na tym dysku nie można przenieść do Kosza ani usunąć, dopóki dysk jest tylko do odczytu.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "Plików większych niż 5 GB nie można jeszcze wysyłać do zasobnika.",
     "Filter": "Filtr",
     "Filters loaded items only.": "Filtruje tylko wczytane elementy.",
     "Filters…": "Filtry…",

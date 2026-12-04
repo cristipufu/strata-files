@@ -912,7 +912,6 @@
     "Files": "Dosyalar",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "%2$@ üzerindeki “%1$@” içindeki dosyalar: göz attıkça konteynerden okunan salt okunur bir kopya.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "Disk salt okunur olduğu sürece bu diskteki dosyalar Çöp Sepeti’ne taşınamaz veya silinemez.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "5 GB’tan büyük dosyalar henüz bir bucket’a yüklenemiyor.",
     "Filter": "Filtre",
     "Filters loaded items only.": "Yalnızca yüklenmiş öğeleri filtreler.",
     "Filters…": "Filtreler…",

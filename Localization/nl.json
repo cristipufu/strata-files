@@ -912,7 +912,6 @@
     "Files": "Bestanden",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "Bestanden in “%@” op %@: een alleen-lezen kopie, uit de container gelezen terwijl je bladert.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "Bestanden op deze schijf kunnen niet naar de prullenmand worden verplaatst of worden verwijderd zolang de schijf alleen-lezen is.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "Bestanden groter dan 5 GB kunnen nog niet naar een bucket worden geüpload.",
     "Filter": "Filter",
     "Filters loaded items only.": "Filtert alleen geladen onderdelen.",
     "Filters…": "Filters…",

@@ -806,7 +806,6 @@
     "Files": "檔案",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "%2$@上「%1$@」中的檔案：瀏覽時從容器讀取的唯讀副本。",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "磁碟為唯讀時，無法將其中的檔案移至垃圾桶或刪除。",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "暫不支援將超過5 GB的檔案上傳到儲存貯體。",
     "Filter": "篩選",
     "Filters loaded items only.": "僅篩選已載入的項目。",
     "Filters…": "篩選條件…",

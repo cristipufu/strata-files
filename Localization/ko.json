@@ -806,7 +806,6 @@
     "Files": "파일",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "%2$@의 ‘%1$@’에 있는 파일: 탐색할 때마다 컨테이너에서 읽어 오는 읽기 전용 사본입니다.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "디스크가 읽기 전용인 동안에는 이 디스크의 파일을 휴지통으로 이동하거나 삭제할 수 없습니다.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "5 GB를 초과하는 파일은 아직 버킷에 업로드할 수 없습니다.",
     "Filter": "필터",
     "Filters loaded items only.": "불러온 항목만 필터링합니다.",
     "Filters…": "필터…",

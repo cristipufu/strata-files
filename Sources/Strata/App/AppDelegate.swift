@@ -81,6 +81,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         // Starts Sparkle (in a release build): background checks if allowed, and Check for Updates….
         _ = Updates.shared
+        Task { [services = browserServices] in
+            do { try await services.transfers.restoreUploads(files: services.remote.files) }
+            catch { NSLog("Could not read the interrupted upload queue (error %ld).", (error as NSError).code) }
+        }
         browserServices.index.start()
         ContainerStore.shared.start()
         ProjectEditors.warm()

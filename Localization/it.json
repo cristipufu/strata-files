@@ -912,7 +912,6 @@
     "Files": "File",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "File in “%@” su %@: una copia di sola lettura, letta dal container mentre navighi.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "I file su questo disco non possono essere spostati nel Cestino né eliminati finché il disco è di sola lettura.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "I file di oltre 5 GB non possono ancora essere caricati in un bucket.",
     "Filter": "Filtro",
     "Filters loaded items only.": "Filtra solo gli elementi caricati.",
     "Filters…": "Filtri…",

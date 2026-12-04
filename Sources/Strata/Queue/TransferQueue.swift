@@ -21,12 +21,14 @@ package final class TransferQueue {
     private var notifyScheduled = false
 
     package let preferences: Prefs
+    private let uploadTickets: UploadTickets
     package let history: OperationLog
     package let copies: CopyProviders
 
     package init(preferences: Prefs, history: OperationLog, copies: CopyProviders) {
         self.preferences = preferences
         self.history = history
+        uploadTickets = UploadTickets(storage: history.storage)
         self.copies = copies
     }
 
@@ -94,7 +96,18 @@ package final class TransferQueue {
 
     /// Copying onto a server: starts right away, alongside copies on this Mac.
     package func add(_ job: RemoteUploadJob) {
-        list(job, starting: job.start) { $0.notifyNow() }
+        list(job, starting: { job.start(using: uploadTickets) }) { $0.notifyNow() }
+    }
+
+    package func restoreUploads(files: RemoteFiles) async throws {
+        let pending = try await uploadTickets.pending()
+        for ticket in pending {
+            guard files.copies.server(containing: ticket.folder)?.server == ticket.server,
+                  !jobs.contains(where: { ($0 as? RemoteUploadJob)?.ticket?.id == ticket.id }) else { continue }
+            let job = RemoteUploadJob([ticket.source], into: ticket.folder, skipping: [], expected: ticket.server, files: files, copies: copies)
+            job.restore(ticket, tickets: uploadTickets)
+            list(job, starting: {}) { $0.notifyNow() }
+        }
     }
 
     /// Lists `job`, hears whenever it changes, and starts it with `start`; once it ends, after what it was already set
@@ -134,11 +147,15 @@ package final class TransferQueue {
 
     package var hasFailures: Bool { jobs.contains { $0.canRetry || $0.state == .failed } }
 
-    package var hasFinishedJobs: Bool { jobs.contains { !$0.state.isActive } }
+    private func canClear(_ job: any QueueJob) -> Bool {
+        !job.state.isActive && (job as? RemoteUploadJob)?.ticket == nil
+    }
+
+    package var hasFinishedJobs: Bool { jobs.contains(where: canClear) }
 
     /// Removes finished, failed and cancelled jobs from the list.
     package func clearFinished() {
-        jobs.removeAll { !$0.state.isActive }
+        jobs = jobs.filter { !canClear($0) }
         let kept = Set(jobs.map(ObjectIdentifier.init))
         priority.removeAll { !kept.contains($0) }
         notify()
@@ -190,7 +207,7 @@ package final class TransferQueue {
     }
 
     package func remove(_ job: any QueueJob) {
-        guard !job.state.isActive else { return }
+        guard canClear(job) else { return }
         jobs.removeAll { $0 === job }
         priority.removeAll { $0 == ObjectIdentifier(job) }
         notify()
@@ -199,7 +216,7 @@ package final class TransferQueue {
     /// For `applicationShouldTerminate`: asks before quitting while transfers run. Stopping them first removes
     /// partially written items and keeps every finished one, so nothing half-copied is left behind.
     package func shouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
-        let active = jobs.filter { $0.state.isActive }
+        let active = jobs.filter { $0.state.isActive && !(($0 as? RemoteUploadJob)?.canResume == true) }
         guard !active.isEmpty else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = active.count == 1
@@ -213,7 +230,10 @@ package final class TransferQueue {
         alert.buttons[0].keyEquivalent = ""
         alert.buttons[1].keyEquivalent = "\r"
         guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-        active.forEach { $0.cancel() }
+        for job in active {
+            if let upload = job as? RemoteUploadJob, upload.ticket != nil { upload.pause() }
+            else { job.cancel() }
+        }
         Task {
             for job in active { await job.finished() }
             app.reply(toApplicationShouldTerminate: true)
@@ -277,6 +297,7 @@ package final class TransferQueue {
 
     /// Coalesces bursts of changes into one notification per run loop pass.
     private func notify() {
+        startTicking()
         guard !notifyScheduled else { return }
         notifyScheduled = true
         DispatchQueue.main.async { [weak self] in
@@ -290,10 +311,14 @@ package final class TransferQueue {
         onChange?()
     }
 
+    private var needsSamples: Bool {
+        jobs.contains { $0.state.isActive && $0.state != .paused }
+    }
+
     private func startTicking() {
-        guard ticker == nil, hasActiveJobs else { return }
+        guard ticker == nil, needsSamples else { return }
         ticker = Task { [weak self] in
-            while let self, self.hasActiveJobs {
+            while let self, self.needsSamples {
                 let now = ProcessInfo.processInfo.systemUptime
                 for job in self.jobs where job.state.isActive { job.sample(now) }
                 self.notifyNow()

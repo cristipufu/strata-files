@@ -912,7 +912,6 @@
     "Files": "Filer",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "Filer i »%@« på %@: en skrivebeskyttet kopi, læst fra containeren, mens du gennemser.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "Filer på denne disk kan ikke flyttes til papirkurven eller slettes, mens disken er skrivebeskyttet.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "Filer over 5 GB kan endnu ikke uploades til en bucket.",
     "Filter": "Filter",
     "Filters loaded items only.": "Filtrerer kun indlæste emner.",
     "Filters…": "Filtre…",

@@ -83,7 +83,7 @@ nonisolated final class S3Records: NSObject, XMLParserDelegate {
     }
 }
 
-extension S3Client {
+nonisolated extension S3Client {
     private func location(_ key: String) -> ObjectLocation {
         ObjectLocation(host: host, port: port, bucket: bucket, key: key)
     }

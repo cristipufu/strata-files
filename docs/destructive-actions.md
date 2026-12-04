@@ -111,6 +111,7 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 | External SFTP editor saves | `SFTPEditDocument`, `SFTPEditTransaction` | `SFTPEditTests` covers conditional publication, retained remote revisions, interrupted saves, draft ownership and competing writers. Occupied staging names survive failure. Staged permissions follow the original open handle. |
 | Account-wide S3 connections protect bucket roots and reject cross-bucket moves before acting on a batch | `S3AccountPath`, `S3AccountBackend`, `RemoteFiles` | `S3Tests/protectedBucketsRefuseEntireOperationsBeforeConnecting` |
 | Restore an object version to its inspected key with a conditional copy | `S3Client.restore`, `RemoteFiles.restore` | `S3Tests/restoringAnObjectVersionOnlyCopiesTheChosenRevisionOverTheInspectedObject` |
+| Multipart upload publishes only the chosen object, with the original destination condition | `S3Client.uploadMultipart` | `S3Tests/multipartRefusesUnapprovedDestinationAndDoesNotFollowSourceLinks`, `multipartRetryUsesOnlyItsAcceptedPartsAndPublishesConditionally` |
 | S3 delete, rename, upload | `S3Backend` | `DeleteScopeTests` (S3Tests extension): `deletingAFolderTakesOnlyTheKeysInIt`, `deletingAFileTakesOnlyThatKey`, `theBucketItselfIsNeverDeleted`, `renamingAFolderMovesExactlyItsKeys`, `renamingOnS3NeverReplacesAnything`, `aCopyThatFailsLeavesTheOriginal`, `uploadsAndFoldersNeverTakeTheBucketsTop`, `whatsTakenIsSeenBeforeCopyingOntoIt` |
 | Copying out of a server's copy | `ContainerCopies.finishCopyingOut`, `LazyCopies.stageForClipboard` | `RemoteFilesTests/copiedOutLinksLeadingOutsideAreDropped`, `mergingOutLeavesWhatWasThereAlone`, `theClipboardGetsAFinishedCopy` |
 
@@ -188,6 +189,7 @@ on any function that is in neither this table nor a mutation.
 
 | Functions | Why no mutation |
 |---|---|
+| `Queue/UploadTickets :: remove`; `Remote/UploadJournal :: clear` | Removes only Strata’s sealed upload ticket or multipart receipt under its private state directory. |
 | `Remote/FTPBackend :: rename` | FTP connections support reads only. Rename refuses before opening a connection. |
 | `Remote/SFTPEditDocument :: checkout` | The checkout creates a private draft exclusively. Tests verify the permissions, contents and refusal of links. |
 | `Remote/S3Account :: parser`, `reject`, `rename` | The XML delegate aborts an invalid listing in memory. An account rename checks bucket scope and delegates the file change to the tested single-bucket backend. |
@@ -300,6 +302,7 @@ belong to.
 | `Model/ChosenFile :: removeCreatedEntry`, `Remote/FTPBackend :: download`, `rename` | `FTPTests/replacedPartialAndLinkTargetsSurviveAFailedDownload`, `transportChoiceAndPasswordStayOutOfFilePaths` |
 | `Remote/SFTPEditDocument :: checkout`, `discardUnopened`, `install` | `SFTPEditTests/*` |
 | `Remote/S3Account :: parser`, `reject`, `rename` | `S3Tests/accountRejectsInvalidOrIncompleteListings`, `protectedBucketsRefuseEntireOperationsBeforeConnecting` |
+| `Queue/UploadTickets :: remove`; `Remote/UploadJournal :: clear` | Internal completed upload and cancellation cleanup (see exemptions). |
 | `Remote/S3Client :: writeDownload`, `Connections/SFTPClient :: init`, `rename`, `setTimes`, `download`, `upload` | `S3Tests/downloadsStopAtTheListedSize`; `SFTPClientTests/*` |
 | `Settings/SettingsWindowController :: install` | `DeleteScopeTests/theCommandReplacesOnlyItsOwnLink` |
 | `Window/VolumeEjector :: (top level)`, `init`, `willUnmount`, `didUnmount`, `unmounting`, `ejectable`, `eject`, `finish`, `answer`, `outcome`, `unmountAndEject` (hands the disk to macOS), `alert`; `Window/BrowserWindowController :: focusSearch`, `ejectVolume`, `validateMenuItem` (File ▸ Eject), `volumeUnmounted` | `VolumeEjectorTests/onlyTheRootOfAnEjectableDiskInTheLatestReadCanBeEjected`, `eachDiskIsHandedToMacOSOnceUntilItAnswersAndAnEjectedOneStaysRefusedUntilReadAgain`, `aDiskThatDoesntAnswerIsReportedAndStaysEjectingUntilMacOSAnswersLate`, `panesLeaveADiskBeforeItsEjectedAndStayAway`, `failuresWaitTheirTurnInTheirWindowAndADialogTakesOverOnceItsClosed`; not a file change |

@@ -912,7 +912,6 @@
     "Files": "Dateien",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "Dateien in „%@“ auf %@: eine schreibgeschützte Kopie, die beim Durchsuchen aus dem Container gelesen wird.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "Dateien auf diesem Laufwerk können nicht in den Papierkorb bewegt oder gelöscht werden, solange es schreibgeschützt ist.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "Dateien über 5 GB können noch nicht in einen Bucket hochgeladen werden.",
     "Filter": "Filter",
     "Filters loaded items only.": "Filtert nur bereits geladene Objekte.",
     "Filters…": "Filter…",

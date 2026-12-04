@@ -6,6 +6,7 @@ package final class RemoteUploadJob {
     package let sources: [URL]
     package let folder: URL
     package let skipping: Set<String>
+    private let replacing: Set<String>
     package let files: RemoteFiles
     package let copies: CopyProviders
     package let expectedServer: RemoteServer?
@@ -14,7 +15,10 @@ package final class RemoteUploadJob {
     package private(set) var errorMessage: String?
     package private(set) var placed: [URL] = []
     private var task: Task<Void, Never>?
-    private let stop = StopFlag()
+    private var stop = StopFlag()
+    private var pauseRequested = false
+    private var tickets: UploadTickets?
+    package private(set) var ticket: UploadTicket?
     private let sent = Counter()
     private var shownBytes: Int64 = 0
     private var totalBytes: Int64 = 0
@@ -23,7 +27,8 @@ package final class RemoteUploadJob {
     private let finishWaiters = Waiters()
 
     package init(_ sources: [URL], into folder: URL, skipping: Set<String> = [], expected: RemoteServer? = nil,
-         files: RemoteFiles, copies: CopyProviders) {
+         replacing: Set<String> = [], files: RemoteFiles, copies: CopyProviders) {
+        self.replacing = replacing
         self.sources = sources
         self.folder = folder
         self.skipping = skipping
@@ -33,9 +38,23 @@ package final class RemoteUploadJob {
         serverName = expectedServer?.name ?? ""
     }
 
+    package func start(using tickets: UploadTickets) {
+        self.tickets = tickets
+        start()
+    }
+
+    package func restore(_ ticket: UploadTicket, tickets: UploadTickets) {
+        self.tickets = tickets
+        self.ticket = ticket
+        state = .paused
+    }
+
     package func start() {
         guard state == .queued else { return }
         state = .running
+        pauseRequested = false
+        errorMessage = nil
+        stop = StopFlag()
         let sources = sources.filter { !skipping.contains($0.lastPathComponent) }
         let files = files
         let copies = copies
@@ -48,6 +67,11 @@ package final class RemoteUploadJob {
                     throw CancellationError()
                 }
                 let elsewhere = sources.filter(copies.contains)
+                if let tickets, let server = expectedServer, server.kind == .s3, elsewhere.isEmpty, sources.count == 1 {
+                    if let ticket { try await tickets.validate(ticket) }
+                    else { ticket = try await tickets.create(source: sources[0], folder: folder, server: server, mayReplace: replacing.contains(sources[0].lastPathComponent)) }
+                    try Task.checkCancellation()
+                }
                 if !elsewhere.isEmpty {
                     for url in elsewhere {
                         prepSource = url
@@ -61,11 +85,22 @@ package final class RemoteUploadJob {
                 if let expectedServer, files.copies.server(containing: folder)?.server != expectedServer {
                     throw CancellationError()
                 }
-                placed = try await files.upload(sources, into: folder, expected: expectedServer, stop: stop) { [sent] bytes in sent.set(bytes) }
+                placed = try await files.upload(sources, into: folder, expected: expectedServer, stop: stop, journal: ticket.flatMap { tickets?.journal(for: $0) }) { [sent] bytes in sent.set(bytes) }
+                if let ticket, let tickets {
+                    try await tickets.remove(ticket)
+                    self.ticket = nil
+                }
                 state = .finished
             } catch {
-                state = stop.isSet || Task.isCancelled || error is CancellationError ? .cancelled : .failed
-                if state == .failed {
+                if pauseRequested, !stop.isSet {
+                    state = .paused
+                } else if stop.isSet {
+                    await discardTicket()
+                    if errorMessage == nil { state = .cancelled }
+                } else {
+                    state = ticket == nil && (Task.isCancelled || error is CancellationError) ? .cancelled : .failed
+                }
+                if state == .failed && errorMessage == nil {
                     errorMessage = prepSource.map { copies.message(for: error, about: $0) } ?? RemoteFiles.message(for: error)
                 }
             }
@@ -95,21 +130,44 @@ package final class RemoteUploadJob {
     package func cancel() {
         stop.set()
         task?.cancel()
-        if state == .queued {
+        if task == nil, ticket != nil {
+            state = .running
+            task = Task {
+                await discardTicket()
+                if errorMessage == nil { state = .cancelled }
+                finish()
+            }
+            onChange?(self)
+        } else if state == .queued {
             state = .cancelled
             finish()
         }
     }
 
+    private func discardTicket() async {
+        guard let ticket, let tickets else { return }
+        do {
+            try await Task {
+                try await files.discardUpload(ticket.source, into: folder, expected: ticket.server, journal: tickets.journal(for: ticket))
+                try await tickets.remove(ticket)
+            }.value
+            self.ticket = nil
+            errorMessage = nil
+        } catch {
+            errorMessage = RemoteFiles.message(for: error)
+            state = .failed
+        }
+    }
+
     package func finished() async {
-        guard state.isActive else { return }
+        guard task != nil else { return }
         await finishWaiters.waitForRelease()
     }
 
     private func finish() {
         task = nil
         onChange?(self)
-        onFinish?(self)
+        if state != .paused { onFinish?(self) }
         finishWaiters.release()
     }
 }
@@ -122,7 +180,8 @@ extension RemoteUploadJob: QueueJob {
 
     package var statusText: String {
         switch state {
-        case .queued, .scanning, .running, .paused:
+        case .paused: String(localized: "Paused")
+        case .queued, .scanning, .running:
             totalBytes > 0 ? String(localized: "\(Format.bytes(shownBytes)) of \(Format.bytes(totalBytes))", comment: "Transfers list: bytes sent of the total")
                 : String(localized: "Working…", comment: "Transfers list: a job in progress")
         case .finished: String(localized: "Done", comment: "Transfers list: job status")
@@ -138,17 +197,32 @@ extension RemoteUploadJob: QueueJob {
         return totalBytes > 0 ? min(1, Double(shownBytes) / Double(totalBytes)) : nil
     }
     package var failureCount: Int { 0 }
-    package var canPause: Bool { false }
-    package var canResume: Bool { false }
-    package var canCancel: Bool { state.isActive }
-    package var canRetry: Bool { false }
+    package var canPause: Bool { ticket != nil && state == .running && !pauseRequested && !stop.isSet }
+    package var canResume: Bool { state == .paused && ticket != nil && task == nil }
+    package var canCancel: Bool { state.isActive || (ticket != nil && state == .failed) }
+    package var canRetry: Bool { state == .failed && ticket != nil && task == nil }
     package var createdItems: [URL] { placed }
     package var destination: URL { folder }
     package var totalWork: Double { Double(max(totalBytes, 1)) }
     package var completedWork: Double { state.isActive ? Double(shownBytes) : totalWork }
-    package func pause() {}
-    package func resume() {}
-    package func retryFailed() {}
+    package func pause() {
+        guard canPause else { return }
+        pauseRequested = true
+        task?.cancel()
+        onChange?(self)
+    }
+
+    package func resume() {
+        guard canResume else { return }
+        state = .queued
+        start()
+    }
+
+    package func retryFailed() {
+        guard canRetry else { return }
+        state = .queued
+        start()
+    }
 
     package func sample(_ now: TimeInterval) {
         let bytes = sent.value

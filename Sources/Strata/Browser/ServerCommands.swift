@@ -181,7 +181,7 @@ final class ServerCommands {
         let upload = { [weak context, services] (skipping: Set<String>) in
             if let expected, services.remote.copies.server(containing: folder)?.server != expected { return }
             let job = RemoteUploadJob(urls, into: folder, skipping: skipping, expected: expected,
-                                      files: services.remote.files, copies: services.copies)
+                                      replacing: Set(clashing).subtracting(skipping), files: services.remote.files, copies: services.copies)
             job.onFinish = { job in
                 guard let context else { return }
                 if folder.lexicallyStandardized == context.targetDirectory?.lexicallyStandardized, !job.createdItems.isEmpty {

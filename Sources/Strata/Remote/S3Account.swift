@@ -152,6 +152,16 @@ actor S3AccountBackend: ObjectStorageBackend {
         try await backend(for: route).download(route.path, to: destination, limit: limit, progress: progress, stop: stop)
     }
 
+    func uploadObject(_ source: URL, path: String, journal: UploadJournal, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let route = try S3AccountPath(path, requiresObject: true)
+        try await backend(for: route).uploadObject(source, path: route.path, journal: journal, stop: stop, progress: progress)
+    }
+
+    func discardUpload(_ source: URL, path: String, journal: UploadJournal) async throws {
+        let route = try S3AccountPath(path, requiresObject: true)
+        try await backend(for: route).discardUpload(source, path: route.path, journal: journal)
+    }
+
     func metadata(for path: String) async throws -> ObjectMetadata {
         let route = try S3AccountPath(path, requiresObject: true)
         return try await backend(for: route).metadata(for: route.path)

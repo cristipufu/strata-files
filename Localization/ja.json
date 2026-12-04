@@ -806,7 +806,6 @@
     "Files": "ファイル",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "%2$@上の「%1$@」内のファイル: ブラウズに応じてコンテナから読み込まれる読み出し専用のコピーです。",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "このディスクが読み出し専用の間は、ディスク上のファイルをゴミ箱に移動したり削除したりできません。",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "5 GBを超えるファイルは、まだバケットにアップロードできません。",
     "Filter": "フィルタ",
     "Filters loaded items only.": "読み込み済みの項目のみを絞り込みます。",
     "Filters…": "フィルタ…",

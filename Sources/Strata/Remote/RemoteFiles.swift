@@ -350,6 +350,11 @@ package actor RemoteFiles {
         return result
     }
 
+    package func discardUpload(_ source: URL, into folder: URL, expected: RemoteServer, journal: UploadJournal) async throws {
+        let destination = folder.appending(path: source.lastPathComponent)
+        try await withObject(destination, expected: expected) { try await $0.discardUpload(source, path: $1, journal: journal) }
+    }
+
     package func downloadLink(for url: URL, expected: RemoteServer, expires: Int) async throws -> URL {
         try await withObject(url, expected: expected) { try await $0.downloadLink(for: $1, expires: expires) }
     }
@@ -528,7 +533,7 @@ package actor RemoteFiles {
     /// Copies `sources` (files and folders on this Mac) into `folder` on the server. Items named in `skipping` are left
     /// out; others replace what has their name (a folder is merged into one that's there). `progress` gets the bytes
     /// sent so far. Returns where the items are in the copy.
-    package func upload(_ sources: [URL], into folder: URL, skipping: Set<String> = [], expected: RemoteServer? = nil, stop: StopFlag,
+    package func upload(_ sources: [URL], into folder: URL, skipping: Set<String> = [], expected: RemoteServer? = nil, stop: StopFlag, journal: UploadJournal? = nil,
                 progress: @escaping @Sendable (Int64) -> Void) async throws -> [URL] {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
@@ -543,7 +548,7 @@ package actor RemoteFiles {
                 try ensureCurrent(server, top: top)
                 let name = source.lastPathComponent
                 guard ContainerCopies.isSafeName(name) else { continue }
-                try await send(source, to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, sent: sent, progress: progress)
+                try await send(source, to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, journal: journal, sent: sent, progress: progress)
                 placed.append(folder.appending(path: name))
             }
         } catch {
@@ -554,12 +559,13 @@ package actor RemoteFiles {
         return placed
     }
 
-    private func send(_ source: URL, to path: String, server: RemoteServer, top: URL, backend: any RemoteBackend, stop: StopFlag, sent: Counter,
+    private func send(_ source: URL, to path: String, server: RemoteServer, top: URL, backend: any RemoteBackend, stop: StopFlag, journal: UploadJournal?, sent: Counter,
                       progress: @escaping @Sendable (Int64) -> Void) async throws {
         try ensureCurrent(server, top: top)
         var info = stat()
         // Links aren't followed: what a link points to may be anywhere on this Mac.
-        guard lstat(source.path, &info) == 0 else { return }
+        guard lstat(source.path, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        if let expected = journal?.expectedSource, UploadFingerprint(info) != expected { throw S3Error.changed }
         switch info.st_mode & S_IFMT {
         case S_IFDIR:
             // Merged into a folder that's there; never into a link (it could lead anywhere on the server) or a file.
@@ -575,13 +581,18 @@ package actor RemoteFiles {
             let children = (try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? []
             for name in children.sorted() where ContainerCopies.isSafeName(name) {
                 if stop.isSet { throw SFTPError.stopped }
-                try await send(source.appending(path: name), to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, sent: sent, progress: progress)
+                try await send(source.appending(path: name), to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, journal: journal, sent: sent, progress: progress)
             }
         case S_IFREG:
             try ensureCurrent(server, top: top)
             let before = sent.value
             let modified = (try? source.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            try await backend.upload(source, to: path, modified: modified, progress: { done in progress(before.saturatingAdd(done)) }, stop: stop)
+            let report: @Sendable (Int64) -> Void = { done in progress(before.saturatingAdd(done)) }
+            if let journal, let destination = backend as? any ObjectStorageBackend {
+                try await destination.uploadObject(source, path: path, journal: journal, stop: stop, progress: report)
+            } else {
+                try await backend.upload(source, to: path, modified: modified, progress: report, stop: stop)
+            }
             sent.add(max(0, Int64(info.st_size)))
             progress(sent.value)
         default:

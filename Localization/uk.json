@@ -1124,7 +1124,6 @@
     "Files": "Файли",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "Файли контейнера «%@» (%@): копія лише для читання, яка зчитується з контейнера під час перегляду.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "Файли на цьому диску не можна перемістити у Смітник або видалити, доки диск доступний лише для читання.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "Файли, більші за 5 ГБ, поки що не можна закачувати в бакет.",
     "Filter": "Фільтр",
     "Filters loaded items only.": "Фільтрує лише завантажені елементи.",
     "Filters…": "Фільтри…",

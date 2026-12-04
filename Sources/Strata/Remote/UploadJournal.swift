@@ -1,0 +1,91 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+/// Only Strata-created upload IDs can be resumed. The sealed receipt binds one source revision to one destination.
+nonisolated struct UploadReceipt: Codable, Sendable {
+    let publicationID: UUID
+    let uploadID: String
+    var completed = false
+    let fingerprint: UploadFingerprint
+    let partSize: Int
+    let destinationETag: String?
+}
+
+package nonisolated final class UploadJournal: Sendable {
+    private let storage: SecureStorage.Context
+    private let owner: UUID
+    let expectedSource: UploadFingerprint?
+    let mayReplace: Bool
+    package init(storage: SecureStorage.Context, owner: UUID, mayReplace: Bool, expectedSource: UploadFingerprint? = nil) {
+        self.expectedSource = expectedSource
+        self.mayReplace = mayReplace
+        self.storage = storage
+        self.owner = owner
+    }
+
+    func lease(for identity: [String]) throws -> Lease {
+        let bytes = try JSONEncoder().encode([owner.uuidString] + identity)
+        let hash = S3Signer.hex(SHA256.hash(data: bytes))
+        return try Lease(storage: storage, owner: owner, identity: hash)
+    }
+
+    package func retire() throws {
+        // The ticket already finished and its lease left scope. Another process can still own the same ticket.
+        try Lease(storage: storage, owner: owner, identity: "").clear()
+    }
+
+    /// A fixed set of lock files serializes competing app instances. Lock in nonblocking mode so a second
+    /// transfer can fail promptly. The OS releases the descriptor after a crash.
+    final class Lease: Sendable {
+        private struct Entry: Codable {
+            let identity: String
+            let receipt: UploadReceipt
+        }
+
+        private let identity: String
+        private let storage: SecureStorage.Context
+        private let url: URL
+        private let fd: Int32
+
+        fileprivate init(storage: SecureStorage.Context, owner: UUID, identity: String) throws {
+            self.identity = identity
+            let name = owner.uuidString
+            self.storage = storage
+            url = storage.url("Uploads/\(name)")
+            let lock = storage.url("Uploads/lock-\(name.prefix(2))")
+            let handle = open(lock.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+            guard handle >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            var info = stat()
+            guard fstat(handle, &info) == 0, info.st_mode & S_IFMT == S_IFREG, flock(handle, LOCK_EX | LOCK_NB) == 0 else {
+                close(handle)
+                throw POSIXError(.EBUSY)
+            }
+            fd = handle
+        }
+
+        deinit { close(fd) }
+
+        func read() throws -> UploadReceipt? {
+            var info = stat()
+            if lstat(url.path, &info) != 0 {
+                guard errno == ENOENT else { throw CocoaError(.fileReadUnknown) }
+                return nil
+            }
+            guard info.st_mode & S_IFMT == S_IFREG, info.st_size <= 65536, let data = storage.read(url) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let entry = try JSONDecoder().decode(Entry.self, from: data)
+            guard entry.identity == identity else { throw S3Error.changed }
+            return entry.receipt
+        }
+
+        func save(_ receipt: UploadReceipt) throws {
+            try storage.write(JSONEncoder().encode(Entry(identity: identity, receipt: receipt)), to: url)
+        }
+
+        func clear() throws {
+            guard unlink(url.path) == 0 || errno == ENOENT else { throw CocoaError(.fileWriteUnknown) }
+        }
+    }
+}

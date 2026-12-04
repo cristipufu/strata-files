@@ -1,5 +1,19 @@
 [
   {
+    "file": "Strata/Remote/S3MultipartUpload.swift",
+    "find": "?? [\"If-None-Match\": \"*\"]",
+    "replace": "?? [:]",
+    "rule": "Multipart upload publishes over an object created during the transfer",
+    "tests": "S3Tests/multipartRetryUsesOnlyItsAcceptedParts"
+  },
+  {
+    "file": "Strata/Remote/S3MultipartUpload.swift",
+    "find": "if existing != nil && !mayReplace",
+    "replace": "if false && existing != nil && !mayReplace",
+    "rule": "Multipart upload starts over a destination without replacement approval",
+    "tests": "S3Tests/multipartRefusesUnapprovedDestination"
+  },
+  {
     "file": "Strata/Remote/ObjectVersions.swift",
     "find": "guard expected.version == current.version, etag == current.etag else",
     "replace": "guard etag == current.etag else",
@@ -3886,7 +3900,7 @@
   },
   {
     "file": "Strata/Browser/ServerCommands.swift",
-    "find": "let job = RemoteUploadJob(urls, into: folder, skipping: skipping, expected: expected,\n                                      files: services.remote.files, copies: services.copies)",
+    "find": "let job = RemoteUploadJob(urls, into: folder, skipping: skipping, expected: expected,\n                                      replacing: Set(clashing).subtracting(skipping), files: services.remote.files, copies: services.copies)",
     "replace": "let job = RemoteUploadJob(urls, into: folder, skipping: skipping, files: .shared, copies: .live)",
     "rule": "Browser copy provider ownership upload job uses the global remote files and copy provider",
     "tests": "BrowserCopyProviderTests/transfersAndUploadsUseTheirInjectedCopyProvidersAndRefusePlaceholders"

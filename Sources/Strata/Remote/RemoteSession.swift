@@ -45,6 +45,8 @@ package nonisolated protocol RemoteBackend: AnyObject, Sendable {
 }
 
 package nonisolated protocol ObjectStorageBackend: RemoteBackend {
+    func uploadObject(_ source: URL, path: String, journal: UploadJournal, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws
+    func discardUpload(_ source: URL, path: String, journal: UploadJournal) async throws
     func metadata(for path: String) async throws -> ObjectMetadata
     func revisions(for path: String) async throws -> [ObjectRevision]
     func restore(_ revision: ObjectRevision, path: String, expected: ObjectMetadata) async throws
@@ -302,6 +304,14 @@ package nonisolated final class S3Backend: ObjectStorageBackend {
     package var isAlive: Bool { client.isOpen }
     package func close() { client.close() }
 
+    package func uploadObject(_ source: URL, path: String, journal: UploadJournal, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await client.upload(source, to: Self.changeable(path), journal: journal, stop: stop, progress: progress)
+    }
+
+    package func discardUpload(_ source: URL, path: String, journal: UploadJournal) async throws {
+        try await client.discardUpload(source, key: Self.changeable(path), journal: journal)
+    }
+
     package func metadata(for path: String) async throws -> ObjectMetadata {
         try await client.metadata(for: Self.changeable(path))
     }
@@ -355,10 +365,10 @@ package nonisolated final class S3Backend: ObjectStorageBackend {
         try await client.download(Self.changeable(path), to: destination, limit: limit, progress: progress, stop: stop)
     }
 
-    /// One PUT: the object appears whole or not at all.
+    /// Publication happens only after the complete file has arrived.
     package func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
         guard !stop.isSet else { throw SFTPError.stopped }
-        try await client.upload(source, to: Self.changeable(path), progress: progress)
+        try await client.upload(source, to: Self.changeable(path), stop: stop, progress: progress)
     }
 
     package func makeFolder(_ path: String) async throws {

@@ -1018,7 +1018,6 @@
     "Files": "Fișiere",
     "Files in “%@” on %@: a read-only copy, read from the container as you browse.": "Fișierele containerului „%@” (%@): o copie doar în citire, citită din container pe măsură ce navighezi.",
     "Files on this disk can’t be moved to Trash or deleted while the disk is read-only.": "Fișierele de pe acest disc nu pot fi mutate în Coș sau șterse cât timp discul este doar pentru citire.",
-    "Files over 5 GB can’t be uploaded to a bucket yet.": "Fișierele mai mari de 5 GB nu pot fi încă încărcate într-un bucket.",
     "Filter": "Filtru",
     "Filters loaded items only.": "Filtrează doar elementele încărcate.",
     "Filters…": "Filtre…",
