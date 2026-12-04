@@ -295,7 +295,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
             followedJournal = header.journal
             savedExcluded = Set(header.excluded)
             recoveryPoints.restart(at: header.eventID)
-            repair = header.repair
+            repair = restoredRoots ? nil : header.repair
             if needsRepair {
                 beginRepair(config)
             } else {
@@ -519,7 +519,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
 
     private func persist() {
         guard let config, let store, dirty || !FileManager.default.fileExists(atPath: config.file.path) else { return }
-        let checkpointRepair = lossRecovery.isWaiting ? IndexRepair(journal: followedJournal ?? []) : repair
+        let checkpointRepair = lossRecovery.isWaiting ? repairCoveringNewGap(in: store) : repair
         do {
             try IndexPersistence.save(store, eventID: lastEventID, journal: followedJournal ?? [],
                                       excluded: savedExcluded.sorted(), to: config.file, storage: config.storage, repair: checkpointRepair) {
@@ -611,10 +611,16 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         replayJournal(from: eventID, config)
     }
 
+    private func repairCoveringNewGap(in store: IndexStore) -> IndexRepair {
+        let journal = followedJournal ?? []
+        guard let repair, repair.journal == journal else { return IndexRepair(journal: journal) }
+        return repair.coveringNewGap(entryCount: store.read { $0.count })
+    }
+
     /// Subscribe before comparing the roots. A launch after any committed batch replays from
     /// the saved position and resumes at its cursor in that same store.
     private func beginRepair(_ config: IndexConfig) {
-        guard store != nil else { return }
+        guard let store else { return }
         events.stop()
         discardQueuedWork()
         lossRecovery.reset()
@@ -623,8 +629,9 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         lastEventID = FSEventsStream.currentEventID
         pendingEventID = lastEventID
         followedJournal = journal(config.roots)
-        log.info("Starting in-place index repair across \(config.roots.count) roots")
-        repair = IndexRepair(journal: followedJournal ?? [])
+        let progress = repairCoveringNewGap(in: store)
+        log.info("Starting in-place index repair across \(config.roots.count) roots at entry \(progress.nextEntry)")
+        repair = progress
         recoveryPoints.restart(at: lastEventID)
         startWatching(config, replay: .monitoring)
         dirty = true
@@ -640,10 +647,11 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         let started = DispatchTime.now().uptimeNanoseconds
         let batch = progress.batch(in: store, config: config)
         var pass = IndexRefreshPass()
-        progress.nextEntry = reconciler.repair(batch, in: store, config: config, pass: &pass)
+        let next = reconciler.repair(batch, in: store, config: config, pass: &pass)
+        progress.advance(to: next, in: batch)
         dirty = true
         if pass.changes.hasChanges { onChange?(pass.changes) }
-        if !pass.interrupted, store.read({ progress.nextEntry == $0.count }) {
+        if !pass.interrupted, store.read({ progress.isFinished(entryCount: $0.count) }) {
             repair = nil
             persist()
             log.info("Finished in-place index repair through entry \(progress.nextEntry)")

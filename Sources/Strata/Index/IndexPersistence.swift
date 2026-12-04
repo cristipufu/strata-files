@@ -251,7 +251,7 @@ nonisolated package enum IndexPersistence {
             try metadata.validate(fileBytes: database.fileSize(), expectedVersion: version)
             var header = metadata.header(at: checkpoint.eventID)
             if let repair = checkpoint.repair {
-                guard (0...metadata.entries).contains(repair.nextEntry), repair.journal.count <= 10_000,
+                guard repair.isValid(entryCount: metadata.entries), repair.journal.count <= 10_000,
                       repair.journal.allSatisfy({ $0.utf8.count <= 1 << 20 }) else {
                     throw IndexDatabase.Failure.invalidIndex
                 }

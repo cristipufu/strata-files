@@ -67,6 +67,129 @@ struct IndexRepairTests {
         #expect(directories.pause(afterNanoseconds: 500_000_000) == 0.05)
     }
 
+    @Test(arguments: [false, true])
+    func repeatedKernelDropsReachLaterFoldersThenRepairEarlierChanges(reopenDuringWait: Bool) async throws {
+        let tree = try TestTree(".state/", "a/b/c/d/e/kept", "a/gone", "a/b/c/d/e/gone")
+        let path = tree.root.path
+        let paths = ["", "/a", "/a/b", "/a/b/c", "/a/b/c/d", "/a/b/c/d/e"].map { path + $0 }
+        let reads = OSAllocatedUnfairLock(initialState: [String]())
+        let drop = OSAllocatedUnfairLock(initialState: (@Sendable () -> Void)?.none)
+        let reader: IndexWorker.DirectoryRead = { folder, items, names, buffer, stop in
+            let report = reads.withLock { visited in
+                let firstVisit = !visited.contains(folder)
+                visited.append(folder)
+                return firstVisit && (folder == paths[1] || folder == paths[3])
+            }
+            if report { drop.withLock { $0 }?() }
+            return BulkDirectoryReader.readIndexedDirectory(folder, items: &items, names: &names,
+                                                           buffer: buffer, shouldStop: stop)
+        }
+        let fixture = try await IndexWorkerFixture.start(tree, read: reader, startEvents: { _, _ in true },
+                                                         capturingTimers: true)
+        let kept = paths[5] + "/kept"
+        let keptID = try #require(fixture.store.read { $0.lookup(kept) })
+        drop.withLock { action in
+            action = { [weak worker = fixture.worker] in
+                worker?.receive([.lostEvents(under: path, id: FSEventsStream.currentEventID, byKernel: true)])
+            }
+        }
+        fixture.worker.receive([.init(path: path, flags: FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged), id: 0)])
+
+        func nextRecovery() async throws -> IndexWorkerFixture.Timer {
+            try await fixture.poll { fixture.delays.contains(IndexLossRecovery.quietInterval) }
+            return try #require(fixture.timers.withLock { timers in
+                timers.firstIndex { $0.delay == IndexLossRecovery.quietInterval }.map { timers.remove(at: $0) }
+            })
+        }
+        let first = try await nextRecovery()
+        #expect(reads.withLock { $0 } == Array(paths.prefix(2)))
+        fixture.clock.withLock { $0 += 10_000_000_000 }
+        first.action()
+        let second = try await nextRecovery()
+        #expect(reads.withLock { $0 } == Array(paths.prefix(4)))
+        #expect(IndexSearch.run(.parse("kept"), in: fixture.store, limit: 1).hits.first?.path == kept)
+        try tree.add(["added/nested/new", "a/b/c/d/e/new"])
+        for gone in ["a/gone", "a/b/c/d/e/gone"] { try FileManager.default.removeItem(at: tree.url(gone)) }
+
+        let finishing: IndexWorkerFixture
+        if reopenDuringWait {
+            try await TestWork.run { fixture.worker.saveNow() }
+            finishing = try await IndexWorkerFixture.start(tree, storage: fixture.config.storage, read: reader,
+                                                            startEvents: { _, _ in true })
+        } else {
+            fixture.clock.withLock { $0 += 10_000_000_000 }
+            second.action()
+            finishing = fixture
+        }
+        try await finishing.waitForRepair()
+        #expect(reads.withLock { $0 } == paths + paths.prefix(4) + [path + "/added", path + "/added/nested"])
+        let (saved, header) = try IndexPersistence.load(from: finishing.config.file, storage: finishing.config.storage)
+        #expect(finishing.storeCount == 1 && header.repair == nil)
+        #expect(saved.read { $0.lookup(kept) } == keptID)
+        #expect(IndexSearch.run(.parse("gone"), in: saved, limit: 5).hits.isEmpty)
+        let found = IndexSearch.run(.parse("new"), in: saved, limit: 5).hits.map(\.path)
+        #expect(Set(found) == [path + "/added/nested/new", paths[5] + "/new"])
+    }
+
+    @Test func aGrowingIndexWrapsAndCheckpointsEachPhaseAcrossFurtherLoss() throws {
+        struct OlderRepair: Codable { let journal: [String]; let nextEntry: Int }
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let legacy = try encoder.encode(OlderRepair(journal: ["journal"], nextEntry: 3))
+        var progress = try decoder.decode(IndexRepair.self, from: legacy)
+        var order: [Int] = []
+        var count = 8
+        func gap() { progress = progress.coveringNewGap(entryCount: count) }
+        func step() throws {
+            order.append(progress.nextEntry)
+            let next = progress.nextEntry + 1
+            progress.advance(to: next, in: .init(end: next))
+            let data = try encoder.encode(progress)
+            let restored = try decoder.decode(IndexRepair.self, from: data)
+            #expect(restored == progress && restored.isValid(entryCount: count))
+            progress = restored
+        }
+        gap()
+        try step()
+        count = 10
+        gap()
+        #expect(try decoder.decode(OlderRepair.self, from: encoder.encode(progress)).nextEntry == 0)
+        for _ in 0..<4 { try step() }
+        #expect(progress.nextEntry == 0)
+        try step()
+        count = 11
+        gap() // Another gap during the prefix owes a fresh visit to entry zero.
+        for _ in 0..<11 { try step() }
+        #expect(order == [3, 4, 5, 6, 7, 0] + Array(1..<11) + [0])
+        #expect(progress.isFinished(entryCount: count))
+        #expect(try decoder.decode(OlderRepair.self, from: encoder.encode(progress)).nextEntry == count)
+    }
+
+    @Test func wrappingRechecksDescendantsOfAnEarlierFolderThatBecomesReadable() async throws {
+        let tree = try TestTree(".state/", "folder/inner/deep/gone")
+        let seed = try await IndexWorkerFixture.start(tree)
+        let folder = try #require(seed.store.read { $0.lookup(tree.url("folder").path) })
+        let inner = try #require(seed.store.read { $0.lookup(tree.url("folder/inner").path) })
+        seed.store.write { columns in
+            columns.flags[Int(folder)] |= IndexStore.Flag.unreadDirectory
+            columns.refreshAllocationKnown(from: folder)
+        }
+        let progress = IndexRepair(journal: ["journal"], nextEntry: Int(inner))
+            .coveringNewGap(entryCount: seed.store.read { $0.count })
+        try IndexPersistence.save(seed.store, eventID: seed.eventID, excluded: seed.config.excluded.sorted(),
+                                  to: seed.config.file, storage: seed.config.storage, repair: progress)
+        try FileManager.default.removeItem(at: tree.url("folder/inner/deep/gone"))
+        try tree.add(["folder/inner/deep/new"])
+        let reads = OSAllocatedUnfairLock(initialState: [String]())
+        let next = try await IndexWorkerFixture.start(tree, storage: seed.config.storage, read: { path, items, names, buffer, stop in
+            reads.withLock { $0.append(path) }
+            return BulkDirectoryReader.readIndexedDirectory(path, items: &items, names: &names, buffer: buffer, shouldStop: stop)
+        }, startEvents: { _, _ in true })
+        try await next.waitForRepair()
+        #expect(reads.withLock { $0 } == ["", "/folder", "/folder/inner", "/folder/inner/deep"].map { tree.root.path + $0 })
+        #expect(next.store.read { $0.lookup(tree.url("folder/inner/deep/new").path) } != nil)
+        #expect(next.store.read { $0.lookup(tree.url("folder/inner/deep/gone").path) } == nil)
+    }
+
     @Test func anInvalidSavedRepairCursorIsRejectedBeforeItCanIndexAColumn() async throws {
         let tree = try TestTree(".state/", "kept")
         let fixture = try await IndexWorkerFixture.start(tree)
@@ -75,6 +198,19 @@ struct IndexRepairTests {
         for cursor in [-1, count + 1, Int.max] {
             let repair = IndexRepair(journal: ["journal"], nextEntry: cursor)
             try IndexPersistence.save(fixture.store, eventID: 1, excluded: [], to: file, storage: storage, repair: repair)
+            #expect(throws: IndexDatabase.Failure.self) { try IndexPersistence.load(from: file, storage: storage) }
+        }
+        let decoder = JSONDecoder()
+        for (start, end, cursor, afterPrefix) in [(0, count, 0, count), (2, 1, 0, 1),
+                                                 (1, count + 1, 1, count), (1, count, count, count),
+                                                 (1, count, -1, count), (1, count, 0, Int.max),
+                                                 (1, count, 1, 1)] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "journal": ["journal"], "nextEntry": 0,
+                "sweep": ["start": start, "end": end, "cursor": cursor, "afterPrefix": afterPrefix]
+            ])
+            let invalid = try decoder.decode(IndexRepair.self, from: data)
+            try IndexPersistence.save(fixture.store, eventID: 1, excluded: [], to: file, storage: storage, repair: invalid)
             #expect(throws: IndexDatabase.Failure.self) { try IndexPersistence.load(from: file, storage: storage) }
         }
         let end = IndexRepair(journal: ["journal"], nextEntry: count)

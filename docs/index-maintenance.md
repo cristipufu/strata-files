@@ -63,13 +63,21 @@ index and compares the watched roots with disk. A drop during launch replay star
 immediately. A burst of ordinary events can only schedule work under the paths those events name.
 
 Repair subscribes to new events before reading directories. Each batch looks at up to 4,096 entry IDs
-and passes at most 64 directory paths to one utility-priority reader. Parents are checked before children.
+and passes at most 64 directory paths to one utility-priority reader. A batch never prefetches a parent and its child together.
 Between batches with directories it yields for the time the batch took, capped at 50 ms. New events
 and searches can proceed during that pause. Initial indexing and deep refreshes use up to two
 utility-priority readers per group. An explicitly requested folder search chooses its own parallelism.
 The comparison retains unchanged entries and their IDs. New directories join the end of the walk.
 A checkpoint commits the next entry ID together with the changed values. The next launch resumes
 there if the volume journals still match. Compaction waits until the walk finishes.
+
+If events go missing again during repair, the worker continues from its current entry to the previous
+end of the index, then revisits the entries before that position. The end stays fixed on this part of
+the walk so new entries cannot postpone that revisit. Any directories discovered along the way are
+checked at their appended IDs. When an unread parent is due for a later visit, its skipped descendants
+are checked again after the parent. The encrypted checkpoint records all outstanding work, including
+while waiting to see whether the journal can replay the loss. An older build opening that checkpoint
+can safely check the roots from the beginning.
 
 ## Disk-write release checks
 

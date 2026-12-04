@@ -9796,8 +9796,8 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        repair = IndexRepair(journal: followedJournal ?? [])\n        recoveryPoints.restart(at: lastEventID)\n        startWatching(config, replay: .monitoring)",
-    "replace": "        repair = IndexRepair(journal: followedJournal ?? [])\n        recoveryPoints.restart(at: lastEventID)\n        startWatching(config, replay: .launch)",
+    "find": "        repair = progress\n        recoveryPoints.restart(at: lastEventID)\n        startWatching(config, replay: .monitoring)",
+    "replace": "        repair = progress\n        recoveryPoints.restart(at: lastEventID)\n        startWatching(config, replay: .launch)",
     "rule": "A loss reported while verifying the roots waits for quiet",
     "tests": "IndexWorkerTests/droppedEventsDuringReplayRepairImmediatelyWithoutReplacingTheStore"
   },
@@ -10013,7 +10013,7 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        let checkpointRepair = lossRecovery.isWaiting ? IndexRepair(journal: followedJournal ?? []) : repair",
+    "find": "        let checkpointRepair = lossRecovery.isWaiting ? repairCoveringNewGap(in: store) : repair",
     "replace": "        let checkpointRepair = repair",
     "rule": "Lost events: an index that lost events is not saved as current until its recovery begins",
     "tests": "IndexLossRecoveryTests/lostEventsWaitForTheReportsToStopThenRecoverOnce|IndexLossRecoveryTests/quittingWhileWaitingScansNothingAndSavesNothingAsCurrent"
@@ -10111,8 +10111,15 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
+    "find": "        return repair.coveringNewGap(entryCount: store.read { $0.count })",
+    "replace": "        return IndexRepair(journal: journal)",
+    "rule": "Repeated kernel drops keep later folders moving during repair and across restart",
+    "tests": "IndexRepairTests/repeatedKernelDropsReachLaterFoldersThenRepairEarlierChanges"
+  },
+  {
+    "file": "Strata/Index/IndexWorker.swift",
     "find": "        let batch = progress.batch(in: store, config: config)",
-    "replace": "        progress.nextEntry = store.read { $0.count }\n        let batch = progress.batch(in: store, config: config)",
+    "replace": "        progress = IndexRepair(journal: progress.journal, nextEntry: store.read { $0.count })\n        let batch = progress.batch(in: store, config: config)",
     "rule": "Index gap repair visits the saved directory before advancing its cursor",
     "tests": "IndexRepairTests/quittingDuringKernelLossRepairResumesFromItsSavedDirectory"
   },
