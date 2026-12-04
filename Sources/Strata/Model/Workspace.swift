@@ -17,9 +17,13 @@ package nonisolated struct Workspace: Codable, Equatable, Sendable {
     package var activePanes: [Int]? = nil
     package var selectedTab: Int? = nil
     package var frame: SavedWindowFrame? = nil
+    /// Shaped like `tabs`: for each side, the tabs around the one on show (which `tabs` holds). Nil when no side has any,
+    /// so a workspace without them saves exactly as before they existed.
+    package var paneTabs: [[SavedPaneTabs]]? = nil
 
     package init(name: String, tabs: [[String]], modes: [[Int]]? = nil, saved: Date? = nil, shares: [String: String]? = nil,
-                 navigation: [[SavedNavigation]]? = nil, activePanes: [Int]? = nil, selectedTab: Int? = nil) {
+                 navigation: [[SavedNavigation]]? = nil, activePanes: [Int]? = nil, selectedTab: Int? = nil,
+                 paneTabs: [[SavedPaneTabs]]? = nil) {
         self.name = name
         self.tabs = tabs
         self.modes = modes
@@ -28,13 +32,25 @@ package nonisolated struct Workspace: Codable, Equatable, Sendable {
         self.navigation = navigation
         self.activePanes = activePanes
         self.selectedTab = selectedTab
+        self.paneTabs = paneTabs
     }
 
-    private enum CodingKeys: String, CodingKey { case name, tabs, modes, saved, shares, navigation, activePanes, selectedTab, frame }
+    private enum CodingKeys: String, CodingKey {
+        case name, tabs, modes, saved, shares, navigation, activePanes, selectedTab, frame, paneTabs
+    }
 
     package func history(tab: Int, pane: Int) -> SavedNavigation? {
         guard let navigation, navigation.indices.contains(tab), navigation[tab].indices.contains(pane) else { return nil }
         return navigation[tab][pane]
+    }
+
+    package func backgroundTabs(tab: Int, pane: Int) -> SavedPaneTabs? {
+        guard let paneTabs, paneTabs.indices.contains(tab), paneTabs[tab].indices.contains(pane) else { return nil }
+        return paneTabs[tab][pane]
+    }
+
+    package var allPaths: [String] {
+        Array(tabs.joined()) + (paneTabs ?? []).joined().flatMap { ($0.before + $0.after).map(\.path) }
     }
 
     package func activePane(tab: Int) -> Int? {
@@ -56,33 +72,108 @@ package nonisolated struct Workspace: Codable, Equatable, Sendable {
             .map { ($0.key, $0.value) }
     }
 
-    /// Without the folders in `gone`: their panes go, and tabs left with none.
+    /// Without the folders in `gone`: their tabs go, a pane whose folder is gone gives its place to the tab on its right,
+    /// else on its left, and panes and tabs left with none go.
     package func removing(_ gone: Set<String>) -> Workspace {
         var copy = self
         var tabs: [[String]] = []
         var modes: [[Int]] = []
         var navigation: [[SavedNavigation]] = []
         var active: [Int] = []
+        var paneTabs: [[SavedPaneTabs]] = []
         var keptTabs: [Int] = []
         for (t, tab) in self.tabs.enumerated() {
-            let kept = tab.indices.filter { !gone.contains(tab[$0]) }
+            var kept: [(index: Int, shown: SavedPaneTab, around: SavedPaneTabs)] = []
+            for (p, path) in tab.enumerated() {
+                let saved = backgroundTabs(tab: t, pane: p) ?? SavedPaneTabs()
+                var around = SavedPaneTabs(before: saved.before.filter { !gone.contains($0.path) },
+                                           after: saved.after.filter { !gone.contains($0.path) })
+                var shown = SavedPaneTab(path: path, mode: mode(tab: t, pane: p), navigation: history(tab: t, pane: p))
+                if gone.contains(path) {
+                    guard let neighbour = around.promoteNeighbour() else { continue }
+                    shown = neighbour
+                }
+                kept.append((p, shown, around))
+            }
             guard !kept.isEmpty else { continue }
             keptTabs.append(t)
-            tabs.append(kept.map { tab[$0] })
-            navigation.append(kept.map { history(tab: t, pane: $0) ?? SavedNavigation() })
-            active.append(kept.firstIndex(of: activePane(tab: t) ?? 0) ?? 0)
+            tabs.append(kept.map(\.shown.path))
+            navigation.append(kept.map { $0.shown.navigation ?? SavedNavigation() })
+            active.append(kept.firstIndex { $0.index == activePane(tab: t) ?? 0 } ?? 0)
             // -1 (no such view): that pane opens in the view it would anyway.
-            modes.append(kept.map { mode(tab: t, pane: $0) ?? -1 })
+            modes.append(kept.map { $0.shown.mode ?? -1 })
+            paneTabs.append(kept.map(\.around))
         }
         copy.tabs = tabs
         copy.modes = self.modes == nil ? nil : modes
         copy.navigation = self.navigation == nil ? nil : navigation
         copy.activePanes = activePanes == nil ? nil : active
         copy.selectedTab = selectedTab.flatMap { keptTabs.firstIndex(of: $0) }
-        let paths = Set(tabs.joined())
+        copy.paneTabs = paneTabs.joined().allSatisfy(\.isEmpty) ? nil : paneTabs
+        let paths = Set(copy.allPaths)
         let shares = self.shares?.filter { share in paths.contains { $0 == share.key || $0.hasPrefix(share.key + "/") } }
         copy.shares = shares?.isEmpty == false ? shares : nil
         return copy
+    }
+}
+
+/// A tab around the one on show in a pane: its folder, view and (in the automatic session) history.
+package nonisolated struct SavedPaneTab: Codable, Equatable, Sendable {
+    package var path: String
+    package var mode: Int? = nil
+    package var navigation: SavedNavigation? = nil
+
+    package init(path: String, mode: Int? = nil, navigation: SavedNavigation? = nil) {
+        self.path = path
+        self.mode = mode
+        self.navigation = navigation
+    }
+
+    private enum CodingKeys: String, CodingKey { case path, mode, navigation }
+}
+
+extension SavedPaneTab {
+    package nonisolated init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        path = try values.decode(String.self, forKey: .path)
+        mode = try? values.decode(Int.self, forKey: .mode)
+        navigation = try? values.decode(SavedNavigation.self, forKey: .navigation)
+    }
+}
+
+/// The tabs of one pane left and right of the one on show, in order.
+package nonisolated struct SavedPaneTabs: Codable, Equatable, Sendable {
+    package var before: [SavedPaneTab] = []
+    package var after: [SavedPaneTab] = []
+
+    package init(before: [SavedPaneTab] = [], after: [SavedPaneTab] = []) {
+        self.before = before
+        self.after = after
+    }
+
+    package var isEmpty: Bool { before.isEmpty && after.isEmpty }
+
+    /// Takes out the tab that shows in place of a gone one: the right neighbour, else the left, as closing a tab does.
+    fileprivate mutating func promoteNeighbour() -> SavedPaneTab? {
+        if !after.isEmpty { return after.removeFirst() }
+        return before.popLast()
+    }
+
+    private enum CodingKeys: String, CodingKey { case before, after }
+
+    /// One element of a list, never failing the list: an invalid tab decodes as nil and is left out.
+    private struct Element: Decodable {
+        let tab: SavedPaneTab?
+        nonisolated init(from decoder: Decoder) throws { tab = try? SavedPaneTab(from: decoder) }
+    }
+}
+
+extension SavedPaneTabs {
+    package nonisolated init(from decoder: Decoder) throws {
+        self.init()
+        guard let values = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        before = ((try? values.decode([Element].self, forKey: .before)) ?? []).compactMap(\.tab)
+        after = ((try? values.decode([Element].self, forKey: .after)) ?? []).compactMap(\.tab)
     }
 }
 
@@ -98,6 +189,13 @@ extension Workspace {
         activePanes = try? values.decode([Int].self, forKey: .activePanes)
         selectedTab = try? values.decode(Int.self, forKey: .selectedTab)
         frame = try? values.decode(SavedWindowFrame.self, forKey: .frame)
+        paneTabs = (try? values.decode([WindowTabSides].self, forKey: .paneTabs))?.map(\.sides)
+    }
+
+    /// One window tab's entry in `paneTabs`: one that can't be read leaves only that window tab without pane tabs.
+    private struct WindowTabSides: Decodable {
+        let sides: [SavedPaneTabs]
+        nonisolated init(from decoder: Decoder) throws { sides = (try? [SavedPaneTabs](from: decoder)) ?? [] }
     }
 }
 
@@ -131,6 +229,9 @@ package nonisolated struct WorkspacePlan: Equatable, Sendable {
         package var waiting: WaitingFolder?
         package var navigation: SavedNavigation? = nil
         package var active = false
+        /// The pane's other tabs, left and right of it, in order.
+        package var before: [Pane] = []
+        package var after: [Pane] = []
     }
 
     package var tabs: [[Pane]] = []
@@ -181,29 +282,41 @@ package nonisolated struct WorkspacePlan: Equatable, Sendable {
     /// `answer` says whether a path is there, nil when that isn't known (its disk didn't answer in time).
     package init(_ workspace: Workspace, answer: (String) -> Bool?, server: (String) -> String? = { _ in nil }) {
         frame = workspace.frame
+        func planned(_ tab: SavedPaneTab) -> Pane? {
+            let path = tab.path, mode = tab.mode
+            guard !path.isEmpty else { return nil }
+            guard SavedDestination.validPath(path) else { missing.append(path); return nil }
+            var pane = Pane(path: path, mode: mode, navigation: tab.navigation)
+            if let id = server(path) {
+                pane.waiting = WaitingFolder(path: path, mode: mode, server: id)
+            } else {
+                switch Self.fate(of: path, in: workspace, answer: answer) {
+                case .open: break
+                case .share(let mountPoint, let address):
+                    pane.waiting = WaitingFolder(path: path, mode: mode, mountPoint: mountPoint, address: address)
+                    shares[mountPoint] = address
+                case .offline:
+                    pane.waiting = WaitingFolder(path: path, mode: mode)
+                    offline.append(path)
+                case .missing:
+                    missing.append(path)
+                    return nil
+                }
+            }
+            return pane
+        }
         for (t, tab) in workspace.tabs.enumerated() {
             var panes: [Pane] = []
-            for (p, path) in tab.enumerated().prefix(2) where !path.isEmpty {
-                guard SavedDestination.validPath(path) else { missing.append(path); continue }
-                let mode = workspace.mode(tab: t, pane: p)
-                var pane = Pane(path: path, mode: mode, navigation: workspace.history(tab: t, pane: p),
-                                active: workspace.activePane(tab: t) == p)
-                if let id = server(path) {
-                    pane.waiting = WaitingFolder(path: path, mode: mode, server: id)
-                } else {
-                    switch Self.fate(of: path, in: workspace, answer: answer) {
-                    case .open: break
-                    case .share(let mountPoint, let address):
-                        pane.waiting = WaitingFolder(path: path, mode: mode, mountPoint: mountPoint, address: address)
-                        shares[mountPoint] = address
-                    case .offline:
-                        pane.waiting = WaitingFolder(path: path, mode: mode)
-                        offline.append(path)
-                    case .missing:
-                        missing.append(path)
-                        continue
-                    }
-                }
+            for (p, path) in tab.enumerated().prefix(2) {
+                let around = workspace.backgroundTabs(tab: t, pane: p) ?? SavedPaneTabs()
+                var before = around.before.compactMap(planned)
+                let shown = planned(SavedPaneTab(path: path, mode: workspace.mode(tab: t, pane: p),
+                                                 navigation: workspace.history(tab: t, pane: p)))
+                var after = around.after.compactMap(planned)
+                guard var pane = shown ?? (after.isEmpty ? before.popLast() : after.removeFirst()) else { continue }
+                pane.active = workspace.activePane(tab: t) == p
+                pane.before = before
+                pane.after = after
                 panes.append(pane)
             }
             if !panes.isEmpty {

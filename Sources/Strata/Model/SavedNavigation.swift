@@ -84,10 +84,17 @@ package nonisolated enum SessionStorage {
         if data.count <= byteLimit { return data }
         // Very long paths and histories must not prevent the window layout itself from reopening.
         guard let layout = try? JSONEncoder().encode(windows.map({ window in
-            var copy = window; copy.navigation = nil; return copy
+            var copy = window
+            copy.navigation = nil
+            copy.paneTabs = copy.paneTabs?.map { $0.map { side in
+                SavedPaneTabs(before: side.before.map(\.withoutHistory), after: side.after.map(\.withoutHistory))
+            } }
+            return copy
         })), layout.count <= byteLimit else { return nil }
         return layout
     }
+
+    package static let backgroundTabLimit = 20
 
     package static func bounded(_ windows: [Workspace]) -> [Workspace] {
         var remaining = 80
@@ -108,9 +115,9 @@ package nonisolated enum SessionStorage {
                 back: Array(saved.back.suffix(SavedNavigation.limit).reversed().compactMap { place($0) }.reversed()),
                 forward: Array(saved.forward.suffix(SavedNavigation.limit).reversed().compactMap { place($0) }.reversed()))
         }
-        return windows.lazy.filter { window in
+        let layouts: [Workspace] = windows.lazy.filter { window in
             window.tabs.prefix(20).contains { $0.prefix(2).contains(where: SavedDestination.validPath) }
-        }.prefix(20).compactMap { window in
+        }.prefix(20).compactMap { window -> Workspace? in
             guard remaining > 0 else { return nil }
             var copy = window
             if copy.name.utf8.count > 4096 { copy.name = "" }
@@ -128,5 +135,42 @@ package nonisolated enum SessionStorage {
             copy.navigation = copy.navigation.map { Array($0.prefix(copy.tabs.count)).map { Array($0.prefix(2)).map(history) } }
             return copy
         }
+        // Every window's layout is budgeted first; the tabs around the ones on show take what is left, in window order.
+        return layouts.map { window in
+            var copy = window
+            let paneTabs = copy.tabs.indices.map { t in
+                copy.tabs[t].indices.map { p in
+                    nearest(window.backgroundTabs(tab: t, pane: p) ?? SavedPaneTabs()) { tab in
+                        guard remaining > 0, SavedDestination.validPath(tab.path) else { return nil }
+                        remaining -= 1
+                        return SavedPaneTab(path: tab.path, mode: tab.mode, navigation: tab.navigation.map(history))
+                    }
+                }
+            }
+            copy.paneTabs = paneTabs.joined().allSatisfy(\.isEmpty) ? nil : paneTabs
+            return copy
+        }
     }
+
+    /// Up to `backgroundTabLimit` of a side's tabs that `keep` accepts, the nearest to the one on show first, the right
+    /// one before the left at each distance.
+    private static func nearest(_ side: SavedPaneTabs, keep: (SavedPaneTab) -> SavedPaneTab?) -> SavedPaneTabs {
+        var kept = SavedPaneTabs()
+        var left = side.before.reversed().makeIterator(), right = side.after.makeIterator()
+        var leftDone = false, rightDone = false
+        func count() -> Int { kept.before.count + kept.after.count }
+        while count() < backgroundTabLimit, !(leftDone && rightDone) {
+            if !rightDone {
+                if let tab = right.next() { keep(tab).map { kept.after.append($0) } } else { rightDone = true }
+            }
+            if !leftDone, count() < backgroundTabLimit {
+                if let tab = left.next() { keep(tab).map { kept.before.insert($0, at: 0) } } else { leftDone = true }
+            }
+        }
+        return kept
+    }
+}
+
+extension SavedPaneTab {
+    fileprivate nonisolated var withoutHistory: SavedPaneTab { SavedPaneTab(path: path, mode: mode) }
 }
