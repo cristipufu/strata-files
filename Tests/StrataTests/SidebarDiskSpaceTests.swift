@@ -34,7 +34,7 @@ import Testing
         let environment = try IndependentEnvironment(folderSizes: { _, _ in Issue.record("Automatic directory walk"); return nil },
             volumeSpace: cache, readPlaces: { _ in PlaceChecks.Snapshot(volumes: [place], folders: [root.path]) }, workspaceNotifications: workspace)
         let prefs = environment.preferences, services = environment.services
-        #expect(prefs.sidebarShowsDiskSpace)
+        #expect(!prefs.sidebarShowsDiskSpace)
         prefs.indexesFiles = false
         prefs.favoritePaths = []
         prefs.sidebarSeparatesDevices = true
@@ -51,6 +51,8 @@ import Testing
             sidebar.refreshDiskSpace()
         }
         try #require(first.outline.visibleRect.height > 0)
+        #expect(samples.requests.isEmpty && cache.disk(for: root)?.isObserved != true)
+        prefs.sidebarShowsDiskSpace = true
         try #require(cache.disk(for: root)?.isObserved == true)
         let footer = BrowserVolumeSpace(cache: cache)
         footer.show(root.appending(path: "project"))
@@ -111,8 +113,10 @@ import Testing
         #expect(!disk.isObserved)
     }
 
-    @Test func aReusedCellKeepsItsNameCapacityAndEjectButtonSeparate() throws {
+    @Test(arguments: [NSTableView.RowSizeStyle.small, .medium, .large])
+    func diskCapacitiesAlignAcrossEjectableAndInternalRows(size: NSTableView.RowSizeStyle) throws {
         let cell = SidebarCellView(frame: NSRect(x: 0, y: 0, width: 180, height: 26))
+        cell.rowSizeStyle = size
         cell.configure(title: String(repeating: "Backup ", count: 15), symbol: "externaldrive",
                        ejection: .init(isUnderway: { false }, perform: {}))
         cell.showFreeSpace(VolumeSpace(free: 123_000_000_000))
@@ -124,8 +128,17 @@ import Testing
         #expect(name.frame.maxX < free.frame.minX && free.frame.maxX < button.frame.minX)
         #expect(free.frame.width >= free.intrinsicContentSize.width)
         #expect(cell.accessibilityHelp() == String(localized: "\(Format.bytes(123_000_000_000)) free"))
+        let capacityTrailingEdge = free.frame.maxX
+        cell.configure(title: "Macintosh HD", symbol: "internaldrive")
+        cell.showFreeSpace(VolumeSpace(free: 900_000_000))
+        cell.layoutSubtreeIfNeeded()
+        #expect(button.isHidden && !free.isHidden)
+        #expect(free.frame.maxX == capacityTrailingEdge)
+        #expect(name.frame.maxX < free.frame.minX)
         cell.configure(title: "Favorite", symbol: "folder", help: "Folder help")
+        cell.layoutSubtreeIfNeeded()
         #expect(free.isHidden && free.stringValue.isEmpty && button.isHidden)
+        #expect(name.frame.maxX > capacityTrailingEdge)
         #expect(cell.toolTip == "Folder help" && cell.accessibilityHelp() == "Folder help")
     }
 

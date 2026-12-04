@@ -191,7 +191,7 @@ package final class Prefs: PreviewTextSettings {
     }
 
     package var sidebarShowsDiskSpace: Bool {
-        get { defaults.object(forKey: Key.sidebarShowsDiskSpace) as? Bool ?? true }
+        get { defaults.bool(forKey: Key.sidebarShowsDiskSpace) }
         set {
             guard newValue != sidebarShowsDiskSpace else { return }
             defaults.set(newValue, forKey: Key.sidebarShowsDiskSpace)

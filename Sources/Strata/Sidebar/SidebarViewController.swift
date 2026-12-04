@@ -781,8 +781,7 @@ final class SidebarCellView: NSTableCellView {
     private let ejectButton = NSButton()
     private let iconWidth: NSLayoutConstraint
     private let ejectButtonSize: NSLayoutConstraint
-    private let labelBeforeEjectButton: NSLayoutConstraint
-    private lazy var labelAtEdge = capacity.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+    private let capacityBeforeEjectButton: NSLayoutConstraint
     private var ejection: Ejection?
 
     /// Explicit colors: the source-list style recolors the semantic label color with the accent on selection.
@@ -794,7 +793,7 @@ final class SidebarCellView: NSTableCellView {
         iconWidth = icon.widthAnchor.constraint(equalToConstant: 0)
         ejectButtonSize = ejectButton.widthAnchor.constraint(equalToConstant: 0)
         titleToCapacity = label.trailingAnchor.constraint(equalTo: capacity.leadingAnchor)
-        labelBeforeEjectButton = capacity.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
+        capacityBeforeEjectButton = capacity.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
         super.init(frame: frame)
         icon.translatesAutoresizingMaskIntoConstraints = false
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -809,12 +808,14 @@ final class SidebarCellView: NSTableCellView {
         addSubview(label)
         addSubview(capacity)
         addSubview(ejectButton)
+        let capacityAtEdge = capacity.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+        capacityAtEdge.priority = .defaultHigh
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconWidth,
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
-            titleToCapacity, labelAtEdge,
+            titleToCapacity, capacityAtEdge,
             capacity.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             // Inside the selection's rounded highlight, as in Finder.
@@ -849,8 +850,8 @@ final class SidebarCellView: NSTableCellView {
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         self.tint = tint
         rowHelp = help
-        showFreeSpace(nil)
         self.ejection = ejection
+        showFreeSpace(nil)
         showEjectButton(named: title)
         applySize()
         applyColors()
@@ -860,6 +861,8 @@ final class SidebarCellView: NSTableCellView {
         capacity.stringValue = space.map { Format.bytes($0.free) } ?? ""
         capacity.isHidden = space == nil
         titleToCapacity.constant = space == nil ? 0 : -5
+        // All capacity figures share one trailing edge. Plain rows can use the full width for their names.
+        capacityBeforeEjectButton.isActive = ejection != nil || space != nil
         let detail = space.map { String(localized: "\(Format.bytes($0.free)) free", comment: "Physically free space on the disk") }
         toolTip = detail ?? rowHelp
         setAccessibilityHelp(toolTip)
@@ -879,8 +882,6 @@ final class SidebarCellView: NSTableCellView {
         setAccessibilityCustomActions(shown ? [NSAccessibilityCustomAction(name: String(localized: "Eject"), target: self,
                                                                             selector: #selector(performEjection))] : [])
         refreshEjectButton()
-        NSLayoutConstraint.deactivate([shown ? labelAtEdge : labelBeforeEjectButton])
-        NSLayoutConstraint.activate([shown ? labelBeforeEjectButton : labelAtEdge])
     }
 
     /// The eject button, when it's shown at `point` (in this cell).

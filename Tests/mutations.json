@@ -12255,10 +12255,24 @@
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "        NSLayoutConstraint.activate([shown ? labelBeforeEjectButton : labelAtEdge])",
-    "replace": "        NSLayoutConstraint.activate([labelAtEdge])",
+    "find": "        capacityBeforeEjectButton.isActive = ejection != nil || space != nil",
+    "replace": "        capacityBeforeEjectButton.isActive = space != nil",
     "rule": "Eject: a long disk name runs under its eject button",
     "tests": "VolumeEjectorTests/placesShowAnEjectButtonOnlyOnEjectableDisksAndAClickEjectsThatDiskWithoutSelectingIt"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        capacityBeforeEjectButton.isActive = ejection != nil || space != nil",
+    "replace": "        capacityBeforeEjectButton.isActive = ejection != nil",
+    "rule": "Sidebar capacity: internal and ejectable disk figures end in different columns",
+    "tests": "SidebarDiskSpaceTests/diskCapacitiesAlignAcrossEjectableAndInternalRows"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        ejectButton.isHidden = !shown",
+    "replace": "        ejectButton.isHidden = false",
+    "rule": "Sidebar capacity: reserving the column exposes an eject button on an internal disk",
+    "tests": "SidebarDiskSpaceTests/diskCapacitiesAlignAcrossEjectableAndInternalRows"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
