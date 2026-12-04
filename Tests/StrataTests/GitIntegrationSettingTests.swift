@@ -1,4 +1,5 @@
 import Foundation
+import StrataArchives
 import Testing
 @testable import Strata
 @testable import StrataAI
@@ -38,6 +39,17 @@ import Testing
         #expect(!first.services.git.isEnabled && second.services.git.isEnabled == true)
         first.preferences.gitIntegration = true
         #expect(first.services.git.isEnabled == GitRunner.isAvailable)
+    }
+
+    @Test func releasingTheEnvironmentStopsItsPreferenceObservation() throws {
+        let preferences = try Prefs.isolated()
+        let store = GitStatusStore(isEnabled: true)
+        var environment: IndependentEnvironment? = try IndependentEnvironment(preferences: preferences, git: store)
+        try #require(environment?.services.git === store)
+        environment = nil
+        store.isEnabled = true
+        preferences.gitIntegration = false
+        #expect(store.isEnabled)
     }
 
     @Test func aStoreMadeBeforeThePreferencesWereReadStartsAsTheySayNotOnlyOnceTheyChange() throws {
@@ -91,4 +103,139 @@ import Testing
         #expect(off?.artifacts.isEmpty == true && off?.git == nil)
         #expect(tree.snapshot() == ["node_modules/", "node_modules/x/", "package.json"])
     }
+    @Test(arguments: [false, true])
+    func aLateWatcherCannotSurviveCancellationOrAnIntegrationChange(toggle: Bool) async throws {
+        let tree = try TestTree("repo/.git/HEAD")
+        let gate = PreviewReadGate<Void>()
+        let store = GitStatusStore(isEnabled: true, readFilter: { repository in
+            _ = try? await gate.read()
+            return await GitEventFilter.read(repository)
+        })
+        let task = Task { await store.observe(tree.url("repo")) }
+        await gate.waitUntilStarted()
+        if toggle {
+            store.isEnabled = false
+            store.isEnabled = true
+        } else {
+            task.cancel()
+        }
+        gate.finish(.success(()))
+        #expect(await task.value == nil)
+        #expect(!store.isWatching(root: tree.url("repo")))
+        #expect(store.completedRuns == 0)
+    }
+
+    @Test func releasingAnOldObservationKeepsTheReplacementWatched() async throws {
+        let tree = try TestTree("repo/.git/HEAD")
+        let root = tree.url("repo")
+        let store = GitStatusStore(isEnabled: true)
+        var old = await store.observe(root)
+        try #require(old?.isWatching == true)
+        store.isEnabled = false
+        store.isEnabled = true
+        var current = await store.observe(root)
+        try #require(current?.isWatching == true)
+        #expect(old?.isWatching == false)
+        old = nil
+        #expect(current?.isWatching == true)
+        current = nil
+        #expect(!store.isWatching(root: root))
+    }
+
+    @Test func aStatusFromBeforeTheSwitchCannotReachItsWaiterOrCache() async throws {
+        let tree = try TestTree("repo/.git/HEAD")
+        let root = tree.url("repo")
+        let gate = PreviewReadGate<Void>()
+        let store = GitStatusStore(isEnabled: true, loadStatus: { repo, mode, timeout in
+            let snapshot = await GitStatusLoader.load(repo, mode: mode, timeout: timeout)
+            _ = try? await gate.read()
+            return snapshot
+        })
+        let repository = try #require(await store.repositoryFound(containing: root))
+        let request = Task { await store.status(of: repository) }
+        await gate.waitUntilStarted()
+        store.isEnabled = false
+        store.isEnabled = true
+        gate.finish(.success(()))
+        #expect(await request.value == nil)
+        #expect(store.snapshot(for: root) == nil)
+        #expect(store.completedRuns == 0)
+    }
+
+    @Test func aCleanupConfirmationRechecksGitAndEachSelectedFolder() async throws {
+        let executable = try #require(GitRunner.executable)
+        let tree = try TestTree("package.json", "node_modules/keep", ".next/cache", "other/keep")
+        let store = GitStatusStore(isEnabled: true)
+        let project = try #require(await ProjectInfo.load(for: tree.root, store: store, measuresArtifacts: false))
+        let chosen = project.artifacts
+        let paths = Set(chosen.flatMap(\.urls))
+        try #require(paths.count == 2)
+        #expect(Set(await project.confirmedCleanupURLs(chosen, store: store)) == paths)
+
+        // The formerly ordinary project became a repository while the sheet was open.
+        let root = tree.root
+        for arguments in [["init", "-q"], ["add", "-f", "--", "node_modules/keep"]] {
+            let result = try await ProcessRunner.run(executable, ["-C", root.path] + arguments, timeout: 10)
+            try #require(result.status == 0)
+        }
+        #expect(await project.confirmedCleanupURLs(chosen, store: store).isEmpty)
+        let next = chosen.filter { $0.name == ".next" }
+        #expect(await project.confirmedCleanupURLs(next, store: store).count == 1)
+        store.isEnabled = false
+        #expect(await project.confirmedCleanupURLs(next, store: store).isEmpty)
+        store.isEnabled = true
+        #expect(await project.confirmedCleanupURLs(next, store: store).isEmpty)
+        #expect(tree.text("node_modules/keep") == "node_modules/keep")
+        #expect(tree.text("other/keep") == "other/keep")
+    }
+
+    @Test func aCleanupConfirmationRefusesUnreadableRepositoryMetadata() async throws {
+        guard GitRunner.isAvailable else { return }
+        let tree = try TestTree("package.json", "node_modules/selected")
+        let store = GitStatusStore(isEnabled: true)
+        let project = try #require(await ProjectInfo.load(for: tree.root, store: store, measuresArtifacts: false))
+        try #require(project.artifacts.count == 1)
+        try tree.add([".git -> absent"])
+        #expect(await project.confirmedCleanupURLs(project.artifacts, store: store).isEmpty)
+        #expect(tree.text("node_modules/selected") == "node_modules/selected")
+    }
+
+    @Test func aCleanupConfirmationRefusesAReplacementAtTheSamePath() async throws {
+        let tree = try TestTree("package.json", "node_modules/selected", ".next/selected")
+        let store = GitStatusStore(isEnabled: true)
+        let project = try #require(await ProjectInfo.load(for: tree.root, store: store, measuresArtifacts: false))
+        try #require(project.artifacts.count == 2)
+        try FileManager.default.moveItem(at: tree.url("node_modules"), to: tree.url("original"))
+        try tree.add(["node_modules/replacement"])
+        #expect(await project.confirmedCleanupURLs(project.artifacts, store: store).isEmpty)
+        #expect(tree.text("node_modules/replacement") == "node_modules/replacement")
+        #expect(tree.text("original/selected") == "node_modules/selected")
+        #expect(tree.text(".next/selected") == ".next/selected")
+    }
+
+    @Test func cancellingGitStopsAnAlreadyRunningCommand() async throws {
+        let tree = try TestTree()
+        let fifo = tree.url("input")
+        try #require(mkfifo(fifo.path, 0o600) == 0)
+        let task = Task { await GitRunner.run(["hash-object", "--no-filters", "--", fifo.path], in: tree.root, timeout: 15) }
+        defer { task.cancel() }
+        // Opening the writer succeeds only once git has opened the reader. Keeping it open holds git inside read().
+        let deadline = ContinuousClock.now + .seconds(10)
+        var writer = open(fifo.path, O_WRONLY | O_NONBLOCK)
+        while writer < 0 {
+            try #require(errno == ENXIO && ContinuousClock.now < deadline, "Git never opened the fixture FIFO")
+            try await Task.sleep(for: .milliseconds(10))
+            writer = open(fifo.path, O_WRONLY | O_NONBLOCK)
+        }
+        defer { close(writer) }
+        task.cancel()
+        let result = await task.value
+        #expect(!result.succeeded && !result.timedOut)
+        try #require(fcntl(writer, F_SETNOSIGPIPE, 1) == 0)
+        var byte: UInt8 = 0
+        let wrote = write(writer, &byte, 1)
+        let failure = errno
+        #expect(wrote == -1 && failure == EPIPE)
+    }
+
 }

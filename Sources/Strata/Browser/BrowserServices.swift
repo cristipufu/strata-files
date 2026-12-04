@@ -14,7 +14,7 @@ import StrataArchives
                                unmount: VolumeEjector.unmountAndEject, ejectPatience: VolumeEjector.waitBeforeGivingUp,
                                ejectFailed: { ejectFailures.present($0, in: $1) },
                                workspaceNotifications: NSWorkspace.shared.notificationCenter, homeFolder: Places.home,
-                               cloudFolders: CloudFolders.discover, tags: .shared, cloud: .shared, git: .shared, index: .shared,
+                               cloudFolders: CloudFolders.discover, tags: .shared, cloud: .shared, index: .shared,
                                contentIndex: .shared, showSetting: SettingsWindowController.present,
                                showSettingsPage: SettingsWindowController.presentPage)
     }
@@ -197,7 +197,6 @@ import StrataArchives
         // An environment of its own reads its own: unstarted indexes in its History's storage, and stores no other window
         // shares.
         self.cloud = cloud ?? CloudStore()
-        // The application's store is made before its preferences are read: it starts as they say too, not only once they change.
         let gitWanted = transfers.preferences.gitIntegration && GitRunner.isAvailable
         let git = git ?? GitStatusStore(isEnabled: gitWanted)
         git.isEnabled = gitWanted

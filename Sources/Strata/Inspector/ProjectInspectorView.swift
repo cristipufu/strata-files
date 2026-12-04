@@ -257,7 +257,7 @@ final class ProjectInspectorView: NSView {
         if let onClean { return onClean(chosen) }
         guard let window else { return }
         let folder = info.folder
-        ProjectActions.confirmClean(chosen, window: window, files: files) { [weak self, git] urls in
+        ProjectActions.confirmClean(chosen, from: info, window: window, files: files, git: git) { [weak self, git] urls in
             guard !urls.isEmpty else { return }
             ProjectInfo.invalidateSizes(under: folder)
             FolderSizer.invalidate(folder)
