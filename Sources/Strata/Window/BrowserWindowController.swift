@@ -928,6 +928,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func refreshInspector() {
         let folder: FileEntry? = { if case .folder = destination { return pane.folderEntry } else { return nil } }()
         let browser = browser
+        split.inspector.projectView.onShowGitChanges = { [weak self] in self?.showGitChanges(in: $0, filter: $1) }
         split.inspector.onShowFolder = { [weak self] folder, item in self?.navigate(to: folder, select: item) }
         split.inspector.onOpenFolder = { [weak self] folder in self?.openFolder(folder) }
         split.inspector.onOpenContainer = { [weak self] id in self?.openContainer(id) }
@@ -972,6 +973,7 @@ extension BrowserWindowController: NSMenuItemValidation {
             return true
         case #selector(focusOtherPane(_:)):
             return isDualPane
+        case #selector(showGitChanges(_:)): return canShowGitChanges(item)
         case #selector(compareSelectedFiles(_:)):
             return !isClosed && window?.attachedSheet == nil && SelectedFilePair(panes: panes) != nil
         case #selector(compareImages(_:)):

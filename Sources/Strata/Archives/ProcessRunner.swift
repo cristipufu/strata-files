@@ -6,10 +6,12 @@ import StrataArchiveClient
 nonisolated package enum ProcessRunner {
     package struct Options: Sendable {
         package var environment: [String: String]
+        package let outputLimit: Int
         package var standardError: FileHandle?
 
         package init(environment: [String: String] = ["LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8", "PATH": "/usr/bin:/bin"],
-                     standardError: FileHandle? = nil) {
+                     standardError: FileHandle? = nil, outputLimit: Int = ProcessRunner.outputLimit) {
+            self.outputLimit = min(max(outputLimit, 0), ProcessRunner.outputLimit)
             self.environment = environment
             self.standardError = standardError
         }
@@ -85,7 +87,7 @@ nonisolated package enum ProcessRunner {
             }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: deadline)
             defer { deadline.cancel() }
-            let (data, ending) = Pipes.read(outputFD, limit: ProcessRunner.outputLimit)
+            let (data, ending) = Pipes.read(outputFD, limit: options.outputLimit)
             // A tool still writing into a pipe nobody reads is ended by SIGPIPE, rather than by the delayed SIGKILL.
             close(outputFD)
             let truncated = ending == .truncated, failed = ending == .failed

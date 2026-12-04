@@ -142,6 +142,7 @@ package nonisolated struct GitRunResult: Sendable {
     package let errorOutput: String
     package let timedOut: Bool
     package let duration: TimeInterval
+    package private(set) var exceededOutputLimit = false
 
     package var succeeded: Bool { !timedOut && exitCode == 0 }
 }
@@ -174,7 +175,8 @@ package nonisolated enum GitRunner {
     private static let hardening = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
                                     "-c", "protocol.allow=never"]
 
-    @concurrent package static func run(_ arguments: [String], in directory: URL, timeout: TimeInterval) async -> GitRunResult {
+    @concurrent package static func run(_ arguments: [String], in directory: URL, timeout: TimeInterval,
+                                        outputLimit: Int = ProcessRunner.outputLimit) async -> GitRunResult {
         let start = Date()
         let config = await execute(hardening + ["config", "--includes", "--show-scope", "--name-only", "-z", "--get-regexp",
                                                  #"^filter\..*\.(clean|smudge|process)$"#],
@@ -185,7 +187,7 @@ package nonisolated enum GitRunner {
             return GitRunResult(exitCode: -1, output: Data(), errorOutput: "couldn’t read the repository’s git config",
                                 timedOut: false, duration: Date().timeIntervalSince(start))
         }
-        return await execute(hardening + overrides + arguments, in: directory, timeout: timeout, start: start)
+        return await execute(hardening + overrides + arguments, in: directory, timeout: timeout, start: start, outputLimit: outputLimit)
     }
 
     package static func filterOverrides(_ output: Data) -> [String]? {
@@ -214,7 +216,7 @@ package nonisolated enum GitRunner {
     }
 
     @concurrent private static func execute(_ arguments: [String], in directory: URL, timeout: TimeInterval,
-                                            start: Date) async -> GitRunResult {
+                                            start: Date, outputLimit: Int = ProcessRunner.outputLimit) async -> GitRunResult {
         func failure(_ message: String) -> GitRunResult {
             GitRunResult(exitCode: -1, output: Data(), errorOutput: message, timedOut: false, duration: Date().timeIntervalSince(start))
         }
@@ -223,7 +225,7 @@ package nonisolated enum GitRunner {
         let stderr = PipeCollector()
         let writer = stderr.pipe.fileHandleForWriting
         do {
-            let options = ProcessRunner.Options(environment: hardenedEnvironment(), standardError: writer)
+            let options = ProcessRunner.Options(environment: hardenedEnvironment(), standardError: writer, outputLimit: outputLimit)
             let result = try await ProcessRunner.run(executable, ["--no-optional-locks", "-C", directory.path] + arguments,
                                                      timeout: timeout, options: options)
             try writer.close()
@@ -234,7 +236,7 @@ package nonisolated enum GitRunner {
             else { readError = stderr.readError }
             return GitRunResult(exitCode: readError == nil && !result.terminatedBySignal ? result.status : -1, output: result.output,
                                 errorOutput: readError ?? String(decoding: stderr.data, as: UTF8.self), timedOut: result.timedOut,
-                                duration: Date().timeIntervalSince(start))
+                                duration: Date().timeIntervalSince(start), exceededOutputLimit: result.truncated)
         } catch {
             stderr.stopReading()
             return failure(error.localizedDescription)

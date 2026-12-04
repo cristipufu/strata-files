@@ -981,8 +981,8 @@
   },
   {
     "file": "Strata/Dev/GitRepository.swift",
-    "find": "        return await execute(hardening + overrides + arguments, in: directory, timeout: timeout, start: start)",
-    "replace": "        return await execute(hardening + arguments, in: directory, timeout: timeout, start: start)",
+    "find": "        return await execute(hardening + overrides + arguments, in: directory, timeout: timeout, start: start, outputLimit: outputLimit)",
+    "replace": "        return await execute(hardening + arguments, in: directory, timeout: timeout, start: start, outputLimit: outputLimit)",
     "rule": "A browsed repository's filter drivers run",
     "tests": "GitSafetyTests"
   },

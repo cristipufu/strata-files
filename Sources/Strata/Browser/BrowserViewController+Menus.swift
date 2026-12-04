@@ -62,6 +62,11 @@ extension BrowserViewController {
             item.representedObject = pair
             menu.addItem(item)
         }
+        if let owner = viewIfLoaded?.window?.windowController as? BrowserWindowController, owner.gitChange(in: self) != nil {
+            let item = StrataCommand.showGitChanges.menuItem(target: owner, withShortcut: false)
+            item.representedObject = selection
+            menu.addItem(item)
+        }
         return menu
     }
 

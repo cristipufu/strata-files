@@ -68,12 +68,13 @@ nonisolated package struct TextFile: Sendable {
     }
 
     /// Up to `limit` bytes from the start of `url`, and whether there was more.
-    package static func readPrefix(_ url: URL, limit: Int) throws -> (Data, Bool) {
+    package static func readPrefix(_ url: URL, limit: Int, followingSymlinks: Bool = true) throws -> (Data, Bool) {
         guard limit >= 0, limit < Int.max, !DatalessFile.isDataless(url.path) else { throw NotText() }
         return try DatalessFile.withoutMaterializing {
             // A name ending in .txt can still be a FIFO or a device. Open without waiting for a writer and
             // inspect that descriptor, so a path replacement cannot bypass the regular-file check.
-            let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+            let path = followingSymlinks ? url.path : PathSpelling.system(url.path)
+            let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | (followingSymlinks ? 0 : O_NOFOLLOW_ANY))
             guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
             defer { try? handle.close() }

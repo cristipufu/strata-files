@@ -216,7 +216,7 @@ struct PreviewCommandTests {
                                    #selector(BrowserViewController.newFolder(_:)), #selector(BrowserWindowController.moveToOtherPane(_:)),
                                    #selector(BrowserWindowController.showCommandPalette(_:)), #selector(BrowserViewController.containerAction(_:)),
                                    #selector(BrowserWindowController.ejectVolume(_:)), #selector(BrowserWindowController.askStrata(_:)),
-                                   #selector(BrowserWindowController.compareWithOtherPane(_:))]
+                                   #selector(BrowserWindowController.compareWithOtherPane(_:)), #selector(BrowserWindowController.showGitChanges(_:))]
         for action in actions {
             #expect(!content.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: "")))
             #expect(content.tryToPerform(action, with: nil))

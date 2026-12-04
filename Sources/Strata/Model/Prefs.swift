@@ -3,6 +3,7 @@ import AppKit
 extension Notification.Name {
     package static let alternatingRowsChanged = Notification.Name("StrataAlternatingRowsChanged")
     package static let cloudRootCrumbsChanged = Notification.Name("StrataCloudRootCrumbsChanged")
+    package static let gitDiffWrappingChanged = Notification.Name("StrataGitDiffWrappingChanged")
     package static let gitIntegrationChanged = Notification.Name("StrataGitIntegrationChanged")
     package static let fitColumnWidthsChanged = Notification.Name("StrataFitColumnWidthsChanged")
     package static let listNamesChanged = Notification.Name("StrataListNamesChanged")
@@ -86,6 +87,7 @@ package final class Prefs: PreviewTextSettings {
         static let gridIconSize = "gridIconSize"
         static let previewViewMode = "previewViewMode"
         static let previewIconSize = "previewIconSize"
+        static let gitDiffWrapLines = "gitDiffWrapLines"
         static let previewWrapLines = "previewWrapLines"
         static let previewWindowSize = "previewWindowSize"
         static let previewBrowserFraction = "previewBrowserFraction"
@@ -278,6 +280,15 @@ package final class Prefs: PreviewTextSettings {
         set {
             defaults.set(newValue, forKey: Key.gridIconSize)
             notifications.post(name: .viewOptionsChanged, object: nil)
+        }
+    }
+
+    package var gitDiffWrapLines: Bool {
+        get { defaults.bool(forKey: Key.gitDiffWrapLines) }
+        set {
+            guard newValue != gitDiffWrapLines else { return }
+            defaults.set(newValue, forKey: Key.gitDiffWrapLines)
+            notifications.post(name: .gitDiffWrappingChanged, object: self)
         }
     }
 

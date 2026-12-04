@@ -119,6 +119,9 @@ extension BrowserWindowController {
     func paletteCommand(_ command: StrataCommand, title: String? = nil, subtitle: String = "",
                         shortcut: String? = nil, keywords: [String] = [], selection: [URL]? = nil) -> PaletteItem? {
         let item = command.menuItem()
+        if command.action == StrataCommand.showGitChanges.action {
+            item.representedObject = BrowserViewController.SelectionTarget(browser: browser, urls: browser.selectedURLs)
+        }
         if command.action == StrataCommand.compareSelectedFiles.action {
             item.representedObject = SelectedFilePair(panes: panes)
         }
@@ -273,6 +276,7 @@ extension BrowserWindowController {
                 services.workspaces.update(workspace.name, from: window)
             }
         }
+        commands.add(.showGitChanges, keywords: ["Git", "Diff", "HEAD"])
         commands.add(.compareSelectedFiles, keywords: ["Diff", "Compare", "Files"])
         commands.add(.compareImages, keywords: ["Images", "Photos", "Quick Look", "Zoom"])
         commands.add(.compareWithOtherPane, keywords: ["Sync", "Diff", "Mirror", "Synchronize", "Folders"])

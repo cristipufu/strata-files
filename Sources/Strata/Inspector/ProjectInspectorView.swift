@@ -7,6 +7,7 @@ import AppKit
 /// (for example when sizes arrive) updates in place and keeps the checkbox choices.
 final class ProjectInspectorView: NSView {
     /// Overrides the built-in confirm-and-trash flow.
+    var onShowGitChanges: ((URL, GitChangesFilter) -> Void)?
     var onClean: (([ProjectArtifact]) -> Void)?
     /// Called after artifacts were moved to the Trash by the built-in flow, so the owner can reload.
     var onDidClean: (([URL]) -> Void)?
@@ -132,12 +133,28 @@ final class ProjectInspectorView: NSView {
                 (counts.untracked, .untracked, String(localized: "\(counts.untracked) untracked", comment: "plural")),
             ]
             for (count, state, title) in entries where count > 0 {
-                items.add(StatusItem(state.color, title))
+                addGitCount(title, filter: .state(state), color: state.color, to: items)
             }
-            if counts.staged > 0 { items.add(StatusItem(symbol: "tray.full", String(localized: "\(counts.staged) staged", comment: "plural"))) }
+            if counts.staged > 0 { addGitCount(String(localized: "\(counts.staged) staged", comment: "plural"), filter: .staged, color: InspectorColors.secondary, to: items) }
         }
         if git.stashCount > 0 { items.add(StatusItem(symbol: "archivebox", String(localized: "\(git.stashCount) stashes", comment: "plural"))) }
         add(items, to: content)
+    }
+
+    private func addGitCount(_ title: String, filter: GitChangesFilter, color: NSColor, to items: FlowView) {
+        let button = GitCountButton(title: title, target: nil, action: nil)
+        button.bezelStyle = .inline
+        button.controlSize = .small
+        button.contentTintColor = color
+        button.filter = filter
+        button.target = self
+        button.action = #selector(showGitCount(_:))
+        items.add(button)
+    }
+
+    @objc private func showGitCount(_ button: GitCountButton) {
+        guard let folder = info?.folder, button.isDescendant(of: self) else { return }
+        onShowGitChanges?(folder, button.filter)
     }
 
     private func buildArtifacts(_ artifacts: [ProjectArtifact]) {
@@ -504,6 +521,8 @@ private final class BranchLine: NSView {
         }
     }
 }
+
+private final class GitCountButton: NSButton { var filter: GitChangesFilter = .all }
 
 /// "● 3 modified": a colored dot (or a small symbol) and a count.
 final class StatusItem: NSView {

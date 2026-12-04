@@ -92,6 +92,7 @@ import StrataArchives
     let showSetting: @MainActor (SettingID) -> Void
     let showSettingsPage: @MainActor (SettingsPage) -> Void
     lazy var workspaces = Workspaces(services: self)
+    lazy var gitChanges = GitChangesWindows(store: git, clipboard: clipboard, preferences: preferences, present: windows.show)
     lazy var windowSession = WindowSession(services: self)
     lazy var connectionSettings = ServerConnectionSettings(preferences: preferences)
     lazy var savedSearches = SavedSearches(preferences: preferences)

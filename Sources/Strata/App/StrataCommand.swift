@@ -99,6 +99,7 @@ struct StrataCommand {
     static let toggleFoldersFirst = Self(String(localized: "Keep Folders on Top"), #selector(BrowserViewController.toggleFoldersFirst(_:)), .browser, symbol: "folder")
     static let toggleDualPane = Self(String(localized: "Dual Pane"), #selector(BrowserWindowController.toggleDualPane(_:)), .window, "\\", symbol: "rectangle.split.2x1")
     static let focusOtherPane = Self(String(localized: "Focus Other Pane"), #selector(BrowserWindowController.focusOtherPane(_:)), .window, "\\", [.command, .option], symbol: "arrow.left.arrow.right")
+    static let showGitChanges = Self(String(localized: "Show Git Changes…"), #selector(BrowserWindowController.showGitChanges(_:)), .window, symbol: "plus.forwardslash.minus")
     static let compareSelectedFiles = Self(String(localized: "Compare Selected Files…"), #selector(BrowserWindowController.compareSelectedFiles(_:)), .window, symbol: "doc.on.doc")
     static let compareImages = Self(String(localized: "Compare Images"), #selector(BrowserWindowController.compareImages(_:)), .window, symbol: "rectangle.split.2x1")
     static let compareWithOtherPane = Self(String(localized: "Compare with Other Pane…"), #selector(BrowserWindowController.compareWithOtherPane(_:)), .window, symbol: "arrow.left.arrow.right.square")
