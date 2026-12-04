@@ -32,7 +32,7 @@ extension SidebarViewController: NSMenuDelegate {
         menu.addItem(withTitle: section.title, action: nil, keyEquivalent: "").submenu = submenu
     }
 
-    /// Something you hid from the sidebar: a section, or a disk.
+    /// The stable identity captured when a visibility menu item is built.
     private enum Hidden {
         case item(String)
         case section(String)
@@ -48,9 +48,8 @@ extension SidebarViewController: NSMenuDelegate {
 
     /// What you hid, still there to show again: from any menu of the sidebar, its empty space included.
     private func addHiddenItems(to menu: NSMenu) {
-        let hiddenSections = preferences.hiddenSidebarSections
-        let sections = layout.defaults.filter { hiddenSections.contains($0.id) && !$0.items.isEmpty }
-        guard !hiddenRows.isEmpty || !sections.isEmpty else { return }
+        let rows = layout.hiddenRows, sections = layout.hiddenSections
+        guard !rows.isEmpty || !sections.isEmpty else { return }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         let submenu = NSMenu(title: String(localized: "Hidden in Sidebar"))
         func addShow(_ title: String, _ hidden: Hidden) {
@@ -58,7 +57,12 @@ extension SidebarViewController: NSMenuDelegate {
             show.target = self
             show.representedObject = hidden
         }
-        for row in hiddenRows { if let key = row.hideKey { addShow(row.title, .item(key)) } }
+        let names = Dictionary(grouping: rows.map(\.title) + sections.map(\.title), by: { $0 })
+        for row in rows {
+            guard let key = row.hideKey else { continue }
+            let ambiguous = (names[row.title]?.count ?? 0) > 1
+            addShow(ambiguous ? row.url?.path ?? row.title : row.title, .item(key))
+        }
         for section in sections { addShow(section.title, .section(section.id)) }
         menu.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "").submenu = submenu
     }
@@ -135,7 +139,6 @@ extension SidebarViewController: NSMenuDelegate {
             menu.addItem(.separator())
             add("Eject “\(item.title)”", #selector(ejectItem(_:)))
         }
-
     }
 
     private struct SectionMove {

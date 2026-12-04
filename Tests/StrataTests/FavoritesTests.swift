@@ -117,20 +117,23 @@ import Testing
     @Test func trashTagsAndEjectableVolumesCannotBeDraggedIntoFavorites() async throws {
         let tree = try TestTree("folder/")
         let folder = tree.url("folder").lexicallyStandardized
-        let environment = try PreviewEnvironment(tree, cloudFolders: { [CloudFolder(url: folder, title: "folder")] })
+        let disk = Place(title: "Test disk", url: folder, symbol: "externaldrive", isEjectable: true)
+        let environment = try IndependentEnvironment(readPlaces: { _ in PlaceChecks.Snapshot(volumes: [disk]) },
+                                                     cloudFolders: { [CloudFolder(url: folder, title: "folder")] })
         defer { withExtendedLifetime(environment) {} }
         environment.preferences.favoritePaths = []
+        environment.services.places.refresh()
+        await environment.services.places.task?.value
         let sidebar = SidebarViewController(services: environment.services)
         _ = sidebar.view
         await sidebar.cloudRead?.value
         let locations = try #require(sidebar.sections.first { $0.id == "locations" })
-        let plainFolder = try #require(locations.items.first { $0.url?.path == folder.path })
+        let plainFolder = try #require(locations.items.first { $0.url?.path == folder.path && !$0.isEjectable })
         let trash = try #require(locations.items.first { $0.url.map { Trash.isTrash($0) } == true })
         let tags = try #require(sidebar.sections.first { $0.id == "tags" })
         try #require(!tags.items.isEmpty)
         // The same valid folder, marked as a disk: no real mount is needed or ejected.
-        let volume = SidebarItem(Place(title: "Test disk", url: folder, symbol: "externaldrive", isEjectable: true))
-        locations.items.append(volume)
+        let volume = try #require(locations.items.first { $0.isEjectable })
         #expect(sidebar.outlineView(sidebar.outline, pasteboardWriterForItem: plainFolder) != nil)
         for item in [trash, volume] + tags.items {
             #expect(!sidebar.canAddToFavorites(item), "\(item.title) must not offer Add to Favorites")
@@ -138,7 +141,7 @@ import Testing
                     "\(item.title) must not start a Favorites drag")
         }
         #expect(environment.preferences.favoritePaths == [])
-        #expect(tree.snapshot().filter { !$0.hasPrefix("environment/") } == ["folder/"])
+        #expect(tree.snapshot() == ["folder/"])
     }
 
     /// Remove from Frequent forgets the folder's visits: it leaves Frequent, stays gone in a new session, and stays on disk.

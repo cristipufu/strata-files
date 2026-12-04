@@ -14,6 +14,10 @@ struct SidebarSectionOrderTests {
         try #require(sidebar.sections.first { $0.id == id })
     }
 
+    private func moveDown(in menu: NSMenu) throws -> NSMenuItem {
+        try #require(menu.item(withTitle: String(localized: "Move Section Down")))
+    }
+
     private func drag(_ section: SidebarSection, from sidebar: SidebarViewController) throws -> FileDrag {
         let writer = try #require(sidebar.outlineView(sidebar.outline, pasteboardWriterForItem: section) as? NSPasteboardItem)
         #expect(writer.types == [.sidebarSection])
@@ -121,7 +125,7 @@ struct SidebarSectionOrderTests {
         searches.save(search)
         let group = try section("searches", in: sidebar)
         sidebar.updateMenu(menu, for: group)
-        let down = menu.items[1]
+        let down = try moveDown(in: menu)
         #expect(sidebar.validateMenuItem(down))
         menu.performActionForItem(at: menu.index(of: down))
         let withSearches = sidebar.sections.map(\.id)
@@ -135,13 +139,13 @@ struct SidebarSectionOrderTests {
         let locations = try section("locations", in: sidebar)
         sidebar.updateMenu(menu, for: locations.items.last)
         let moves = try #require(menu.items.last?.submenu)
-        moves.performActionForItem(at: 1)
+        moves.performActionForItem(at: moves.index(of: try moveDown(in: moves)))
         #expect(sidebar.sections.last?.id == "locations")
         searches.save(search)
         let returned = sidebar.sections.map(\.id)
         #expect(returned == withSearches.filter { $0 != "locations" } + ["locations"])
         sidebar.updateMenu(menu, for: try section("locations", in: sidebar))
-        #expect(!sidebar.validateMenuItem(menu.items[1]))
+        #expect(!sidebar.validateMenuItem(try moveDown(in: menu)))
         menu.performActionForItem(at: 0)
         #expect(sidebar.sections.map(\.id) == withSearches)
         sidebar.updateMenu(menu, for: sidebar.sections.first)

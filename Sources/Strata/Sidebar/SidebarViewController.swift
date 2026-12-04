@@ -50,8 +50,6 @@ final class SidebarViewController: NSViewController {
         return row
     }
     private(set) var layout = SidebarSectionLayout([], saved: [])
-    /// The rows you hid that exist now.
-    private(set) var hiddenRows: [SidebarItem] = []
     var sections: [SidebarSection] { layout.visible }
     private var cloudFolders: [CloudFolder] = []
     private(set) var cloudRead: Task<Void, Never>?
@@ -153,39 +151,27 @@ final class SidebarViewController: NSViewController {
                                                object: services.volumeEjector)
         preferences.notifications.addObserver(self, selector: #selector(collapsedSectionsChanged(_:)), name: .sidebarSectionsCollapsed, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(sectionOrderChanged), name: .sidebarSectionOrderChanged, object: preferences)
-        preferences.notifications.addObserver(self, selector: #selector(hiddenChanged), name: .sidebarHiddenChanged, object: preferences)
+        preferences.notifications.addObserver(self, selector: #selector(hiddenItemsChanged(_:)), name: .sidebarHiddenChanged, object: preferences)
         for name in [Notification.Name.trashChanged, .operationLogChanged, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged), name: name, object: nil)
         }
     }
 
+    @objc private func hiddenItemsChanged(_ notification: Notification) { reload() }
+
     func reload() {
-        let recents = SidebarItem(title: String(localized: "Recents", comment: "Sidebar item: recently used files"), target: .recents, symbol: "clock")
-        recents.hideKey = SidebarItem.recentsKey
-        let favorites = [recents] + Places.favorites(preferences: preferences, checks: services.places).map(SidebarItem.init)
+        let recents = SidebarItem(title: String(localized: "Recents", comment: "Sidebar item: recently used files"), target: .recents,
+                                 symbol: "clock", hideKey: SidebarItem.recentsKey)
+        let favorites = [recents] + Places.favorites(preferences: preferences, checks: services.places).map { SidebarItem($0) }
         let pinned = Set(favorites.compactMap(\.url?.path))
-        let all = [
+        displaySections([
             SidebarSection(id: "favorites", title: String(localized: "Favorites", comment: "Sidebar section title"), items: favorites),
             workspacesSection(), searchesSection(), frequentSection(besides: pinned), insightsSection(),
             locationsSection(besides: pinned), serversSection(), tagsSection(),
-        ]
-        hiddenRows = Self.takeOutHiddenRows(of: all, hidden: preferences.hiddenSidebarItems)
-        displaySections(all) {
+        ]) {
             if let current { highlight(current) }
         }
     }
-
-    /// Takes the rows you hid out of `sections`, and returns them: they're offered back from the menus.
-    private static func takeOutHiddenRows(of sections: [SidebarSection], hidden: Set<String>) -> [SidebarItem] {
-        var taken: [SidebarItem] = []
-        for section in sections {
-            taken += section.items.filter { $0.hideKey.map(hidden.contains) == true }
-            section.items.removeAll { $0.hideKey.map(hidden.contains) == true }
-        }
-        return taken
-    }
-
-    @objc private func hiddenChanged() { volumesChanged() }
 
     @objc private func sectionOrderChanged() {
         let selected = outline.item(atRow: outline.selectedRow) as? SidebarItem
@@ -198,7 +184,8 @@ final class SidebarViewController: NSViewController {
         let wasSuppressed = suppressSelection
         suppressSelection = true
         defer { suppressSelection = wasSuppressed }
-        layout = SidebarSectionLayout(defaults, saved: preferences.sidebarSectionOrder, hidden: preferences.hiddenSidebarSections)
+        layout = SidebarSectionLayout(defaults, saved: preferences.sidebarSectionOrder, hiddenSectionIDs: preferences.hiddenSidebarSections,
+                                      hiddenItemKeys: preferences.hiddenSidebarItems)
         applyingCollapsed = true
         outline.reloadData()
         applyingCollapsed = false
@@ -235,10 +222,10 @@ final class SidebarViewController: NSViewController {
 
     private func insightsSection() -> SidebarSection {
         SidebarSection(id: "insights", title: String(localized: "Insights", comment: "Sidebar section title: Large Files and Duplicates"), items: [
-            hideable(SidebarItem(title: String(localized: "Large Files", comment: "Sidebar item"), target: .largeFiles, symbol: "externaldrive.badge.exclamationmark"),
-                     SidebarItem.largeFilesKey),
-            hideable(SidebarItem(title: String(localized: "Duplicates", comment: "Sidebar item: identical files"), target: .duplicates, symbol: "square.on.square"),
-                     SidebarItem.duplicatesKey),
+            SidebarItem(title: String(localized: "Large Files", comment: "Sidebar item"), target: .largeFiles,
+                        symbol: "externaldrive.badge.exclamationmark", hideKey: SidebarItem.largeFilesKey),
+            SidebarItem(title: String(localized: "Duplicates", comment: "Sidebar item: identical files"), target: .duplicates,
+                        symbol: "square.on.square", hideKey: SidebarItem.duplicatesKey),
         ])
     }
 
@@ -247,29 +234,18 @@ final class SidebarViewController: NSViewController {
     private func locationsSection(besides pinned: Set<String>) -> SidebarSection {
         let containers = services.containerStore.engine.map { engine -> SidebarItem in
             let item = SidebarItem(title: String(localized: "Containers", comment: "Sidebar section title: Docker containers"), target: .containers,
-                                   symbol: "shippingbox")
+                                   symbol: "shippingbox", hideKey: SidebarItem.containersKey)
             item.help = engine.name
-            return hideable(item, SidebarItem.containersKey)
+            return item
         }
         let cloud = cloudFolders.filter { !pinned.contains($0.url.lexicallyStandardized.path) }.map {
-            folderItem(Place(title: $0.title, url: $0.url, symbol: "icloud"))
+            SidebarItem(Place(title: $0.title, url: $0.url, symbol: "icloud"), canHide: true)
         }
+        let disks = services.places.snapshot.volumes.map { SidebarItem($0, canHide: true) }
+        let trash = SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home),
+                                symbol: trashSymbol, hideKey: SidebarItem.hideKey(forFolder: Trash.home))
         return SidebarSection(id: "locations", title: String(localized: "Locations", comment: "Sidebar section title: disks and the Trash"),
-                              items: services.places.snapshot.volumes.map(folderItem) + cloud + [containers].compactMap { $0 }
-            + [hideable(SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home), symbol: trashSymbol),
-                        SidebarItem.hideKey(forFolder: Trash.home))])
-    }
-
-    private func hideable(_ item: SidebarItem, _ key: String) -> SidebarItem {
-        item.hideKey = key
-        return item
-    }
-
-    /// A folder row that can be hidden: a disk, a cloud folder or the Trash.
-    private func folderItem(_ place: Place) -> SidebarItem {
-        let item = SidebarItem(place)
-        item.hideKey = SidebarItem.hideKey(forFolder: place.url)
-        return item
+                              items: disks + cloud + [containers].compactMap { $0 } + [trash])
     }
 
     /// Servers you've connected to: an SFTP server or a bucket each, green while connected.
@@ -294,7 +270,7 @@ final class SidebarViewController: NSViewController {
             item.tagName = tag.name
             return item
         }
-        tags.append(SidebarItem(title: String(localized: "All Tags…"), target: .tags, symbol: "tag"))
+        tags.append(SidebarItem(title: String(localized: "All Tags…"), target: .tags, symbol: "tag", hideKey: SidebarItem.allTagsKey))
         return SidebarSection(id: "tags", title: String(localized: "Tags", comment: "Sidebar section title: Finder tags"), items: Array(tags))
     }
 
@@ -547,11 +523,11 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     }
 
     /// The rows ahead of the favorite folders: Recents, while it's shown.
-    private var rowsBeforeFavoriteFolders: Int { preferences.hiddenSidebarItems.contains(SidebarItem.recentsKey) ? 0 : 1 }
+    private var rowsBeforeFavoriteFolders: Int { favoritesSection?.items.first?.target == .recents ? 1 : 0 }
 
     /// Where between the favorites a drop lands (Recents stays first), or nil when it isn't between them.
     private func favoriteIndex(_ item: Any?, _ childIndex: Int) -> Int? {
-        guard let section = item as? SidebarSection, section === favoritesSection, childIndex != NSOutlineViewDropOnItemIndex
+        guard let section = item as? SidebarSection, section === favoritesSection, (0...section.items.count).contains(childIndex)
         else { return nil }
         return max(0, childIndex - rowsBeforeFavoriteFolders)
     }

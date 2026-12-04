@@ -4,7 +4,7 @@ final class SidebarSection {
     /// Names the section in code ("favorites"); `title` is what's shown, in your language.
     let id: String
     let title: String
-    var items: [SidebarItem]
+    let items: [SidebarItem]
 
     init(id: String, title: String, items: [SidebarItem]) {
         self.id = id
@@ -43,7 +43,7 @@ final class SidebarItem {
     var isEjectable = false
     /// What names this row among the ones you hid (Hidden in Sidebar); nil for a row you remove instead, as a favorite or
     /// a saved search.
-    var hideKey: String?
+    let hideKey: String?
     /// A Finder tag's color for its dot (Tags section).
     var tint: NSColor?
     /// A Finder tag's stored name (Tags section): `title` shows it in your language, this is what's matched and removed.
@@ -51,23 +51,26 @@ final class SidebarItem {
     /// Shown on hover and read by VoiceOver.
     var help: String?
 
-    init(_ place: Place) {
+    init(_ place: Place, canHide: Bool = false) {
         title = place.title
         target = .folder(place.url.lexicallyStandardized)
         symbol = place.symbol
         isEjectable = place.isEjectable
+        hideKey = canHide ? Self.hideKey(forFolder: place.url) : nil
     }
 
-    init(title: String, target: SidebarTarget, symbol: String) {
+    init(title: String, target: SidebarTarget, symbol: String, hideKey: String? = nil) {
         self.title = title
         self.target = target
         self.symbol = symbol
+        self.hideKey = hideKey
     }
 
     static let recentsKey = "recents"
     static let containersKey = "containers"
     static let largeFilesKey = "largeFiles"
     static let duplicatesKey = "duplicates"
+    static let allTagsKey = "allTags"
 
     /// A folder row you can hide: a disk, a cloud folder or the Trash, by where it is.
     static func hideKey(forFolder url: URL) -> String { "folder:" + url.lexicallyStandardized.path }

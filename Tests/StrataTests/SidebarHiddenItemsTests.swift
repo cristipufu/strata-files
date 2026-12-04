@@ -111,16 +111,52 @@ import Testing
         #expect(sidebar.sections.map(\.id) == ordered)
     }
 
+    @Test func restoringASectionPreservesItsHiddenRowsAndItsCloudRead() async throws {
+        let (sidebar, environment) = try await sidebar([])
+        defer { withExtendedLifetime(environment) {} }
+        let menu = NSMenu()
+        let favorites = try #require(sidebar.sections.first { $0.id == "favorites" })
+        let recents = try #require(favorites.items.first)
+        let read = try #require(sidebar.cloudRead)
+        environment.preferences.hiddenSidebarSections = ["favorites"]
+        environment.preferences.hiddenSidebarItems = ["recents"]
+        sidebar.menuNeedsUpdate(menu)
+        let sections = try #require(hiddenMenu(menu))
+        let showFavorites = String(localized: "Show “\(favorites.title)”")
+        #expect(titles(sections) == [showFavorites])
+        try choose(showFavorites, in: sections)
+        #expect(environment.preferences.hiddenSidebarItems == ["recents"])
+        sidebar.menuNeedsUpdate(menu)
+        let rows = try #require(hiddenMenu(menu))
+        try choose(String(localized: "Show “\(recents.title)”"), in: rows)
+        #expect(sidebar.sections.first { $0.id == "favorites" }?.items.map(\.target) == [.recents])
+        #expect(sidebar.cloudRead == read)
+    }
+
+    @Test func restoringDisksWithTheSameNameIdentifiesThePathAndShowsEachOnlyOnce() async throws {
+        let second = Place(title: Self.backup.title, url: Self.backup2.url, symbol: "network")
+        let (sidebar, environment) = try await sidebar([Self.backup, second, Self.backup])
+        defer { withExtendedLifetime(environment) {} }
+        environment.preferences.hiddenSidebarItems = Set([Self.backup, second].map { SidebarItem.hideKey(forFolder: $0.url) })
+        let menu = NSMenu()
+        sidebar.updateMenu(menu, for: nil)
+        let hidden = try #require(hiddenMenu(menu))
+        let showSecond = String(localized: "Show “\(second.url.path)”")
+        #expect(titles(hidden) == [String(localized: "Show “\(Self.backup.url.path)”"), showSecond])
+        try choose(showSecond, in: hidden)
+        #expect(environment.preferences.hiddenSidebarItems == [SidebarItem.hideKey(forFolder: Self.backup.url)])
+    }
+
     @Test func everySectionCanBeHiddenAndTheEmptySidebarStillOffersThemBack() async throws {
         let (sidebar, environment) = try await sidebar([Self.backup])
         defer { withExtendedLifetime(environment) {} }
         let all = Set(sidebar.sections.map(\.id))
         environment.preferences.hiddenSidebarSections = all
         #expect(sidebar.sections.isEmpty)
-        let menu = NSMenu()
-        sidebar.updateMenu(menu, for: nil)
+        let menu = try #require(sidebar.outline.menu)
+        sidebar.menuNeedsUpdate(menu)
         let hidden = try #require(hiddenMenu(menu))
-        #expect(hidden.items.count == all.count)
+        try #require(!hidden.items.isEmpty && hidden.items.count == all.count)
         hidden.performActionForItem(at: 0)
         #expect(sidebar.sections.count == 1)
     }
@@ -153,6 +189,13 @@ import Testing
             let offered = menu.items.contains { $0.title == String(localized: "Hide “\(row.title)”") }
             #expect(offered == (row.hideKey != nil), "\(row.title)")
         }
+        let allTags = try #require(rows.first { $0.target == .tags })
+        sidebar.updateMenu(menu, for: allTags)
+        try choose(String(localized: "Hide “\(allTags.title)”"), in: menu)
+        #expect(!sidebar.sections.flatMap(\.items).contains { $0.target == .tags })
+        sidebar.updateMenu(menu, for: nil)
+        try choose(String(localized: "Show “\(allTags.title)”"), in: try #require(hiddenMenu(menu)))
+        #expect(sidebar.sections.flatMap(\.items).contains { $0.target == .tags })
     }
 
     @Test func recentsIsHiddenFromItsMenuAndShownAgainFromHiddenInSidebar() async throws {
@@ -193,6 +236,8 @@ import Testing
             drag.draggingPasteboard.clearContents()
             #expect(drag.draggingPasteboard.writeObjects([writer]))
             let beforeB = shown ? 2 : 1
+            #expect(sidebar.outlineView(sidebar.outline, validateDrop: drag, proposedItem: favorites,
+                                        proposedChildIndex: favorites.items.count + 1) == [])
             #expect(sidebar.outlineView(sidebar.outline, validateDrop: drag, proposedItem: favorites, proposedChildIndex: beforeB) == .move)
             #expect(sidebar.outlineView(sidebar.outline, acceptDrop: drag, item: favorites, childIndex: beforeB))
             for _ in 0..<500 where environment.preferences.favoritePaths?.count != 3 { try await Task.sleep(for: .milliseconds(10)) }
@@ -253,7 +298,7 @@ import Testing
         _ = sidebar.view
         let menu = NSMenu()
         sidebar.updateMenu(menu, for: nil)
-        #expect(sidebar.hiddenRows.map(\.hideKey) == [SidebarItem.containersKey])
+        #expect(sidebar.layout.hiddenRows.map(\.hideKey) == [SidebarItem.containersKey])
         #expect(environment.preferences.hiddenSidebarItems.count == 2)
     }
 

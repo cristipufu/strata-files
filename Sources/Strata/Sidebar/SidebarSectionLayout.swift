@@ -3,14 +3,30 @@ import Foundation
 struct SidebarSectionLayout {
     let defaults: [SidebarSection]
     let visible: [SidebarSection]
+    let hiddenSections: [SidebarSection]
+    let hiddenRows: [SidebarItem]
     private let order: [String]
 
-    init(_ sections: [SidebarSection], saved: [String], hidden: Set<String> = []) {
+    init(_ sections: [SidebarSection], saved: [String], hiddenSectionIDs: Set<String> = [], hiddenItemKeys: Set<String> = []) {
         defaults = sections
         let byID = Dictionary(uniqueKeysWithValues: sections.map { ($0.id, $0) })
         var seen = Set<String>()
         order = (saved + sections.map(\.id)).filter { byID[$0] != nil && seen.insert($0).inserted }
-        visible = order.compactMap { byID[$0] }.filter { !$0.items.isEmpty && !hidden.contains($0.id) }
+        let ordered = order.compactMap { byID[$0] }
+        hiddenSections = ordered.filter { hiddenSectionIDs.contains($0.id) }
+        // Restore a section first. Its individually hidden rows stay hidden until explicitly shown.
+        var rowsToRestore: [SidebarItem] = []
+        var offeredKeys = Set<String>()
+        visible = ordered.filter { !hiddenSectionIDs.contains($0.id) }.compactMap { section in
+            let shown = section.items.filter { item in
+                guard let key = item.hideKey, hiddenItemKeys.contains(key) else { return true }
+                if offeredKeys.insert(key).inserted { rowsToRestore.append(item) }
+                return false
+            }
+            guard !shown.isEmpty else { return nil }
+            return shown.count == section.items.count ? section : SidebarSection(id: section.id, title: section.title, items: shown)
+        }
+        hiddenRows = rowsToRestore
     }
 
     /// AppKit numbers gaps before removing the dragged row. Anchor the move to the visible neighbor
