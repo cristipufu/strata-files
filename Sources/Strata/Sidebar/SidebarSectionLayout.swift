@@ -9,10 +9,14 @@ struct SidebarSectionLayout {
 
     init(_ sections: [SidebarSection], saved: [String], hiddenSectionIDs: Set<String> = [], hiddenItemKeys: Set<String> = []) {
         defaults = sections
-        let byID = Dictionary(uniqueKeysWithValues: sections.map { ($0.id, $0) })
+        let byID = Dictionary(sections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let enabledIDs = sections.filter(\.isEnabled).map(\.id)
+        // Keep a saved position while a section is disabled. A never-enabled section has no position to save yet.
+        let preferred = enabledIDs.contains(SidebarSection.devicesID)
+            ? Self.placing(unsaved: SidebarSection.devicesID, before: SidebarSection.locationsID, in: saved) : saved
         var seen = Set<String>()
-        order = (saved + sections.map(\.id)).filter { byID[$0] != nil && seen.insert($0).inserted }
-        let ordered = order.compactMap { byID[$0] }
+        order = (preferred + enabledIDs).filter { byID[$0] != nil && seen.insert($0).inserted }
+        let ordered = order.compactMap { byID[$0] }.filter(\.isEnabled)
         hiddenSections = ordered.filter { hiddenSectionIDs.contains($0.id) }
         // Restore a section first. Its individually hidden rows stay hidden until explicitly shown.
         var rowsToRestore: [SidebarItem] = []
@@ -27,6 +31,14 @@ struct SidebarSectionLayout {
             return shown.count == section.items.count ? section : SidebarSection(id: section.id, title: section.title, items: shown)
         }
         hiddenRows = rowsToRestore
+    }
+
+    /// A section you've never moved belongs next to the one it was split from, not at the end of your order.
+    private static func placing(unsaved id: String, before neighbor: String, in saved: [String]) -> [String] {
+        guard !saved.contains(id), let index = saved.firstIndex(of: neighbor) else { return saved }
+        var order = saved
+        order.insert(id, at: index)
+        return order
     }
 
     /// AppKit numbers gaps before removing the dragged row. Anchor the move to the visible neighbor

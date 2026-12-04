@@ -8616,9 +8616,9 @@
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
     "rule": "Sidebar selection: duplicate destinations retain the section the user chose",
-    "find": "            chosenRow = (section.id, item.target)",
+    "find": "            chosenRow = (item.selectionGroup(in: section), item.target)",
     "replace": "",
-    "tests": "SidebarSelectionTests/duplicateLocationsKeepTheChosenSectionAcrossNavigationAndRebuilds"
+    "tests": "SidebarSelectionTests/duplicateLocationsKeepTheChosenSectionAcrossNavigationAndRebuilds|SidebarDevicesSectionTests/aSelectedDiskFollowsItsSectionEvenWhenTheSameFolderIsAFavorite"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",

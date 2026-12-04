@@ -16,6 +16,7 @@ extension Notification.Name {
     /// A sidebar section was hidden or shown: every window's sidebar follows.
     package static let sidebarSectionsCollapsed = Notification.Name("StrataSidebarSectionsCollapsed")
     package static let sidebarHiddenChanged = Notification.Name("StrataSidebarHiddenChanged")
+    package static let sidebarDevicesChanged = Notification.Name("StrataSidebarDevicesChanged")
     package static let sidebarSectionOrderChanged = Notification.Name("StrataSidebarSectionOrderChanged")
     /// The folders excluded from the file index changed (Settings ▸ Search & Index); posted by the preferences that changed.
     package static let indexExclusionsChanged = Notification.Name("StrataIndexExclusionsChanged")
@@ -113,6 +114,7 @@ package final class Prefs: PreviewTextSettings {
         static let sidebarSectionOrder = "sidebarSectionOrder"
         static let hiddenSidebarSections = "hiddenSidebarSections"
         static let hiddenSidebarItems = "hiddenSidebarItems"
+        static let sidebarSeparatesDevices = "sidebarSeparatesDevices"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
         static let indexExcludedFolders = "indexExcludedFolders"
@@ -179,6 +181,16 @@ package final class Prefs: PreviewTextSettings {
             guard newValue != hiddenSidebarItems else { return }
             defaults.set(newValue.sorted(), forKey: Key.hiddenSidebarItems)
             notifications.post(name: .sidebarHiddenChanged, object: self)
+        }
+    }
+
+    /// The sidebar lists disks in a Devices section of their own, apart from Locations. Off unless turned on.
+    package var sidebarSeparatesDevices: Bool {
+        get { defaults.bool(forKey: Key.sidebarSeparatesDevices) }
+        set {
+            guard sidebarSeparatesDevices != newValue else { return }
+            defaults.set(newValue, forKey: Key.sidebarSeparatesDevices)
+            notifications.post(name: .sidebarDevicesChanged, object: self)
         }
     }
 
