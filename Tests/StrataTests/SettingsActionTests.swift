@@ -85,8 +85,7 @@ extension NSHostingController: ActiveSettingsContent {
 
     @Test func cloudToggleChangesOnlyItsOwnPreferences() async throws {
         let first = try IndependentEnvironment(), second = try IndependentEnvironment()
-        first.preferences.alternatingRows = false
-        first.preferences.showIconPreviews = false
+        second.preferences.cloudRootCrumbs = false
         let window = try window(for: .appearance, environment: first)
         defer { window.contentView = nil }
         let view = try #require(window.contentView)
@@ -95,18 +94,22 @@ extension NSHostingController: ActiveSettingsContent {
             view.layoutSubtreeIfNeeded()
             if !descendants(NSSwitch.self, in: view).isEmpty { break }
         }
-        let available = descendants(NSSwitch.self, in: view)
-        // Only the account toggle was left on; the other switches use the same native control.
-        let enabled = available.filter { $0.state == .on }
-        try #require(enabled.count == 1)
-        let toggle = try #require(enabled.first)
-        toggle.performClick(nil)
-        #expect(!first.preferences.cloudRootCrumbs && second.preferences.cloudRootCrumbs)
-        first.preferences.cloudRootCrumbs = true
-        for _ in 0..<50 where toggle.state != .on {
+        let previouslyOn = descendants(NSSwitch.self, in: view).filter { $0.state == .on }
+        first.preferences.cloudRootCrumbs = false
+        for _ in 0..<50 where !previouslyOn.contains(where: { $0.state == .off }) {
             await Task.yield()
             view.layoutSubtreeIfNeeded()
         }
-        #expect(toggle.state == .on)
+        let changed = previouslyOn.filter { $0.state == .off }
+        try #require(changed.count == 1)
+        let toggle = try #require(changed.first)
+        toggle.performClick(nil)
+        #expect(first.preferences.cloudRootCrumbs && !second.preferences.cloudRootCrumbs)
+        first.preferences.cloudRootCrumbs = false
+        for _ in 0..<50 where toggle.state != .off {
+            await Task.yield()
+            view.layoutSubtreeIfNeeded()
+        }
+        #expect(toggle.state == .off)
     }
 }
