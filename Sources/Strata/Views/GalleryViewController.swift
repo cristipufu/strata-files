@@ -624,8 +624,7 @@ final class GalleryRootView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard let controller else { return nil }
-        window?.makeFirstResponder(controller.strip)
+        guard let controller, controller.strip.focusForFileContextMenu() else { return nil }
         return controller.contextMenu(at: nil)
     }
 
@@ -681,7 +680,7 @@ final class GalleryStripView: FileCollectionView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        window?.makeFirstResponder(self)
+        guard focusForFileContextMenu() else { return nil }
         return controller?.contextMenu(at: indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item)
     }
 }

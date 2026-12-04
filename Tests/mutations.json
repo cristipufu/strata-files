@@ -3969,6 +3969,27 @@
     "tests": "ShowPackageContentsTests/contentsCommandsKeepTheirSelectionViewAndPane"
   },
   {
+    "file": "Strata/Browser/FileServiceMenus.swift",
+    "find": "        if let menu = dispatches.last?.menu ?? tracking {",
+    "replace": "        if let menu = tracking {",
+    "rule": "File Services hands a later selection to an action dispatched after its menu closes",
+    "tests": "ServicesRequestorTests/aGalleryRefreshCannotRedirectTheContextualService"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Services.swift",
+    "find": "        guard !isLoadingFolder, let window = viewIfLoaded?.window as? BrowserWindow,",
+    "replace": "        guard let window = viewIfLoaded?.window as? BrowserWindow,",
+    "rule": "File Services exports the old listing while navigating",
+    "tests": "ServicesRequestorTests/loadingAndReturningToTheSameFolderInvalidateAnEarlierRequest"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Services.swift",
+    "find": "        return window.makeFirstResponder(self) && window.firstResponder === self",
+    "replace": "        window.makeFirstResponder(self)\n        return true",
+    "rule": "File Services opens a contextual menu in a pane whose view could not take focus",
+    "tests": "ServicesRequestorTests/aRightClickInTheOtherPanesListHandsItTheServices"
+  },
+  {
     "file": "Strata/Browser/ArchiveOpening.swift",
     "find": "        if activeWaiter == nil {",
     "replace": "        if true {",

@@ -2,12 +2,12 @@ import AppKit
 
 extension BrowserViewController {
     struct SelectionTarget {
-        private weak var browser: BrowserViewController?
+        private(set) weak var browser: BrowserViewController?
         private let revision: Int
         private let folder: URL?
         private let results: Bool
         private let mode: BrowserViewMode
-        private let urls: [URL]
+        let urls: [URL]
 
         init(browser: BrowserViewController, urls: [URL]) {
             self.browser = browser
@@ -46,10 +46,11 @@ extension BrowserViewController {
         var facts = contextMenuFacts
         facts.offersCalculateSize = calculation != nil
         let urls = facts.selection.map(\.url)
+        let selection = SelectionTarget(browser: self, urls: urls)
+        let contextMenu = services.fileServiceMenus.menu(for: selection)
         let menu = BrowserContextMenu(facts: facts, target: self) { [weak self] tag in
             self?.toggle(tag, on: urls)
-        }.make()
-        let selection = SelectionTarget(browser: self, urls: urls)
+        }.make(in: contextMenu)
         let boundCommands: [StrataCommand] = [.getInfo, .editRemoteFile, .showPackageContents, .openArchiveAsFolder]
         for command in boundCommands {
             menu.items.first { $0.action == command.action }?.representedObject = selection

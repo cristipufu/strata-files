@@ -570,7 +570,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        window?.makeFirstResponder(self)
+        guard focusForFileContextMenu() else { return nil }
         let point = convert(event.locationInWindow, from: nil)
         if let hit = tile(at: point), hit.item != nil {
             if !selectedKeys.contains(hit.key) { selectedKeys = [hit.key] }

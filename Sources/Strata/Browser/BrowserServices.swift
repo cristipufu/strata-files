@@ -117,6 +117,7 @@ import StrataArchives
     let containerStore: ContainerStore
     let copies: CopyProviders
     let clipboard: Clipboard
+    lazy var fileServiceMenus = FileServiceMenus()
     let cloudFolders: @Sendable () async -> [CloudFolder]
     let openContainer: @MainActor @Sendable (String) async throws -> URL
     let directories: DirectoryReader

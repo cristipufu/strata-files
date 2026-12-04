@@ -130,8 +130,7 @@ final class FileOutlineView: NSOutlineView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         clickToRename.cancel()
-        // As in the other views: the context menu's Services then go to this pane, not the one that had focus.
-        window?.makeFirstResponder(self)
+        guard focusForFileContextMenu() else { return nil }
         let row = self.row(at: convert(event.locationInWindow, from: nil))
         if row >= 0, !FileNode.isFile(item(atRow: row)) {
             deselectAll(nil)

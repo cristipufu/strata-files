@@ -1,25 +1,43 @@
 import AppKit
 
-/// macOS Services (the app menu and the context menu's Services, as in Finder) get the selected files.
-extension BrowserViewController: NSServicesMenuRequestor {
-    /// Only the selection, never the folder in its place: a refresh can empty the selection while the menu is open.
-    /// Nothing from a copy (an archive, a container or a server): a service would get Strata's cache path or a
-    /// placeholder instead of the real item.
-    var serviceURLs: [URL] {
-        let selected = selectedURLs
-        return selected.contains(where: isReadOnlyCopy) ? [] : selected
+extension NSView {
+    /// AppKit can leave the old responder in place when an editor refuses to resign.
+    func focusForFileContextMenu() -> Bool {
+        guard let window else { return false }
+        return window.makeFirstResponder(self) && window.firstResponder === self
+    }
+}
+
+extension BrowserViewController {
+    fileprivate var acceptsFileServices: Bool {
+        guard !isLoadingFolder, let window = viewIfLoaded?.window as? BrowserWindow,
+              let owner = window.windowController as? BrowserWindowController, !owner.isClosed,
+              owner.browser === self, window.firstResponder === focusView else { return false }
+        return true
     }
 
     override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?,
                                  returnType: NSPasteboard.PasteboardType?) -> Any? {
-        if sendType == .fileURL, returnType == nil, !serviceURLs.isEmpty { return self }
+        if sendType == .fileURL, returnType == nil, acceptsFileServices,
+           let request = services.fileServiceMenus.request(for: self) { return request }
         return super.validRequestor(forSendType: sendType, returnType: returnType)
     }
+}
 
-    func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
-        let urls = serviceURLs
-        guard types.contains(.fileURL), !urls.isEmpty else { return false }
-        pboard.clearContents()
-        return pboard.writeObjects(urls as [NSURL])
+/// A Services handoff belongs to the exact selection AppKit validated. The request can outlive its menu and pane.
+@MainActor final class FileServiceRequest: NSObject, NSServicesMenuRequestor {
+    private let target: BrowserViewController.SelectionTarget
+
+    init(_ target: BrowserViewController.SelectionTarget) { self.target = target }
+
+    func isAvailable(in browser: BrowserViewController) -> Bool {
+        browser.acceptsFileServices && !target.urls.isEmpty && target.matches(browser)
+            && !target.urls.contains(where: browser.isReadOnlyCopy)
+    }
+
+    func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard types.contains(.fileURL), let browser = target.browser, isAvailable(in: browser) else { return false }
+        board.clearContents()
+        return board.writeObjects(target.urls as [NSURL])
     }
 }

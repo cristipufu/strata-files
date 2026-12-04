@@ -39,8 +39,7 @@ struct BrowserContextMenu {
     let target: AnyObject
     let toggleTag: (FinderTag) -> Void
 
-    func make() -> NSMenu {
-        let menu = NSMenu()
+    func make(in menu: NSMenu = NSMenu()) -> NSMenu {
         let selected = facts.selection
         if selected.isEmpty {
             addBackgroundItems(to: menu)

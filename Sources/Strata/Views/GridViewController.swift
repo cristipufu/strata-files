@@ -591,7 +591,7 @@ final class GridCollectionView: FileCollectionView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         clickToRename.cancel()
-        window?.makeFirstResponder(self)
+        guard focusForFileContextMenu() else { return nil }
         return controller?.contextMenu(at: convert(event.locationInWindow, from: nil))
     }
 

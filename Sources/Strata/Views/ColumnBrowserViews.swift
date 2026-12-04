@@ -110,8 +110,8 @@ final class ColumnTableView: NSTableView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         clickToRename.cancel()
+        guard focusForFileContextMenu() else { return nil }
         let row = self.row(at: convert(event.locationInWindow, from: nil))
-        window?.makeFirstResponder(self)
         if row >= 0, pane?.entry(at: row) == nil { return nil }
         if row >= 0, !selectedRowIndexes.contains(row) {
             selectRowIndexes([row], byExtendingSelection: false)
