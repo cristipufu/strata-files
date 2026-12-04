@@ -30,6 +30,18 @@ struct PreferencesTests {
         #expect(UserDefaults.standard.persistentDomain(forName: domain)?.isEmpty ?? true)
     }
 
+    @Test(arguments: [false, true])
+    func sidebarDiskSpaceHonorsAnExistingSavedChoice(_ saved: Bool) throws {
+        let prefs = try Prefs.isolated()
+        let key = "sidebarShowsDiskSpace" // Key used by 0.8.14.
+        prefs.defaults.set(saved, forKey: key)
+        let reopened = Prefs(defaults: try #require(UserDefaults(suiteName: prefs.domainName)),
+                             domainName: prefs.domainName)
+        #expect(reopened.sidebarShowsDiskSpace == saved)
+        reopened.sidebarShowsDiskSpace = !saved
+        #expect(prefs.defaults.object(forKey: key) as? Bool == !saved)
+    }
+
     @Test func newWindowLocationsPreserveLegacyChoicesAndPersistCustomFolders() throws {
         let prefs = try Prefs.isolated()
         let other = try Prefs.isolated()
