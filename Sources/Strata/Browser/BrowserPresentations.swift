@@ -88,6 +88,7 @@ final class BrowserPresentations {
                                                      statuses: browser.services.statuses, names: browser.services.folderNames)
         controller.applicationFolders = browser.applicationFolders
         controller.fileDelegate = browser
+        controller.isOnShow = { [weak browser] in browser?.isOnShow() == true }
         controller.onLocationChange = { [weak browser] url in
             guard let browser else { return }
             browser.delegate?.browser(browser, columnLocationChanged: url)

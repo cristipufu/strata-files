@@ -22,6 +22,8 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     /// The same order, for sorting those columns away from the main thread as they're read; nil when it can't be.
     var sortedBy: BrowserOrdering.Snapshot?
     var showHidden: () -> Bool
+    /// Whether the pane is on show: a new item's rename starts only then.
+    var isOnShow: () -> Bool = { true }
     static let minimumColumnWidth: CGFloat = 140
     private static let maximumManualWidth: CGFloat = 640
     let measureNames: ColumnNameWidth.Measure
@@ -354,7 +356,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         if renameWhenLoaded === pane, let url = pendingRename, pane.row(for: url) != nil {
             cancelPendingRename()
             pane.select([url], scroll: true)
-            _ = beginRename(url)
+            if isOnShow() { _ = beginRename(url) }
         }
     }
 

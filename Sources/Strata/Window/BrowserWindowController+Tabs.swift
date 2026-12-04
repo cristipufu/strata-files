@@ -7,6 +7,42 @@ extension BrowserWindowController {
         sides.firstIndex { side in side.tabs.contains { $0 === tab } }
     }
 
+    /// The tab, on show or not, whose browser this is.
+    func tab(of browser: BrowserViewController) -> Pane? {
+        allPanes.first { $0.browser === browser }
+    }
+
+    func isOnShow(_ tab: Pane) -> Bool {
+        panes.contains { $0 === tab }
+    }
+
+    /// The titles of each side's tabs: all that a tab in the background changes in its window.
+    func updateTabStrips() {}
+
+    /// What a tab missed in the background, caught up once now that it is shown: where it was to go first, the index's
+    /// changes and switch for its search, and what a window coming forward reads again for its panes.
+    func catchUp(_ tab: Pane) {
+        let missedChanges = tab.missedIndexChanges, missedSwitch = tab.missedIndexSwitch
+        tab.missedIndexChanges = nil
+        tab.missedIndexSwitch = false
+        if let deferred = tab.deferred {
+            go(deferred, in: tab, recordHistory: false, countVisit: false)
+        } else if missedSwitch {
+            tab.search.indexSwitched()
+        } else if let missedChanges, tab.search.affects(missedChanges) {
+            tab.search.run()
+        }
+        services.git.invalidate(containing: tab.location)
+        tab.browser.rereadTags()
+        tab.browser.refreshVolumeSpaceIfVisible()
+    }
+
+    /// A folder entry read for `tab` arrived: the Inspector and status follow only the focused pane.
+    func refreshPanelsIfFocused(_ tab: Pane?) {
+        guard let tab, tab === pane else { return }
+        refreshPanels()
+    }
+
     var canChangeTabs: Bool {
         !isClosed && window?.attachedSheet == nil && !allPanes.contains { $0.browser.renameConfirmationPending }
     }
@@ -79,6 +115,7 @@ extension BrowserWindowController {
         leaving.browser.inspectorShows([])
         sides[side].container.show(tab.host)
         tab.browser.reattached()
+        catchUp(tab)
         invalidateComparisonsIfNeeded()
         updateChrome()
         refreshPanels()

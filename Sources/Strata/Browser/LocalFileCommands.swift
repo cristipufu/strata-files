@@ -56,7 +56,7 @@ final class LocalFileCommands {
         guard let context, !urls.isEmpty else { return nil }
         let revision = context.navigationRevision
         let job = files.transfer(urls, into: target, move: move, undo: context.undoManager,
-                                 conflicts: .sheet(for: context.commandWindow))
+                                 conflicts: .sheet(for: context.transferWindow))
         selectWhenFinished(job, in: target, revision: revision)
         return job
     }
@@ -70,8 +70,10 @@ final class LocalFileCommands {
         }
     }
 
+    /// Moves `urls` to the Trash (`moving` stands in for the move in tests); on a disk without one, offers Delete
+    /// Immediately, but only while this pane is on show.
     @discardableResult
-    func trash(_ urls: [URL]) -> Task<Void, Never>? {
+    func trash(_ urls: [URL], moving: (([URL], UndoManager?) async throws -> Void)? = nil) -> Task<Void, Never>? {
         guard let context, !urls.isEmpty else { return nil }
         let copies = files.copies
         guard urls.allSatisfy({ FileOps.canTrash(spelled: $0, copies: copies) }) else { Sounds.beep(); return nil }
@@ -79,10 +81,12 @@ final class LocalFileCommands {
         let next = TrashedSelection.next(after: removed, in: context.rowURLs)
         let undo = context.undoManager, revision = context.navigationRevision
         let window = context.commandWindow, asked = window != nil
+        let present = context.presentAlert
         let files = files
+        let move = moving ?? { try await files.trash($0, undo: $1) }
         let work = Task { [weak context, weak window] in
             do {
-                try await files.trash(urls, undo: undo)
+                try await move(urls, undo)
                 guard let context, context.navigationRevision == revision else { return }
                 if let next, TrashedSelection.stillTrashed(context.selectedURLs, removed, listed: context.rowURLs) {
                     context.selectWhenShown([next])
@@ -90,13 +94,18 @@ final class LocalFileCommands {
                     context.refresh()
                 }
             } catch let noTrash as FileOps.NoTrash {
-                guard let context, context.navigationRevision == revision,
-                      !asked || FileAlerts.canStillAsk(in: window) else { return }
-                Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files) { [weak context] in
-                    guard let context, context.navigationRevision == revision else { return }
-                    context.refresh()
-                }
-                context.refresh()
+                let confirming: Task<Void, Never>? = {
+                    guard let context, context.navigationRevision == revision,
+                          !asked || FileAlerts.canStillAsk(in: window) else { return nil }
+                    defer { context.refresh() }
+                    return Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files,
+                                            canAsk: { [weak context] in context?.isOnShow() == true },
+                                            present: present) { [weak context] in
+                        guard let context, context.navigationRevision == revision else { return }
+                        context.refresh()
+                    }
+                }()
+                await confirming?.value
             } catch {
                 guard let context, context.navigationRevision == revision else { return }
                 context.presentFileError(error)

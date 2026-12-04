@@ -3,11 +3,20 @@ import Testing
 @testable import Strata
 
 /// A window boundary that opens unshown windows and records what it was asked: each `present` (in `opened`), each
-/// `show`, the frame each window opened with, and native tab groups and their selected tab.
+/// `show`, the frame each window opened with, native tab groups and their selected tab, each alert (left unanswered
+/// until a test answers it) and each request for the system's Quick Look panel.
 @MainActor final class RecordingWindows {
     static let availableFrame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
 
+    struct Alert {
+        let message: String
+        let window: NSWindow?
+        let answer: (NSApplication.ModalResponse) -> Void
+    }
+
     var opened: [BrowserWindowController] = []
+    var alerts: [Alert] = []
+    var systemPreviews = 0
     var shown: [NSWindow] = []
     var framesAtOpening: [NSRect] = []
     var closeBeforeReturning = false
@@ -15,7 +24,7 @@ import Testing
     private var selected: [ObjectIdentifier: NSWindow] = [:]
 
     var boundary: BrowserWindows {
-        BrowserWindows(controllers: { [weak self] in self?.opened ?? [] }, present: { [weak self] folder, second, placement, frame in
+        var boundary = BrowserWindows(controllers: { [weak self] in self?.opened ?? [] }, present: { [weak self] folder, second, placement, frame in
             guard let self else { return nil }
             let owner = BrowserWindowController(location: folder, secondPane: second, services: placement.services, frame: frame)
             owner.split.splitView.autosaveName = nil
@@ -42,6 +51,17 @@ import Testing
                 if let member = owner.window { selected[ObjectIdentifier(member)] = window }
             }
         }, frameBounds: { [RecordingWindows.availableFrame] })
+        boundary.alert = { [weak self] alert, window, answer in
+            self?.alerts.append(Alert(message: alert.messageText, window: window, answer: answer))
+        }
+        boundary.sheet = { [weak self] alert, window, answer in
+            self?.alerts.append(Alert(message: alert.messageText, window: window, answer: answer))
+        }
+        boundary.openSystemPreview = { [weak self] _ in
+            self?.systemPreviews += 1
+            return true
+        }
+        return boundary
     }
 
     func open(_ folder: URL, services: BrowserServices, second: URL? = nil) throws -> BrowserWindowController {
@@ -57,6 +77,8 @@ import Testing
         }
         opened.removeAll()
         shown.removeAll()
+        alerts.removeAll()
+        systemPreviews = 0
         groups.removeAll()
         selected.removeAll()
     }

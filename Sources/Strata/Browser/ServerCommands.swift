@@ -192,7 +192,7 @@ final class ServerCommands {
             }
             services.transfers.add(job)
         }
-        let window = context.commandWindow
+        let window = context.transferWindow
         if case .upload(let skipping) = Self.uploadChoice(clashing: clashing, canAsk: window != nil) { return upload(skipping) }
         guard let window else { return }
         let serverName = services.remote.copies.server(containing: folder)?.server.name ?? serverName
@@ -204,7 +204,7 @@ final class ServerCommands {
         alert.addButton(withTitle: String(localized: "Replace", comment: "Alert button: copy over what's on the server"))
         alert.addButton(withTitle: String(localized: "Skip", comment: "Alert button: leave what's on the server, copy the rest"))
         alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.beginSheetModal(for: window) { response in
+        services.windows.sheet(alert, window) { response in
             switch response {
             case .alertFirstButtonReturn: upload([])
             case .alertSecondButtonReturn: upload(Set(clashing))
@@ -246,7 +246,7 @@ final class ServerCommands {
                 return
             } catch {
                 guard let context else { return }
-                if let window = context.commandWindow, window.isVisible, window.attachedSheet == nil {
+                if let window = context.transferWindow, window.isVisible, window.attachedSheet == nil {
                     let alert = NSAlert()
                     alert.messageText = String(localized: "“\(serverName)” couldn’t make that change", comment: "A server's name")
                     alert.informativeText = RemoteFiles.message(for: error)

@@ -33,6 +33,12 @@ final class Pane {
     /// Going anywhere else lets it go.
     var waiting: WaitingFolder?
     let host: PaneHostViewController
+    /// Index changes that arrived while this tab showed results in the background: caught up once it is shown.
+    var missedIndexChanges: IndexChanges?
+    /// The index was turned on or off while this tab was in the background.
+    var missedIndexSwitch = false
+    /// Where this tab goes when it is first shown (a restored search, Recents or Duplicates); going anywhere drops it.
+    var deferred: Destination?
 
     init(location: URL, services: BrowserServices) {
         browser = BrowserViewController(services: services)
@@ -56,6 +62,12 @@ final class Pane {
     func settle(at folder: URL) {
         destination = .folder(folder)
         location = folder
+    }
+
+    func missIndexChanges(_ changes: IndexChanges) {
+        var missed = missedIndexChanges ?? IndexChanges()
+        missed.formUnion(changes)
+        missedIndexChanges = missed
     }
 
     /// Stops what the pane is doing in the background (duplicate hashing, a folder scan): its window or the pane is

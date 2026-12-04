@@ -529,6 +529,7 @@ extension BrowserViewController {
     var renameConfirmationPending: Bool { renameConfirmationsWaiting > 0 }
 
     func renameItem(_ url: URL, to newName: String, confirm: BrowserRename.Confirmation = BrowserRename.confirm) {
+        guard isOnShow() else { return }
         guard let identity = FileIdentity.read(url.path) else { return }
         let revision = navigationRevision
         let waiting = RenameConfirmationWait(self)

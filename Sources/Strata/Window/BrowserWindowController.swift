@@ -198,6 +198,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func configure(_ pane: Pane) {
         pane.browser.delegate = self
+        pane.browser.isOnShow = { [weak self, weak pane] in
+            guard let self, let pane else { return false }
+            return isOnShow(pane)
+        }
+        pane.browser.owningWindow = { [weak self, weak pane] in
+            guard let self, let pane, side(of: pane) != nil else { return nil }
+            return window
+        }
         // Each pane keeps its search's line; the active pane's shows (the other's when you switch).
         pane.search.onSummary = { [weak self, weak pane] summary in
             guard let self, pane === self.pane else { return }
@@ -359,7 +367,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                                                undo: window?.undoManager, conflicts: .sheet(for: window))
         job.onFinish = { [weak self, weak other] job in
             guard job.state == .finished,
-                  let self, !isClosed, let other, panes.contains(where: { $0 === other }),
+                  let self, !isClosed, let other, allPanes.contains(where: { $0 === other }),
                   other.browser.navigationRevision == revision,
                   other.browser.displayedDirectory.map(PathSpelling.short) == PathSpelling.short(target) else { return }
             let created = job.createdItems
@@ -374,7 +382,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let origin = pane, revision = pane.navigationRevision, folder = pane.location.lexicallyStandardized.fileViewKey
         return { [weak self, weak origin] results in
             guard let self, let origin, origin.navigationRevision == revision,
-                  panes.contains(where: { $0 === origin }) else { return }
+                  allPanes.contains(where: { $0 === origin }) else { return }
             origin.browser.pending.selection = results.filter { $0.deletingLastPathComponent().lexicallyStandardized.fileViewKey == folder }
             switch origin.destination {
             case .folder: origin.browser.reloadFolder(nil)
@@ -397,6 +405,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         toolbarItems.pathBar?.isHidden = dualAddressBars
         for p in panes { syncPathBar(p.host.pathBar, for: p) }
         showHeaderTitles()
+        updateTabStrips()
     }
 
     private func showHeaderTitles() {
@@ -414,6 +423,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             window?.title = Places.displayName(shown, copies: services.copies, names: services.folderNames)
         }
         showHeaderTitles()
+        updateTabStrips()
     }
 
     private func syncPathBar(_ bar: PathBar, for p: Pane) {
@@ -488,11 +498,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                     operation: @escaping @Sendable () async throws -> URL,
                     failed: @escaping (Error) -> Void) -> Task<Void, Never> {
         guard !isClosed else { return Task {} }
-        if let originPane, !panes.contains(where: { $0 === originPane }) { return Task {} }
+        if let originPane, !allPanes.contains(where: { $0 === originPane }) { return Task {} }
         navigationGestures.cancel()
         let origin = originPane ?? pane
         let work = origin.opening.open(notice: notice, operation: operation) { [weak self, weak origin] result in
-            guard let self, !isClosed, let origin, panes.contains(where: { $0 === origin }) else { return }
+            guard let self, !isClosed, let origin, allPanes.contains(where: { $0 === origin }) else { return }
             switch result {
             case .success(let folder): go(.folder(folder.lexicallyStandardized), in: origin)
             case .failure(let error):
@@ -522,10 +532,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
 
-    /// `countVisit: false` for folders only passed through (spring loading): they don't become frequent places.
+    /// `countVisit: false` for folders only passed through (spring loading): they don't become frequent places. A tab
+    /// in the background goes there too, but changes no window chrome and takes no focus.
     func go(_ target: Destination, in targetPane: Pane? = nil, select: URL? = nil, recordHistory: Bool = true,
             countVisit: Bool = true) {
         let p = targetPane ?? pane
+        p.deferred = nil
         // A link or Finder alias to a folder shows that folder, by its own path, once its read has said where it led
         // (`browser(_:landedAt:asked:)`): nothing here asks the disk.
         p.columnLocation = nil
@@ -541,7 +553,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case .folder(let url):
             p.location = url
             p.countsVisitOnLanding = countVisit
-            p.readFolderEntry(url) { [weak self] in self?.refreshPanels() }
+            p.readFolderEntry(url) { [weak self, weak p] in self?.refreshPanelsIfFocused(p) }
             p.browser.load(url, select: select)
         case .search, .recents, .duplicates:
             p.search.run()
@@ -549,8 +561,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if p === pane {
             updateChrome()
             if !(window?.firstResponder is NSTextView) { focusList() }
-        } else {
+        } else if isOnShow(p) {
             updateHeaders()
+        } else {
+            updateTabStrips()
         }
     }
 
@@ -694,7 +708,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func panesShowing(_ volume: URL) -> [Pane] {
-        panes.filter { shown(on: volume, by: $0) != nil }
+        allPanes.filter { shown(on: volume, by: $0) != nil }
     }
 
     /// What `pane` shows on the disk at `volume`: its folder, a deeper column, or a search's scope. Recents,
@@ -737,7 +751,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func leave(_ volume: URL, keepingShares: Bool = false) {
         guard !isClosed else { return }
         let kept = keepingShares ? share(of: volume) : nil
-        for p in panes {
+        for p in allPanes {
             guard let place = shown(on: volume, by: p) else {
                 // Results stay; "this folder" and the session no longer name the disk they were opened from.
                 if VolumeEjector.isOnVolume(p.location, volume) { settleHome(p) }
@@ -782,7 +796,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// A server's files were let go: panes showing them go home.
     @objc private func serverDisconnected(_ notification: Notification) {
         guard let id = notification.userInfo?["serverID"] as? String else { return }
-        for p in panes where services.remote.copies.server(containing: p.location)?.server.id == id || p.location.lexicallyStandardized == services.remote.copies.top(of: id).lexicallyStandardized {
+        for p in allPanes where services.remote.copies.server(containing: p.location)?.server.id == id || p.location.lexicallyStandardized == services.remote.copies.top(of: id).lexicallyStandardized {
             let folder = WaitingFolder(path: p.location.path, mode: p.browser.mode.rawValue, server: id)
             go(.folder(Places.home), in: p)
             // Kept for its server folder, so updating a workspace (or the session) doesn't lose it.
@@ -914,7 +928,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func privacyChanged() {
-        panes.forEach { $0.browser.privacyChanged() }
+        allPanes.forEach { $0.browser.privacyChanged() }
         services.index.refreshConfig()
         services.startContentIndexing()
     }
@@ -980,7 +994,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         // What it shows no more, in this pane or the other, it asks nothing about any more.
         let shown = isShowing ? Set(split.inspector.shownURLs) : []
-        for pane in panes { pane.browser.inspectorShows(pane.browser === browser ? shown : []) }
+        for pane in allPanes { pane.browser.inspectorShows(pane.browser === browser ? shown : []) }
     }
 }
 
