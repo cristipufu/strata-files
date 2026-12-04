@@ -300,7 +300,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             if editing == nil { address.stringValue = "" }
             clearRecents.isHidden = true
         case .ftp:
-            hint.stringValue = String(localized: "FTP connections support browsing and downloading.")
+            hint.stringValue = ""
             address.placeholderString = "user@server"
             address.addItems(withObjectValues: connections.savedServers.filter { $0.kind == .ftp }.map(\.address))
             if editing == nil { address.stringValue = "" }

@@ -85,7 +85,7 @@ package final class RemoteUploadJob {
                 if let expectedServer, files.copies.server(containing: folder)?.server != expectedServer {
                     throw CancellationError()
                 }
-                placed = try await files.upload(sources, into: folder, expected: expectedServer, stop: stop, journal: ticket.flatMap { tickets?.journal(for: $0) }) { [sent] bytes in sent.set(bytes) }
+                placed = try await files.upload(sources, into: folder, replacing: replacing, expected: expectedServer, stop: stop, journal: ticket.flatMap { tickets?.journal(for: $0) }) { [sent] bytes in sent.set(bytes) }
                 if let ticket, let tickets {
                     try await tickets.remove(ticket)
                     self.ticket = nil

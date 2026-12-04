@@ -4,17 +4,24 @@ import Foundation
 /// A login's FTP namespace. An index or transfer can only reach safe components beneath that login's home.
 nonisolated final class FTPBackend: RemoteBackend {
     typealias Read = @Sendable (URL, String, String, Bool, Bool, FTPReceiver) throws -> Void
+    typealias Write = @Sendable (FTPMutation, URL, String, String, Bool, FTPWriteRequest) throws -> Void
+    private let write: Write
     private let server: RemoteServer
     private let password: String
     private let read: Read
     private let closed = StopFlag()
 
-    init(server: RemoteServer, password: String?, read: @escaping Read = FTPBackend.perform) throws {
+    convenience init(server: RemoteServer, password: String?, read: @escaping Read = FTPBackend.perform) throws {
+        try self.init(server: server, password: password, write: FTPWriteRequest.send, read: read)
+    }
+
+    init(server: RemoteServer, password: String?, write: @escaping Write, read: @escaping Read) throws {
         guard server.kind == .ftp, server.validate() == nil else { throw RemoteError.unknownServer }
         let password = password ?? (server.needsPassword ? "" : "anonymous@")
         guard !password.isEmpty, !password.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 }) else { throw RemoteError.refused(String(localized: "Enter the server password.")) }
         self.server = server
         self.password = password
+        self.write = write
         self.read = read
     }
 
@@ -42,9 +49,13 @@ nonisolated final class FTPBackend: RemoteBackend {
     }
 
     @concurrent func list(_ path: String) async throws -> [ListedEntry] {
+        try await entries(path, forMutation: false)
+    }
+
+    func entries(_ path: String, forMutation: Bool) async throws -> [ListedEntry] {
         let sink = FTPReceiver(limit: 32 << 20, file: nil, closed: closed, stop: StopFlag(), progress: { _ in })
         try await receive(path, listing: true, sink: sink)
-        return try FTPListing.entries(sink.data) { Task.isCancelled || sink.stopped }
+        return try FTPListing.entries(sink.data, includeUnsupported: forMutation) { Task.isCancelled || sink.stopped }
     }
 
     @concurrent func download(_ path: String, to destination: URL, limit: Int64, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
@@ -95,16 +106,28 @@ nonisolated final class FTPBackend: RemoteBackend {
 
     func kind(of path: String) async throws -> RemoteItemKind? {
         if path == "/" { return .folder }
-        let entries = try await list(RemotePath.parent(path))
+        let entries = try await entries(RemotePath.parent(path), forMutation: true)
         guard let item = entries.first(where: { $0.name == RemotePath.name(path) }) else { return nil }
         switch item.kind { case .file: return .file; case .directory: return .folder; case .symlink: return .link; case .other: return .other }
     }
 
-    static var readOnly: RemoteError { .refused(String(localized: "FTP connections support browsing and downloading.")) }
-    func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { throw Self.readOnly }
-    func makeFolder(_ path: String) async throws { throw Self.readOnly }
-    func rename(_ path: String, to newPath: String) async throws { throw Self.readOnly }
-    func remove(_ path: String) async throws { throw Self.readOnly }
+    func performMutation(_ operation: FTPMutation, stop: StopFlag = StopFlag(), progress: @escaping @Sendable (Int64) -> Void = { _ in }) async throws {
+        for path in operation.paths { _ = try url(path, listing: false) }
+        let endpoint: URL
+        if case .store(let path, _) = operation { endpoint = try url(path, listing: false) }
+        else { endpoint = try url("/", listing: true) }
+        let request = FTPWriteRequest(operation: operation, stop: stop, closed: closed, progress: progress)
+        try Task.checkCancellation()
+        try await withTaskCancellationHandler {
+            try await OwnThread.run { [self] in
+                Result {
+                    guard !request.stopped else { throw CancellationError() }
+                    try write(operation, endpoint, server.user ?? "anonymous", password, server.ftpProtection != .plain, request)
+                }
+            }.get()
+        } onCancel: { stop.set() }
+    }
+
 }
 
 /// The curl worker alone calls accept and reads the result. Cancellation flags can be set from any thread.

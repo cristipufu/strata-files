@@ -454,7 +454,6 @@ package actor RemoteFiles {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
         let newPath = RemotePath.join(path, name)
-        guard server.kind != .ftp else { throw FTPBackend.readOnly }
         if server.browsesBuckets { _ = try S3AccountPath(newPath, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
@@ -468,7 +467,6 @@ package actor RemoteFiles {
         guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: "That name can’t be used.")) }
         let (server, top, path) = try target(url)
         guard path != "/" else { throw RemoteError.refused(String(localized: "The server’s top folder can’t be renamed.")) }
-        guard server.kind != .ftp else { throw FTPBackend.readOnly }
         if server.browsesBuckets { _ = try S3AccountPath(path, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
@@ -484,7 +482,7 @@ package actor RemoteFiles {
         if let expected {
             guard removals.allSatisfy({ expected[$0.1.server.id] == $0.1.server }) else { throw CancellationError() }
         }
-        guard removals.allSatisfy({ $0.1.server.kind != .ftp }) else { throw FTPBackend.readOnly }
+        guard removals.allSatisfy({ $0.1.server.kind != .ftp || $0.1.path != "/" }) else { throw POSIXError(.EPERM) }
         for (_, target) in removals where target.server.browsesBuckets {
             _ = try S3AccountPath(target.path, requiresObject: true)
         }
@@ -517,7 +515,6 @@ package actor RemoteFiles {
     package func move(_ urls: [URL], into folder: URL, expected: RemoteServer? = nil) async throws -> [URL] {
         let (server, top, destination) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
-        guard server.kind != .ftp else { throw FTPBackend.readOnly }
         let sources = try urls.map { ($0, try target($0)) }
         guard sources.allSatisfy({ $0.1.server.id == server.id }) else {
             throw RemoteError.refused(String(localized: "Items can only be moved within one server. Copy them to this Mac first."))
@@ -560,11 +557,10 @@ package actor RemoteFiles {
     /// Copies `sources` (files and folders on this Mac) into `folder` on the server. Items named in `skipping` are left
     /// out; others replace what has their name (a folder is merged into one that's there). `progress` gets the bytes
     /// sent so far. Returns where the items are in the copy.
-    package func upload(_ sources: [URL], into folder: URL, skipping: Set<String> = [], expected: RemoteServer? = nil, stop: StopFlag, journal: UploadJournal? = nil,
+    package func upload(_ sources: [URL], into folder: URL, skipping: Set<String> = [], replacing: Set<String> = [], expected: RemoteServer? = nil, stop: StopFlag, journal: UploadJournal? = nil,
                 progress: @escaping @Sendable (Int64) -> Void) async throws -> [URL] {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
-        guard server.kind != .ftp else { throw FTPBackend.readOnly }
         if server.browsesBuckets { _ = try S3AccountPath(path, requiresObject: false) }
         let backend = try await serverBackends(server)
         let sent = Counter()
@@ -575,7 +571,7 @@ package actor RemoteFiles {
                 try ensureCurrent(server, top: top)
                 let name = source.lastPathComponent
                 guard ContainerCopies.isSafeName(name) else { continue }
-                try await send(source, to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, journal: journal, sent: sent, progress: progress)
+                try await send(source, to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, journal: journal, mayReplace: replacing.contains(name), sent: sent, progress: progress)
                 placed.append(folder.appending(path: name))
             }
         } catch {
@@ -586,7 +582,7 @@ package actor RemoteFiles {
         return placed
     }
 
-    private func send(_ source: URL, to path: String, server: RemoteServer, top: URL, backend: any RemoteBackend, stop: StopFlag, journal: UploadJournal?, sent: Counter,
+    private func send(_ source: URL, to path: String, server: RemoteServer, top: URL, backend: any RemoteBackend, stop: StopFlag, journal: UploadJournal?, mayReplace: Bool, sent: Counter,
                       progress: @escaping @Sendable (Int64) -> Void) async throws {
         try ensureCurrent(server, top: top)
         var info = stat()
@@ -605,17 +601,19 @@ package actor RemoteFiles {
                 throw RemoteError.refused(String(localized: "“\(RemotePath.name(path))” on the server isn’t a folder, so “\(source.lastPathComponent)” can’t go into it.",
                                                  comment: "A name on the server, then the folder being copied"))
             }
-            let children = (try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? []
+            let children = try FileManager.default.contentsOfDirectory(atPath: source.path)
             for name in children.sorted() where ContainerCopies.isSafeName(name) {
                 if stop.isSet { throw SFTPError.stopped }
-                try await send(source.appending(path: name), to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, journal: journal, sent: sent, progress: progress)
+                try await send(source.appending(path: name), to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, journal: journal, mayReplace: mayReplace, sent: sent, progress: progress)
             }
         case S_IFREG:
             try ensureCurrent(server, top: top)
             let before = sent.value
             let modified = (try? source.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let report: @Sendable (Int64) -> Void = { done in progress(before.saturatingAdd(done)) }
-            if let journal, let destination = backend as? any ObjectStorageBackend {
+            if let ftp = backend as? FTPBackend {
+                try await ftp.publish(source, to: path, mayReplace: mayReplace, stop: stop, progress: report)
+            } else if let journal, let destination = backend as? any ObjectStorageBackend {
                 try await destination.uploadObject(source, path: path, journal: journal, stop: stop, progress: report)
             } else {
                 try await backend.upload(source, to: path, modified: modified, progress: report, stop: stop)

@@ -12,6 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCEPT = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t)
+PROVIDE = ctypes.CFUNCTYPE(ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t)
 STOPPED = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p)
 
 
@@ -25,6 +26,7 @@ class Server:
         self.control = self.listener()
         self.address = self.control.getsockname()
         self.commands = []
+        self.received = bytearray()
         self.failure = None
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
@@ -59,13 +61,17 @@ class Server:
                 if verb == "EPSV":
                     data = self.listener()
                     reply = f"229 Entering Extended Passive Mode (|||{data.getsockname()[1]}|)"
-                elif verb in ("MLSD", "RETR"):
+                elif verb in ("MLSD", "RETR", "STOR"):
                     connection.sendall(b"150 Opening data connection\r\n")
                     client, _ = data.accept()
                     payload = self.listing if verb == "MLSD" else b"a\x00b"
                     if "PROT P" in self.commands:
                         with self.tls.wrap_socket(client, server_side=True) as secure:
-                            secure.sendall(payload)
+                            if verb == "STOR":
+                                while chunk := secure.recv(65536):
+                                    self.received.extend(chunk)
+                            else:
+                                secure.sendall(payload)
                             try:
                                 secure.unwrap().close()
                             except (OSError, ssl.SSLError):
@@ -77,7 +83,8 @@ class Server:
                 else:
                     reply = {"USER": "331 Password", "PASS": "230 Logged in", "PWD": '257 "/"',
                              "PBSZ": "200 OK", "PROT": "200 OK", "TYPE": "200 OK", "SIZE": "213 3",
-                             "QUIT": "221 Goodbye"}.get(verb, "502 Unsupported")
+                             "RNFR": "350 Ready", "RNTO": "250 Renamed", "DELE": "250 Removed",
+                             "MKD": '257 "dir"', "RMD": "250 Removed", "QUIT": "221 Goodbye"}.get(verb, "502 Unsupported")
                 connection.sendall((reply + "\r\n").encode())
                 if verb == "QUIT":
                     break
@@ -126,6 +133,10 @@ class FTPSTransportTests(unittest.TestCase):
         cls.read = ctypes.CDLL(str(lib)).STFTPRead
         cls.read.argtypes = [ctypes.c_char_p] * 3 + [ctypes.c_bool] * 2 + [ctypes.c_char_p, ctypes.c_void_p, ACCEPT, STOPPED]
         cls.read.restype = ctypes.c_int
+        cls.write = ctypes.CDLL(str(lib)).STFTPWrite
+        cls.write.argtypes = [ctypes.c_char_p] * 3 + [ctypes.c_bool] + [ctypes.c_char_p] * 3 + [
+            ctypes.c_longlong, ctypes.c_void_p, PROVIDE, STOPPED, ctypes.POINTER(ctypes.c_long)]
+        cls.write.restype = ctypes.c_int
 
     def transfer(self, listing=True, offer=True, trust=True, mode="explicit"):
         server = Server(self.tls, offer, implicit=mode == "implicit")
@@ -144,6 +155,36 @@ class FTPSTransportTests(unittest.TestCase):
         finally:
             server.finish()
         return status, bytes(result), server.commands
+
+    def test_upload_and_rename_use_the_protected_connection(self):
+        payload = b"abc" * 75_000
+        for first, second in [(None, None), (b"RNFR ./from", b"RNTO ./to")]:
+            server = Server(self.tls)
+            offset = 0
+
+            @PROVIDE
+            def provide(_, buffer, size):
+                nonlocal offset
+                chunk = payload[offset:offset + size]
+                ctypes.memmove(buffer, chunk, len(chunk))
+                offset += len(chunk)
+                return len(chunk)
+
+            url = f"ftp://127.0.0.1:{server.address[1]}/" + ("staged" if first is None else "")
+            reply = ctypes.c_long()
+            try:
+                status = self.write(url.encode(), b"user", b"password", True, os.fsencode(self.cert), first, second,
+                                    len(payload), 1, provide, STOPPED(lambda _: False), ctypes.byref(reply))
+            finally:
+                server.finish()
+            self.assertEqual(status, 0, server.commands)
+            self.assertLess(server.commands.index("AUTH TLS"), server.commands.index("USER user"))
+            if first:
+                start = server.commands.index("RNFR ./from")
+                self.assertEqual(server.commands[start + 1], "RNTO ./to")
+            else:
+                self.assertEqual(server.received, payload)
+                self.assertIn("PROT P", server.commands)
 
     def test_explicit_tls_protects_login_and_data(self):
         for listing, expected in [(True, Server.listing.replace(b"\r\n", b"\n")), (False, b"a\x00b")]:

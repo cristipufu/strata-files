@@ -29,8 +29,8 @@ struct FTPTests {
         #expect(try Data(contentsOf: tree.url("new")) == Data([0,1,2,255]))
         let base = (mode == .implicit ? "ftps" : "ftp") + "://fixture.invalid:\(mode.defaultPort)"
         #expect(calls.withLock { $0 } == [base + "/docs/", base + "/docs/%20a%20%23"])
-        await #expect(throws: (any Error).self) { try await backend.remove("/docs/d") }
-        await #expect(throws: (any Error).self) { try await backend.rename("/docs/d", to: "/docs/sibling") }
+        await #expect(throws: (any Error).self) { try await backend.remove("/") }
+        await #expect(throws: (any Error).self) { try await backend.rename("/docs/d", to: "/docs/d/child") }
         await #expect(throws: (any Error).self) { _ = try await backend.list("/docs/../other") }
         backend.close()
         await #expect(throws: CancellationError.self) { _ = try await backend.list("/") }
@@ -114,13 +114,13 @@ struct FTPTests {
         #expect(try FTPListing.entries(Data("type=OS.unix=slink:/other; link\n".utf8)).isEmpty)
     }
 
-    @Test func mixedDeletionRefusesFTPBeforeChangingAnEarlierSFTPItem() async throws {
+    @Test func mixedDeletionRefusesServerRootBeforeChangingAnEarlierItem() async throws {
         let ftp = try profile(), sftp = try RemoteServer.sftp(from: "fixture").get()
         let tree = try TestTree(), calls = Counter(), backend = RecordingBackend()
         let copies = RemoteCopyStore(root: tree.root) { id in id == ftp.id ? ftp : id == sftp.id ? sftp : nil }
         let files = RemoteFiles(copies: copies, backends: { _ in calls.add(1); return backend })
         await #expect(throws: (any Error).self) {
-            try await files.delete([copies.top(of: sftp.id).appending(path: "safe"), copies.top(of: ftp.id).appending(path: "later")])
+            try await files.delete([copies.top(of: sftp.id).appending(path: "safe"), copies.top(of: ftp.id)])
         }
         #expect(calls.value == 0 && backend.changes.isEmpty)
     }

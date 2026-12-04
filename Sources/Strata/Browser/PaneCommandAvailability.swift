@@ -95,7 +95,7 @@ enum PaneCommandAvailability {
 
     private static func onServer(_ action: Selector, _ pane: some PaneCommandState) -> Answer {
         let selected = pane.selectedEntries
-        if pane.isAtBucketDirectory || pane.serverKind == .ftp { return Answer(isEnabled: false) }
+        if pane.isAtBucketDirectory { return Answer(isEnabled: false) }
         // Like on this Mac: not in search results, a folder that didn't load, or Disk Usage.
         let showsFolder = pane.showsEditableFolder
         switch action {

@@ -1,5 +1,26 @@
 [
   {
+    "file": "Strata/Remote/FTPPublishing.swift",
+    "find": "try await performMutation(.rename(staged, path))\n                try? await performMutation(.rmdir(work))",
+    "replace": "try await performMutation(.rename(staged, path + \".wrong\"))\n                try? await performMutation(.rmdir(work))",
+    "rule": "FTP publication installs a complete upload at the chosen path",
+    "tests": "FTPPublishingTests/publishRenameAndDeleteOnlyTheIntendedNames"
+  },
+  {
+    "file": "Strata/Remote/FTPPublishing.swift",
+    "find": "try await requireExclusiveRename(in: work, directory: item.kind == .directory)",
+    "replace": "// Skip server collision policy check.",
+    "rule": "FTP publication refuses renames on an overwriting server",
+    "tests": "FTPPublishingTests/permissiveRenameUnsafePathsAndRootLeaveTheServerUntouched"
+  },
+  {
+    "file": "Strata/Remote/FTPPublishing.swift",
+    "find": ": .delete(name))",
+    "replace": ": .delete(name + \".wrong\"))",
+    "rule": "FTP publication removes exact names in the chosen subtree",
+    "tests": "FTPPublishingTests/publishRenameAndDeleteOnlyTheIntendedNames"
+  },
+  {
     "file": "Strata/Remote/SFTPPublish.swift",
     "find": "try client.rename(transaction.staged, to: path)",
     "replace": "try client.rename(transaction.staged, to: path + \".other\")",
@@ -12760,9 +12781,9 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "guard removals.allSatisfy({ $0.1.server.kind != .ftp }) else { throw FTPBackend.readOnly }",
+    "find": "guard removals.allSatisfy({ $0.1.server.kind != .ftp || $0.1.path != \"/\" }) else { throw POSIXError(.EPERM) }",
     "replace": "// Skip the read-only batch preflight.",
     "rule": "FTPS ownership checks an entire removal before changing anything",
-    "tests": "FTPTests/mixedDeletionRefusesFTPBeforeChangingAnEarlierSFTPItem"
+    "tests": "FTPTests/mixedDeletionRefusesServerRootBeforeChangingAnEarlierItem"
   }
 ]

@@ -4,7 +4,7 @@ import Foundation
 nonisolated enum FTPListing {
     private static let maximumLineBytes = 16_384
 
-    static func entries(_ data: Data, stopped: () -> Bool = { Task.isCancelled }) throws -> [ListedEntry] {
+    static func entries(_ data: Data, includeUnsupported: Bool = false, stopped: () -> Bool = { Task.isCancelled }) throws -> [ListedEntry] {
         let dates = DateFormatter()
         dates.locale = Locale(identifier: "en_US_POSIX")
         dates.timeZone = TimeZone(secondsFromGMT: 0)
@@ -36,7 +36,9 @@ nonisolated enum FTPListing {
             case "file":
                 guard let length = facts["size"].flatMap(Int64.init), length >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 kind = .file; size = ListedEntry.saneSize(length)
-            default: continue // Unknown OS-specific types and server links are never materialized as regular files.
+            default:
+                guard includeUnsupported else { continue }
+                kind = .other; size = 0
             }
             let modified = facts["modify"].flatMap { dates.date(from: String($0.prefix(14))) }
             entries.append(ListedEntry(name: name, kind: kind, size: size, mode: kind == .directory ? 0o555 : 0o444, modified: modified, linkTarget: ""))
