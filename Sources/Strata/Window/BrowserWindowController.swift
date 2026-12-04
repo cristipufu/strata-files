@@ -34,6 +34,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private(set) lazy var navigationGestures = BrowserNavigation(owner: self)
     /// The window's sides, left then right, each with its tabs. Changed only by toggling Dual Pane and the tab steps.
     var sides: [PaneSide]
+    var tabDrag: PaneTabDrag?
     /// The panes on show, left then right.
     var panes: [Pane] { sides.map(\.pane) }
     /// Every tab of every side, on show or not.

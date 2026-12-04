@@ -183,6 +183,14 @@ extension BrowserWindowController {
             guard let self, let target = tab(withID: id) else { return nil }
             return tabMenu(for: target)
         }
+        strip.dragToken = { [weak self] id in
+            guard let self, let target = tab(withID: id) else { return nil }
+            return dragToken(for: target)
+        }
+        strip.onDrop = { [weak self, weak container] token, position in
+            guard let self, let side = sides.firstIndex(where: { $0.container === container }) else { return false }
+            return dropTab(token: token, onSide: side, at: position)
+        }
     }
 
     /// A tab's context menu. Move Tab to Other Pane is there in dual pane only.

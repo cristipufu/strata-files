@@ -7,7 +7,7 @@ struct PaneTabItem: Equatable {
 }
 
 /// The tabs of one side of a window. It decides nothing: clicks and menus go out through the callbacks.
-final class PaneTabStrip: NSView, ColorThemeUpdating {
+final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
     static let height: CGFloat = 30
     static let minimumTabWidth: CGFloat = 96
     private static let newButtonWidth: CGFloat = 30
@@ -16,12 +16,17 @@ final class PaneTabStrip: NSView, ColorThemeUpdating {
     var onClose: ((ObjectIdentifier) -> Void)?
     var onNew: (() -> Void)?
     var tabMenu: ((ObjectIdentifier) -> NSMenu?)?
+    /// The window mints the token that names the tab being dragged.
+    var dragToken: ((ObjectIdentifier) -> String?)?
+    var onDrop: ((_ token: String, _ position: Int) -> Bool)?
     private(set) var items: [PaneTabItem] = []
 
     private var shown: ObjectIdentifier?
     private var focused = false
     private var hovered: ObjectIdentifier?
     private var pressed: Target?
+    private var pressedAt: NSPoint = .zero
+    private static let dragThreshold: CGFloat = 4
     private var tabs: [ObjectIdentifier: PaneTabView] = [:]
     private let scrollView = NSScrollView()
     private let row = NSView()
@@ -54,6 +59,7 @@ final class PaneTabStrip: NSView, ColorThemeUpdating {
         for view in [scrollView, newButton, border] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
+        registerForDraggedTypes([.paneTab])
         updateColorTheme()
     }
 
@@ -144,8 +150,54 @@ final class PaneTabStrip: NSView, ColorThemeUpdating {
     }
 
     override func mouseDown(with event: NSEvent) {
-        pressed = target(at: convert(event.locationInWindow, from: nil))
+        pressedAt = convert(event.locationInWindow, from: nil)
+        pressed = target(at: pressedAt)
         if case .tab(let id) = pressed { onSelect?(id) }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard case .tab(let id) = pressed, let item = dragItem(for: id) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard hypot(point.x - pressedAt.x, point.y - pressedAt.y) > Self.dragThreshold,
+              let frame = tabFrame(id) else { return }
+        pressed = nil
+        let dragging = NSDraggingItem(pasteboardWriter: item)
+        dragging.setDraggingFrame(frame, contents: tabs[id].map(snapshot))
+        beginDraggingSession(with: [dragging], event: event, source: self)
+    }
+
+    /// What a drag of the tab puts on the pasteboard: only the window's token for it.
+    func dragItem(for id: ObjectIdentifier) -> NSPasteboardItem? {
+        guard let token = dragToken?(id) else { return nil }
+        let item = NSPasteboardItem()
+        item.setString(token, forType: .paneTab)
+        return item
+    }
+
+    private func snapshot(of tab: NSView) -> NSImage {
+        let image = NSImage(size: tab.bounds.size)
+        if let rep = tab.bitmapImageRepForCachingDisplay(in: tab.bounds) {
+            tab.cacheDisplay(in: tab.bounds, to: rep)
+            image.addRepresentation(rep)
+        }
+        return image
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .withinApplication ? .move : []
+    }
+
+    private func operation(for sender: NSDraggingInfo) -> NSDragOperation {
+        sender.draggingPasteboard.types?.contains(.paneTab) == true ? .move : []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { operation(for: sender) }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { operation(for: sender) }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let token = sender.draggingPasteboard.string(forType: .paneTab) else { return false }
+        return onDrop?(token, position(at: convert(sender.draggingLocation, from: nil))) ?? false
     }
 
     override func mouseUp(with event: NSEvent) {
