@@ -2,6 +2,9 @@ import AppKit
 
 /// A pane's archives opened as folders (see `ArchiveOpening`), Show Archive in Finder and Extract.
 extension BrowserViewController: ArchiveOpeningPane {
+    var archiveOpenRevision: Int { fetches.actionRevision }
+    var archiveQueue: TransferQueue { services.transfers }
+
     /// Whether this pane shows (or the selection is) inside a read-only copy (an archive opened as a folder, or a
     /// container's files): changing things there is off.
     func isReadOnlyCopy(_ url: URL) -> Bool {
@@ -15,7 +18,7 @@ extension BrowserViewController: ArchiveOpeningPane {
     /// Whether opening `entry` shows its contents (zip, tar, 7z, rar, unless turned off in Settings). Disk images,
     /// packages and installers keep opening in their own apps.
     func opensAsFolder(_ entry: FileEntry) -> Bool {
-        preferences.openArchivesAsFolders && !entry.isFolder && Self.browsableByDefault(entry.name)
+        preferences.openArchivesAsFolders && BrowsableContents.isArchive(entry) && Self.browsableByDefault(entry.name)
     }
 
     private static func browsableByDefault(_ name: String) -> Bool {
@@ -44,9 +47,19 @@ extension BrowserViewController: ArchiveOpeningPane {
         delegate?.browser(self, openingArchive: archive, stop: stop)
     }
 
-    /// Context menu, when archives don't open as folders by default (or for kinds that open in their own apps).
+    private func selectedContents(for sender: Any?) -> BrowsableContents? {
+        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return nil }
+        return PaneCommandAvailability.browsableContents(in: self)
+    }
+
+    @objc func showPackageContents(_ sender: Any?) {
+        guard case .package(let url) = selectedContents(for: sender) else { return }
+        delegate?.browser(self, navigateTo: url)
+    }
+
+    /// The explicit browse command is independent of the double-click preference.
     @objc func openArchiveAsFolder(_ sender: Any?) {
-        guard let url = selectedURLs.first else { return }
+        guard case .archive(let url) = selectedContents(for: sender) else { return }
         // An archive in a container's files is read from the container first.
         fetches.afterFetching([url]) { [weak self] in self?.browseArchive(url) }
     }
@@ -75,9 +88,10 @@ extension BrowserViewController: ArchiveOpeningPane {
     }
 
     private func extract(_ archive: URL, into destination: URL) {
+        let revision = archiveOpenRevision
         let job = ArchiveJob(.extract(archive, into: destination), undo: undoManager)
         job.onFinish = { [weak self] job in
-            guard let self, job.state == .finished, let result = job.result else { return }
+            guard let self, archiveOpenRevision == revision, job.state == .finished, let result = job.result else { return }
             delegate?.browser(self, reveal: result)
         }
         services.transfers.add(job)

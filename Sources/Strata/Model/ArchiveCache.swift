@@ -30,7 +30,7 @@ package nonisolated enum ArchiveCache {
     package static func folder(for archive: URL) -> URL? {
         let real = archive.resolvingSymlinksInPath()
         var info = stat()
-        guard stat(real.path, &info) == 0 else { return nil }
+        guard stat(real.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
         // Tools that keep modification dates can't fake the change time or the file's identity.
         let key = "\(real.lexicallyStandardized.path)|\(info.st_dev)|\(info.st_ino)|\(info.st_size)|"
             + "\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)|\(info.st_ctimespec.tv_sec).\(info.st_ctimespec.tv_nsec)"

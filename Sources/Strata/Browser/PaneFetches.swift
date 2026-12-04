@@ -15,7 +15,7 @@ import AppKit
     private(set) var selection: Task<Void, Never>?
     /// The pane's pending action, waiting for a fetch or a read.
     private(set) var action: Task<Void, Never>?
-    private var actionRevision = 0
+    private(set) var actionRevision = 0
 
     init(services: BrowserServices, revision: @escaping () -> Int?, window: @escaping () -> NSWindow?) {
         self.services = services

@@ -44,6 +44,29 @@ struct BrowserContextMenuTests {
         }
     }
 
+    @Test func aPackageOffersItsContentsAndAnArchiveOffersToBeOpenedAsAFolder() {
+        let show = StrataCommand.showPackageContents.action, openAsFolder = #selector(BrowserViewController.openArchiveAsFolder(_:))
+        let app = package("Tool.app")
+        #expect(actions([app]).contains(show) && !actions([app]).contains(openAsFolder))
+        let archive = entry(URL(fileURLWithPath: "/strata-menu-fixture/a.zip"))
+        #expect(actions([archive]).contains(openAsFolder) && !actions([archive]).contains(show))
+        // Whatever else is selected with it, and whatever isn't one: nothing to open into.
+        #expect(!actions([app, entry(here)]).contains(show) && !actions([app, app]).contains(show))
+        #expect(!actions([entry(here)]).contains(show) && !actions([entry(here)]).contains(openAsFolder))
+        let folder = FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/dir"), name: "dir", isDirectory: true, isPackage: false, isHidden: false,
+                               isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+        #expect(!actions([folder]).contains(show) && !actions([folder]).contains(openAsFolder))
+        // On a server a package is a plain folder: it opens like one.
+        var server = facts([app])
+        server.isOnServer = true
+        #expect(!actions(server).contains(show))
+    }
+
+    private func package(_ name: String) -> FileEntry {
+        FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/\(name)"), name: name, isDirectory: true, isPackage: true, isHidden: false,
+                  isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+    }
+
     private func actions(_ selection: [FileEntry]) -> [Selector?] {
         actions(facts(selection))
     }
@@ -62,7 +85,7 @@ struct BrowserContextMenuTests {
             selection: selection, showsHiddenFiles: false, isOnServer: false, serverHasShell: false, isInsideArchive: false,
             isInContainerCopy: false, isShowingTrash: false, clipboardHasFiles: false, canTag: false, renameTitle: "Rename",
             compressTitle: "Compress", extractTitle: "Extract", appUpdatesTitle: "", hasArchives: false, hasApps: false,
-            containers: [], canDownload: false, canRemoveDownload: false, opensAsFolder: false, folderIsStack: false,
+            containers: [], canDownload: false, canRemoveDownload: false, folderIsStack: false,
             folderIsEngine: false, folderIsArchiveCopy: false, selectionIsStacks: false, hasStackProjects: false, appliedTags: { [:] })
     }
 }

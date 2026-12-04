@@ -125,20 +125,14 @@ extension BrowserWindowController {
         guard validateCommand(command, item: item) else { return nil }
         let image = (command.image ?? NSImage(systemSymbolName: "command", accessibilityDescription: nil) ?? NSImage())
             .withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? NSImage()
-        let source = browser
-        let revision = source.navigationRevision
-        let folder = source.targetDirectory
-        let selection = selection ?? source.selectedURLs
-        let results = source.isShowingResults
+        let origin = command.owner == .browser
+            ? BrowserViewController.SelectionTarget(browser: browser, urls: selection ?? browser.selectedURLs)
+            : nil
         return PaletteItem(title: title ?? item.title, subtitle: subtitle, icon: image, kind: .action,
-                           shortcut: shortcut ?? command.shortcut, keywords: keywords, commandID: command.id) { [weak self, weak source] in
-            guard let self, self.validateCommand(command, item: item), let target = self.commandTarget(command) else { return }
-            // A palette row describes the selection it was made for. A tab/pane/folder change must not redirect it.
-            if command.owner == .browser {
-                guard let source, self.browser === source, source.navigationRevision == revision,
-                      source.targetDirectory == folder, source.selectedURLs == selection,
-                      source.isShowingResults == results else { return }
-            }
+                           shortcut: shortcut ?? command.shortcut, keywords: keywords, commandID: command.id) { [weak self] in
+            guard let self, !isClosed else { return }
+            if let origin, !origin.matches(browser) { return }
+            guard validateCommand(command, item: item), let target = commandTarget(command) else { return }
             NSApp.sendAction(command.action, to: target, from: item)
         }
     }
@@ -202,6 +196,7 @@ extension BrowserWindowController {
         commands.add(.editTags, keywords: ["Label", "Color"])
         commands.add(.share, keywords: ["AirDrop", "Send", "Mail", "Messages"])
         commands.add(.duplicate)
+        commands.add(.showPackageContents, keywords: ["Bundle", "App", "Contents", "Inside"])
         commands.add(.renameSelection, shortcut: commands.selection.count > 1 ? nil : "↩", keywords: ["Batch", "Replace", "Number"])
         commands.add(.deleteImmediately, keywords: ["Remove", "Erase"])
         commands.add(.compress, keywords: ["Zip", "Archive"])

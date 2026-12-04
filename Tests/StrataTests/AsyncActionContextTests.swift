@@ -248,6 +248,47 @@ struct AsyncActionContextTests {
         #expect(tree.snapshot() == before)
     }
 
+    @Test func completedExtractionRevealsOnlyInThePaneThatStillWantsIt() async throws {
+        _ = NSApplication.shared
+        let tree = try TestTree("archives/", "right/", "other/")
+        let env = try Environment(tree)
+        let window = BrowserWindowController(location: tree.url("archives"), services: env.services)
+        defer {
+            env.transfers.onChange = nil
+            window.window?.close()
+        }
+        let origin = window.pane
+        window.toggleDualPane(at: tree.url("right"))
+        window.focusOtherPane(nil)
+        let focused = window.pane
+        try #require(focused !== origin)
+
+        for leaves in [false, true] {
+            let archive = tree.url(leaves ? "archives/leave.tar" : "archives/stay.tar")
+            try Self.writeTarArchive(to: archive)
+            if leaves {
+                env.transfers.onChange = {
+                    guard env.transfers.jobs.contains(where: { ($0 as? ArchiveJob)?.sources == [archive] }) else { return }
+                    env.transfers.onChange = nil
+                    window.go(.folder(tree.url("other")), in: origin)
+                }
+            }
+            origin.browser.extractArchive(archive)
+            await origin.browser.fetches.action?.value
+            let job = try #require(env.transfers.jobs.compactMap { $0 as? ArchiveJob }.first { $0.sources == [archive] })
+            await job.finished()
+            let result = try #require(job.result)
+            await origin.browser.directoryReads.task?.value
+            #expect(window.pane === focused)
+            #expect(focused.location.lexicallyStandardized == tree.url("right").lexicallyStandardized)
+            if leaves {
+                #expect(origin.location.lexicallyStandardized == tree.url("other").lexicallyStandardized)
+            } else {
+                #expect(origin.browser.selectedURLs.map(\.lexicallyStandardized) == [result.lexicallyStandardized])
+            }
+        }
+    }
+
     @Test(.timeLimit(.minutes(3)))
     func archiveBrowsingOpensInItsOriginatingPaneAndStopsWhenNavigationContextChanges() async throws {
         _ = NSApplication.shared
