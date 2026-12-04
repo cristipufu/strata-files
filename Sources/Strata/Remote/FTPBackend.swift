@@ -2,7 +2,7 @@ import CFTPRead
 import Foundation
 
 /// A login's FTP namespace. An index or transfer can only reach safe components beneath that login's home.
-nonisolated final class FTPBackend: RemoteBackend {
+nonisolated final class FTPBackend: RemoteBackend, RemoteRelaySource, RemoteRelayDestination {
     typealias Read = @Sendable (URL, String, String, Bool, Bool, FTPReceiver) throws -> Void
     typealias Write = @Sendable (FTPMutation, URL, String, String, Bool, FTPWriteRequest) throws -> Void
     private let write: Write
@@ -75,6 +75,11 @@ nonisolated final class FTPBackend: RemoteBackend {
         }
     }
 
+    func send(_ path: String, through pipe: RemoteRelayPipe, stop: StopFlag) async throws {
+        let sink = FTPReceiver(limit: pipe.size, file: nil, closed: closed, stop: stop, progress: { _ in }, consume: pipe.write)
+        try await receive(path, listing: false, sink: sink)
+    }
+
     private func receive(_ path: String, listing: Bool, sink: FTPReceiver) async throws {
         let url = try url(path, listing: listing)
         try Task.checkCancellation()
@@ -134,6 +139,7 @@ nonisolated final class FTPBackend: RemoteBackend {
 nonisolated final class FTPReceiver: @unchecked Sendable {
     private let limit: Int64
     private let file: FileHandle?
+    private let consume: (@Sendable (Data) throws -> Void)?
     private let closed: StopFlag
     let stop: StopFlag
     private let progress: @Sendable (Int64) -> Void
@@ -142,7 +148,8 @@ nonisolated final class FTPReceiver: @unchecked Sendable {
     private(set) var failure: Error?
     var stopped: Bool { stop.isSet || closed.isSet }
 
-    init(limit: Int64, file: FileHandle?, closed: StopFlag, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) {
+    init(limit: Int64, file: FileHandle?, closed: StopFlag, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void, consume: (@Sendable (Data) throws -> Void)? = nil) {
+        self.consume = consume
         self.limit = limit; self.file = file; self.closed = closed; self.stop = stop; self.progress = progress
     }
 
@@ -152,7 +159,7 @@ nonisolated final class FTPReceiver: @unchecked Sendable {
         guard !overflow, next <= limit else { failure = CocoaError(.fileReadTooLarge); return false }
         do {
             let chunk = Data(bytes: bytes, count: count)
-            if let file { try file.write(contentsOf: chunk) } else { data.append(chunk) }
+            if let consume { try consume(chunk) } else if let file { try file.write(contentsOf: chunk) } else { data.append(chunk) }
             received = next
             progress(next)
             return true

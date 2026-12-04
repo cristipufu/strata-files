@@ -160,13 +160,18 @@ package nonisolated struct SFTPPublish: Sendable {
     private static func publish(_ source: FileReadSource, to path: String, expected: SFTPEditDocument.Revision?, client: SFTPClient, stop: StopFlag) throws {
         let file = try source.open()
         defer { try? file.close() }
+        try install(file, to: path, expected: expected, client: client, stop: stop, progress: { _ in }) { try source.verify(file) }
+    }
+
+    static func install(_ file: FileHandle, to path: String, expected: SFTPEditDocument.Revision?, client: SFTPClient, stop: StopFlag,
+                        progress: (Int64) -> Void, verify: () throws -> Void) throws {
         let transaction = SFTPEditTransaction(original: path, client: client)
         let permissions = expected?.permissions ?? 0o644
         guard permissions & 0o7000 == 0 else { throw POSIXError(.EPERM) }
         try transaction.prepare()
         do {
-            try client.upload(file, to: transaction.staged, permissions: permissions & 0o777, exclusive: true, progress: { _ in }, stop: { stop.isSet })
-            try source.verify(file)
+            try client.upload(file, to: transaction.staged, permissions: permissions & 0o777, exclusive: true, progress: progress, stop: { stop.isSet })
+            try verify()
             try verifyFolder(RemotePath.parent(path), client: client)
             try check(stop)
             if let expected {
@@ -174,7 +179,7 @@ package nonisolated struct SFTPPublish: Sendable {
                 guard staged.uid == expected.owner, staged.gid == expected.group else { throw POSIXError(.EPERM) }
                 try transaction.install {
                     guard try SFTPEditDocument.version(transaction.previous, client: client, stop: stop) == expected else { throw POSIXError(.ESTALE) }
-                    try source.verify(file)
+                    try verify()
                     try check(stop)
                 }
             } else {

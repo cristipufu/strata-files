@@ -329,8 +329,33 @@ package nonisolated final class S3Client: ObjectBucketClient {
         }
     }
 
+    func stream(_ key: String, limit: Int64, stop: StopFlag, consume: @escaping @Sendable (Data) async throws -> Void) async throws {
+        let request = try request("GET", key: key)
+        try await transport.perform { session in
+            let (bytes, response) = try await session.bytes(for: request)
+            try await Self.consumeDownload(bytes, response: response, limit: limit, progress: { _ in }, stop: stop, consume: consume)
+        }
+    }
+
     static func writeDownload(_ bytes: URLSession.AsyncBytes, response: URLResponse, to destination: URL,
                                       limit: Int64, progress: @Sendable (Int64) -> Void, stop: StopFlag) async throws {
+        let parent = try ChosenFile.openDirectory(destination.deletingLastPathComponent().path)
+        defer { Darwin.close(parent) }
+        let name = destination.lastPathComponent
+        guard ContainerCopies.isSafeName(name) else { throw POSIXError(.EINVAL) }
+        let descriptor = openat(parent, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? file.close() }
+        do { try await consumeDownload(bytes, response: response, limit: limit, progress: progress, stop: stop) { try file.write(contentsOf: $0) } }
+        catch {
+            ChosenFile.removeCreatedEntry(descriptor, named: name, in: parent)
+            throw error
+        }
+    }
+
+    static func consumeDownload(_ bytes: URLSession.AsyncBytes, response: URLResponse, limit: Int64, progress: @Sendable (Int64) -> Void,
+                                stop: StopFlag, consume: @Sendable (Data) async throws -> Void) async throws {
         guard let http = response as? HTTPURLResponse else { throw S3Error.badResponse }
         guard (200..<300).contains(http.statusCode) else {
             var body = Data()
@@ -339,9 +364,6 @@ package nonisolated final class S3Client: ObjectBucketClient {
             return
         }
         if http.expectedContentLength > limit { throw S3Error.changed }
-        guard FileManager.default.createFile(atPath: destination.path, contents: nil),
-              let file = try? FileHandle(forWritingTo: destination) else { throw CocoaError(.fileWriteUnknown) }
-        defer { try? file.close() }
         var buffer = Data()
         buffer.reserveCapacity(256 * 1024)
         var total: Int64 = 0
@@ -352,7 +374,7 @@ package nonisolated final class S3Client: ObjectBucketClient {
             if buffer.count >= 256 * 1024 {
                 try Task.checkCancellation()
                 if stop.isSet { throw CancellationError() }
-                try file.write(contentsOf: buffer)
+                try await consume(buffer)
                 total += Int64(buffer.count)
                 buffer.removeAll(keepingCapacity: true)
                 progress(total)
@@ -360,7 +382,7 @@ package nonisolated final class S3Client: ObjectBucketClient {
         }
         try Task.checkCancellation()
         guard !stop.isSet else { throw CancellationError() }
-        try file.write(contentsOf: buffer)
+        try await consume(buffer)
         progress(total + Int64(buffer.count))
     }
 
@@ -372,7 +394,7 @@ package nonisolated final class S3Client: ObjectBucketClient {
         let size = file.fingerprint.size
         if journal != nil || size >= Self.multipartThreshold {
             let lease = try lease(for: source, key: key, journal: journal)
-            return try await uploadMultipart(file, key: key, lease: lease, mayReplace: journal?.mayReplace ?? true, stop: stop, progress: progress)
+            return try await uploadMultipart(UploadPayload(file), key: key, lease: lease, mayReplace: journal?.mayReplace ?? true, stop: stop, progress: progress)
         }
         let data = size == 0 ? Data() : try file.read(offset: 0, length: Int(size))
         try file.verify()

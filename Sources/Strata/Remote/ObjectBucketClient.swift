@@ -7,6 +7,8 @@ nonisolated protocol ObjectBucketClient: AnyObject, Sendable {
     func list(_ prefix: String) async throws -> [S3Item]
     func listAll(_ prefix: String) async throws -> [S3Item]
     func head(_ key: String) async throws -> S3Item?
+    func stream(_ key: String, limit: Int64, stop: StopFlag, consume: @escaping @Sendable (Data) async throws -> Void) async throws
+    func receive(_ source: UploadPayload, key: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws
     func download(_ key: String, to destination: URL, limit: Int64, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws
     func upload(_ source: URL, to key: String, journal: UploadJournal?, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws
     func discardUpload(_ source: URL, key: String, journal: UploadJournal) async throws

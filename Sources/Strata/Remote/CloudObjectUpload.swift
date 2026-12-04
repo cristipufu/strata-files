@@ -23,6 +23,16 @@ nonisolated extension StagedObjectWriter {
             return try await smallUpload(bytes, key: key, progress: progress)
         }
         let lease = try journal?.lease(for: uploadScope + [key, url.path])
+        try await stagedUpload(UploadPayload(source), key: key, lease: lease, mayReplace: journal?.mayReplace ?? true, stop: stop, progress: progress)
+    }
+
+    func receive(_ source: UploadPayload, key: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await stagedUpload(source, key: key, lease: nil, mayReplace: mayReplace, stop: stop, progress: progress)
+    }
+
+    func stagedUpload(_ source: UploadPayload, key: String, lease: UploadJournal.Lease?, mayReplace: Bool, stop: StopFlag,
+                      progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let size = source.size
         var receipt: UploadReceipt
         let prior = try lease?.read()
         if let prior {
@@ -31,11 +41,11 @@ nonisolated extension StagedObjectWriter {
             receipt = prior
         } else {
             let version = try await currentVersion(for: key)
-            if version != nil && journal?.mayReplace == false { throw RemoteError.exists(RemotePath.name(key)) }
+            if version != nil && !mayReplace { throw RemoteError.exists(RemotePath.name(key)) }
             let publication = UUID()
             let session = try await begin(for: key, size: size, publication: publication, replacing: version)
             receipt = UploadReceipt(publicationID: publication, uploadID: session, fingerprint: source.fingerprint,
-                                    partSize: 8 << 20, destinationETag: version)
+                                    streamSize: size, partSize: 8 << 20, destinationETag: version)
             do { try lease?.save(receipt) }
             catch {
                 try await Task { [receipt] in try await abandon(key: key, receipt: receipt) }.value
@@ -46,18 +56,22 @@ nonisolated extension StagedObjectWriter {
             var offset = prior == nil ? 0 : try await accepted(for: key, receipt: receipt)
             guard (0...size).contains(offset) else { throw S3Error.badResponse }
             progress(offset)
+            if size == 0 {
+                try await source.verify()
+                try await stage(Data(), offset: 0, key: key, receipt: receipt, progress: progress)
+            }
             while offset < size {
                 try Task.checkCancellation()
                 guard !stop.isSet else { throw CancellationError() }
                 let base = offset
                 let length = Int(min(Int64(receipt.partSize), size - offset))
-                let bytes = try source.read(offset: offset, length: length)
+                let bytes = try await source.read(offset, length)
                 try await stage(bytes, offset: offset, key: key, receipt: receipt) { progress(base + min(Int64(length), max(0, $0))) }
                 offset += Int64(length)
                 progress(offset)
             }
             try Task.checkCancellation()
-            try source.verify()
+            try await source.verify()
             guard !stop.isSet else { throw CancellationError() }
             try await publish(key: key, receipt: receipt)
             receipt.completed = true

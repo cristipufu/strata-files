@@ -181,6 +181,14 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
         }
     }
 
+    func stream(_ key: String, limit: Int64, stop: StopFlag, consume: @escaping @Sendable (Data) async throws -> Void) async throws {
+        let request = try await request("GET", path: objectPath(key), query: [("alt","media")])
+        try await http.perform { session in
+            let (bytes, reply) = try await session.bytes(for: request)
+            try await S3Client.consumeDownload(bytes, response: reply, limit: limit, progress: { _ in }, stop: stop, consume: consume)
+        }
+    }
+
     func delete(_ key: String) async throws { _ = try await call("DELETE", path: objectPath(key)) }
     func makeFolder(_ prefix: String) async throws { try await uploadMedia(Data(), key: prefix, extra: [("ifGenerationMatch","0")], progress: { _ in }) }
 
@@ -226,7 +234,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     }
 
     func accepted(for key: String, receipt: UploadReceipt) async throws -> Int64 {
-        let size = receipt.fingerprint.size
+        let size = receipt.size
         let (_, reply) = try await session("PUT", receipt: receipt, range: "bytes */\(size)", data: Data())
         if reply.statusCode == 308 { return try offset(reply, limit: size) }
         if [404, 410].contains(reply.statusCode) || (200..<300).contains(reply.statusCode) {
@@ -239,18 +247,19 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
 
     func stage(_ data: Data, offset base: Int64, key: String, receipt: UploadReceipt, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let end = base + Int64(data.count)
-        let (_, response) = try await session("PUT", receipt: receipt, range: "bytes \(base)-\(end - 1)/\(receipt.fingerprint.size)", data: data, progress: progress)
+        let range = receipt.size == 0 ? "bytes */0" : "bytes \(base)-\(end - 1)/\(receipt.size)"
+        let (_, response) = try await session("PUT", receipt: receipt, range: range, data: data, progress: progress)
         if response.statusCode == 308 {
-            guard try offset(response, limit: receipt.fingerprint.size) == end else { throw S3Error.changed }
+            guard try offset(response, limit: receipt.size) == end else { throw S3Error.changed }
         } else {
             try requireSuccess(response)
-            guard end == receipt.fingerprint.size else { throw S3Error.badResponse }
+            guard end == receipt.size else { throw S3Error.badResponse }
         }
     }
 
     func publish(key: String, receipt: UploadReceipt) async throws {
         let object = try await info(key)
-        guard object.metadata?["strata-upload-id"] == receipt.publicationID.uuidString, Int64(object.size) == receipt.fingerprint.size else { throw S3Error.changed }
+        guard object.metadata?["strata-upload-id"] == receipt.publicationID.uuidString, Int64(object.size) == receipt.size else { throw S3Error.changed }
     }
 
     func abandon(key: String, receipt: UploadReceipt) async throws {

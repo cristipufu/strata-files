@@ -83,7 +83,7 @@ package nonisolated enum RemotePath {
 /// An SFTP server through `ssh -s host sftp`: your SSH setup logs in; a password or a new host's fingerprint is asked
 /// in a dialog (the `strata` helper as SSH_ASKPASS). Its blocking calls run on a queue of their own; cancelling the
 /// task stops a transfer between chunks.
-package nonisolated final class SFTPBackend: RemoteBackend {
+package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, RemoteRelayDestination {
     private let client: SFTPClient
     private static let queue = DispatchQueue(label: "dev.strata.sftp", qos: .userInitiated, attributes: .concurrent)
     /// Deeper than this, deleting a folder stops (a loop of links, or a server making it up).
@@ -140,6 +140,25 @@ package nonisolated final class SFTPBackend: RemoteBackend {
         let stop = StopFlag()
         return try await Self.run(stop: stop) { [client] in
             try document.publish(expected: expected, client: client, stop: stop)
+        }
+    }
+
+    func send(_ path: String, through pipe: RemoteRelayPipe, stop: StopFlag) async throws {
+        try await Self.run(stop: stop) { [client] in
+            _ = try client.inspectFile(path, stop: { stop.isSet }, consume: pipe.write)
+        }
+    }
+
+    func receive(_ path: String, through pipe: RemoteRelayPipe, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await Self.run(stop: stop) { [client] in
+            guard try client.realPath(RemotePath.parent(path)) == RemotePath.parent(path) else { throw POSIXError(.ESTALE) }
+            let existing: SFTPEditDocument.Revision?
+            do {
+                _ = try client.lstat(path)
+                guard mayReplace else { throw RemoteError.exists(RemotePath.name(path)) }
+                existing = try SFTPEditDocument.version(path, client: client, stop: stop)
+            } catch SFTPError.status(SFTPError.noSuchFile, _) { existing = nil }
+            try SFTPPublish.install(pipe.reader, to: path, expected: existing, client: client, stop: stop, progress: progress, verify: pipe.verifyEnd)
         }
     }
 
@@ -289,7 +308,7 @@ package nonisolated final class SFTPBackend: RemoteBackend {
 // MARK: - S3
 
 /// A bucket on S3 or an S3-compatible service. Nothing here ever acts on the bucket itself: every change needs a key.
-package nonisolated final class S3Backend: ObjectStorageBackend {
+package nonisolated final class S3Backend: ObjectStorageBackend, RemoteRelaySource, RemoteRelayDestination {
     private let client: any ObjectBucketClient
 
     package convenience init(_ server: RemoteServer, credentials: RemoteKeychain) throws {
@@ -365,6 +384,14 @@ package nonisolated final class S3Backend: ObjectStorageBackend {
             return ListedEntry(name: name, kind: item.isFolder ? .directory : .file, size: ListedEntry.saneSize(item.size),
                                mode: item.isFolder ? 0o755 : 0o644, modified: item.modified, linkTarget: "")
         }
+    }
+
+    func send(_ path: String, through pipe: RemoteRelayPipe, stop: StopFlag) async throws {
+        try await client.stream(Self.changeable(path), limit: pipe.size, stop: stop) { data in try await blocking { try pipe.write(data) } }
+    }
+
+    func receive(_ path: String, through pipe: RemoteRelayPipe, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await client.receive(UploadPayload(pipe: pipe, size: pipe.size), key: Self.changeable(path), mayReplace: mayReplace, stop: stop, progress: progress)
     }
 
     /// Structured: stopping (cancelling the task) cancels the request.

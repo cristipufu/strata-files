@@ -9,17 +9,26 @@ nonisolated extension S3Client {
     private static let maximumPart = 64 << 20
     private static let maximumParts = 10_000
 
-    func uploadMultipart(_ source: UploadSource, key: String, lease: UploadJournal.Lease?, mayReplace: Bool, stop: StopFlag,
+    func receive(_ source: UploadPayload, key: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        if source.size > 0 { return try await uploadMultipart(source, key: key, lease: nil, mayReplace: mayReplace, stop: stop, progress: progress) }
+        let existing = try await destinationETag(key)
+        if existing != nil && !mayReplace { throw RemoteError.exists(RemotePath.name(key)) }
+        try await source.verify()
+        let condition = existing.map { ["If-Match": $0] } ?? ["If-None-Match": "*"]
+        _ = try await uploadBytes(Data(), method: "PUT", key: key, query: [], headers: condition, progress: progress)
+    }
+
+    func uploadMultipart(_ source: UploadPayload, key: String, lease: UploadJournal.Lease?, mayReplace: Bool, stop: StopFlag,
                          progress: @escaping @Sendable (Int64) -> Void) async throws {
         let saved = try lease?.read()
         var receipt: UploadReceipt
         if let saved {
             guard saved.fingerprint == source.fingerprint, (Self.minimumPart...Self.maximumPart).contains(saved.partSize),
                   !saved.uploadID.isEmpty else { throw S3Error.changed }
-            if saved.completed { progress(source.fingerprint.size); return }
+            if saved.completed { progress(source.size); return }
             receipt = saved
         } else {
-            let needed = (source.fingerprint.size - 1) / Int64(Self.maximumParts) + 1
+            let needed = (source.size - 1) / Int64(Self.maximumParts) + 1
             guard needed <= Self.maximumPart else { throw S3Error.tooLarge }
             let size = max(Self.minimumPart, Int(needed))
             let existing = try await destinationETag(key)
@@ -30,7 +39,7 @@ nonisolated extension S3Client {
             let reply = try S3Records.parse(body, root: "InitiateMultipartUploadResult")
             guard reply.fields["Key"] == key, reply.fields["Bucket"] == bucket,
                   let id = reply.fields["UploadId"], !id.isEmpty else { throw S3Error.badResponse }
-            receipt = UploadReceipt(publicationID: publication, uploadID: id, fingerprint: source.fingerprint, partSize: size, destinationETag: existing)
+            receipt = UploadReceipt(publicationID: publication, uploadID: id, fingerprint: source.fingerprint, streamSize: source.size, partSize: size, destinationETag: existing)
             do { try lease?.save(receipt) }
             catch {
                 try await abortAfterCancellation(key: key, id: id)
@@ -44,13 +53,13 @@ nonisolated extension S3Client {
             catch S3Error.service(status: 404, code: "NoSuchUpload", message: _) {
                 let current = try await metadata(for: key)
                 guard current.headers["x-amz-meta-strata-upload-id"] == receipt.publicationID.uuidString,
-                      current.headers["content-length"] == String(source.fingerprint.size) else { throw S3Error.changed }
+                      current.headers["content-length"] == String(source.size) else { throw S3Error.changed }
                 receipt.completed = true
                 try lease?.save(receipt)
-                progress(source.fingerprint.size)
+                progress(source.size)
                 return
             }
-            let size = source.fingerprint.size
+            let size = source.size
             let count = Int((size - 1) / Int64(receipt.partSize) + 1)
             guard (1...Self.maximumParts).contains(count), previous.keys.allSatisfy({ (1...count).contains($0) }) else { throw S3Error.badResponse }
             var completed: [String] = []
@@ -64,7 +73,7 @@ nonisolated extension S3Client {
                     guard existing.size == length else { throw S3Error.changed }
                     tag = existing.tag
                 } else {
-                    let bytes = try source.read(offset: offset, length: length)
+                    let bytes = try await source.read(offset, length)
                     let (_, response) = try await uploadBytes(bytes, method: "PUT", key: key, query: query + [("partNumber", String(part))]) {
                         progress(offset + min(Int64(length), max(0, $0)))
                     }
@@ -75,7 +84,7 @@ nonisolated extension S3Client {
                 progress(offset + Int64(length))
             }
             try Task.checkCancellation()
-            try source.verify()
+            try await source.verify()
             guard !stop.isSet else { throw CancellationError() }
             let document = Data(("<CompleteMultipartUpload>" + completed.joined() + "</CompleteMultipartUpload>").utf8)
             let condition = receipt.destinationETag.map { ["If-Match": $0] } ?? ["If-None-Match": "*"]

@@ -123,6 +123,14 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
         }
     }
 
+    func stream(_ key: String, limit: Int64, stop: StopFlag, consume: @escaping @Sendable (Data) async throws -> Void) async throws {
+        let request = try request("GET", key)
+        try await http.perform { session in
+            let (bytes, response) = try await session.bytes(for: request)
+            try await S3Client.consumeDownload(bytes, response: response, limit: limit, progress: { _ in }, stop: stop, consume: consume)
+        }
+    }
+
     func smallUpload(_ data: Data, key: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
         try await call("PUT", key, headers: ["x-ms-blob-type": "BlockBlob", "Content-Type": "application/octet-stream"], data: data, progress: progress)
     }
@@ -149,7 +157,7 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
 
     func accepted(for key: String, receipt: UploadReceipt) async throws -> Int64 {
         // A crash after Put Block List may leave only the publication marker, and no uncommitted blocks.
-        if try await published(key, receipt) { return receipt.fingerprint.size }
+        if try await published(key, receipt) { return receipt.size }
         let body: Data
         do { (body, _) = try await call("GET", key, query: [("comp","blocklist"), ("blocklisttype","uncommitted")]) }
         catch S3Error.service(status: 404, code: _, message: _) { return 0 }
@@ -159,7 +167,7 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
             guard let name = fields["Name"], let size = fields["Size"].flatMap(Int64.init), size >= 0,
                   blocks.updateValue(size, forKey: name) == nil else { throw S3Error.badResponse }
         }
-        let size = receipt.fingerprint.size
+        let size = receipt.size
         var position: Int64 = 0
         while position < size {
             let length = min(Int64(receipt.partSize), size - position)
@@ -173,13 +181,13 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
         do {
             let meta = try await metadata(for: key)
             return meta.headers["x-ms-meta-stratauploadid"] == receipt.publicationID.uuidString &&
-                meta.headers["content-length"] == String(receipt.fingerprint.size)
+                meta.headers["content-length"] == String(receipt.size)
         } catch S3Error.service(status: 404, code: _, message: _) { return false }
     }
 
     func publish(key: String, receipt: UploadReceipt) async throws {
         if try await published(key, receipt) { return }
-        let count = Int((receipt.fingerprint.size + Int64(receipt.partSize) - 1) / Int64(receipt.partSize))
+        let count = Int((receipt.size + Int64(receipt.partSize) - 1) / Int64(receipt.partSize))
         let condition = receipt.destinationETag.map { ["If-Match": $0] } ?? ["If-None-Match": "*"]
         try await commit(key, upload: receipt.uploadID, count: count, headers: condition.merging(["x-ms-meta-stratauploadid": receipt.publicationID.uuidString]) { old, _ in old })
     }

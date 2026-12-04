@@ -97,7 +97,7 @@ nonisolated struct S3AccountPath {
 }
 
 /// Account connections own the directory of buckets. Once inside a bucket, the normal object backend owns all I/O.
-actor S3AccountBackend: ObjectStorageBackend {
+actor S3AccountBackend: ObjectStorageBackend, RemoteRelaySource, RemoteRelayDestination {
     private let client: S3Client
     private var directory: [String: S3Bucket]?
     private var currentListing: UUID?
@@ -145,6 +145,16 @@ actor S3AccountBackend: ObjectStorageBackend {
             return try await entry(named: route.bucket) == nil ? nil : .folder
         }
         return try await backend(for: route).kind(of: route.path)
+    }
+
+    func send(_ path: String, through pipe: RemoteRelayPipe, stop: StopFlag) async throws {
+        let route = try S3AccountPath(path, requiresObject: true)
+        try await backend(for: route).send(route.path, through: pipe, stop: stop)
+    }
+
+    func receive(_ path: String, through pipe: RemoteRelayPipe, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let route = try S3AccountPath(path, requiresObject: true)
+        try await backend(for: route).receive(route.path, through: pipe, mayReplace: mayReplace, stop: stop, progress: progress)
     }
 
     func download(_ path: String, to destination: URL, limit: Int64, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {

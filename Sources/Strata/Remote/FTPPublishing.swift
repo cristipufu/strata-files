@@ -69,7 +69,14 @@ nonisolated extension FTPBackend {
     }
 
     func publish(_ url: URL, to path: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        let file = try UploadSource(url)
+        try await publish(FTPUploadInput(UploadSource(url)), to: path, mayReplace: mayReplace, stop: stop, progress: progress)
+    }
+
+    func receive(_ path: String, through pipe: RemoteRelayPipe, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await publish(FTPUploadInput(pipe), to: path, mayReplace: mayReplace, stop: stop, progress: progress)
+    }
+
+    private func publish(_ file: FTPUploadInput, to path: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let original = try await checkedItem(path)
         guard original == nil || (mayReplace && original?.kind == .file) else { throw RemoteError.exists(RemotePath.name(path)) }
         let work = try await scratch(in: RemotePath.parent(path))
@@ -77,9 +84,9 @@ nonisolated extension FTPBackend {
         do {
             try await requireExclusiveRename(in: work, directory: false)
             try await performMutation(.store(staged, file), stop: stop, progress: progress)
-            try file.verify()
+            try await blocking { try file.verify() }
             guard !stop.isSet else { throw CancellationError() }
-            guard try await checkedItem(staged)?.size == file.fingerprint.size, try await checkedItem(path) == original else { throw POSIXError(.ESTALE) }
+            guard try await checkedItem(staged)?.size == file.size, try await checkedItem(path) == original else { throw POSIXError(.ESTALE) }
             if let original {
                 try await performMutation(.rename(path, previous))
                 do {

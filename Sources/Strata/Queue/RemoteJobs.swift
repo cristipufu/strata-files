@@ -1,12 +1,13 @@
 import Foundation
 
 /// Copying files from this Mac onto a server, in the Transfers list with progress and a Stop button. Items read from a
-/// container or another server are fetched in full first, so nothing half-read is sent.
+/// another server stream directly to a staged destination. Container sources are prepared by their owning provider.
 package final class RemoteUploadJob {
     package let sources: [URL]
     package let folder: URL
     package let skipping: Set<String>
     private let replacing: Set<String>
+    private let sourceServers: [URL: RemoteServer]
     package let files: RemoteFiles
     package let copies: CopyProviders
     package let expectedServer: RemoteServer?
@@ -28,6 +29,9 @@ package final class RemoteUploadJob {
 
     package init(_ sources: [URL], into folder: URL, skipping: Set<String> = [], expected: RemoteServer? = nil,
          replacing: Set<String> = [], files: RemoteFiles, copies: CopyProviders) {
+        sourceServers = sources.reduce(into: [:]) { result, url in
+            result[url] = files.copies.server(containing: url)?.server
+        }
         self.replacing = replacing
         self.sources = sources
         self.folder = folder
@@ -72,20 +76,42 @@ package final class RemoteUploadJob {
                     else { ticket = try await tickets.create(source: sources[0], folder: folder, server: server, mayReplace: replacing.contains(sources[0].lastPathComponent)) }
                     try Task.checkCancellation()
                 }
-                if !elsewhere.isEmpty {
-                    for url in elsewhere {
-                        prepSource = url
-                        try await copies.prepareForCopying([url])
-                    }
-                    guard try await !copies.containsPlaceholderOffMain(in: elsewhere) else { throw CocoaError(.fileReadUnknown) }
-                    prepSource = nil
+                let otherProviders = elsewhere.filter { sourceServers[$0] == nil }
+                for url in otherProviders {
+                    prepSource = url
+                    try await copies.prepareForCopying([url])
                 }
+                guard try await !copies.containsPlaceholderOffMain(in: otherProviders) else { throw CocoaError(.fileReadUnknown) }
+                prepSource = nil
                 totalBytes = await Self.size(of: sources)
-                try Task.checkCancellation()
-                if let expectedServer, files.copies.server(containing: folder)?.server != expectedServer {
-                    throw CancellationError()
+                var completed: [URL] = []
+                let aggregate = Counter()
+                for url in sources {
+                    try Task.checkCancellation()
+                    let before = aggregate.value
+                    let current = Counter()
+                    let report: @Sendable (Int64) -> Void = { [sent] bytes in
+                        current.set(bytes)
+                        sent.set(before.saturatingAdd(bytes))
+                    }
+                    if let origin = sourceServers[url], let expectedServer,
+                       let landed = try await files.relay(url, from: origin, into: folder, expected: expectedServer,
+                                                          mayReplace: replacing.contains(url.lastPathComponent), stop: stop, progress: report) {
+                        completed.append(landed)
+                    } else {
+                        if sourceServers[url] != nil {
+                            prepSource = url
+                            try await copies.prepareForCopying([url])
+                            guard try await !copies.containsPlaceholderOffMain(in: [url]) else { throw CocoaError(.fileReadUnknown) }
+                            prepSource = nil
+                        }
+                        try Task.checkCancellation()
+                        let journal = ticket.flatMap { tickets?.journal(for: $0) }
+                        completed += try await files.upload([url], into: folder, replacing: replacing, expected: expectedServer, stop: stop, journal: journal, progress: report)
+                    }
+                    aggregate.add(current.value)
                 }
-                placed = try await files.upload(sources, into: folder, replacing: replacing, expected: expectedServer, stop: stop, journal: ticket.flatMap { tickets?.journal(for: $0) }) { [sent] bytes in sent.set(bytes) }
+                placed = completed
                 if let ticket, let tickets {
                     try await tickets.remove(ticket)
                     self.ticket = nil

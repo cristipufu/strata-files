@@ -171,6 +171,15 @@ struct S3Tests {
         try await client().copy("a", to: "b")
     }
 
+    @Test func downloadingOverAnotherFileOrLinkIsRefused() async throws {
+        let tree = try TestTree("original", "link -> original")
+        for name in ["original", "link"] {
+            await #expect(throws: (any Error).self) { try await client().download("big.bin", to: tree.url(name), limit: 300_000) }
+        }
+        #expect(try Data(contentsOf: tree.url("original")) == Data("original".utf8))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: tree.url("link").path) == "original")
+    }
+
     @Test func downloadsStopAtTheListedSize() async throws {
         FakeS3.answer = { _ in (200, [:], Data(repeating: 7, count: 300_000)) }
         let destination = FileManager.default.temporaryDirectory.appending(path: "strata-s3-\(UUID().uuidString)")

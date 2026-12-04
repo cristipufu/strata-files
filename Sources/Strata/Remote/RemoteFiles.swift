@@ -554,6 +554,35 @@ package actor RemoteFiles {
         return moved
     }
 
+    /// Returns nil for injected providers without streaming support, before changing any destination.
+    package func relay(_ url: URL, from expectedSource: RemoteServer, into folder: URL, expected: RemoteServer,
+                       mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws -> URL? {
+        let input = try target(url), output = try target(folder)
+        guard input.server == expectedSource, output.server == expected else { throw CancellationError() }
+        let name = RemotePath.name(input.path)
+        guard input.path != "/", ContainerCopies.isSafeName(name) else { throw POSIXError(.EINVAL) }
+        if input.server.browsesBuckets { _ = try S3AccountPath(input.path, requiresObject: true) }
+        let targetPath = RemotePath.join(output.path, name)
+        if expected.browsesBuckets { _ = try S3AccountPath(targetPath, requiresObject: true) }
+        if !input.server.reachesSomewhereElse(than: expected), targetPath == input.path || targetPath.hasPrefix(input.path + "/") {
+            throw POSIXError(.EINVAL)
+        }
+        guard let source = try await serverBackends(input.server) as? any RemoteRelaySource,
+              let destination = try await serverBackends(expected) as? any RemoteRelayDestination else { return nil }
+        let relay = RemoteRelay(source: source, destination: destination, stop: stop, validate: {
+            try await self.ensureCurrent(input.server, top: input.top)
+            try await self.ensureCurrent(expected, top: output.top)
+        }, progress: progress)
+        do { try await relay.copy(input.path, into: output.path, replacing: mayReplace, bytes: Counter()) }
+        catch {
+            if (try? ensureCurrent(expected, top: output.top)) != nil { await relist(folder) }
+            throw error
+        }
+        try ensureCurrent(expected, top: output.top)
+        await relist(folder)
+        return folder.appending(path: name)
+    }
+
     /// Copies `sources` (files and folders on this Mac) into `folder` on the server. Items named in `skipping` are left
     /// out; others replace what has their name (a folder is merged into one that's there). `progress` gets the bytes
     /// sent so far. Returns where the items are in the copy.

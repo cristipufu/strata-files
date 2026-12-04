@@ -1,5 +1,19 @@
 [
   {
+    "file": "Strata/Remote/RemoteRelayPipe.swift",
+    "find": "if offset + Int64(length) == size { try pipe.verifyEnd() }",
+    "replace": "if false { try pipe.verifyEnd() }",
+    "rule": "Remote relay withholds the last part from a failing sender",
+    "tests": "RemoteRelayTests/shortFailedAndOversizedSourcesCannotPublishACompleteFile"
+  },
+  {
+    "file": "Strata/Remote/S3Client.swift",
+    "find": "O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW",
+    "replace": "O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW",
+    "rule": "Object download refuses an occupied destination",
+    "tests": "S3Tests/downloadingOverAnotherFileOrLinkIsRefused"
+  },
+  {
     "file": "Strata/Remote/FTPPublishing.swift",
     "find": "try await performMutation(.rename(staged, path))\n                try? await performMutation(.rmdir(work))",
     "replace": "try await performMutation(.rename(staged, path + \".wrong\"))\n                try? await performMutation(.rmdir(work))",
@@ -36,8 +50,8 @@
   },
   {
     "file": "Strata/Remote/GoogleStorageClient.swift",
-    "find": "guard object.metadata?[\"strata-upload-id\"] == receipt.publicationID.uuidString, Int64(object.size) == receipt.fingerprint.size else",
-    "replace": "guard Int64(object.size) == receipt.fingerprint.size else",
+    "find": "guard object.metadata?[\"strata-upload-id\"] == receipt.publicationID.uuidString, Int64(object.size) == receipt.size else",
+    "replace": "guard Int64(object.size) == receipt.size else",
     "rule": "Google upload accepts another completed object of the same size",
     "tests": "S3Tests/googleResumesAtServerOffset"
   },
@@ -64,15 +78,15 @@
   },
   {
     "file": "Strata/Remote/S3MultipartUpload.swift",
-    "find": "?? [\"If-None-Match\": \"*\"]",
-    "replace": "?? [:]",
+    "find": "let condition = receipt.destinationETag.map { [\"If-Match\": $0] } ?? [\"If-None-Match\": \"*\"]",
+    "replace": "let condition = receipt.destinationETag.map { [\"If-Match\": $0] } ?? [:]",
     "rule": "Multipart upload publishes over an object created during the transfer",
     "tests": "S3Tests/multipartRetryUsesOnlyItsAcceptedParts"
   },
   {
     "file": "Strata/Remote/S3MultipartUpload.swift",
-    "find": "if existing != nil && !mayReplace",
-    "replace": "if false && existing != nil && !mayReplace",
+    "find": "let existing = try await destinationETag(key)\n            if existing != nil && !mayReplace",
+    "replace": "let existing = try await destinationETag(key)\n            if false && existing != nil && !mayReplace",
     "rule": "Multipart upload starts over a destination without replacement approval",
     "tests": "S3Tests/multipartRefusesUnapprovedDestination"
   },
@@ -3956,7 +3970,7 @@
   },
   {
     "file": "Strata/Queue/RemoteJobs.swift",
-    "find": "guard try await !copies.containsPlaceholderOffMain(in: elsewhere) else { throw CocoaError(.fileReadUnknown) }",
+    "find": "guard try await !copies.containsPlaceholderOffMain(in: otherProviders) else { throw CocoaError(.fileReadUnknown) }",
     "replace": "guard true else { throw CocoaError(.fileReadUnknown) }",
     "rule": "Browser copy provider ownership upload job uploads an item that remained a placeholder",
     "tests": "BrowserCopyProviderTests/transfersAndUploadsUseTheirInjectedCopyProvidersAndRefusePlaceholders"

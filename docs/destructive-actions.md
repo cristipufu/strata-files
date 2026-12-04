@@ -193,7 +193,7 @@ on any function that is in neither this table nor a mutation.
 | Functions | Why no mutation |
 |---|---|
 | `Queue/UploadTickets :: remove`; `Remote/UploadJournal :: clear` | Removes only Strata’s sealed upload ticket or multipart receipt under its private state directory. |
-| `Remote/FTPWrite :: (top level)`, `argument` | The enum and its formatter describe the target for the tested FTP transport. |
+| `Remote/FTPWrite :: (top level)`, `argument`, `init` | The enum and its formatter describe the target for the tested FTP transport. |
 | `Remote/FTPPublishing :: scratch`, `requireExclusiveRename`, `makeFolder` | Delegate to the FTP transport. The scratch directory and both test names are private to the operation. The FTP tests exercise collisions and server behavior. |
 | `Remote/SFTPEditDocument :: checkout` | The checkout creates a private draft exclusively. Tests verify the permissions, contents and refusal of links. |
 | `Remote/S3Account :: parser`, `reject`, `rename` | The XML delegate aborts an invalid listing in memory. An account rename checks bucket scope and delegates the file change to the tested single-bucket backend. |
@@ -304,8 +304,8 @@ belong to.
 | `Remote/RemoteFiles :: list`, `makeFile`, `rename`, `move`, `fetch`, `place` | `RemoteFilesTests/*`; `ServerSafetyTests/*` |
 | `Remote/RemoteSession :: rename`, `upload` (S3) | `S3Tests` rows above (in `DeleteScopeTests`) |
 | `Model/ChosenFile :: removeCreatedEntry`, `Remote/FTPBackend :: download`, `rename` | `FTPTests/replacedPartialAndLinkTargetsSurviveAFailedDownload`, `transportChoiceAndPasswordStayOutOfFilePaths` |
-| `Remote/FTPPublishing :: scratch`, `requireExclusiveRename`, `makeFolder`, `rename`, `publish`, `remove`; `Remote/FTPWrite :: (top level)`, `argument` | `FTPPublishingTests/*` |
-| `Remote/SFTPPublish :: publish` | `SFTPPublishTests/*` |
+| `Remote/FTPPublishing :: scratch`, `requireExclusiveRename`, `makeFolder`, `rename`, `publish`, `remove`; `Remote/FTPWrite :: (top level)`, `argument`, `init` | `FTPPublishingTests/*` |
+| `Remote/SFTPPublish :: install` | `SFTPPublishTests/*`, `RemoteRelayTests/*` |
 | `Remote/SFTPEditDocument :: checkout`, `discardUnopened`, `install` | `SFTPEditTests/*` |
 | `Remote/S3Account :: parser`, `reject`, `rename` | `S3Tests/accountRejectsInvalidOrIncompleteListings`, `protectedBucketsRefuseEntireOperationsBeforeConnecting` |
 | `Queue/UploadTickets :: remove`; `Remote/UploadJournal :: clear` | Internal completed upload and cancellation cleanup (see exemptions). |

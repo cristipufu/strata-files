@@ -22,8 +22,8 @@ private nonisolated final class FTPVolume: Sendable {
                     guard state[path] == nil else { throw POSIXError(.EEXIST) }
                     state[path] = .directory
                 case .store(let path, let input):
-                    let size = input?.fingerprint.size ?? 0
-                    state[path] = .file(size == 0 ? Data() : try #require(input).read(offset: 0, length: Int(size)))
+                    let size = input?.size ?? 0
+                    state[path] = .file(size == 0 ? Data() : try #require(input).read(0, Int(size)))
                 case .rename(let a, let b):
                     guard let node = state[a] else { throw POSIXError(.ENOENT) }
                     if state[b] != nil && !overwrites { throw FTPReplyError(code: 550, detail: "Occupied") }

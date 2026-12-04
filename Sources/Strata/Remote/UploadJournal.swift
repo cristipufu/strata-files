@@ -7,7 +7,9 @@ nonisolated struct UploadReceipt: Codable, Sendable {
     let publicationID: UUID
     let uploadID: String
     var completed = false
-    let fingerprint: UploadFingerprint
+    let fingerprint: UploadFingerprint?
+    var streamSize: Int64? = nil
+    var size: Int64 { fingerprint?.size ?? streamSize ?? -1 }
     let partSize: Int
     let destinationETag: String?
 }
