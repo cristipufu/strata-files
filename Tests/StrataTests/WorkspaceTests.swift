@@ -102,6 +102,8 @@ struct WorkspaceTests {
         let workspace = try JSONDecoder().decode(Workspace.self, from: Data(json.utf8))
         #expect(workspace.backgroundTabs(tab: 0, pane: 0) == nil && workspace.backgroundTabs(tab: 0, pane: 1) == nil)
         #expect(workspace.backgroundTabs(tab: 1, pane: 0) == neighbour[0] && workspace.backgroundTabs(tab: 1, pane: 1) == neighbour[1])
+        // No folder of the unreadable entry is looked at when the workspace opens.
+        #expect(workspace.allPaths == ["/a", "/b", "/c", "/d", "/c0", "/d1"])
 
         let opened = plan(workspace, existing: ["/a", "/b", "/c", "/d", "/a1", "/b1", "/x1", "/c0", "/d1"])
         #expect(opened.tabs.map { $0.map(\.path) } == [["/a", "/b"], ["/c", "/d"]])

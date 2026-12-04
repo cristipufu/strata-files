@@ -53,7 +53,9 @@ package nonisolated struct Workspace: Codable, Equatable, Sendable {
     }
 
     package var allPaths: [String] {
-        Array(tabs.joined()) + (paneTabs ?? []).joined().flatMap { ($0.before + $0.after).map(\.path) }
+        Array(tabs.joined()) + tabs.indices.flatMap { t in
+            tabs[t].indices.flatMap { p in backgroundTabs(tab: t, pane: p).map { ($0.before + $0.after).map(\.path) } ?? [] }
+        }
     }
 
     package func activePane(tab: Int) -> Int? {
