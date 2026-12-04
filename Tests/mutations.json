@@ -6092,10 +6092,10 @@
   },
   {
     "file": "Strata/Window/BrowserSession.swift",
-    "find": "pane.history.back = navigation.back.compactMap { $0.destination(services: services) }",
-    "replace": "pane.history.back = []",
+    "find": "tab.history.back = navigation.back.compactMap { $0.destination(services: services) }",
+    "replace": "tab.history.back = []",
     "rule": "Session navigation restores each panes own Back history",
-    "tests": "SessionNavigationTests/realSessionWriterReopensEachPanesHistoryAndActiveSide"
+    "tests": "SessionNavigationTests/realSessionWriterReopensEachPanesHistoryAndActiveSide|PaneTabSessionTests/aSessionBringsBackEachPanesTabs"
   },
   {
     "file": "Strata/Model/SavedNavigation.swift",
@@ -7969,8 +7969,8 @@
   },
   {
     "file": "Strata/Window/Workspaces.swift",
-    "find": "            guard let there, let controller = pane.controller, isWaiting(controller, pane.index, for: pane.folder) else { continue }\n",
-    "replace": "            guard let there, let controller = pane.controller else { continue }\n",
+    "find": "                  isWaiting(pane, in: controller, for: waiting.folder) else { continue }\n",
+    "replace": "                  true else { continue }\n",
     "rule": "Bringing a workspace forward pulls back a pane that went elsewhere while its folder was read",
     "tests": "WorkspaceOwnershipTests/bringingAWorkspaceForwardShowsAFolderThatAppearedButNotInAPaneThatMovedOn"
   },

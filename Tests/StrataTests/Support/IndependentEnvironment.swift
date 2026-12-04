@@ -32,6 +32,7 @@ final class IndependentEnvironment {
          ejectFailed: @escaping VolumeEjector.Report = { _, _ in },
          workspaceNotifications: NotificationCenter = NotificationCenter(), homeFolder: URL = Places.home,
          git: GitStatusStore? = nil,
+         connector: RemoteConnector = RemoteConnector { _, _ in throw RemoteError.unknownServer },
          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
          showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in }) throws {
         state = try TestTree()
@@ -55,7 +56,7 @@ final class IndependentEnvironment {
             }
         }
         services = BrowserServices.isolated(preferences: preferences, storage: storage, credentials: credentials,
-            connector: RemoteConnector { _, _ in throw RemoteError.unknownServer },
+            connector: connector,
             clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), containers: containers,
             containerStore: containerStore, windows: windows, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,

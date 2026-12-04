@@ -343,7 +343,7 @@ struct WorkspaceOwnershipTests {
         // There now, but its pane went elsewhere while that was read: it stays there.
         try FileManager.default.createDirectory(atPath: later, withIntermediateDirectories: false)
         let moving = try #require(env.services.workspaces.open(saved))
-        first.navigatePane(0, to: tree.url("files"))
+        first.navigatePane(first.panes[0], to: tree.url("files"))
         await moving.value
         await first.pane.browser.directoryReads.task?.value
         #expect(first.waitingPanes.isEmpty)

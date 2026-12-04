@@ -1,0 +1,412 @@
+import AppKit
+import Synchronization
+import Testing
+@testable import Strata
+@testable import StrataConnections
+@testable import StrataFiles
+@testable import StrataModel
+
+/// The automatic session and named workspaces keep each side's tabs, and bring them back: in order, with the tab on
+/// show, views and (in the session) history; a tab whose folder can't be shown yet waits for it, addressed by the tab
+/// itself.
+@MainActor struct PaneTabSessionTests {
+    @MainActor private final class Fixture {
+        let tree: TestTree
+        let windows = RecordingWindows()
+        let environment: IndependentEnvironment
+        var services: BrowserServices { environment.services }
+
+        init(_ files: [String], reads: DirectoryReader? = DirectoryReader { _, _, _ in [] },
+             connector: RemoteConnector = RemoteConnector { _, _ in throw RemoteError.unknownServer }) throws {
+            tree = try TestTree(files)
+            environment = try IndependentEnvironment(directories: reads, windows: windows.boundary,
+                                                     homeFolder: tree.url("home"), connector: connector)
+            _ = NSApplication.shared
+        }
+
+        func url(_ path: String) -> URL { tree.url(path) }
+        func path(_ path: String) -> String { tree.url(path).lexicallyStandardized.path }
+
+        func open(_ folder: String, second: String? = nil) throws -> BrowserWindowController {
+            try windows.open(url(folder), services: services, second: second.map(url))
+        }
+
+        func loaded() async {
+            for owner in windows.opened {
+                for pane in owner.allPanes { await pane.browser.directoryReads.task?.value }
+            }
+        }
+
+        func close() { windows.detach() }
+    }
+
+    private func until(_ condition: () -> Bool) async throws {
+        var turns = 0
+        while !condition() {
+            turns += 1
+            try #require(turns < 2_000, "What was waited for never came.")
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    private func shows(_ pane: Pane, _ url: URL) -> Bool {
+        guard case .folder(let folder) = pane.destination else { return false }
+        return PathSpelling.short(folder) == PathSpelling.short(url)
+    }
+
+    private func paths(_ side: PaneSide) -> [String] { side.tabs.map { PathSpelling.short($0.location) } }
+
+    /// Left `[a, b*, c]`, right `[d*, e]`, focus on the right.
+    private func threeAndTwo(_ fixture: Fixture) async throws -> BrowserWindowController {
+        let owner = try fixture.open("a", second: "d")
+        let b = try #require(owner.openPaneTab(at: fixture.url("b"), inSide: 0))
+        try #require(owner.openPaneTab(at: fixture.url("c"), inSide: 0) != nil)
+        #expect(owner.showTab(b))
+        try #require(owner.openPaneTab(at: fixture.url("e"), inSide: 1) != nil)
+        await fixture.loaded()
+        #expect(owner.showTab(owner.sides[1].tabs[0]))
+        return owner
+    }
+
+    // MARK: - The session
+
+    @Test func aSessionBringsBackEachPanesTabs() async throws {
+        let files = ["a/", "a/one.txt", "b/", "c/", "c/earlier/", "d/", "e/", "home/"]
+        let fixture = try Fixture(files)
+        defer { fixture.close() }
+        let owner = try await threeAndTwo(fixture)
+        let (a, b, c) = (owner.sides[0].tabs[0], owner.sides[0].tabs[1], owner.sides[0].tabs[2])
+        let (d, e) = (owner.sides[1].tabs[0], owner.sides[1].tabs[1])
+        a.browser.restoreMode(.list)
+        b.browser.restoreMode(.grid)
+        c.browser.restoreMode(.columns)
+        d.browser.restoreMode(.gallery)
+        e.browser.restoreMode(.grid)
+        c.history.back = [.folder(fixture.url("c/earlier"))]
+        owner.go(.search("one", scope: fixture.url("a")), in: e)
+        await e.search.task?.value
+        #expect(owner.focusTab(d))
+        let expected = Workspaces.workspace(named: "", of: [owner], includingNavigation: true)
+        fixture.services.windowSession.save()
+        let stored = try #require(fixture.environment.defaults.data(forKey: "lastSession"))
+        fixture.close()
+
+        // A new session reads what was stored: snapshot → encode → preferences → decode → plan → open.
+        fixture.services.windowSession = WindowSession(services: fixture.services)
+        await fixture.services.windowSession.reopen(at: fixture.url("home"))?.value
+        let restored = try #require(fixture.windows.opened.first)
+        await fixture.loaded()
+        #expect(paths(restored.sides[0]) == ["a", "b", "c"].map { PathSpelling.short(fixture.url($0)) })
+        #expect(paths(restored.sides[1]) == ["d", "e"].map { PathSpelling.short(fixture.url($0)) })
+        #expect(restored.sides.map(\.shown) == [1, 0])
+        #expect(restored.pane === restored.panes[1])
+        #expect(restored.snapshotModes == expected.modes?[0])
+        #expect(restored.snapshotPaneTabs(includingNavigation: true) == expected.paneTabs?[0])
+        #expect(restored.sides[0].tabs.map(\.browser.mode) == [.list, .grid, .columns])
+        let earlier = restored.sides[0].tabs[2].history.back
+        guard earlier.count == 1, case .folder(let back) = earlier[0] else { Issue.record("No Back history"); return }
+        #expect(PathSpelling.short(back) == PathSpelling.short(fixture.url("c/earlier")))
+
+        // The search waits for its tab to be shown, and runs then.
+        let results = restored.sides[1].tabs[1]
+        guard case .search("one", let scope?) = results.deferred else { Issue.record("No search waits"); return }
+        #expect(PathSpelling.short(scope) == PathSpelling.short(fixture.url("a")))
+        #expect(results.search.latest == 0 && shows(results, fixture.url("e")))
+        #expect(restored.showTab(results))
+        #expect(results.search.latest == 1 && results.deferred == nil)
+        if case .search("one", _) = results.destination {} else { Issue.record("The search didn't run") }
+        await results.search.task?.value
+        #expect(fixture.environment.defaults.data(forKey: "lastSession") == stored)
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+
+    @Test func aWindowWithoutExtraTabsSavesAsBefore() async throws {
+        let fixture = try Fixture(["a/", "b/", "c/", "home/"])
+        defer { fixture.close() }
+        let owner = try fixture.open("a", second: "b")
+        await fixture.loaded()
+        for includingNavigation in [false, true] {
+            let saved = Workspaces.workspace(named: "Work", of: [owner], includingNavigation: includingNavigation)
+            #expect(saved.paneTabs == nil)
+            let json = try #require(String(data: try JSONEncoder().encode(saved), encoding: .utf8))
+            #expect(!json.contains("paneTabs"))
+        }
+        // A tab opened and closed again leaves nothing behind.
+        let extra = try #require(owner.openPaneTab(at: fixture.url("c"), inSide: 0))
+        #expect(Workspaces.workspace(named: "Work", of: [owner]).paneTabs != nil)
+        #expect(owner.closeTab(extra))
+        #expect(Workspaces.workspace(named: "Work", of: [owner], includingNavigation: true).paneTabs == nil)
+        #expect(fixture.tree.snapshot() == ["a/", "b/", "c/", "home/"])
+    }
+
+    @Test func aNamedWorkspaceKeepsTabsWithoutHistory() async throws {
+        let files = ["a/", "b/", "b/inner/", "home/"]
+        let fixture = try Fixture(files)
+        defer { fixture.close() }
+        let owner = try fixture.open("a")
+        let b = try #require(owner.openPaneTab(at: fixture.url("b"), inSide: 0))
+        await fixture.loaded()
+        b.browser.restoreMode(.columns)
+        b.history.back = [.folder(fixture.url("b/inner")), .recents]
+        #expect(owner.showTab(owner.sides[0].tabs[0]))
+        let named = Workspaces.workspace(named: "Work", of: [owner])
+        let around = try #require(named.backgroundTabs(tab: 0, pane: 0))
+        #expect(around.before.isEmpty && around.after.map(\.path) == [fixture.path("b")])
+        #expect(around.after.first?.mode == BrowserViewMode.columns.rawValue)
+        #expect((named.paneTabs ?? []).joined().allSatisfy { ($0.before + $0.after).allSatisfy { $0.navigation == nil } })
+        fixture.services.workspaces.save(named, from: [owner])
+        fixture.close()
+
+        let saved = try #require(fixture.services.workspaces.named("Work"))
+        await fixture.services.workspaces.open(saved)?.value
+        let reopened = try #require(fixture.windows.opened.first)
+        await fixture.loaded()
+        #expect(paths(reopened.sides[0]) == ["a", "b"].map { PathSpelling.short(fixture.url($0)) })
+        #expect(reopened.sides[0].shown == 0 && reopened.sides[0].tabs[1].browser.mode == .columns)
+        #expect(reopened.sides[0].tabs[1].history.back.isEmpty)
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+
+    @Test func aShareUsedOnlyByABackgroundTabKeepsItsAddress() async throws {
+        let files = ["local/", "share/", "share/Project/", "home/"]
+        let fixture = try Fixture(files)
+        defer { fixture.close() }
+        let local = fixture.path("local"), mount = fixture.path("share"), project = fixture.path("share/Project")
+        let address = "smb://nas.invalid/share"
+        fixture.services.workspaces.all = [Workspace(name: "Work", tabs: [[local]], shares: [mount: address],
+            paneTabs: [[SavedPaneTabs(after: [SavedPaneTab(path: project)])]])]
+        let owner = try fixture.open("local")
+        try #require(owner.openPaneTab(at: fixture.url("share/Project"), inSide: 0) != nil)
+        #expect(owner.showTab(owner.sides[0].tabs[0]))
+        owner.workspaceName = "Work"
+        // Updating keeps the address saved before: the disks were never read at that mount point.
+        fixture.services.workspaces.update("Work", from: try #require(owner.window))
+        let updated = try #require(fixture.services.workspaces.named("Work"))
+        #expect(updated.tabs == [[local]] && updated.shares == [mount: address])
+
+        // Reopened with the share away: the background tab waits for it, and the address goes with what it waits for.
+        let workspaces = Workspaces(services: fixture.services, patience: .seconds(10), mounts: MountLookup { _ in false }) {
+            $0 != project && $0 != mount
+        }
+        let plan = await workspaces.plan(updated)
+        #expect(plan.missing.isEmpty && plan.shares == [mount: address])
+        #expect(plan.tabs.first?.first?.after.first?.waiting?.mountPoint == mount)
+        fixture.close()
+        let reopened = try #require(workspaces.openWindows(plan, name: "").first)
+        let waiting = reopened.sides[0].tabs[1]
+        #expect(waiting.waiting?.address == address && !reopened.isOnShow(waiting))
+        #expect(Workspaces.workspace(named: "", of: [reopened]).shares == [mount: address])
+
+        // Removing the folder on show keeps the share; removing the background tab's folder lets it go.
+        #expect(updated.removing([local]).shares == [mount: address])
+        #expect(updated.removing([project]).shares == nil)
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+
+    @Test func aBackgroundTabThatCannotBeSavedComesBackAtHome() async throws {
+        let fixture = try Fixture(["shown/", "home/"])
+        defer { fixture.close() }
+        let owner = try fixture.open("shown")
+        let archive = ArchiveCache.root.appending(path: "test-\(UUID().uuidString)/contents", directoryHint: .isDirectory)
+        let container = fixture.services.copies.containerCopies.root.appending(path: "c1/files", directoryHint: .isDirectory)
+        try #require(owner.openPaneTab(at: archive, inSide: 0) != nil)
+        try #require(owner.openPaneTab(at: container, inSide: 0) != nil)
+        #expect(owner.showTab(owner.sides[0].tabs[0]))
+        await fixture.loaded()
+        let session = Workspaces.workspace(named: "", of: [owner], includingNavigation: true)
+        #expect(session.backgroundTabs(tab: 0, pane: 0)?.after.map(\.path) == [Places.home.path, Places.home.path])
+        // A named workspace keeps what a pane on show would keep: only a container's files are gone after quitting.
+        let named = Workspaces.workspace(named: "Work", of: [owner])
+        #expect(named.backgroundTabs(tab: 0, pane: 0)?.after.map(\.path) == [archive.lexicallyStandardized.path, Places.home.path])
+        #expect(fixture.tree.snapshot() == ["home/", "shown/"])
+    }
+
+    // MARK: - Planning
+
+    @Test func planningLooksAtBackgroundTabsToo() async throws {
+        let fixture = try Fixture(["here/", "home/"])
+        defer { fixture.close() }
+        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Background", host: "background.invalid")
+        try fixture.services.remote.servers.save(server)
+        let top = fixture.services.remote.copies.top(of: server.id)
+        let here = fixture.path("here"), gone = fixture.path("gone")
+        let share = "/Volumes/StrataShare-\(UUID().uuidString)", onShare = share + "/Project"
+        let disk = "/Volumes/StrataDisk-\(UUID().uuidString)", onDisk = disk + "/Old"
+        let onServer = top.appending(path: "www", directoryHint: .isDirectory).path
+        let asked = Mutex<[String]>([])
+        let workspaces = Workspaces(services: fixture.services, patience: .seconds(10), mounts: MountLookup { _ in false }) { path in
+            asked.withLock { $0.append(path) }
+            return path == here
+        }
+        let saved = Workspace(name: "Work", tabs: [[here]], shares: [share: "smb://nas.invalid/share"],
+            paneTabs: [[SavedPaneTabs(before: [SavedPaneTab(path: gone)],
+                                      after: [SavedPaneTab(path: onShare), SavedPaneTab(path: onDisk), SavedPaneTab(path: onServer)])]])
+        let plan = await workspaces.plan(saved)
+        let shown = try #require(plan.tabs.first?.first)
+        #expect(shown.path == here && shown.waiting == nil && shown.before.isEmpty)
+        #expect(plan.missing == [gone] && plan.offline == [onDisk] && plan.shares == [share: "smb://nas.invalid/share"])
+        #expect(shown.after.map(\.path) == [onShare, onDisk, onServer])
+        #expect(shown.after.map(\.waiting) == [WaitingFolder(path: onShare, mountPoint: share, address: "smb://nas.invalid/share"),
+                                               WaitingFolder(path: onDisk), WaitingFolder(path: onServer, server: server.id)])
+        let reads = asked.withLock { $0 }
+        #expect(Set([here, gone, onShare, onDisk]).isSubset(of: Set(reads)))
+        #expect(!reads.contains { $0.hasPrefix(top.path) })
+        #expect(fixture.tree.snapshot() == ["here/", "home/"])
+    }
+
+    // MARK: - Waiting tabs
+
+    @Test(.timeLimit(.minutes(3))) func aBackgroundTabWaitsForItsShare() async throws {
+        let files = ["left/", "right/", "mnt/", "mnt/Project/", "mnt/Other/", "home/"]
+        let fixture = try Fixture(files)
+        defer { fixture.close() }
+        let share = "/Volumes/StrataShare-\(UUID().uuidString)", address = "smb://nas.invalid/share"
+        let saved = Workspace(name: "", tabs: [[fixture.path("left"), fixture.path("right")]], shares: [share: address],
+            paneTabs: [[SavedPaneTabs(after: [SavedPaneTab(path: share + "/Project", mode: BrowserViewMode.list.rawValue),
+                                              SavedPaneTab(path: share + "/Other")]), SavedPaneTabs()]])
+        let root = fixture.tree.root.lexicallyStandardized.path
+        let plan = WorkspacePlan(saved, answer: { $0.hasPrefix(root) })
+        let (asked, ask) = AsyncStream<String>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        defer { for _ in 0..<2 { release.signal() } }
+        let workspaces = Workspaces(services: fixture.services, patience: .seconds(120), mounts: MountLookup { _ in false }) { path in
+            ask.yield(path)
+            release.wait()
+            return true
+        }
+        let owner = try #require(workspaces.openWindows(plan, name: "").first)
+        try #require(owner.sides.map(\.tabs.count) == [3, 1])
+        let project = owner.sides[0].tabs[1]
+        var other: Pane? = owner.sides[0].tabs[2]
+        let right = owner.panes[1], focused = owner.pane
+        #expect(project.waiting?.mountPoint == share && project.waiting?.address == address)
+        #expect(PathSpelling.short(project.location) == PathSpelling.short(Places.home) && !owner.isOnShow(project))
+
+        let settling = Task { await workspaces.showShareFolders(of: [owner], mounted: [share: fixture.path("mnt")], mountedNow: []) }
+        var requests = asked.makeAsyncIterator(), read: Set<String> = []
+        while read.count < 2, let path = await requests.next() { read.insert(path) }
+        #expect(read == [fixture.path("mnt/Project"), fixture.path("mnt/Other")])
+
+        // While both are read: Project moves to the other side, ahead of the tab on show there (as dragging a tab
+        // does), and Other is closed.
+        owner.sides[0].tabs.removeAll { $0 === project }
+        owner.sides[1].tabs.insert(project, at: 0)
+        owner.sides[1].shown += 1
+        #expect(owner.closeTab(try #require(other)))
+        weak var closed = other
+        other = nil
+        try await until { closed == nil }
+
+        release.signal()
+        release.signal()
+        let gone = await settling.value
+        #expect(gone.isEmpty && closed == nil)
+        #expect(project.waiting == nil && shows(project, fixture.url("mnt/Project")) && project.browser.mode == .list)
+        #expect(owner.side(of: project) == 1 && owner.panes[1] === right && owner.pane === focused)
+        #expect(owner.allPanes.count == 3)
+        await fixture.loaded()
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+
+    @Test func aBackgroundTabSettlingTakesNoFocus() async throws {
+        let files = ["shown/", "later/", "home/"]
+        let fixture = try Fixture(files)
+        defer { fixture.close() }
+        let later = fixture.path("later")
+        let saved = Workspace(name: "Work", tabs: [[fixture.path("shown")]],
+            paneTabs: [[SavedPaneTabs(after: [SavedPaneTab(path: later, mode: BrowserViewMode.list.rawValue)])]])
+        var plan = WorkspacePlan(saved, exists: { _ in true })
+        plan.tabs[0][0].after[0].waiting = WaitingFolder(path: later, mode: BrowserViewMode.list.rawValue)
+        let owner = try #require(fixture.services.workspaces.openWindows(plan, name: saved.name).first)
+        owner.applyModes([BrowserViewMode.grid.rawValue])
+        await fixture.loaded()
+        let tab = owner.sides[0].tabs[1], shown = owner.pane
+        try #require(tab.waiting != nil)
+        let window = try #require(owner.window), field = NSTextField(string: "")
+        window.contentView?.addSubview(field)
+        try #require(window.makeFirstResponder(field))
+        let editor = try #require(window.firstResponder as? NSTextView)
+
+        await fixture.services.workspaces.open(saved)?.value
+        #expect(tab.waiting == nil && shows(tab, fixture.url("later")) && tab.browser.mode == .list)
+        #expect(window.firstResponder === editor && owner.pane === shown && !owner.isOnShow(tab))
+        let item = try #require(owner.toolbarItems.viewMode)
+        #expect(item.selectedIndex == BrowserViewMode.grid.position && shown.browser.mode == .grid)
+        await fixture.loaded()
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+
+    @Test func reopeningStartsNoServerLogin() async throws {
+        let logins = Mutex(0)
+        let fixture = try Fixture(["local/", "other/", "home/"], reads: nil, connector: RemoteConnector { _, _ in
+            logins.withLock { $0 += 1 }
+            throw RemoteError.unknownServer
+        })
+        defer { fixture.close() }
+        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Background", host: "background.invalid")
+        try fixture.services.remote.servers.save(server)
+        let www = fixture.services.remote.copies.top(of: server.id).appending(path: "www", directoryHint: .isDirectory).path
+        let history = SavedNavigation(current: SavedDestination(kind: "folder", path: "/www", server: server.id),
+            back: [SavedDestination(kind: "folder", path: "/", server: server.id), SavedDestination(kind: "folder", path: fixture.path("local"))])
+        let serverSearch = SavedNavigation(current: SavedDestination(kind: "search", path: "/www", server: server.id, query: "x"))
+        let saved = Workspace(name: "", tabs: [[fixture.path("local")]], activePanes: [0],
+            paneTabs: [[SavedPaneTabs(after: [SavedPaneTab(path: www, navigation: history),
+                                              SavedPaneTab(path: fixture.path("other"), navigation: serverSearch)])]])
+        fixture.environment.defaults.set(try #require(SessionStorage.encode([saved])), forKey: "lastSession")
+        fixture.services.windowSession = WindowSession(services: fixture.services)
+        await fixture.services.windowSession.reopen(at: fixture.url("home"))?.value
+        let owner = try #require(fixture.windows.opened.first)
+        await fixture.loaded()
+        let tabs = owner.sides[0].tabs
+        try #require(tabs.count == 3)
+        #expect(tabs[1].waiting?.server == server.id && tabs[1].waiting?.path == www)
+        #expect(tabs[1].history.back.count == 2)
+        #expect(tabs[2].deferred == nil && shows(tabs[2], fixture.url("other")))
+        #expect(owner.snapshotPaneTabs(includingNavigation: true).first?.after.map(\.path) == [www, fixture.path("other")])
+        #expect(logins.withLock { $0 } == 0)
+        #expect(fixture.tree.snapshot() == ["home/", "local/", "other/"])
+    }
+
+    @Test func aMissingShownTabGivesItsPlaceToTheNeighbour() async throws {
+        let files = ["a/", "b/", "c/", "home/"]
+        let fixture = try Fixture(files)
+        defer { fixture.close() }
+        let owner = try fixture.open("a")
+        let b = try #require(owner.openPaneTab(at: fixture.url("b"), inSide: 0))
+        try #require(owner.openPaneTab(at: fixture.url("c"), inSide: 0) != nil)
+        #expect(owner.showTab(b))
+        await fixture.loaded()
+        let saved = Workspaces.workspace(named: "", of: [owner], includingNavigation: true)
+        fixture.close()
+        let missing = fixture.path("b")
+        let workspaces = Workspaces(services: fixture.services, patience: .seconds(10), mounts: MountLookup { _ in false }) { $0 != missing }
+        let plan = await workspaces.plan(saved)
+        #expect(plan.missing == [missing])
+        let reopened = try #require(workspaces.openWindows(plan, name: "").first)
+        #expect(paths(reopened.sides[0]) == ["a", "c"].map { PathSpelling.short(fixture.url($0)) })
+        #expect(reopened.sides[0].shown == 1 && reopened.pane === reopened.sides[0].tabs[1])
+        await fixture.loaded()
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+
+    @Test func tabsRestoreWhateverTheSettingIs() async throws {
+        let files = ["a/", "b/", "home/"]
+        let fixture = try Fixture(files)
+        defer { fixture.close() }
+        fixture.environment.preferences.tabsInPanes = true
+        let owner = try fixture.open("a")
+        try #require(owner.openPaneTab(at: fixture.url("b"), inSide: 0) != nil)
+        #expect(owner.showTab(owner.sides[0].tabs[0]))
+        await fixture.loaded()
+        fixture.services.windowSession.save()
+        fixture.close()
+        fixture.environment.preferences.tabsInPanes = false
+        fixture.services.windowSession = WindowSession(services: fixture.services)
+        await fixture.services.windowSession.reopen(at: fixture.url("home"))?.value
+        let reopened = try #require(fixture.windows.opened.first)
+        #expect(paths(reopened.sides[0]) == ["a", "b"].map { PathSpelling.short(fixture.url($0)) })
+        #expect(reopened.sides[0].shown == 0)
+        await fixture.loaded()
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+}
