@@ -57,7 +57,7 @@ final class SidebarViewController: NSViewController {
     private var applyingCollapsed = false
     private var suppressSelection = false
     private var current: SidebarTarget?
-    private var chosenRow: (section: String, target: SidebarTarget)?
+    private var chosenRow: (group: String, target: SidebarTarget)?
     /// Whether the current drag may go on the Trash, worked out once per drag.
     private var trashVerdict: (drag: Int, operation: NSDragOperation)?
     private var sectionDrop: (drag: Int, order: [String])?
@@ -151,14 +151,15 @@ final class SidebarViewController: NSViewController {
                                                object: services.volumeEjector)
         preferences.notifications.addObserver(self, selector: #selector(collapsedSectionsChanged(_:)), name: .sidebarSectionsCollapsed, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(sectionOrderChanged), name: .sidebarSectionOrderChanged, object: preferences)
-        preferences.notifications.addObserver(self, selector: #selector(hiddenItemsChanged(_:)), name: .sidebarHiddenChanged, object: preferences)
-        preferences.notifications.addObserver(self, selector: #selector(devicesChanged), name: .sidebarDevicesChanged, object: preferences)
+        for name in [Notification.Name.sidebarHiddenChanged, .sidebarDevicesChanged] {
+            preferences.notifications.addObserver(self, selector: #selector(sidebarLayoutChanged(_:)), name: name, object: preferences)
+        }
         for name in [Notification.Name.trashChanged, .operationLogChanged, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged), name: name, object: nil)
         }
     }
 
-    @objc private func hiddenItemsChanged(_ notification: Notification) { reload() }
+    @objc private func sidebarLayoutChanged(_ notification: Notification) { reload() }
 
     func reload() {
         let recents = SidebarItem(title: String(localized: "Recents", comment: "Sidebar item: recently used files"), target: .recents,
@@ -168,13 +169,10 @@ final class SidebarViewController: NSViewController {
         displaySections([
             SidebarSection(id: "favorites", title: String(localized: "Favorites", comment: "Sidebar section title"), items: favorites),
             workspacesSection(), searchesSection(), frequentSection(besides: pinned), insightsSection(),
-            devicesSection(), locationsSection(besides: pinned), serversSection(), tagsSection(),
-        ]) {
+        ] + locationSections(besides: pinned) + [serversSection(), tagsSection()]) {
             if let current { highlight(current) }
         }
     }
-
-    @objc private func devicesChanged() { reload() }
 
     @objc private func sectionOrderChanged() {
         let selected = outline.item(atRow: outline.selectedRow) as? SidebarItem
@@ -232,17 +230,12 @@ final class SidebarViewController: NSViewController {
         ])
     }
 
-    /// The disks, when they have a section of their own (Settings ▸ General ▸ Sidebar).
-    private func devicesSection() -> SidebarSection {
-        SidebarSection(id: "devices", title: String(localized: "Devices", comment: "Sidebar section title: disks"),
-                       items: preferences.sidebarSeparatesDevices ? diskItems() : [])
-    }
-
-    private func diskItems() -> [SidebarItem] { services.places.snapshot.volumes.map { SidebarItem($0, canHide: true) } }
-
-    /// Disks (unless they have a section of their own), cloud folders that aren't favorites (`pinned`), Containers
-    /// while an engine (Docker Desktop, OrbStack…) runs, like a disk, and the Trash.
-    private func locationsSection(besides pinned: Set<String>) -> SidebarSection {
+    /// Mounted disks belong to exactly one section. Cloud folders, Containers and the Trash stay in Locations.
+    private func locationSections(besides pinned: Set<String>) -> [SidebarSection] {
+        let disks = services.places.snapshot.volumes.map { SidebarItem($0, kind: .disk) }
+        let separate = preferences.sidebarSeparatesDevices
+        let devices = SidebarSection(id: SidebarSection.devicesID, title: String(localized: "Devices", comment: "Sidebar section title: disks"),
+                                    items: separate ? disks : [], isEnabled: separate)
         let containers = services.containerStore.engine.map { engine -> SidebarItem in
             let item = SidebarItem(title: String(localized: "Containers", comment: "Sidebar section title: Docker containers"), target: .containers,
                                    symbol: "shippingbox", hideKey: SidebarItem.containersKey)
@@ -250,13 +243,13 @@ final class SidebarViewController: NSViewController {
             return item
         }
         let cloud = cloudFolders.filter { !pinned.contains($0.url.lexicallyStandardized.path) }.map {
-            SidebarItem(Place(title: $0.title, url: $0.url, symbol: "icloud"), canHide: true)
+            SidebarItem(Place(title: $0.title, url: $0.url, symbol: "icloud"), kind: .cloudFolder)
         }
-        let disks = preferences.sidebarSeparatesDevices ? [] : diskItems()
         let trash = SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home),
                                 symbol: trashSymbol, hideKey: SidebarItem.hideKey(forFolder: Trash.home))
-        return SidebarSection(id: "locations", title: String(localized: "Locations", comment: "Sidebar section title: disks and the Trash"),
-                              items: disks + cloud + [containers].compactMap { $0 } + [trash])
+        let locations = SidebarSection(id: SidebarSection.locationsID, title: String(localized: "Locations", comment: "Sidebar section title: disks and the Trash"),
+                                      items: (separate ? [] : disks) + cloud + [containers].compactMap { $0 } + [trash])
+        return [devices, locations]
     }
 
     /// Servers you've connected to: an SFTP server or a bucket each, green while connected.
@@ -321,11 +314,8 @@ final class SidebarViewController: NSViewController {
     func highlight(_ target: SidebarTarget?) {
         current = target
         if case .folder(let url)? = target { tree.reveal(url) } else { tree.reveal(nil) }
-        let preferred = chosenRow.flatMap { chosen in
-            matches(chosen.target, target) ? sections.first { $0.id == chosen.section } : nil
-        }
-        let row = preferred.flatMap { matchingRow(for: target, in: $0) }
-            ?? sections.lazy.compactMap { self.matchingRow(for: target, in: $0) }.first
+        let preferred = chosenRow.flatMap { matches($0.target, target) ? $0.group : nil }
+        let row = preferred.flatMap { matchingRow(for: target, inGroup: $0) } ?? matchingRow(for: target)
         let wasSuppressed = suppressSelection
         suppressSelection = true
         defer { suppressSelection = wasSuppressed }
@@ -340,10 +330,13 @@ final class SidebarViewController: NSViewController {
         }
     }
 
-    private func matchingRow(for target: SidebarTarget?, in section: SidebarSection) -> Int? {
-        for item in section.items where matches(item.target, target) {
-            let row = outline.row(forItem: item)
-            if row >= 0 { return row }
+    private func matchingRow(for target: SidebarTarget?, inGroup group: String? = nil) -> Int? {
+        for section in sections {
+            for item in section.items where matches(item.target, target) {
+                if let group, item.selectionGroup(in: section) != group { continue }
+                let row = outline.row(forItem: item)
+                if row >= 0 { return row }
+            }
         }
         return nil
     }
@@ -498,7 +491,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard !suppressSelection, let item = outline.item(atRow: outline.selectedRow) as? SidebarItem else { return }
         if case .workspace = item.target { return }
         if let section = sections.first(where: { $0.items.contains { $0 === item } }) {
-            chosenRow = (section.id, item.target)
+            chosenRow = (item.selectionGroup(in: section), item.target)
         }
         onSelect?(item.target)
     }
