@@ -593,6 +593,7 @@
     "Conflicted": "有衝突",
     "Connect": "連線",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "連接伺服器（SMB、AFP、NFS、WebDAV）",
+    "Connection String": "連線字串",
     "Connect to Server": "連接伺服器",
     "Connect to Server…": "連接伺服器⋯",
     "Connect to “%@”?": "要連接「%@」嗎？",

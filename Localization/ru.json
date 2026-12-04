@@ -892,6 +892,7 @@
     "Conflicted": "С конфликтом",
     "Connect": "Подключиться",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Подключиться к серверу (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Строка подключения",
     "Connect to Server": "Подключение к серверу",
     "Connect to Server…": "Подключиться к серверу…",
     "Connect to “%@”?": "Подключиться к «%@»?",

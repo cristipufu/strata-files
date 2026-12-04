@@ -3,7 +3,7 @@ import Foundation
 /// Connect to Server's saved choices belong to the window's preferences. Keep their existing keys and values so
 /// switching to an injected owner preserves the selected protocol and recent shares.
 package final class ServerConnectionSettings {
-    package enum Kind: Int { case share, sftp, s3, ftp }
+    package enum Kind: Int { case share, sftp, s3, ftp, azure }
 
     private let preferences: Prefs
     private let recentsKey = "recentServers"

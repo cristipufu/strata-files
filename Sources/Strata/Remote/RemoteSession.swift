@@ -282,7 +282,7 @@ package nonisolated final class SFTPBackend: RemoteBackend {
 
 /// A bucket on S3 or an S3-compatible service. Nothing here ever acts on the bucket itself: every change needs a key.
 package nonisolated final class S3Backend: ObjectStorageBackend {
-    private let client: S3Client
+    private let client: any ObjectBucketClient
 
     package convenience init(_ server: RemoteServer, credentials: RemoteKeychain) throws {
         guard server.bucket != nil, server.region != nil, server.accessKeyID != nil else { throw RemoteError.unknownServer }
@@ -297,7 +297,7 @@ package nonisolated final class S3Backend: ObjectStorageBackend {
     }
 
     /// Over `client` as it is (tests answer its requests themselves).
-    package init(client: S3Client) {
+    init(client: any ObjectBucketClient) {
         self.client = client
     }
 
@@ -325,7 +325,7 @@ package nonisolated final class S3Backend: ObjectStorageBackend {
     }
 
     package func downloadLink(for path: String, expires: Int) async throws -> URL {
-        try client.downloadLink(for: Self.changeable(path), expires: expires)
+        try client.downloadLink(for: Self.changeable(path), expires: expires, date: Date())
     }
 
     /// "/photos/2026" → "photos/2026".
@@ -368,7 +368,7 @@ package nonisolated final class S3Backend: ObjectStorageBackend {
     /// Publication happens only after the complete file has arrived.
     package func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
         guard !stop.isSet else { throw SFTPError.stopped }
-        try await client.upload(source, to: Self.changeable(path), stop: stop, progress: progress)
+        try await client.upload(source, to: Self.changeable(path), journal: nil, stop: stop, progress: progress)
     }
 
     package func makeFolder(_ path: String) async throws {
@@ -678,6 +678,12 @@ package nonisolated struct RemoteConnector: Sendable {
 
     package static let native = RemoteConnector { server, secret in
         switch server.kind {
+        case .azure:
+            guard let secret, let container = server.bucket else { throw RemoteError.noSecret }
+            let credentials = try AzureBlobCredentials(connectionString: secret)
+            guard credentials.account == server.accessKeyID, credentials.endpoint.host?.lowercased() == server.host.lowercased(),
+                  credentials.endpoint.port == server.port else { throw RemoteError.unknownServer }
+            return try S3Backend(client: AzureBlobClient(credentials: credentials, container: container))
         case .ftp: return try FTPBackend(server: server, password: secret)
         case .sftp: return try await SFTPBackend.connect(server, askpass: await askpassEnvironment(for: server))
         case .s3:

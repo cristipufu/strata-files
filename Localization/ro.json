@@ -791,6 +791,7 @@
     "Conflicted": "În conflict",
     "Connect": "Conectează",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Conectează-te la un server (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Șir de conexiune",
     "Connect to Server": "Conectare la server",
     "Connect to Server…": "Conectare la server…",
     "Connect to “%@”?": "Te conectezi la „%@”?",

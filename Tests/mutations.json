@@ -1,5 +1,19 @@
 [
   {
+    "file": "Strata/Remote/AzureBlobClient.swift",
+    "find": "receipt.destinationETag.map { [\"If-Match\": $0] }",
+    "replace": "receipt.destinationETag.map { _ in [\"If-Match\": \"*\"] }",
+    "rule": "Azure block list commits over another writer",
+    "tests": "S3Tests/azureResumesItsOwnUncommittedBlocks"
+  },
+  {
+    "file": "Strata/Remote/AzureBlobClient.swift",
+    "find": "guard current.etag == tag, current.version == expected.version else",
+    "replace": "guard current.etag == tag else",
+    "rule": "Azure version restore accepts a different destination revision",
+    "tests": "S3Tests/azureRestoreKeepsTheOriginal"
+  },
+  {
     "file": "Strata/Remote/S3MultipartUpload.swift",
     "find": "?? [\"If-None-Match\": \"*\"]",
     "replace": "?? [:]",
@@ -691,7 +705,7 @@
   },
   {
     "rule": "S3 transport cancellation ends active network requests on disconnect",
-    "file": "Strata/Remote/S3Client.swift",
+    "file": "Strata/Remote/ObjectHTTP.swift",
     "find": "pending?.values.forEach { $0() }",
     "replace": "_ = pending",
     "tests": "S3UploadResponseTests/closingAnAccountStopsItsActiveBucketUploadAndRefusesNewRequests"

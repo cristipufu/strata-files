@@ -132,7 +132,7 @@ package actor RemoteFiles {
                 modes[url.lexicallyStandardized.path] = entry.mode
                 // Only what everyone on the server may read comes by itself (a key or a .env waits until it's opened);
                 // a bucket's objects have no such permissions.
-                let everyone = server.kind == .s3 || entry.mode & 0o004 != 0
+                let everyone = server.kind.isObjectStorage || entry.mode & 0o004 != 0
                 let (nextBytes, overflow) = bytes.addingReportingOverflow(entry.size)
                 if everyone, entry.size >= 0, entry.size <= Self.eagerFileSize, !overflow, nextBytes <= Self.eagerFolderBytes, eager.count < Self.eagerFolderCount,
                    copies.isPlaceholder(url) {

@@ -692,6 +692,7 @@
     "Conflicted": "Conflict",
     "Connect": "Verbind",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Verbind met een server (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Verbindingsreeks",
     "Connect to Server": "Verbind met server",
     "Connect to Server…": "Verbind met server…",
     "Connect to “%@”?": "Verbinding maken met “%@”?",

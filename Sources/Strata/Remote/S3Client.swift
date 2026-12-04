@@ -132,14 +132,14 @@ package nonisolated enum S3Signer {
 
 /// One bucket on AWS S3 or an S3-compatible service, spoken to directly (HTTPS, SigV4). Keys are paths without a
 /// leading "/"; a folder is a key prefix ending in "/".
-package nonisolated final class S3Client: Sendable {
+package nonisolated final class S3Client: ObjectBucketClient {
     package let host: String
     package let port: Int?
     package let bucket: String
     package let region: String
     package let pathStyle: Bool
     private let credentials: S3Credentials
-    private let transport: Transport
+    private let transport: ObjectHTTP
     var isOpen: Bool { transport.isOpen }
     func close() { transport.close() }
 
@@ -159,7 +159,7 @@ package nonisolated final class S3Client: Sendable {
         // A bucket name with dots doesn't fit the endpoint's certificate as a subdomain.
         self.pathStyle = pathStyle || bucket.contains(".") || host.contains(":")
         self.credentials = credentials
-        transport = Transport(configuration: configuration)
+        transport = ObjectHTTP(configuration: configuration)
     }
 
     convenience init(server: RemoteServer, secret: String) throws {
@@ -185,51 +185,6 @@ package nonisolated final class S3Client: Sendable {
         guard self.bucket.isEmpty, RemoteServer.isValidBucket(bucket), region.map(RemoteServer.isValidRegion) != false
         else { throw S3Error.badResponse }
         return S3Client(account: self, bucket: bucket, region: region ?? self.region)
-    }
-
-    private final class Transport: Sendable {
-        private let session: URLSession
-        private let requests = Mutex<[UUID: @Sendable () -> Void]?>([:])
-
-        var isOpen: Bool { requests.withLock { $0 != nil } }
-
-        init(configuration: URLSessionConfiguration) {
-            configuration.timeoutIntervalForRequest = 60
-            configuration.httpCookieAcceptPolicy = .never
-            configuration.urlCache = nil
-            session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
-        }
-        func perform<Value: Sendable>(_ operation: @escaping @Sendable (URLSession) async throws -> Value) async throws -> Value {
-            try Task.checkCancellation()
-            let id = UUID()
-            let task = try requests.withLock { pending in
-                guard pending != nil else { throw CancellationError() }
-                let task = Task { [session] in
-                    try Task.checkCancellation()
-                    return try await operation(session)
-                }
-                pending?[id] = { task.cancel() }
-                return task
-            }
-            defer { requests.withLock { $0?[id] = nil } }
-            return try await withTaskCancellationHandler {
-                let value = try await task.value
-                try Task.checkCancellation()
-                guard isOpen else { throw CancellationError() }
-                return value
-            } onCancel: { task.cancel() }
-        }
-
-        func close() {
-            let pending = requests.withLock { current in
-                let pending = current
-                current = nil
-                return pending
-            }
-            pending?.values.forEach { $0() }
-        }
-
-        deinit { session.invalidateAndCancel() }
     }
 
     private var isLocal: Bool { ["localhost", "127.0.0.1", "::1"].contains(host.lowercased()) }
@@ -281,16 +236,7 @@ package nonisolated final class S3Client: Sendable {
 
     /// A request's answer, read up to `maxBody` (a service that won't stop talking is cut off, not held in memory).
     @concurrent private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-        try await transport.perform { session in
-            let (bytes, response) = try await session.bytes(for: request)
-            if response.expectedContentLength > Int64(Self.maxBody) { throw S3Error.tooLarge }
-            var body = Data()
-            for try await byte in bytes {
-                body.append(byte)
-                if body.count > Self.maxBody { throw S3Error.tooLarge }
-            }
-            return (body, response)
-        }
+        try await transport.response(request, maximum: Self.maxBody)
     }
 
     func checkedRequest(_ method: String, key: String, query: [(String, String)] = [],
@@ -383,7 +329,7 @@ package nonisolated final class S3Client: Sendable {
         }
     }
 
-    private static func writeDownload(_ bytes: URLSession.AsyncBytes, response: URLResponse, to destination: URL,
+    static func writeDownload(_ bytes: URLSession.AsyncBytes, response: URLResponse, to destination: URL,
                                       limit: Int64, progress: @Sendable (Int64) -> Void, stop: StopFlag) async throws {
         guard let http = response as? HTTPURLResponse else { throw S3Error.badResponse }
         guard (200..<300).contains(http.statusCode) else {
@@ -492,15 +438,6 @@ package nonisolated final class S3Client: Sendable {
         formatter.timeZone = TimeZone(identifier: "GMT")
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
         return formatter.date(from: text)
-    }
-}
-
-/// Requests are signed for one host: a redirect would send them (and their credentials) somewhere else, so none is
-/// followed; the service's answer stands (an error, say, for the wrong region).
-nonisolated private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 }
 

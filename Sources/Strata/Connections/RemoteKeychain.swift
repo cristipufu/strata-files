@@ -22,7 +22,13 @@ package nonisolated struct KeychainAccess: Sendable {
 /// never in preferences.
 package nonisolated struct RemoteKeychain: Sendable {
     package static let shared = RemoteKeychain(access: .system)
-    private static func service(_ server: RemoteServer) -> String { server.kind == .ftp ? "Strata FTP" : "Strata S3" }
+    private static func service(_ server: RemoteServer) -> String {
+        switch server.kind {
+        case .ftp: "Strata FTP"
+        case .azure: "Strata Azure Blob"
+        case .s3, .sftp: "Strata S3"
+        }
+    }
 
     private let access: KeychainAccess
 

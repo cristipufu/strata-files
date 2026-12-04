@@ -4,7 +4,9 @@ import StrataSupport
 
 /// A saved SFTP, S3 or FTP connection. Keychain credentials are stored separately from this definition.
 package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable, Identifiable {
-    package enum Kind: String, Codable, Sendable { case sftp, s3, ftp }
+    package enum Kind: String, Codable, Sendable { case sftp, s3, ftp, azure
+        package var isObjectStorage: Bool { self == .s3 || self == .azure }
+    }
 
     /// Stable: names the server's folder in Strata's caches and its keychain item.
     package var id: String
@@ -29,7 +31,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     }
     package var ftpProtection: FTPProtection?
     package var usesKeychain: Bool { kind != .sftp }
-    package var needsPassword: Bool { kind == .s3 || (kind == .ftp && (user ?? "anonymous").lowercased() != "anonymous") }
+    package var needsPassword: Bool { kind.isObjectStorage || (kind == .ftp && (user ?? "anonymous").lowercased() != "anonymous") }
 
     package var region: String?
     package var accessKeyID: String?
@@ -63,6 +65,8 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
             if let port { text += ":\(port)" }
             if let path, !path.isEmpty { text += path.hasPrefix("/") ? path : "/" + path }
             return text
+        case .azure:
+            return "https://" + host + (port.map { ":\($0)" } ?? "") + "/" + (bucket ?? "")
         case .s3:
             if browsesBuckets { return "s3://" + host }
             return "s3://" + (bucket ?? "") + (host.isEmpty ? "" : " (\(host))")
@@ -134,6 +138,10 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         if kind == .ftp {
             guard ftpProtection != nil else { return .host }
             if let path, !path.hasPrefix("/") || path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) { return .path }
+        }
+        if kind == .azure {
+            guard let bucket, AzureBlobCredentials.validContainer(bucket) else { return .bucket }
+            guard let account = accessKeyID, AzureBlobCredentials.validAccount(account) else { return .accessKey }
         }
         if kind == .s3 {
             guard let bucket, bucket.isEmpty || Self.isValidBucket(bucket) else { return .bucket }

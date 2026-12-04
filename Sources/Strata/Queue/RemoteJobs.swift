@@ -67,7 +67,7 @@ package final class RemoteUploadJob {
                     throw CancellationError()
                 }
                 let elsewhere = sources.filter(copies.contains)
-                if let tickets, let server = expectedServer, server.kind == .s3, elsewhere.isEmpty, sources.count == 1 {
+                if let tickets, let server = expectedServer, server.kind.isObjectStorage, elsewhere.isEmpty, sources.count == 1 {
                     if let ticket { try await tickets.validate(ticket) }
                     else { ticket = try await tickets.create(source: sources[0], folder: folder, server: server, mayReplace: replacing.contains(sources[0].lastPathComponent)) }
                     try Task.checkCancellation()

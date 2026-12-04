@@ -890,6 +890,7 @@
     "Conflicted": "W konflikcie",
     "Connect": "Połącz",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Połącz z serwerem (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Parametry połączenia",
     "Connect to Server": "Połącz z serwerem",
     "Connect to Server…": "Połącz z serwerem…",
     "Connect to “%@”?": "Połączyć z „%@”?",

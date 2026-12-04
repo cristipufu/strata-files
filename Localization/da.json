@@ -692,6 +692,7 @@
     "Conflicted": "I konflikt",
     "Connect": "Opret forbindelse",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Opret forbindelse til en server (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Forbindelsesstreng",
     "Connect to Server": "Opret forbindelse til server",
     "Connect to Server…": "Opret forbindelse til server…",
     "Connect to “%@”?": "Vil du oprette forbindelse til »%@«?",

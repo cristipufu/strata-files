@@ -54,8 +54,8 @@ enum PaneCommandAvailability {
         }
         if [StrataCommand.copyDownloadLink.action, StrataCommand.objectDetails.action, StrataCommand.editRemoteFile.action].contains(action) {
             let entries = pane.selectedEntries
-            let requiredKind: RemoteServer.Kind = action == StrataCommand.editRemoteFile.action ? .sftp : .s3
-            return Answer(isEnabled: pane.serverKind == requiredKind && !pane.isLoadingFolder && !pane.isEditingText &&
+            let supported = action == StrataCommand.editRemoteFile.action ? pane.serverKind == .sftp : pane.serverKind?.isObjectStorage == true
+            return Answer(isEnabled: supported && !pane.isLoadingFolder && !pane.isEditingText &&
                 entries.count == 1 && entries[0].isRegular && !entries[0].isSymlink && !entries[0].isAlias)
         }
         if action == #selector(Pane.reloadFolder(_:)) {

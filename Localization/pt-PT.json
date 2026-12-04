@@ -692,6 +692,7 @@
     "Conflicted": "Em conflito",
     "Connect": "Ligar",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Ligar a um servidor (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Cadeia de ligação",
     "Connect to Server": "Ligar ao servidor",
     "Connect to Server…": "Ligar ao servidor…",
     "Connect to “%@”?": "Ligar a “%@”?",

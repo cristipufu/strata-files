@@ -593,6 +593,7 @@
     "Conflicted": "충돌",
     "Connect": "연결",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "서버에 연결(SMB, AFP, NFS, WebDAV)",
+    "Connection String": "연결 문자열",
     "Connect to Server": "서버에 연결",
     "Connect to Server…": "서버에 연결…",
     "Connect to “%@”?": "‘%@’에 연결하겠습니까?",

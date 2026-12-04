@@ -593,6 +593,7 @@
     "Conflicted": "有冲突",
     "Connect": "连接",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "连接服务器（SMB、AFP、NFS、WebDAV）",
+    "Connection String": "连接字符串",
     "Connect to Server": "连接服务器",
     "Connect to Server…": "连接服务器…",
     "Connect to “%@”?": "要连接“%@”吗？",

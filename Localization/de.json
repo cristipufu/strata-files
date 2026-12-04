@@ -692,6 +692,7 @@
     "Conflicted": "In Konflikt",
     "Connect": "Verbinden",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Mit einem Server verbinden (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Verbindungszeichenfolge",
     "Connect to Server": "Mit Server verbinden",
     "Connect to Server…": "Mit Server verbinden …",
     "Connect to “%@”?": "Mit „%@“ verbinden?",

@@ -27,6 +27,10 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private let ftpForm = NSGridView()
     private let ftpProtection = NSPopUpButton()
     private let ftpPassword = NSSecureTextField()
+    private let cloudForm = NSGridView()
+    private let cloudName = NSTextField()
+    private let cloudBucket = NSTextField()
+    private let cloudSecret = NSSecureTextField()
     private let s3Form = NSGridView()
     private let s3Name = NSTextField()
     private let s3Bucket = NSTextField()
@@ -54,7 +58,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         self.settings = settings
         editing = server
         kind = server.map {
-            switch $0.kind { case .s3: .s3; case .sftp: .sftp; case .ftp: .ftp }
+            switch $0.kind { case .s3: .s3; case .sftp: .sftp; case .ftp: .ftp; case .azure: .azure }
         } ?? settings.kind
         super.init(nibName: nil, bundle: nil)
         readingHosts = Task { [weak self] in
@@ -80,6 +84,13 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         setUpAddress()
         buildSFTPForm()
         buildS3Form()
+        for field in [cloudName, cloudBucket, cloudSecret] { field.delegate = self }
+        cloudForm.addRow(with: [label(String(localized: "Name")), cloudName])
+        cloudForm.addRow(with: [label(String(localized: "Container")), cloudBucket])
+        cloudForm.addRow(with: [label(String(localized: "Connection String")), cloudSecret])
+        cloudForm.column(at: 0).xPlacement = .trailing
+        cloudForm.rowSpacing = 6
+        cloudForm.columnSpacing = 8
         ftpProtection.addItems(withTitles: ["FTPS · AUTH TLS (21)", "FTPS · TLS (990)", String(localized: "FTP without encryption")])
         ftpProtection.target = self
         ftpProtection.action = #selector(ftpProtectionChanged)
@@ -88,14 +99,14 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         ftpForm.column(at: 0).xPlacement = .trailing
         let footer = footer()
 
-        let stack = NSStackView(views: [title, kindPicker, address, sftpForm, ftpForm, s3Form, hint, message, footer])
+        let stack = NSStackView(views: [title, kindPicker, address, sftpForm, ftpForm, s3Form, cloudForm, hint, message, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
         stack.setCustomSpacing(14, after: title)
         stack.setCustomSpacing(14, after: kindPicker)
         stack.setCustomSpacing(16, after: message)
-        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, sftpForm, ftpForm, s3Form, hint, message, footer])
+        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, sftpForm, ftpForm, s3Form, cloudForm, hint, message, footer])
         NSLayoutConstraint.activate(constraints + [container.widthAnchor.constraint(equalToConstant: 480)])
         view = container
         showKind()
@@ -105,7 +116,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     /// Network Share, SFTP or S3; not offered while editing a saved server.
     private func setUpKindPicker() {
-        kindPicker.segmentCount = 4
+        kindPicker.segmentCount = 5
+        kindPicker.setLabel("Azure Blob", forSegment: Kind.azure.rawValue)
         kindPicker.setLabel(String(localized: "Network Share", comment: "Connect to Server: SMB, AFP, NFS or WebDAV"), forSegment: 0)
         kindPicker.setLabel("SFTP", forSegment: 1)
         kindPicker.setLabel("S3", forSegment: 2)
@@ -203,6 +215,10 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             address.stringValue = login.address
             sftpName.stringValue = server.name
             startFolder.stringValue = server.path ?? ""
+        case .azure:
+            cloudName.stringValue = server.name
+            cloudBucket.stringValue = server.bucket ?? ""
+            cloudSecret.placeholderString = String(localized: "Unchanged")
         case .s3:
             s3Name.stringValue = server.name
             s3Bucket.stringValue = server.bucket ?? ""
@@ -239,6 +255,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     }
 
     private func focusFirstField() {
+        if kind == .azure { view.window?.makeFirstResponder(cloudBucket); return }
         if kind == .s3 {
             view.window?.makeFirstResponder(editing == nil ? s3Bucket : s3Secret)
         } else {
@@ -256,7 +273,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     }
 
     private func showKind() {
-        address.isHidden = kind == .s3
+        cloudForm.isHidden = kind != .azure
+        address.isHidden = kind == .s3 || kind == .azure
         sftpForm.isHidden = kind != .sftp && kind != .ftp
         ftpForm.isHidden = kind != .ftp
         s3Form.isHidden = kind != .s3
@@ -280,6 +298,9 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             address.placeholderString = "user@server"
             address.addItems(withObjectValues: connections.savedServers.filter { $0.kind == .ftp }.map(\.address))
             if editing == nil { address.stringValue = "" }
+            clearRecents.isHidden = true
+        case .azure:
+            hint.stringValue = "DefaultEndpointsProtocol=https;AccountName=…;AccountKey=…;EndpointSuffix=core.windows.net"
             clearRecents.isHidden = true
         case .s3:
             hint.stringValue = String(localized: "Amazon S3, or an S3-compatible service with its endpoint (Cloudflare R2, Backblaze B2, Wasabi, MinIO…). The secret key is kept in your keychain.")
@@ -327,6 +348,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         case .ftp: connectFTP()
         case .sftp: connectSFTP()
         case .s3: connectS3()
+        case .azure: connectAzure()
         }
     }
 
@@ -378,6 +400,27 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         } catch let problem as RemoteServer.Problem {
             show(problem.message)
         } catch { show(error.localizedDescription) }
+    }
+
+    private func connectAzure() {
+        let secret = cloudSecret.stringValue
+        let bucket = cloudBucket.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = cloudName.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        var profile: RemoteServer
+        if let editing, editing.kind == .azure, secret.isEmpty {
+            profile = editing
+        } else {
+            do {
+                let credentials = try AzureBlobCredentials(connectionString: secret)
+                guard let host = credentials.endpoint.host else { return show(RemoteServer.Problem.host.message) }
+                profile = RemoteServer(id: editing?.id ?? UUID().uuidString, kind: .azure, name: name, host: host,
+                                       port: credentials.endpoint.port, accessKeyID: credentials.account)
+            } catch { return show(RemoteServer.Problem.accessKey.message) }
+        }
+        profile.name = name.isEmpty ? bucket : name
+        profile.bucket = bucket
+        if let problem = profile.validate() { return show(problem.message) }
+        tryConnecting(profile, secret: secret.isEmpty ? nil : secret)
     }
 
     private func connectS3() {
@@ -472,7 +515,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         nearby.isEnabled = !busy
         ftpProtection.isEnabled = !busy
         ftpPassword.isEnabled = !busy
-        for field in [sftpName, startFolder, s3Name, s3Bucket, s3Region, s3Endpoint, s3KeyID, s3Secret] { field.isEnabled = !busy }
+        for field in [cloudName, cloudBucket, cloudSecret, sftpName, startFolder, s3Name, s3Bucket, s3Region, s3Endpoint, s3KeyID, s3Secret] { field.isEnabled = !busy }
         if busy { message.isHidden = true }
     }
 

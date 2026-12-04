@@ -28,6 +28,8 @@ package nonisolated struct ObjectMetadata: Sendable {
 nonisolated final class S3Records: NSObject, XMLParserDelegate {
     private let root: String
     private let recordNames: Set<String>
+    private let parent: [String]
+    private let maximumRecords: Int
     private var stack: [String] = []
     private var text = ""
     private var record: [String: String] = [:]
@@ -36,14 +38,16 @@ nonisolated final class S3Records: NSObject, XMLParserDelegate {
     private(set) var fields: [String: String] = [:]
     private(set) var records: [(String, [String: String])] = []
 
-    private init(root: String, records: Set<String>) {
+    private init(root: String, records: Set<String>, inside parent: [String], maximumRecords: Int) {
+        self.parent = [root] + parent
+        self.maximumRecords = maximumRecords
         self.root = root
         recordNames = records
     }
 
-    static func parse(_ body: Data, root: String, records: Set<String> = []) throws -> S3Records {
+    static func parse(_ body: Data, root: String, records: Set<String> = [], inside parent: [String] = [], maximumRecords: Int = 1000) throws -> S3Records {
         guard body.count <= S3Client.maxBody, !declaresDocumentType(body) else { throw S3Error.badResponse }
-        let result = S3Records(root: root, records: records)
+        let result = S3Records(root: root, records: records, inside: parent, maximumRecords: maximumRecords)
         let parser = XMLParser(data: body)
         parser.shouldResolveExternalEntities = false
         parser.delegate = result
@@ -61,7 +65,7 @@ nonisolated final class S3Records: NSObject, XMLParserDelegate {
         guard stack.count < 24, !stack.isEmpty || name == root else { return refuse(parser) }
         stack.append(name)
         text = ""
-        if stack.count == 2, recordNames.contains(name) { record = [:] }
+        if stack.count == parent.count + 1, stack.starts(with: parent), recordNames.contains(name) { record = [:] }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
@@ -71,10 +75,10 @@ nonisolated final class S3Records: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
         guard stack.popLast() == name else { return refuse(parser) }
-        if stack.count == 2, recordNames.contains(stack[1]) {
+        if stack.count == parent.count + 1, stack.starts(with: parent), recordNames.contains(stack[parent.count]) {
             guard record.count < 64, record.updateValue(text, forKey: name) == nil else { return refuse(parser) }
-        } else if stack.count == 1, recordNames.contains(name) {
-            guard records.count < 1000 else { return refuse(parser) }
+        } else if stack == parent, recordNames.contains(name) {
+            guard records.count < maximumRecords else { return refuse(parser) }
             records.append((name, record))
         } else if stack.count == 1 {
             guard fields.count < 64, fields.updateValue(text, forKey: name) == nil else { return refuse(parser) }

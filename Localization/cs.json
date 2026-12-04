@@ -791,6 +791,7 @@
     "Conflicted": "V konfliktu",
     "Connect": "Připojit",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Připojit k serveru (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Připojovací řetězec",
     "Connect to Server": "Připojit k serveru",
     "Connect to Server…": "Připojit k serveru…",
     "Connect to “%@”?": "Připojit k „%@“?",

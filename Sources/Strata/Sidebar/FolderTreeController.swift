@@ -189,7 +189,7 @@ final class FolderTreeController: NSViewController {
         // Saved servers: each opens its files (its row's URL is its copy's top, named by its ID).
         for server in remote.servers.all {
             let top = remote.copies.top(of: server.id)
-            let symbol = server.kind == .s3 ? "externaldrive.connected.to.line.below" : "server.rack"
+            let symbol = server.kind.isObjectStorage ? "externaldrive.connected.to.line.below" : "server.rack"
             let node = reuse(top, .server) {
                 FolderNode(url: top, title: server.name, symbol: symbol, kind: .server)
             }

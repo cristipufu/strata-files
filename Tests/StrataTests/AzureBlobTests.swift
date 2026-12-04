@@ -1,0 +1,110 @@
+import CryptoKit
+import Foundation
+import Synchronization
+import Testing
+@testable import StrataConnections
+@testable import StrataFiles
+@testable import StrataModel
+
+extension S3Tests {
+    private func azureCredentials() throws -> AzureBlobCredentials {
+        try AzureBlobCredentials(connectionString: "DefaultEndpointsProtocol=https;AccountName=strata;AccountKey=" +
+                                 Data(repeating: 3, count: 64).base64EncodedString() + ";EndpointSuffix=core.windows.net")
+    }
+
+    private func azure() throws -> AzureBlobClient {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FakeS3.self]
+        return try AzureBlobClient(credentials: azureCredentials(), container: "backups", configuration: config)
+    }
+
+    @Test func azureConnectionStringsAndBlobSASPreserveScope() throws {
+        let credentials = try azureCredentials()
+        #expect(credentials.endpoint.absoluteString == "https://strata.blob.core.windows.net")
+        let secret = Data(repeating: 3, count: 64).base64EncodedString()
+        for value in ["DefaultEndpointsProtocol=http;AccountName=strata;AccountKey=" + secret,
+                      "AccountName=strata;AccountKey=" + secret + ";BlobEndpoint=https://user:pass@somewhere.test",
+                      "AccountName=strata;AccountName=other;AccountKey=" + secret, "AccountKey=invalid"] {
+            #expect(throws: (any Error).self) { try AzureBlobCredentials(connectionString: value) }
+        }
+        let link = try azure().downloadLink(for: "project/a #.zip", expires: 3600, date: date)
+        let parsed = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false))
+        #expect(parsed.percentEncodedPath == "/backups/project/a%20%23.zip")
+        let values = Dictionary(uniqueKeysWithValues: (parsed.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        #expect(values["sp"] == "r" && values["sr"] == "b" && values["spr"] == "https")
+        #expect(values["sig"] == "C0QzxCZAYKUNL9MPDXzPtaJDuJfTsPqLDZRQESVF6D4=")
+        #expect(!link.absoluteString.contains(secret))
+    }
+
+    @Test func azureRestoreKeepsTheOriginalWhenItChangesAndAddressesOneVersion() async throws {
+        let client = try azure()
+        let current = Mutex("original")
+        let copies = Mutex<[URLRequest]>([])
+        FakeS3.answer = { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if request.httpMethod == "HEAD" {
+                let historical = query.contains { $0.name == "versionid" && $0.value == "old" }
+                return (200, ["Content-Length":"1", "ETag": historical ? "\"past\"" : "\"latest\"",
+                              "x-ms-version-id": historical ? "old" : current.withLock { $0 }], Data())
+            }
+            if request.httpMethod == "GET" {
+                let entries = ["asset", "asset.bak"].map {
+                    "<Blob><Name>\($0)</Name><VersionId>old</VersionId><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified><Content-Length>1</Content-Length></Properties></Blob>"
+                }.joined()
+                return (200, [:], Data("<EnumerationResults><Blobs>\(entries)</Blobs><NextMarker/></EnumerationResults>".utf8))
+            }
+            if request.httpMethod == "PUT" { copies.withLock { $0.append(request) }; return (201, [:], Data()) }
+            return (400, [:], Data())
+        }
+        let revisions = try await client.revisions(for: "asset")
+        #expect(revisions.count == 1)
+        let revision = try #require(revisions.first)
+        let metadata = try await client.metadata(for: "asset")
+        await #expect(throws: S3Error.changed) { try await client.restore(revision, key: "asset.bak", expected: metadata) }
+        current.withLock { $0 = "replacement" }
+        await #expect(throws: S3Error.changed) { try await client.restore(revision, key: "asset", expected: metadata) }
+        #expect(copies.withLock { $0.isEmpty })
+        current.withLock { $0 = "original" }
+        try await client.restore(revision, key: "asset", expected: metadata)
+        let sent = copies.withLock { $0 }
+        #expect(sent.count == 1 && sent.first?.url?.path == "/backups/asset")
+        #expect(sent.first?.value(forHTTPHeaderField: "If-Match") == "\"latest\"")
+        #expect(sent.first?.value(forHTTPHeaderField: "x-ms-source-if-match") == "\"past\"")
+        #expect(sent.first?.value(forHTTPHeaderField: "x-ms-copy-source")?.contains("versionid=old") == true)
+    }
+
+    @Test func azureResumesItsOwnUncommittedBlocksAndNeverDeletesAnExistingBlobOnCancel() async throws {
+        let tree = try TestTree("backup")
+        let source = tree.url("backup")
+        let handle = try FileHandle(forWritingTo: source)
+        try handle.truncate(atOffset: 32 << 20)
+        try handle.close()
+        let client = try azure(), owner = UUID()
+        let storage = SecureStorage.Context(directory: tree.url("state"), caches: tree.url("cache"), key: SymmetricKey(size: .bits256))
+        let journal = UploadJournal(storage: storage, owner: owner, mayReplace: true)
+        let blocks = Mutex<[String]>([]), failed = Mutex(false), commits = Mutex<[String]>([]), deleted = Mutex(false)
+        FakeS3.answer = { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if request.httpMethod == "HEAD" { return (200, ["ETag":"\"original\"", "Content-Length":"4"], Data()) }
+            if let id = query.first(where: { $0.name == "blockid" })?.value {
+                if blocks.withLock({ $0.count }) == 1, failed.withLock({ let old = $0; $0 = true; return !old }) { return (503, [:], Data()) }
+                blocks.withLock { $0.append(id) }
+                return (201, [:], Data())
+            }
+            if request.httpMethod == "GET" {
+                let items = blocks.withLock { $0 }.map { "<Block><Name>\($0)</Name><Size>8388608</Size></Block>" }.joined()
+                return (200, [:], Data("<BlockList><UncommittedBlocks>\(items)</UncommittedBlocks></BlockList>".utf8))
+            }
+            if request.httpMethod == "PUT" { commits.withLock { $0.append(request.value(forHTTPHeaderField: "If-Match") ?? "") }; return (201, [:], Data()) }
+            if request.httpMethod == "DELETE" { deleted.withLock { $0 = true } }
+            return (405, [:], Data())
+        }
+        await #expect(throws: (any Error).self) { try await client.upload(source, to: "backup", journal: journal, stop: StopFlag(), progress: { _ in }) }
+        #expect(blocks.withLock { $0.count } == 1)
+        try await azure().upload(source, to: "backup", journal: journal, stop: StopFlag(), progress: { _ in })
+        #expect(blocks.withLock { $0.count == 4 && Set($0).count == 4 })
+        #expect(commits.withLock { $0 } == ["\"original\""])
+        try await client.discardUpload(source, key: "backup", journal: journal)
+        #expect(!deleted.withLock { $0 })
+    }
+}

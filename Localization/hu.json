@@ -692,6 +692,7 @@
     "Conflicted": "Ütközéses",
     "Connect": "Kapcsolódás",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Kapcsolódás szerverhez (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Kapcsolati karakterlánc",
     "Connect to Server": "Kapcsolódás szerverhez",
     "Connect to Server…": "Kapcsolódás szerverhez…",
     "Connect to “%@”?": "Kapcsolódik ehhez: „%@”?",

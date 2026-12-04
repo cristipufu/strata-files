@@ -228,7 +228,7 @@ final class PathBar: NSView, NSTextFieldDelegate {
         }
         // On a server: the server, then its folders from `/`.
         if let (server, top) = copies.remoteCopies.server(containing: url) {
-            return [(server.name, top, server.kind == .s3 ? "externaldrive.connected.to.line.below" : "server.rack", nil)]
+            return [(server.name, top, server.kind.isObjectStorage ? "externaldrive.connected.to.line.below" : "server.rack", nil)]
                 + steps(of: url, below: top)
         }
         // Inside an archive opened as a folder: the archive's own location, the archive, then the folders inside it

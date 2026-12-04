@@ -692,6 +692,7 @@
     "Conflicted": "Çakışmalı",
     "Connect": "Bağlan",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Bir sunucuya bağlan (SMB, AFP, NFS, WebDAV)",
+    "Connection String": "Bağlantı Dizesi",
     "Connect to Server": "Sunucuya Bağlan",
     "Connect to Server…": "Sunucuya Bağlan…",
     "Connect to “%@”?": "“%@” sunucusuna bağlanılsın mı?",

@@ -101,7 +101,7 @@ package final class RemoteConnections {
                (previousSecret != nil && recipientChanged) || (server.needsPassword && previousSecret == nil) {
                 throw RemoteError.refused(String(localized: "Enter the server password."))
             }
-            if server.kind == .s3, proposedSecret == nil && previousSecret == nil { throw RemoteError.noSecret }
+            if server.kind.isObjectStorage, proposedSecret == nil && previousSecret == nil { throw RemoteError.noSecret }
             try activateAfterCredentialCheck(id, for: server.id)
             let backend = try await connector.connect(server, proposedSecret ?? previousSecret)
             var installed = false

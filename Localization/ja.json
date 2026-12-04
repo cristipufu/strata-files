@@ -593,6 +593,7 @@
     "Conflicted": "競合",
     "Connect": "接続",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "サーバに接続（SMB、AFP、NFS、WebDAV）",
+    "Connection String": "接続文字列",
     "Connect to Server": "サーバへ接続",
     "Connect to Server…": "サーバへ接続…",
     "Connect to “%@”?": "「%@」に接続しますか?",

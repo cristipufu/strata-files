@@ -267,7 +267,7 @@ final class SidebarViewController: NSViewController {
     private func serversSection() -> SidebarSection {
         let servers = services.remote.servers.all.map { server -> SidebarItem in
             let item = SidebarItem(title: server.name, target: .server(server.id),
-                                   symbol: server.kind == .s3 ? "externaldrive.connected.to.line.below" : "server.rack")
+                                   symbol: server.kind.isObjectStorage ? "externaldrive.connected.to.line.below" : "server.rack")
             item.help = server.address
             if services.remote.status.connected.contains(server.id) { item.tint = .systemGreen }
             return item
