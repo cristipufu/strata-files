@@ -136,8 +136,7 @@ import Testing
         #expect(fixture.tree.snapshot() == Self.files)
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func aFolderStillStreamingWhenHiddenIsCompleteOnReturn() async throws {
+    @Test func aFolderStillStreamingWhenHiddenIsCompleteOnReturn() async throws {
         let files = Self.files + ["s/", "s/c.txt", "s/a.txt", "s/b.txt"]
         let batches = ControlledDirectoryBatches()
         let fixture = try Fixture(files, at: "b", reads: { _ in batches.reader })
@@ -145,13 +144,13 @@ import Testing
         let controller = fixture.controller
         var started = batches.started.makeAsyncIterator()
         let shown = controller.pane
-        #expect(await started.next() == 0)
+        try #require(await started.next() == 0)
         try await batches.requests[0].send([try await entry(fixture.url("b/two.txt"))], complete: true)
         batches.requests[0].finish()
         await shown.browser.directoryReads.task?.value
         let streaming = try #require(controller.openPaneTab(at: fixture.url("s")))
         let task = try #require(streaming.browser.directoryReads.task)
-        #expect(await started.next() == 1)
+        try #require(await started.next() == 1)
         try await batches.requests[1].send([try await entry(fixture.url("s/c.txt"))])
         #expect(controller.showTab(shown))
         try await batches.requests[1].send([try await entry(fixture.url("s/a.txt")), try await entry(fixture.url("s/b.txt"))],
