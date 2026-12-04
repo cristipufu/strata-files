@@ -1,6 +1,13 @@
 [
   {
     "file": "Strata/Remote/UploadJournal.swift",
+    "find": "flock(handle, LOCK_EX | LOCK_NB) == 0",
+    "replace": "true",
+    "rule": "Each upload ticket grants exclusive ownership until its lease ends",
+    "tests": "UploadQueueRecoveryTests/unrelatedTicketsAcquireIndependentLeasesAndRetiredTicketsCannotRestart"
+  },
+  {
+    "file": "Strata/Remote/UploadJournal.swift",
     "find": "guard unlink(ticket.path) == 0 || errno == ENOENT else",
     "replace": "guard true else",
     "rule": "An unstarted upload cancellation retires its ticket without connecting",

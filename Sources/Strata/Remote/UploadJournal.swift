@@ -35,27 +35,24 @@ package nonisolated final class UploadJournal: Sendable {
     func lease(for identity: [String]) throws -> Lease {
         let bytes = try JSONEncoder().encode([owner.uuidString] + identity)
         let hash = S3Signer.hex(SHA256.hash(data: bytes))
-        let lease = try Lease(storage: storage, owner: owner, identity: hash)
-        if let ticket {
-            var info = stat()
-            guard lstat(ticket.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw CancellationError() }
-        }
-        return lease
+        return try Lease(storage: storage, owner: owner, identity: hash, ticket: ticket)
     }
 
     /// Keep the receipt and ticket under the same cross-process lock. A stale queued attempt checks the
     /// ticket again under this lock before it can create another remote upload.
     @discardableResult package func retire(onlyIfUnstarted: Bool = false) throws -> Bool {
         guard let ticket else { throw POSIXError(.EINVAL) }
-        let lease = try Lease(storage: storage, owner: owner, identity: "")
+        let lease: Lease
+        do { lease = try Lease(storage: storage, owner: owner, identity: "", ticket: ticket) }
+        catch is CancellationError { return true }
         if onlyIfUnstarted, try lease.hasReceipt() { return false }
         guard unlink(ticket.path) == 0 || errno == ENOENT else { throw CocoaError(.fileWriteUnknown) }
         try lease.clear()
         return true
     }
 
-    /// A fixed set of lock files serializes competing app instances. Lock in nonblocking mode so a second
-    /// transfer can fail promptly. The OS releases the descriptor after a crash.
+    /// A queue ticket is immutable until retirement. Its descriptor locks exactly that transfer across app
+    /// instances. Standalone journals share a bounded set of locks. The OS releases either lock after a crash.
     final class Lease: Sendable {
         private struct Entry: Codable {
             let identity: String
@@ -67,18 +64,27 @@ package nonisolated final class UploadJournal: Sendable {
         private let url: URL
         private let fd: Int32
 
-        fileprivate init(storage: SecureStorage.Context, owner: UUID, identity: String) throws {
+        fileprivate init(storage: SecureStorage.Context, owner: UUID, identity: String, ticket: URL?) throws {
             self.identity = identity
             let name = owner.uuidString
             self.storage = storage
             url = storage.url("Uploads/\(name)")
-            let lock = storage.url("Uploads/lock-\(name.prefix(2))")
-            let handle = open(lock.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
-            guard handle >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let lock = ticket ?? storage.url("Uploads/lock-\(name.prefix(2))")
+            let flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+            let handle = open(lock.path, ticket == nil ? flags | O_CREAT : flags, 0o600)
+            guard handle >= 0 else {
+                if ticket != nil, errno == ENOENT { throw CancellationError() }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
             var info = stat()
             guard fstat(handle, &info) == 0, info.st_mode & S_IFMT == S_IFREG, flock(handle, LOCK_EX | LOCK_NB) == 0 else {
                 close(handle)
                 throw POSIXError(.EBUSY)
+            }
+            var named = stat()
+            guard lstat(lock.path, &named) == 0, info.st_dev == named.st_dev, info.st_ino == named.st_ino else {
+                close(handle)
+                throw CancellationError()
             }
             fd = handle
         }

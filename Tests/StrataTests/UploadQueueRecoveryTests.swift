@@ -7,6 +7,24 @@ import Testing
 @testable import StrataQueue
 
 struct UploadQueueRecoveryTests {
+    @Test func unrelatedTicketsAcquireIndependentLeasesAndRetiredTicketsCannotRestart() throws {
+        let environment = try IndependentEnvironment()
+        let first = try #require(UUID(uuidString: "A0000000-0000-0000-0000-000000000001"))
+        let second = try #require(UUID(uuidString: "A0000000-0000-0000-0000-000000000002"))
+        func create(_ id: UUID) throws -> UploadJournal {
+            try environment.storage.write(Data([1]), to: UploadJournal.ticketURL(id, in: environment.storage))
+            return UploadJournal(storage: environment.storage, owner: id, mayReplace: false, requiresTicket: true)
+        }
+        let a = try create(first), b = try create(second)
+        let firstLease = try a.lease(for: ["a"])
+        try withExtendedLifetime(firstLease) {
+            #expect(throws: (any Error).self) { _ = try a.lease(for: ["a"]) }
+            _ = try b.lease(for: ["b"])
+            #expect(try b.retire(onlyIfUnstarted: true))
+            #expect(throws: CancellationError.self) { _ = try b.lease(for: ["b"]) }
+        }
+    }
+
     @Test func reopeningShowsOnePausedTransferAndRefusesAChangedSourceBeforeConnecting() async throws {
         let environment = try IndependentEnvironment()
         let tree = try TestTree("backup")
