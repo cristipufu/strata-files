@@ -7,10 +7,11 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         navigate(to: url)
     }
 
-    func browserOpenEnclosingFolder(_ browser: BrowserViewController) {
-        guard !isClosed, let owner = panes.first(where: { $0.browser === browser }), case .folder = owner.destination else { return }
+    func browserOpenEnclosingFolder(_ browser: BrowserViewController) -> Bool {
+        guard !isClosed, let owner = panes.first(where: { $0.browser === browser }), case .folder = owner.destination else { return false }
         activate(owner)
         goToEnclosingFolder(nil)
+        return true
     }
 
     func browser(_ browser: BrowserViewController, showArchiveCopy folder: URL) {

@@ -16,5 +16,5 @@ import AppKit
     func browser(_ browser: BrowserViewController, showArchiveCopy folder: URL) {}
     func browser(_ browser: BrowserViewController, openingArchive archive: URL?, stop: (() -> Void)?) {}
     func browser(_ browser: BrowserViewController, reveal url: URL) {}
-    func browserOpenEnclosingFolder(_ browser: BrowserViewController) {}
+    func browserOpenEnclosingFolder(_ browser: BrowserViewController) -> Bool { false }
 }

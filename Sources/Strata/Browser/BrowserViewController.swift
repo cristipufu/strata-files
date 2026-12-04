@@ -18,7 +18,7 @@ protocol BrowserViewControllerDelegate: AnyObject {
     /// An archive is being unpacked to browse (nil when done); `stop` cancels it.
     func browser(_ browser: BrowserViewController, openingArchive archive: URL?, stop: (() -> Void)?)
     func browser(_ browser: BrowserViewController, reveal url: URL)
-    func browserOpenEnclosingFolder(_ browser: BrowserViewController)
+    func browserOpenEnclosingFolder(_ browser: BrowserViewController) -> Bool
 }
 
 extension NSUserInterfaceItemIdentifier {
@@ -320,7 +320,7 @@ final class BrowserViewController: NSViewController {
         ov.onBackspace = { [weak self] in self?.handle(.backspace) ?? false }
         ov.onEscape = { [weak self] in self?.handle(.escape) ?? false }
         ov.onReturn = { [weak self] in _ = self?.handle(.returnKey) }
-        ov.onBackgroundDoubleClick = { [weak self] in self?.backgroundDoubleClicked() }
+        ov.onBackgroundDoubleClick = { [weak self] in self?.backgroundDoubleClicked() ?? false }
         ov.onNameClick = { [weak self] row in
             guard let self, let node = outlineView.item(atRow: row) as? FileNode, node.groupTitle == nil else { return }
             renameClicked(node.url)
