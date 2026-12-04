@@ -209,6 +209,8 @@ enum MainMenu {
         let title = String(localized: "Services", comment: "App menu: the system Services submenu")
         let services = NSMenu(title: title)
         NSApp.servicesMenu = services
+        // Files only: AppKit then offers the services for them in file views' context menus too.
+        NSApp.registerServicesMenuSendTypes([.fileURL], returnTypes: [])
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.submenu = services
         return item
