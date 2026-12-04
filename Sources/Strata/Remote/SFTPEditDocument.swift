@@ -99,7 +99,7 @@ package nonisolated struct SFTPEditDocument: Sendable {
         else { throw POSIXError(.ESTALE) }
     }
 
-    private static func version(_ path: String, client: SFTPClient, stop: StopFlag,
+    static func version(_ path: String, client: SFTPClient, stop: StopFlag,
                                 consume: (Data) throws -> Void = { _ in }) throws -> Revision {
         var hash = SHA256()
         let attributes = try client.inspectFile(path, stop: { stop.isSet }) { bytes in

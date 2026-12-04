@@ -339,6 +339,33 @@ package actor RemoteFiles {
         }
     }
 
+    private func publishBackend(_ folder: URL, expected: RemoteServer) async throws -> (SFTPBackend, String) {
+        let (server, top, path) = try target(folder)
+        guard expected == server, server.kind == .sftp else { throw CancellationError() }
+        guard let backend = try await serverBackends(server) as? SFTPBackend else { throw RemoteError.unknownServer }
+        try ensureCurrent(expected, top: top)
+        return (backend, path)
+    }
+
+    package func previewPublish(local: URL, folder: URL, expected: RemoteServer, hidden: Bool) async throws -> SFTPPublish {
+        let (backend, path) = try await publishBackend(folder, expected: expected)
+        let plan = try await backend.withClient { try SFTPPublish.scan(local: local, remote: path, server: expected, hidden: hidden, client: $0, stop: $1) }
+        try ensureCurrent(expected, top: copies.top(of: expected.id))
+        return plan
+    }
+
+    package func publish(_ plan: SFTPPublish, folder: URL, expected: RemoteServer) async throws {
+        let (backend, path) = try await publishBackend(folder, expected: expected)
+        guard expected == plan.server, path == plan.root else { throw CancellationError() }
+        do { try await backend.withClient { try plan.apply(client: $0, stop: $1) } }
+        catch {
+            if (try? ensureCurrent(expected, top: copies.top(of: expected.id))) != nil { await relist(folder) }
+            throw error
+        }
+        try ensureCurrent(expected, top: copies.top(of: expected.id))
+        await relist(folder)
+    }
+
     private func withObject<Value: Sendable>(_ url: URL, expected: RemoteServer,
             _ action: @Sendable (any ObjectStorageBackend, String) async throws -> Value) async throws -> Value {
         let (server, top, path) = try target(url)

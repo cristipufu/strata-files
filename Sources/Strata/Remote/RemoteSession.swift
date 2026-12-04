@@ -121,6 +121,14 @@ package nonisolated final class SFTPBackend: RemoteBackend {
         }
     }
 
+    func withClient<T: Sendable>(_ operation: @escaping @Sendable (SFTPClient, StopFlag) throws -> T) async throws -> T {
+        let stop = StopFlag()
+        return try await Self.run(stop: stop) { [client] in
+            guard !stop.isSet else { throw CancellationError() }
+            return try operation(client, stop)
+        }
+    }
+
     package func checkoutForEditing(_ path: String, on server: RemoteServer, storage: SecureStorage.Context) async throws -> SFTPEditDocument {
         let stop = StopFlag()
         return try await Self.run(stop: stop) { [client] in

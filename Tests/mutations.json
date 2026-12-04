@@ -1,5 +1,19 @@
 [
   {
+    "file": "Strata/Remote/SFTPPublish.swift",
+    "find": "try client.rename(transaction.staged, to: path)",
+    "replace": "try client.rename(transaction.staged, to: path + \".other\")",
+    "rule": "SFTP folder publish installs the previewed exact name",
+    "tests": "SFTPPublishTests/publishOnlyPreviewedFilesAndKeepRemoteOnlyAndLinkedItems"
+  },
+  {
+    "file": "Strata/Remote/SFTPPublish.swift",
+    "find": "guard try SFTPEditDocument.version(path, client: client, stop: stop) == previous else { throw POSIXError(.ESTALE) }",
+    "replace": "_ = previous",
+    "rule": "SFTP folder publish validates all destinations before changing the first one",
+    "tests": "SFTPPublishTests/staleRemoteAndLocalAndCancelledPreviewsMakeNoChanges"
+  },
+  {
     "file": "Strata/Remote/GoogleStorageClient.swift",
     "find": "guard object.metadata?[\"strata-upload-id\"] == receipt.publicationID.uuidString, Int64(object.size) == receipt.fingerprint.size else",
     "replace": "guard Int64(object.size) == receipt.fingerprint.size else",

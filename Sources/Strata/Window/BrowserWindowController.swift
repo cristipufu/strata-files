@@ -27,6 +27,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         transfersPanel?.showWindow(sender)
     }
 
+    private weak var publishSheet: SFTPPublishController?
     private weak var selectedFilesSheet: SelectedFilesController?
     let imageComparison = ImageComparisonPanel()
     let services: BrowserServices
@@ -296,7 +297,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         contentViewController?.presentAsSheet(sheet)
     }
 
+    var publishPair: SFTPPublishController.Pair? {
+        guard panes.count == 2, case .folder(let left) = panes[0].destination, case .folder(let right) = panes[1].destination else { return nil }
+        for (local, remote) in [(left, right), (right, left)] {
+            if !ReadOnlyCopies.contains(local, copies: services.copies),
+               let (server, _) = services.remote.copies.server(containing: remote), server.kind == .sftp {
+                return .init(local: local, folder: remote, server: server, leftRevision: panes[0].browser.navigationRevision,
+                             rightRevision: panes[1].browser.navigationRevision)
+            }
+        }
+        return nil
+    }
+
     func invalidateComparisonsIfNeeded() {
+        if let sheet = publishSheet, sheet.pair != publishPair { sheet.closeSheet() }
+
         if let sheet = selectedFilesSheet, sheet.pair != SelectedFilePair(panes: panes) {
             sheet.stop()
             sheet.dismiss(nil)
@@ -308,7 +323,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// View ▸ Compare with Other Pane: what differs between the two folders, and a sync.
     @objc func compareWithOtherPane(_ sender: Any?) {
-        guard let (left, right) = paneFolders, let window, window.attachedSheet == nil else { return }
+        guard let window, window.attachedSheet == nil else { return }
+        if let pair = publishPair {
+            let sheet = SFTPPublishController(pair: pair, files: services.remote.files, hidden: services.preferences.showHidden)
+            publishSheet = sheet
+            contentViewController?.presentAsSheet(sheet)
+            return
+        }
+        guard let (left, right) = paneFolders else { return }
         let controller = CompareController(left: left, right: right, undo: window.undoManager, transfers: services.transfers, preferences: services.preferences)
         contentViewController?.presentAsSheet(controller)
     }
@@ -806,6 +828,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         transfersPanel?.close()
         transfersPanel = nil
+        publishSheet?.closeSheet()
         selectedFilesSheet?.stop()
         imageComparison.close()
         guard !isClosed else { return }
@@ -979,7 +1002,7 @@ extension BrowserWindowController: NSMenuItemValidation {
         case #selector(compareImages(_:)):
             return !isClosed && window?.attachedSheet == nil && ImageComparisonPanel.Pair(panes: panes) != nil
         case #selector(compareWithOtherPane(_:)):
-            return paneFolders != nil
+            return paneFolders != nil || publishPair != nil
         case #selector(ejectVolume(_:)):
             return !ejectTargets.isEmpty
         case #selector(askStrata(_:)):
