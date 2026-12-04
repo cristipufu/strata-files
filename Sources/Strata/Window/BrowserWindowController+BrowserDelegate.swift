@@ -7,6 +7,12 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         navigate(to: url)
     }
 
+    func browserOpenEnclosingFolder(_ browser: BrowserViewController) {
+        guard !isClosed, let owner = panes.first(where: { $0.browser === browser }), case .folder = owner.destination else { return }
+        activate(owner)
+        goToEnclosingFolder(nil)
+    }
+
     func browser(_ browser: BrowserViewController, showArchiveCopy folder: URL) {
         // An archive opens in the pane that asked for it, even if the other pane was focused meanwhile.
         guard !isClosed, let owner = panes.first(where: { $0.browser === browser }) else { return }

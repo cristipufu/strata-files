@@ -18,7 +18,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
 
 nonisolated enum SettingID: String, CaseIterable, Sendable {
     case tags
-    case language, hiddenFiles, foldersFirst, addressBars, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, newWindowFolder
+    case language, hiddenFiles, foldersFirst, addressBars, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
     case newFileExtension, updates, verifyCopies, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
     case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, shortcuts
@@ -46,6 +46,8 @@ enum SettingsCatalog {
         entry(.quickLook, .general, "Use macOS Quick Look", "quick look quicklook system finder preview space extensions live text ocr"),
         entry(.autoplayVideoPreviews, .general, "Autoplay videos in Strata Quick Look", "autoplay automatically play video movies space preview playback"),
         entry(.returnKey, .general, "Return key", "return enter rename open keyboard"),
+        entry(.doubleClickBackground, .general, "Double-click on the background opens the enclosing folder",
+              "double click empty space background parent enclosing folder up mouse"),
         entry(.newWindowFolder, .general, "New windows open", "new windows folder home startup"),
         entry(.newFileExtension, .general, "Extension", "new file default extension txt markdown"),
         entry(.updates, .general, "Updates", "automatic updates download release"),

@@ -403,8 +403,11 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         return false
     }
 
-    fileprivate func doubleClicked(at point: NSPoint) {
-        guard itemIndex(at: point) != nil else { return }
+    func doubleClicked(at point: NSPoint) {
+        guard itemIndex(at: point) != nil else {
+            if !layout.isHeading(at: point) { fileDelegate?.fileViewDoubleClickedBackground(self) }
+            return
+        }
         openSelection()
     }
 

@@ -187,6 +187,16 @@ extension BrowserViewController: FileCollectionViewDelegate {
         openEntries(entries)
     }
 
+    func fileViewDoubleClickedBackground(_ view: NSViewController) {
+        guard view === activeView else { return }
+        backgroundDoubleClicked()
+    }
+
+    func backgroundDoubleClicked() {
+        guard preferences.doubleClickBackgroundOpensParent, !isShowingResults else { return }
+        delegate?.browserOpenEnclosingFolder(self)
+    }
+
     func fileView(_ view: NSViewController, selectionDidChange urls: [URL]) {
         guard view === activeView else { return }
         if !isApplyingListing, loading.hasPartialListing || filtering.matching != nil,

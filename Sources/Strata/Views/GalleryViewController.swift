@@ -485,6 +485,16 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         fileDelegate?.fileView(self, open: selected)
     }
 
+    /// `point` is in the strip's coordinates.
+    func doubleClicked(at point: NSPoint) {
+        guard strip.indexPathForItem(at: point) != nil else { return backgroundDoubleClicked() }
+        openSelection()
+    }
+
+    fileprivate func backgroundDoubleClicked() {
+        fileDelegate?.fileViewDoubleClickedBackground(self)
+    }
+
     func handleKey(_ key: FileViewKey) -> Bool {
         if fileDelegate?.fileView(self, handle: key) == true { return true }
         if key == .returnKey { openSelection(); return true }
@@ -601,6 +611,14 @@ final class GalleryRootView: NSView {
         controller?.acceptBackgroundDrop(sender) ?? false
     }
 
+    /// Clicks the preview or its controls don't handle reach this view too; only one that hit it is the background.
+    override func mouseDown(with event: NSEvent) {
+        guard event.clickCount == 2, let superview, hitTest(superview.convert(event.locationInWindow, from: nil)) === self else {
+            return super.mouseDown(with: event)
+        }
+        controller?.backgroundDoubleClicked()
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let controller else { return nil }
         window?.makeFirstResponder(controller.strip)
@@ -643,7 +661,7 @@ final class GalleryStripView: FileCollectionView {
         let point = convert(event.locationInWindow, from: nil)
         super.mouseDown(with: event)
         controller?.noteClick(at: point)
-        if event.clickCount == 2, indexPathForItem(at: point) != nil { controller?.openSelection() }
+        if event.clickCount == 2 { controller?.doubleClicked(at: point) }
     }
 
     /// A mouse wheel (vertical) scrolls the strip sideways.

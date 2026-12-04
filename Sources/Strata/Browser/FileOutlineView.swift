@@ -17,6 +17,7 @@ final class FileOutlineView: NSOutlineView {
     private(set) var isReceivingDrag = false
     /// A second, slower click on the name of the only selected row (Finder's click to rename).
     var onNameClick: ((Int) -> Void)?
+    var onBackgroundDoubleClick: (() -> Void)?
     let copies: CopyProviders
     private let clickToRename = ClickToRename()
 
@@ -44,11 +45,18 @@ final class FileOutlineView: NSOutlineView {
         let item = nameColumn.flatMap { ClickToRename.nameRow(in: self, column: $0, for: event) }
             .flatMap { self.item(atRow: $0) as AnyObject? }
         super.mouseDown(with: event)
+        if event.clickCount == 2 { doubleClicked(at: convert(event.locationInWindow, from: nil)) }
         clickToRename.clicked(event, armed: item != nil, in: self) { [weak self] in
             guard let self, let item, window?.isKeyWindow == true, window?.firstResponder === self else { return }
             let row = row(forItem: item)
             if row >= 0, selectedRowIndexes == IndexSet(integer: row) { onNameClick?(row) }
         }
+    }
+
+    /// Rows reach across the list, so only the space below the last row is background. Items are opened by
+    /// `doubleAction`.
+    func doubleClicked(at point: NSPoint) {
+        if row(at: point) < 0 { onBackgroundDoubleClick?() }
     }
 
     /// Like Finder, only a file's icon and name pick it up. A drag from anywhere else in a row selects the rows it
