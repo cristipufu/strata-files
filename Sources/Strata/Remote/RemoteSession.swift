@@ -678,6 +678,11 @@ package nonisolated struct RemoteConnector: Sendable {
 
     package static let native = RemoteConnector { server, secret in
         switch server.kind {
+        case .googleStorage:
+            guard let secret, server.validate() == nil, let bucket = server.bucket else { throw RemoteError.noSecret }
+            let credentials = try GoogleStorageCredentials(json: secret)
+            guard credentials.email == server.accessKeyID else { throw RemoteError.unknownServer }
+            return try S3Backend(client: GoogleStorageClient(credentials: credentials, bucket: bucket))
         case .azure:
             guard let secret, let container = server.bucket else { throw RemoteError.noSecret }
             let credentials = try AzureBlobCredentials(connectionString: secret)

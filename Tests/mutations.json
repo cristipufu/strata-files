@@ -1,5 +1,19 @@
 [
   {
+    "file": "Strata/Remote/GoogleStorageClient.swift",
+    "find": "guard object.metadata?[\"strata-upload-id\"] == receipt.publicationID.uuidString, Int64(object.size) == receipt.fingerprint.size else",
+    "replace": "guard Int64(object.size) == receipt.fingerprint.size else",
+    "rule": "Google upload accepts another completed object of the same size",
+    "tests": "S3Tests/googleResumesAtServerOffset"
+  },
+  {
+    "file": "Strata/Remote/GoogleStorageClient.swift",
+    "find": "(\"ifGenerationMatch\",expected)",
+    "replace": "(\"ifGenerationMatch\",\"0\")",
+    "rule": "Google restore loses the selected destination generation",
+    "tests": "S3Tests/googleLinksAndRestoreStayOnTheSelectedGeneration"
+  },
+  {
     "file": "Strata/Remote/AzureBlobClient.swift",
     "find": "receipt.destinationETag.map { [\"If-Match\": $0] }",
     "replace": "receipt.destinationETag.map { _ in [\"If-Match\": \"*\"] }",

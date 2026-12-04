@@ -26,6 +26,7 @@ package nonisolated struct RemoteKeychain: Sendable {
         switch server.kind {
         case .ftp: "Strata FTP"
         case .azure: "Strata Azure Blob"
+        case .googleStorage: "Strata Google Cloud Storage"
         case .s3, .sftp: "Strata S3"
         }
     }

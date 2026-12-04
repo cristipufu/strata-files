@@ -4,8 +4,8 @@ import StrataSupport
 
 /// A saved SFTP, S3 or FTP connection. Keychain credentials are stored separately from this definition.
 package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable, Identifiable {
-    package enum Kind: String, Codable, Sendable { case sftp, s3, ftp, azure
-        package var isObjectStorage: Bool { self == .s3 || self == .azure }
+    package enum Kind: String, Codable, Sendable { case sftp, s3, ftp, azure, googleStorage
+        package var isObjectStorage: Bool { self == .s3 || self == .azure || self == .googleStorage }
     }
 
     /// Stable: names the server's folder in Strata's caches and its keychain item.
@@ -65,6 +65,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
             if let port { text += ":\(port)" }
             if let path, !path.isEmpty { text += path.hasPrefix("/") ? path : "/" + path }
             return text
+        case .googleStorage: return "gs://" + (bucket ?? "")
         case .azure:
             return "https://" + host + (port.map { ":\($0)" } ?? "") + "/" + (bucket ?? "")
         case .s3:
@@ -138,6 +139,12 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         if kind == .ftp {
             guard ftpProtection != nil else { return .host }
             if let path, !path.hasPrefix("/") || path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) { return .path }
+        }
+        if kind == .googleStorage {
+            guard host == "storage.googleapis.com", port == nil else { return .host }
+            guard let bucket, Self.isValidBucket(bucket) else { return .bucket }
+            guard let accessKeyID, !accessKeyID.isEmpty, accessKeyID.utf8.count <= 254,
+                  accessKeyID.contains("@"), accessKeyID.utf8.allSatisfy({ (33...126).contains($0) }) else { return .accessKey }
         }
         if kind == .azure {
             guard let bucket, AzureBlobCredentials.validContainer(bucket) else { return .bucket }

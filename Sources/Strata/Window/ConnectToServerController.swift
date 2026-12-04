@@ -28,6 +28,9 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private let ftpProtection = NSPopUpButton()
     private let ftpPassword = NSSecureTextField()
     private let cloudForm = NSGridView()
+    private let cloudBucketLabel = NSTextField(labelWithString: "")
+    private let cloudSecretLabel = NSTextField(labelWithString: "")
+    private var showsCloudForm: Bool { kind == .azure || kind == .googleStorage }
     private let cloudName = NSTextField()
     private let cloudBucket = NSTextField()
     private let cloudSecret = NSSecureTextField()
@@ -58,7 +61,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         self.settings = settings
         editing = server
         kind = server.map {
-            switch $0.kind { case .s3: .s3; case .sftp: .sftp; case .ftp: .ftp; case .azure: .azure }
+            switch $0.kind { case .s3: .s3; case .sftp: .sftp; case .ftp: .ftp; case .azure: .azure; case .googleStorage: .googleStorage }
         } ?? settings.kind
         super.init(nibName: nil, bundle: nil)
         readingHosts = Task { [weak self] in
@@ -86,8 +89,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         buildS3Form()
         for field in [cloudName, cloudBucket, cloudSecret] { field.delegate = self }
         cloudForm.addRow(with: [label(String(localized: "Name")), cloudName])
-        cloudForm.addRow(with: [label(String(localized: "Container")), cloudBucket])
-        cloudForm.addRow(with: [label(String(localized: "Connection String")), cloudSecret])
+        cloudForm.addRow(with: [cloudBucketLabel, cloudBucket])
+        cloudForm.addRow(with: [cloudSecretLabel, cloudSecret])
         cloudForm.column(at: 0).xPlacement = .trailing
         cloudForm.rowSpacing = 6
         cloudForm.columnSpacing = 8
@@ -116,7 +119,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     /// Network Share, SFTP or S3; not offered while editing a saved server.
     private func setUpKindPicker() {
-        kindPicker.segmentCount = 5
+        kindPicker.segmentCount = 6
+        kindPicker.setLabel("GCS", forSegment: Kind.googleStorage.rawValue)
         kindPicker.setLabel("Azure Blob", forSegment: Kind.azure.rawValue)
         kindPicker.setLabel(String(localized: "Network Share", comment: "Connect to Server: SMB, AFP, NFS or WebDAV"), forSegment: 0)
         kindPicker.setLabel("SFTP", forSegment: 1)
@@ -215,7 +219,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             address.stringValue = login.address
             sftpName.stringValue = server.name
             startFolder.stringValue = server.path ?? ""
-        case .azure:
+        case .azure, .googleStorage:
             cloudName.stringValue = server.name
             cloudBucket.stringValue = server.bucket ?? ""
             cloudSecret.placeholderString = String(localized: "Unchanged")
@@ -255,7 +259,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     }
 
     private func focusFirstField() {
-        if kind == .azure { view.window?.makeFirstResponder(cloudBucket); return }
+        if showsCloudForm { view.window?.makeFirstResponder(cloudBucket); return }
         if kind == .s3 {
             view.window?.makeFirstResponder(editing == nil ? s3Bucket : s3Secret)
         } else {
@@ -265,7 +269,9 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     }
 
     @objc private func kindChanged(_ sender: NSSegmentedControl) {
-        kind = Kind(rawValue: sender.selectedSegment) ?? .share
+        let next = Kind(rawValue: sender.selectedSegment) ?? .share
+        if next != kind { cloudSecret.stringValue = "" }
+        kind = next
         settings.kind = kind
         message.isHidden = true
         showKind()
@@ -273,8 +279,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     }
 
     private func showKind() {
-        cloudForm.isHidden = kind != .azure
-        address.isHidden = kind == .s3 || kind == .azure
+        cloudForm.isHidden = !showsCloudForm
+        address.isHidden = kind == .s3 || showsCloudForm
         sftpForm.isHidden = kind != .sftp && kind != .ftp
         ftpForm.isHidden = kind != .ftp
         s3Form.isHidden = kind != .s3
@@ -299,7 +305,14 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             address.addItems(withObjectValues: connections.savedServers.filter { $0.kind == .ftp }.map(\.address))
             if editing == nil { address.stringValue = "" }
             clearRecents.isHidden = true
+        case .googleStorage:
+            cloudBucketLabel.stringValue = String(localized: "Bucket")
+            cloudSecretLabel.stringValue = String(localized: "Service Account JSON")
+            hint.stringValue = "Google Cloud Storage"
+            clearRecents.isHidden = true
         case .azure:
+            cloudBucketLabel.stringValue = String(localized: "Container")
+            cloudSecretLabel.stringValue = String(localized: "Connection String")
             hint.stringValue = "DefaultEndpointsProtocol=https;AccountName=…;AccountKey=…;EndpointSuffix=core.windows.net"
             clearRecents.isHidden = true
         case .s3:
@@ -348,7 +361,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         case .ftp: connectFTP()
         case .sftp: connectSFTP()
         case .s3: connectS3()
-        case .azure: connectAzure()
+        case .azure, .googleStorage: connectCloud()
         }
     }
 
@@ -402,13 +415,20 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         } catch { show(error.localizedDescription) }
     }
 
-    private func connectAzure() {
+    private func connectCloud() {
+        let provider: RemoteServer.Kind = kind == .azure ? .azure : .googleStorage
         let secret = cloudSecret.stringValue
         let bucket = cloudBucket.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = cloudName.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         var profile: RemoteServer
-        if let editing, editing.kind == .azure, secret.isEmpty {
+        if let editing, editing.kind == provider, secret.isEmpty {
             profile = editing
+        } else if provider == .googleStorage {
+            do {
+                let credentials = try GoogleStorageCredentials(json: secret)
+                profile = RemoteServer(id: editing?.id ?? UUID().uuidString, kind: provider, name: name,
+                                       host: "storage.googleapis.com", accessKeyID: credentials.email)
+            } catch { return show(RemoteServer.Problem.accessKey.message) }
         } else {
             do {
                 let credentials = try AzureBlobCredentials(connectionString: secret)

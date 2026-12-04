@@ -57,7 +57,7 @@ package nonisolated struct RemoteCopyStore: Sendable {
             endpoint.path = path
             return endpoint.address
         case .sftp: return "\(server.user.map { $0 + "@" } ?? "")\(server.host):\(path)"
-        case .azure:
+        case .azure, .googleStorage:
             return server.address + (path == "/" ? "" : "/" + S3Signer.encode(String(path.dropFirst()), keepSlash: true))
         case .s3:
             if server.browsesBuckets { return path == "/" ? server.address : "s3://" + path.dropFirst() }
