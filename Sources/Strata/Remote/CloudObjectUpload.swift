@@ -8,22 +8,23 @@ nonisolated protocol StagedObjectWriter: ObjectBucketClient {
     func stage(_ data: Data, offset: Int64, key: String, receipt: UploadReceipt, progress: @escaping @Sendable (Int64) -> Void) async throws
     func publish(key: String, receipt: UploadReceipt) async throws
     func abandon(key: String, receipt: UploadReceipt) async throws
-    func smallUpload(_ data: Data, key: String, progress: @escaping @Sendable (Int64) -> Void) async throws
+    func smallUpload(_ data: Data, key: String, condition: ObjectWriteCondition, progress: @escaping @Sendable (Int64) -> Void) async throws
     func currentVersion(for key: String) async throws -> String?
 }
 
 nonisolated extension StagedObjectWriter {
-    func upload(_ url: URL, to key: String, journal: UploadJournal?, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+    func upload(_ url: URL, to key: String, mayReplace: Bool? = nil, journal: UploadJournal?, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let source = try UploadSource(url)
         let size = source.fingerprint.size
         guard journal?.expectedSource.map({ $0 == source.fingerprint }) != false, !key.isEmpty else { throw S3Error.changed }
         guard !stop.isSet else { throw CancellationError() }
         if journal == nil && size < S3Client.multipartThreshold {
             let bytes = size > 0 ? try source.read(offset: 0, length: Int(size)) : Data()
-            return try await smallUpload(bytes, key: key, progress: progress)
+            let condition = try await ObjectWriteCondition.resolve(mayReplace: mayReplace) { try await self.currentVersion(for: key) }
+            return try await smallUpload(bytes, key: key, condition: condition, progress: progress)
         }
         let lease = try journal?.lease(for: uploadScope + [key, url.path])
-        try await stagedUpload(UploadPayload(source), key: key, lease: lease, mayReplace: journal?.mayReplace ?? true, stop: stop, progress: progress)
+        try await stagedUpload(UploadPayload(source), key: key, lease: lease, mayReplace: journal?.mayReplace ?? mayReplace ?? true, stop: stop, progress: progress)
     }
 
     func receive(_ source: UploadPayload, key: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {

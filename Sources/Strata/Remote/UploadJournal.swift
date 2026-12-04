@@ -19,7 +19,13 @@ package nonisolated final class UploadJournal: Sendable {
     private let owner: UUID
     let expectedSource: UploadFingerprint?
     let mayReplace: Bool
-    package init(storage: SecureStorage.Context, owner: UUID, mayReplace: Bool, expectedSource: UploadFingerprint? = nil) {
+    private let requiresTicket: Bool
+    package static func ticketURL(_ id: UUID, in storage: SecureStorage.Context) -> URL {
+        storage.url("UploadJobs/" + id.uuidString)
+    }
+    private var ticket: URL? { requiresTicket ? Self.ticketURL(owner, in: storage) : nil }
+    package init(storage: SecureStorage.Context, owner: UUID, mayReplace: Bool, expectedSource: UploadFingerprint? = nil, requiresTicket: Bool = false) {
+        self.requiresTicket = requiresTicket
         self.expectedSource = expectedSource
         self.mayReplace = mayReplace
         self.storage = storage
@@ -29,12 +35,23 @@ package nonisolated final class UploadJournal: Sendable {
     func lease(for identity: [String]) throws -> Lease {
         let bytes = try JSONEncoder().encode([owner.uuidString] + identity)
         let hash = S3Signer.hex(SHA256.hash(data: bytes))
-        return try Lease(storage: storage, owner: owner, identity: hash)
+        let lease = try Lease(storage: storage, owner: owner, identity: hash)
+        if let ticket {
+            var info = stat()
+            guard lstat(ticket.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw CancellationError() }
+        }
+        return lease
     }
 
-    package func retire() throws {
-        // The ticket already finished and its lease left scope. Another process can still own the same ticket.
-        try Lease(storage: storage, owner: owner, identity: "").clear()
+    /// Keep the receipt and ticket under the same cross-process lock. A stale queued attempt checks the
+    /// ticket again under this lock before it can create another remote upload.
+    @discardableResult package func retire(onlyIfUnstarted: Bool = false) throws -> Bool {
+        guard let ticket else { throw POSIXError(.EINVAL) }
+        let lease = try Lease(storage: storage, owner: owner, identity: "")
+        if onlyIfUnstarted, try lease.hasReceipt() { return false }
+        guard unlink(ticket.path) == 0 || errno == ENOENT else { throw CocoaError(.fileWriteUnknown) }
+        try lease.clear()
+        return true
     }
 
     /// A fixed set of lock files serializes competing app instances. Lock in nonblocking mode so a second
@@ -67,6 +84,13 @@ package nonisolated final class UploadJournal: Sendable {
         }
 
         deinit { close(fd) }
+
+        func hasReceipt() throws -> Bool {
+            var info = stat()
+            if lstat(url.path, &info) == 0 { return true }
+            guard errno == ENOENT else { throw CocoaError(.fileReadUnknown) }
+            return false
+        }
 
         func read() throws -> UploadReceipt? {
             var info = stat()

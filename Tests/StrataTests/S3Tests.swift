@@ -173,11 +173,13 @@ struct S3Tests {
 
     @Test func downloadingOverAnotherFileOrLinkIsRefused() async throws {
         let tree = try TestTree("original", "link -> original")
+        let target = try FileManager.default.destinationOfSymbolicLink(atPath: tree.url("link").path)
+        FakeS3.answer = { _ in (200, [:], Data([1])) }
         for name in ["original", "link"] {
             await #expect(throws: (any Error).self) { try await client().download("big.bin", to: tree.url(name), limit: 300_000) }
         }
         #expect(try Data(contentsOf: tree.url("original")) == Data("original".utf8))
-        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: tree.url("link").path) == "original")
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: tree.url("link").path) == target)
     }
 
     @Test func downloadsStopAtTheListedSize() async throws {
@@ -351,5 +353,21 @@ extension S3Tests {
         await #expect(throws: (any Error).self) { try await backend.rename("/first/one", to: "/second/one") }
         try await backend.remove("/first/one")
         #expect(changed.withLock { $0 } == ["/first/one"])
+    }
+}
+
+extension S3Tests {
+    @Test func s3NewSmallUploadRefusesANameTakenAfterConfirmation() async throws {
+        let bucket = client(), files = try TestTree("selected")
+        let requested = Mutex(false)
+        FakeS3.answer = { request in
+            requested.withLock { $0 = true }
+            guard request.value(forHTTPHeaderField: "If-None-Match") == "*" else { return (200, [:], Data()) }
+            return (412, [:], Data())
+        }
+        await #expect(throws: (any Error).self) {
+            try await bucket.upload(files.url("selected"), to: "selected", mayReplace: false, journal: nil, stop: StopFlag(), progress: { _ in })
+        }
+        #expect(requested.withLock { $0 })
     }
 }

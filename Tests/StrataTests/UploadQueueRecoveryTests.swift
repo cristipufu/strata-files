@@ -24,7 +24,7 @@ struct UploadQueueRecoveryTests {
             throw RemoteError.unknownServer
         })
         let original = UploadTickets(storage: environment.storage)
-        _ = try #require(try await original.create(source: source, folder: folder, server: server, mayReplace: false))
+        let ticket = try #require(try await original.create(source: source, folder: folder, server: server, mayReplace: false))
         let queue = environment.services.transfers
         try await queue.restoreUploads(files: files)
         try await queue.restoreUploads(files: files)
@@ -39,5 +39,11 @@ struct UploadQueueRecoveryTests {
         #expect(try Data(contentsOf: source) == Data("changed".utf8))
         queue.clearFinished()
         #expect(queue.jobs.count == 1)
+        job.cancel()
+        await job.finished()
+        #expect(job.state == .cancelled && connections.withLock { $0 } == 0)
+        #expect(try await original.pending().isEmpty)
+        let staleJournal = original.journal(for: ticket)
+        #expect(throws: CancellationError.self) { _ = try staleJournal.lease(for: ["stale worker"]) }
     }
 }

@@ -13,14 +13,14 @@ package nonisolated struct UploadTicket: Codable, Sendable {
 package actor UploadTickets {
     private nonisolated let storage: SecureStorage.Context
     nonisolated func journal(for ticket: UploadTicket) -> UploadJournal {
-        UploadJournal(storage: storage, owner: ticket.id, mayReplace: ticket.mayReplace, expectedSource: ticket.fingerprint)
+        UploadJournal(storage: storage, owner: ticket.id, mayReplace: ticket.mayReplace, expectedSource: ticket.fingerprint, requiresTicket: true)
     }
 
     init(storage: SecureStorage.Context) {
         self.storage = storage
     }
 
-    private func url(_ id: UUID) -> URL { storage.url("UploadJobs/" + id.uuidString) }
+    private func url(_ id: UUID) -> URL { UploadJournal.ticketURL(id, in: storage) }
 
     func create(source: URL, folder: URL, server: RemoteServer, mayReplace: Bool) throws -> UploadTicket? {
         var info = stat()
@@ -37,7 +37,6 @@ package actor UploadTickets {
     }
 
     func remove(_ ticket: UploadTicket) throws {
-        guard unlink(url(ticket.id).path) == 0 || errno == ENOENT else { throw CocoaError(.fileWriteUnknown) }
         try journal(for: ticket).retire()
     }
 

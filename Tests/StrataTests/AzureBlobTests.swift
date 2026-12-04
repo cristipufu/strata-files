@@ -108,3 +108,19 @@ extension S3Tests {
         #expect(!deleted.withLock { $0 })
     }
 }
+
+extension S3Tests {
+    @Test func azureNewSmallUploadRefusesANameTakenAfterConfirmation() async throws {
+        let bucket = try azure(), files = try TestTree("selected")
+        let requested = Mutex(false)
+        FakeS3.answer = { request in
+            requested.withLock { $0 = true }
+            guard request.value(forHTTPHeaderField: "If-None-Match") == "*" else { return (200, [:], Data()) }
+            return (412, [:], Data())
+        }
+        await #expect(throws: (any Error).self) {
+            try await bucket.upload(files.url("selected"), to: "selected", mayReplace: false, journal: nil, stop: StopFlag(), progress: { _ in })
+        }
+        #expect(requested.withLock { $0 })
+    }
+}

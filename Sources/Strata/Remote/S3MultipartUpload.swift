@@ -34,11 +34,7 @@ nonisolated extension S3Client {
             let existing = try await destinationETag(key)
             if existing != nil && !mayReplace { throw RemoteError.exists(RemotePath.name(key)) }
             let publication = UUID()
-            let (body, _) = try await checkedRequest("POST", key: key, query: [("uploads", "")],
-                                                     headers: ["x-amz-meta-strata-upload-id": publication.uuidString])
-            let reply = try S3Records.parse(body, root: "InitiateMultipartUploadResult")
-            guard reply.fields["Key"] == key, reply.fields["Bucket"] == bucket,
-                  let id = reply.fields["UploadId"], !id.isEmpty else { throw S3Error.badResponse }
+            let id = try await beginMultipart(key: key, headers: ["x-amz-meta-strata-upload-id": publication.uuidString])
             receipt = UploadReceipt(publicationID: publication, uploadID: id, fingerprint: source.fingerprint, streamSize: source.size, partSize: size, destinationETag: existing)
             do { try lease?.save(receipt) }
             catch {
@@ -80,18 +76,14 @@ nonisolated extension S3Client {
                     guard let etag = response.value(forHTTPHeaderField: "ETag"), Self.validPartTag(etag) else { throw S3Error.badResponse }
                     tag = etag
                 }
-                completed.append("<Part><PartNumber>\(part)</PartNumber><ETag>\(Self.xmlText(tag))</ETag></Part>")
+                completed.append(Self.partXML(number: part, tag: tag))
                 progress(offset + Int64(length))
             }
             try Task.checkCancellation()
             try await source.verify()
             guard !stop.isSet else { throw CancellationError() }
-            let document = Data(("<CompleteMultipartUpload>" + completed.joined() + "</CompleteMultipartUpload>").utf8)
             let condition = receipt.destinationETag.map { ["If-Match": $0] } ?? ["If-None-Match": "*"]
-            let (result, _) = try await uploadBytes(document, method: "POST", key: key, query: query,
-                                                     headers: condition.merging(["Content-Type": "application/xml"]) { old, _ in old })
-            let reply = try S3Records.parse(result, root: "CompleteMultipartUploadResult")
-            guard reply.fields["Key"] == key, reply.fields["Bucket"] == bucket, reply.fields["ETag"]?.isEmpty == false else { throw S3Error.badResponse }
+            try await completeMultipart(key: key, id: receipt.uploadID, parts: completed, condition: condition)
         } catch {
             if lease == nil || stop.isSet {
                 try await abortAfterCancellation(key: key, id: receipt.uploadID)
@@ -103,7 +95,27 @@ nonisolated extension S3Client {
         try lease?.save(receipt)
     }
 
-    private func destinationETag(_ key: String) async throws -> String? {
+    func beginMultipart(key: String, headers: [String: String]) async throws -> String {
+        let (body, _) = try await checkedRequest("POST", key: key, query: [("uploads", "")], headers: headers)
+        let reply = try S3Records.parse(body, root: "InitiateMultipartUploadResult")
+        guard reply.fields["Key"] == key, reply.fields["Bucket"] == bucket,
+              let id = reply.fields["UploadId"], !id.isEmpty else { throw S3Error.badResponse }
+        return id
+    }
+
+    func completeMultipart(key: String, id: String, parts: [String], condition: [String: String]) async throws {
+        let document = Data(("<CompleteMultipartUpload>" + parts.joined() + "</CompleteMultipartUpload>").utf8)
+        let (data, _) = try await uploadBytes(document, method: "POST", key: key, query: [("uploadId", id)],
+                                               headers: condition.merging(["Content-Type": "application/xml"]) { old, _ in old })
+        let reply = try S3Records.parse(data, root: "CompleteMultipartUploadResult")
+        guard reply.fields["Key"] == key, reply.fields["Bucket"] == bucket, reply.fields["ETag"]?.isEmpty == false else { throw S3Error.badResponse }
+    }
+
+    static func partXML(number: Int, tag: String) -> String {
+        "<Part><PartNumber>\(number)</PartNumber><ETag>\(xmlText(tag))</ETag></Part>"
+    }
+
+    func destinationETag(_ key: String) async throws -> String? {
         do {
             let metadata = try await metadata(for: key)
             guard let tag = metadata.etag, Self.validPartTag(tag) else { throw S3Error.badResponse }
@@ -111,12 +123,12 @@ nonisolated extension S3Client {
         } catch S3Error.service(status: 404, code: _, message: _) { return nil }
     }
 
-    private static func validPartTag(_ tag: String) -> Bool {
+    static func validPartTag(_ tag: String) -> Bool {
         tag.utf8.count <= 1024 && tag.count > 2 && tag.first == "\"" && tag.last == "\"" &&
             !tag.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     }
 
-    private static func xmlText(_ value: String) -> String {
+    static func xmlText(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
     }

@@ -102,8 +102,7 @@ package final class TransferQueue {
     package func restoreUploads(files: RemoteFiles) async throws {
         let pending = try await uploadTickets.pending()
         for ticket in pending {
-            guard files.copies.server(containing: ticket.folder)?.server == ticket.server,
-                  !jobs.contains(where: { ($0 as? RemoteUploadJob)?.ticket?.id == ticket.id }) else { continue }
+            guard !jobs.contains(where: { ($0 as? RemoteUploadJob)?.ticket?.id == ticket.id }) else { continue }
             let job = RemoteUploadJob([ticket.source], into: ticket.folder, skipping: [], expected: ticket.server, files: files, copies: copies)
             job.restore(ticket, tickets: uploadTickets)
             list(job, starting: {}) { $0.notifyNow() }
@@ -218,18 +217,8 @@ package final class TransferQueue {
     package func shouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         let active = jobs.filter { $0.state.isActive && !(($0 as? RemoteUploadJob)?.canResume == true) }
         guard !active.isEmpty else { return .terminateNow }
-        let alert = NSAlert()
-        alert.messageText = active.count == 1
-            ? String(localized: "A copy or archive is still in progress")
-            : String(localized: "\(active.count) jobs are still in progress", comment: "plural")
-        alert.informativeText = String(localized: "Quitting stops them. Items already copied stay; the item being copied (or a half-made archive) is removed.")
-        alert.addButton(withTitle: String(localized: "Stop and Quit", comment: "Quit alert button: stop the transfers and quit"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        // Return keeps the transfers going; stopping them takes a deliberate click.
-        alert.buttons[0].hasDestructiveAction = true
-        alert.buttons[0].keyEquivalent = ""
-        alert.buttons[1].keyEquivalent = "\r"
-        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        let stopping = active.filter { ($0 as? RemoteUploadJob)?.ticket == nil }
+        guard stopping.isEmpty || confirmStopping(stopping.count) else { return .terminateCancel }
         for job in active {
             if let upload = job as? RemoteUploadJob, upload.ticket != nil { upload.pause() }
             else { job.cancel() }
@@ -239,6 +228,21 @@ package final class TransferQueue {
             app.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    private func confirmStopping(_ count: Int) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = count == 1
+            ? String(localized: "A copy or archive is still in progress")
+            : String(localized: "\(count) jobs are still in progress", comment: "plural")
+        alert.informativeText = String(localized: "Quitting stops them. Items already copied stay; the item being copied (or a half-made archive) is removed.")
+        alert.addButton(withTitle: String(localized: "Stop and Quit", comment: "Quit alert button: stop the transfers and quit"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        // Return keeps the transfers going; stopping them takes a deliberate click.
+        alert.buttons[0].hasDestructiveAction = true
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     // MARK: - Jobs

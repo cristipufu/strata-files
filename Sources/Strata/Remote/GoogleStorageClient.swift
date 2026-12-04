@@ -35,7 +35,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     var uploadScope: [String] { ["gcs", auth.identity.project, auth.identity.email, bucket] }
 
     init(credentials: GoogleStorageCredentials, bucket: String, configuration: URLSessionConfiguration = .ephemeral) throws {
-        guard RemoteServer.isValidBucket(bucket) else { throw RemoteServer.Problem.bucket }
+        guard GoogleStorageCredentials.validBucket(bucket) else { throw RemoteServer.Problem.bucket }
         self.bucket = bucket
         auth = try GoogleStorageAuth(credentials)
         http = ObjectHTTP(configuration: configuration)
@@ -152,9 +152,16 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
         try await rewrite(key, generation: revision.id, to: key, expected: current)
     }
 
-    func copy(_ key: String, to newKey: String) async throws {
-        let object = try await info(key)
-        try await rewrite(key, generation: object.generation, to: newKey, expected: "0")
+    func removeCopied(_ source: ObjectMetadata) async throws {
+        guard source.object == location(source.object.key), let generation = source.version else { throw S3Error.changed }
+        _ = try await call("DELETE", path: objectPath(source.object.key), query: [("ifGenerationMatch",generation)])
+    }
+
+    @discardableResult func copyForMove(_ key: String, to newKey: String) async throws -> ObjectMetadata {
+        let source = try await metadata(for: key)
+        guard let generation = source.version else { throw S3Error.badResponse }
+        try await rewrite(key, generation: generation, to: newKey, expected: "0")
+        return source
     }
 
     private func rewrite(_ key: String, generation: String, to destination: String, expected: String) async throws {
@@ -192,8 +199,8 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     func delete(_ key: String) async throws { _ = try await call("DELETE", path: objectPath(key)) }
     func makeFolder(_ prefix: String) async throws { try await uploadMedia(Data(), key: prefix, extra: [("ifGenerationMatch","0")], progress: { _ in }) }
 
-    func smallUpload(_ data: Data, key: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        try await uploadMedia(data, key: key, extra: [], progress: progress)
+    func smallUpload(_ data: Data, key: String, condition: ObjectWriteCondition, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await uploadMedia(data, key: key, extra: condition.generation, progress: progress)
     }
 
     private func uploadMedia(_ data: Data, key: String, extra: [(String,String)], progress: @escaping @Sendable (Int64) -> Void) async throws {

@@ -175,7 +175,7 @@ extension S3Tests {
             let key = String(path.dropFirst()).removingPercentEncoding ?? ""
             switch request.httpMethod {
             case "HEAD":
-                return (bucket.keys.contains(key) ? 200 : 404, ["Content-Length": "1"], Data())
+                return (bucket.keys.contains(key) ? 200 : 404, ["Content-Length": "1", "ETag": "\"version\""], Data())
             case "DELETE":
                 bucket.keys.remove(key)
                 return (204, [:], Data())
@@ -221,7 +221,7 @@ extension S3Tests {
             let bucket = Bucket(["photos/a.jpg", "photos/sub/b.jpg", "photos-old/c.jpg", "photos.txt", "other/photos/d.jpg"])
             bucket.sloppy = sloppy
             serve(bucket)
-            try await S3Backend(client: client()).remove("/photos")
+            try await ObjectBucketBackend(client: client()).remove("/photos")
             #expect(bucket.keys == ["photos-old/c.jpg", "photos.txt", "other/photos/d.jpg"], "sloppy: \(sloppy)")
         }
     }
@@ -229,29 +229,29 @@ extension S3Tests {
     @Test func deletingAFileTakesOnlyThatKey() async throws {
         let bucket = Bucket(["photos", "photos/a.jpg", "photos.txt"])
         serve(bucket)
-        try await S3Backend(client: client()).remove("/photos.txt")
+        try await ObjectBucketBackend(client: client()).remove("/photos.txt")
         #expect(bucket.keys == ["photos", "photos/a.jpg"])
         // A file and a folder of the same name: deleting the file leaves the folder.
-        try await S3Backend(client: client()).remove("/photos")
+        try await ObjectBucketBackend(client: client()).remove("/photos")
         #expect(bucket.keys == ["photos/a.jpg"])
     }
 
     @Test func renamingAFolderMovesExactlyItsKeys() async throws {
         let bucket = Bucket(["a/x.txt", "a/sub/y.txt", "ab/z.txt", "a.txt", "other/a/w.txt"])
         serve(bucket)
-        try await S3Backend(client: client()).rename("/a", to: "/c")
+        try await ObjectBucketBackend(client: client()).rename("/a", to: "/c")
         #expect(bucket.keys == ["c/x.txt", "c/sub/y.txt", "ab/z.txt", "a.txt", "other/a/w.txt"])
         // A service whose listings ignore the prefix makes every name look taken: nothing is renamed rather than guessed.
         let sloppy = Bucket(["a/x.txt", "ab/z.txt"])
         sloppy.sloppy = true
         serve(sloppy)
-        await #expect(throws: (any Error).self) { try await S3Backend(client: client()).rename("/a", to: "/c") }
+        await #expect(throws: (any Error).self) { try await ObjectBucketBackend(client: client()).rename("/a", to: "/c") }
         #expect(sloppy.keys == ["a/x.txt", "ab/z.txt"])
         // One that answers the folder's own listing with keys from elsewhere: only the folder's keys move.
         let deep = Bucket(["a/x.txt", "ab/z.txt", "other.txt"])
         deep.sloppyDeep = true
         serve(deep)
-        try await S3Backend(client: client()).rename("/a", to: "/c")
+        try await ObjectBucketBackend(client: client()).rename("/a", to: "/c")
         #expect(deep.keys == ["c/x.txt", "ab/z.txt", "other.txt"])
     }
 
@@ -259,7 +259,7 @@ extension S3Tests {
         let keys: Set<String> = ["a.txt", "b.txt", "folder/c.txt", "d/e.txt"]
         let bucket = Bucket(keys)
         serve(bucket)
-        let s3 = S3Backend(client: client())
+        let s3 = ObjectBucketBackend(client: client())
         for (from, to) in [("/a.txt", "/b.txt"), ("/a.txt", "/folder"), ("/d", "/folder"), ("/d", "/b.txt"), ("/a.txt", "/"), ("/", "/x")] {
             await #expect(throws: (any Error).self, "\(from) \(to)") { try await s3.rename(from, to: to) }
         }
@@ -272,7 +272,7 @@ extension S3Tests {
         let bucket = Bucket(["f.txt", "a/x.txt", "a/y.txt"])
         bucket.failingCopies = ["f.txt", "a/y.txt"]
         serve(bucket)
-        let s3 = S3Backend(client: client())
+        let s3 = ObjectBucketBackend(client: client())
         await #expect(throws: (any Error).self) { try await s3.rename("/f.txt", to: "/g.txt") }
         // A folder is copied whole before anything of it is removed.
         await #expect(throws: (any Error).self) { try await s3.rename("/a", to: "/c") }
@@ -283,7 +283,7 @@ extension S3Tests {
         let tree = try TestTree("a.txt")
         let bucket = Bucket(["b.txt"])
         serve(bucket)
-        let s3 = S3Backend(client: client())
+        let s3 = ObjectBucketBackend(client: client())
         await #expect(throws: (any Error).self) {
             try await s3.upload(tree.url("a.txt"), to: "/", modified: nil, progress: { _ in }, stop: StopFlag())
         }
@@ -296,7 +296,7 @@ extension S3Tests {
         // Asking before replacing relies on these: a folder's names, and what a name is.
         let bucket = Bucket(["photos/a.jpg", "photos/sub/b.jpg", "photos-old/c.jpg", "photos.txt", "empty/"])
         serve(bucket)
-        let s3 = S3Backend(client: client())
+        let s3 = ObjectBucketBackend(client: client())
         #expect(try await s3.list("/photos").map(\.name).sorted() == ["a.jpg", "sub"])
         #expect(try await s3.kind(of: "/photos.txt") == .file)
         #expect(try await s3.kind(of: "/photos") == .folder)
@@ -310,7 +310,7 @@ extension S3Tests {
         bucket.sloppy = true
         serve(bucket)
         for path in ["/", "", "//"] {
-            await #expect(throws: (any Error).self, "\(path)") { try await S3Backend(client: client()).remove(path) }
+            await #expect(throws: (any Error).self, "\(path)") { try await ObjectBucketBackend(client: client()).remove(path) }
         }
         #expect(bucket.keys == ["a.txt", "b/c.txt"])
     }

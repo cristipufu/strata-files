@@ -31,6 +31,11 @@ struct RemoteRelayTests {
     }
 
     @Test func shortFailedAndOversizedSourcesCannotPublishACompleteFile() async throws {
+        let completedBytes = try RemoteRelayPipe(size: 3)
+        try completedBytes.write(Data([1, 2, 3]))
+        completedBytes.finish(.failure(POSIXError(.ESTALE)))
+        let finalPart = UploadPayload(pipe: completedBytes, size: 3)
+        await #expect(throws: (any Error).self) { _ = try await finalPart.read(0, 3) }
         for supplied in [2, 3, 4] {
             let pipe = try RemoteRelayPipe(size: 3)
             let input = UploadPayload(pipe: pipe, size: 3), published = StopFlag()

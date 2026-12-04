@@ -386,19 +386,20 @@ package nonisolated final class S3Client: ObjectBucketClient {
         progress(total + Int64(buffer.count))
     }
 
-    /// The local file at `source` to `key` (replacing what's there). Up to 5 GB. `progress` gets the bytes sent.
-    @concurrent package func upload(_ source: URL, to key: String, journal: UploadJournal? = nil, stop: StopFlag = StopFlag(),
+    /// Small files use one PUT. Larger transfers use numbered parts and publish under a destination precondition.
+    @concurrent package func upload(_ source: URL, to key: String, mayReplace: Bool? = nil, journal: UploadJournal? = nil, stop: StopFlag = StopFlag(),
                                     progress: @escaping @Sendable (Int64) -> Void = { _ in }) async throws {
         let file = try UploadSource(source)
         if let expected = journal?.expectedSource, expected != file.fingerprint { throw S3Error.changed }
         let size = file.fingerprint.size
         if journal != nil || size >= Self.multipartThreshold {
             let lease = try lease(for: source, key: key, journal: journal)
-            return try await uploadMultipart(UploadPayload(file), key: key, lease: lease, mayReplace: journal?.mayReplace ?? true, stop: stop, progress: progress)
+            return try await uploadMultipart(UploadPayload(file), key: key, lease: lease, mayReplace: journal?.mayReplace ?? mayReplace ?? true, stop: stop, progress: progress)
         }
         let data = size == 0 ? Data() : try file.read(offset: 0, length: Int(size))
         try file.verify()
-        var request = try request("PUT", key: key, headers: ["Content-Length": String(size)], payloadHash: S3Signer.unsignedPayload)
+        let condition = try await ObjectWriteCondition.resolve(mayReplace: mayReplace) { try await self.destinationETag(key) }
+        var request = try request("PUT", key: key, headers: condition.headers.merging(["Content-Length": String(size)]) { old, _ in old }, payloadHash: S3Signer.unsignedPayload)
         request.timeoutInterval = 3600
         let (body, response) = try await transport.perform { [request] session in
             let task = session.uploadTask(with: request, from: data)
@@ -442,7 +443,7 @@ package nonisolated final class S3Client: ObjectBucketClient {
     /// A server-side copy (no download), up to 5 GB.
     @concurrent package func copy(_ key: String, to newKey: String) async throws {
         let source = "/" + bucket + "/" + S3Signer.encode(key, keepSlash: true)
-        let (body, response) = try await send(request("PUT", key: newKey, headers: ["x-amz-copy-source": source]))
+        let (body, response) = try await send(request("PUT", key: newKey, headers: ["x-amz-copy-source": source, "If-None-Match": "*"]))
         try Self.check(response, body)
         // A copy can fail after the 200 has started (the error is in the body): it only counts with its result.
         guard body.range(of: Data("<CopyObjectResult".utf8)) != nil, S3ErrorParser.parse(body).code.isEmpty else { throw S3Error.badResponse }

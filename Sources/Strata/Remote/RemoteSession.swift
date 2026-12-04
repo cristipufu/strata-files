@@ -45,7 +45,7 @@ package nonisolated protocol RemoteBackend: AnyObject, Sendable {
 }
 
 package nonisolated protocol ObjectStorageBackend: RemoteBackend {
-    func uploadObject(_ source: URL, path: String, journal: UploadJournal, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws
+    func uploadObject(_ source: URL, path: String, journal: UploadJournal?, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws
     func discardUpload(_ source: URL, path: String, journal: UploadJournal) async throws
     func metadata(for path: String) async throws -> ObjectMetadata
     func revisions(for path: String) async throws -> [ObjectRevision]
@@ -307,8 +307,8 @@ package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, R
 
 // MARK: - S3
 
-/// A bucket on S3 or an S3-compatible service. Nothing here ever acts on the bucket itself: every change needs a key.
-package nonisolated final class S3Backend: ObjectStorageBackend, RemoteRelaySource, RemoteRelayDestination {
+/// Files and folders in one object-storage bucket. Every mutation is scoped to an object key or a prefix.
+package nonisolated final class ObjectBucketBackend: ObjectStorageBackend, RemoteRelaySource, RemoteRelayDestination {
     private let client: any ObjectBucketClient
 
     package convenience init(_ server: RemoteServer, credentials: RemoteKeychain) throws {
@@ -331,8 +331,8 @@ package nonisolated final class S3Backend: ObjectStorageBackend, RemoteRelaySour
     package var isAlive: Bool { client.isOpen }
     package func close() { client.close() }
 
-    package func uploadObject(_ source: URL, path: String, journal: UploadJournal, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        try await client.upload(source, to: Self.changeable(path), journal: journal, stop: stop, progress: progress)
+    package func uploadObject(_ source: URL, path: String, journal: UploadJournal?, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await client.upload(source, to: Self.changeable(path), mayReplace: mayReplace, journal: journal, stop: stop, progress: progress)
     }
 
     package func discardUpload(_ source: URL, path: String, journal: UploadJournal) async throws {
@@ -403,7 +403,7 @@ package nonisolated final class S3Backend: ObjectStorageBackend, RemoteRelaySour
     /// Publication happens only after the complete file has arrived.
     package func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
         guard !stop.isSet else { throw SFTPError.stopped }
-        try await client.upload(source, to: Self.changeable(path), journal: nil, stop: stop, progress: progress)
+        try await client.upload(source, to: Self.changeable(path), mayReplace: nil, journal: nil, stop: stop, progress: progress)
     }
 
     package func makeFolder(_ path: String) async throws {
@@ -416,16 +416,19 @@ package nonisolated final class S3Backend: ObjectStorageBackend, RemoteRelaySour
         if try await exists(newPath) { throw RemoteError.exists(RemotePath.name(newPath)) }
         if try await client.head(from) != nil {
             // Copied (and the copy confirmed), then the old one removed.
-            try await client.copy(from, to: to)
-            try await client.delete(from)
+            let copied = try await client.copyForMove(from, to: to)
+            try await client.removeCopied(copied)
             return
         }
         // A folder is every key under its prefix: all copied first, then the old ones removed.
         let fromPrefix = Self.prefix(path), toPrefix = Self.prefix(newPath)
         let items = try await client.listAll(fromPrefix).filter { $0.key.hasPrefix(fromPrefix) }
-        for item in items { try await client.copy(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count)) }
+        var copied: [ObjectMetadata] = []
+        for item in items {
+            copied.append(try await client.copyForMove(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count)))
+        }
         if items.isEmpty { try await client.makeFolder(toPrefix) }
-        for item in items { try await client.delete(item.key) }
+        for source in copied { try await client.removeCopied(source) }
     }
 
     package func remove(_ path: String) async throws {
@@ -717,20 +720,20 @@ package nonisolated struct RemoteConnector: Sendable {
             guard let secret, server.validate() == nil, let bucket = server.bucket else { throw RemoteError.noSecret }
             let credentials = try GoogleStorageCredentials(json: secret)
             guard credentials.email == server.accessKeyID else { throw RemoteError.unknownServer }
-            return try S3Backend(client: GoogleStorageClient(credentials: credentials, bucket: bucket))
+            return try ObjectBucketBackend(client: GoogleStorageClient(credentials: credentials, bucket: bucket))
         case .azure:
             guard let secret, let container = server.bucket else { throw RemoteError.noSecret }
             let credentials = try AzureBlobCredentials(connectionString: secret)
             guard credentials.account == server.accessKeyID, credentials.endpoint.host?.lowercased() == server.host.lowercased(),
                   credentials.endpoint.port == server.port else { throw RemoteError.unknownServer }
-            return try S3Backend(client: AzureBlobClient(credentials: credentials, container: container))
+            return try ObjectBucketBackend(client: AzureBlobClient(credentials: credentials, container: container))
         case .ftp: return try FTPBackend(server: server, password: secret)
         case .sftp: return try await SFTPBackend.connect(server, askpass: await askpassEnvironment(for: server))
         case .s3:
             guard let secret else { throw RemoteError.noSecret }
             let client = try S3Client(server: server, secret: secret)
             if server.browsesBuckets { return S3AccountBackend(client: client) }
-            return S3Backend(client: client)
+            return ObjectBucketBackend(client: client)
         }
     }
 

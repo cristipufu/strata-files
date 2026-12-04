@@ -76,8 +76,10 @@ nonisolated final class FTPBackend: RemoteBackend, RemoteRelaySource, RemoteRela
     }
 
     func send(_ path: String, through pipe: RemoteRelayPipe, stop: StopFlag) async throws {
+        guard let original = try await checkedItem(path), original.kind == .file, original.size == pipe.size else { throw POSIXError(.ESTALE) }
         let sink = FTPReceiver(limit: pipe.size, file: nil, closed: closed, stop: stop, progress: { _ in }, consume: pipe.write)
         try await receive(path, listing: false, sink: sink)
+        guard try await checkedItem(path) == original else { throw POSIXError(.ESTALE) }
     }
 
     private func receive(_ path: String, listing: Bool, sink: FTPReceiver) async throws {

@@ -432,15 +432,21 @@ package actor RemoteFiles {
         let empty = FileManager.default.temporaryDirectory.appending(path: "strata-empty-\(UUID().uuidString)")
         try Data().write(to: empty, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: empty) }
-        let stem = TransferEngine.fitting(name, maxBytes: 255 - 17)
-        let temp = RemotePath.join(path, ".\(stem).strata-\(UUID().uuidString.prefix(8))")
-        try await backend.upload(empty, to: temp, modified: nil, progress: { _ in }, stop: StopFlag())
-        do {
-            try ensureCurrent(server, top: top)
-            try await backend.rename(temp, to: newPath)
-        } catch {
-            try? await backend.remove(temp)
-            throw error
+        if let object = backend as? any ObjectStorageBackend {
+            try await object.uploadObject(empty, path: newPath, journal: nil, mayReplace: false, stop: StopFlag(), progress: { _ in })
+        } else if let ftp = backend as? FTPBackend {
+            try await ftp.publish(empty, to: newPath, mayReplace: false, stop: StopFlag(), progress: { _ in })
+        } else {
+            let stem = TransferEngine.fitting(name, maxBytes: 255 - 17)
+            let temp = RemotePath.join(path, ".\(stem).strata-\(UUID().uuidString.prefix(8))")
+            try await backend.upload(empty, to: temp, modified: nil, progress: { _ in }, stop: StopFlag())
+            do {
+                try ensureCurrent(server, top: top)
+                try await backend.rename(temp, to: newPath)
+            } catch {
+                try? await backend.remove(temp)
+                throw error
+            }
         }
         if (try? ensureCurrent(server, top: top)) != nil { await relist(folder) }
         return folder.appending(path: name)
@@ -642,8 +648,8 @@ package actor RemoteFiles {
             let report: @Sendable (Int64) -> Void = { done in progress(before.saturatingAdd(done)) }
             if let ftp = backend as? FTPBackend {
                 try await ftp.publish(source, to: path, mayReplace: mayReplace, stop: stop, progress: report)
-            } else if let journal, let destination = backend as? any ObjectStorageBackend {
-                try await destination.uploadObject(source, path: path, journal: journal, stop: stop, progress: report)
+            } else if let destination = backend as? any ObjectStorageBackend {
+                try await destination.uploadObject(source, path: path, journal: journal, mayReplace: mayReplace, stop: stop, progress: report)
             } else {
                 try await backend.upload(source, to: path, modified: modified, progress: report, stop: stop)
             }
@@ -667,7 +673,9 @@ package actor RemoteFiles {
 
     /// What went wrong, in a sentence.
     package nonisolated static func message(for error: Error) -> String {
-        if let error = error as? LocalizedError, let description = error.errorDescription { return description }
+        if let error = error as? LocalizedError, let description = error.errorDescription {
+            return [description, error.recoverySuggestion].compactMap { $0 }.joined(separator: "\n")
+        }
         return error.localizedDescription
     }
 }

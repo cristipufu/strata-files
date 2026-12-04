@@ -250,12 +250,12 @@ struct RemoteKeychainTests {
         for state in states {
             let fixture = Keychain(state), store = RemoteKeychain(access: fixture.access)
             #expect(store.secret(for: server) == nil)
-            #expect(throws: RemoteError.noSecret) { try S3Backend(server, credentials: store) }
+            #expect(throws: RemoteError.noSecret) { try ObjectBucketBackend(server, credentials: store) }
             #expect(fixture.items == state.items)
             #expect(fixture.calls.allSatisfy { $0.operation == .read })
         }
         let fixture = Keychain(.init(items: [key: Item("Fixture secret")]))
-        let backend = try S3Backend(server, credentials: RemoteKeychain(access: fixture.access))
+        let backend = try ObjectBucketBackend(server, credentials: RemoteKeychain(access: fixture.access))
         #expect(backend.isAlive)
         #expect(fixture.calls.map(\.operation) == [.read])
         #expect(fixture.items[key]?.data == Data("Fixture secret".utf8))

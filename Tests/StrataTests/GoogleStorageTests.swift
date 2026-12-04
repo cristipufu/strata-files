@@ -34,6 +34,9 @@ extension S3Tests {
     }
 
     @Test func googleLinksAndRestoreStayOnTheSelectedGeneration() async throws {
+        #expect(GoogleStorageCredentials.validBucket("team_assets"))
+        #expect(GoogleStorageCredentials.validBucket(String(repeating: "a", count: 60) + ".example.org"))
+        #expect(!GoogleStorageCredentials.validBucket("bucket/other"))
         let identity = try googleIdentity()
         let client = try google(identity)
         let link = try client.downloadLink(for: "assets/a #.zip", expires: 3600, date: date)
@@ -115,5 +118,23 @@ extension S3Tests {
         try await google(identity).upload(source, to: "backup", journal: journal, stop: StopFlag(), progress: { _ in })
         try await client.discardUpload(source, key: "backup", journal: journal)
         #expect(!deleted.withLock { $0 })
+    }
+}
+
+extension S3Tests {
+    @Test func googleNewSmallUploadRefusesANameTakenAfterConfirmation() async throws {
+        let bucket = try google(googleIdentity()), files = try TestTree("selected")
+        let requested = Mutex(false)
+        FakeS3.answer = { request in
+            guard let url = request.url else { return (500, [:], Data()) }
+            if url.host == "oauth2.googleapis.com" { return (200, [:], Data(#"{"access_token":"fixture","expires_in":3600}"#.utf8)) }
+            requested.withLock { $0 = true }
+            guard URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "ifGenerationMatch", value: "0")) == true else { return (200, [:], Data()) }
+            return (412, [:], Data())
+        }
+        await #expect(throws: (any Error).self) {
+            try await bucket.upload(files.url("selected"), to: "selected", mayReplace: false, journal: nil, stop: StopFlag(), progress: { _ in })
+        }
+        #expect(requested.withLock { $0 })
     }
 }

@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated extension FTPBackend {
-    private func checkedItem(_ path: String) async throws -> ListedEntry? {
+    func checkedItem(_ path: String) async throws -> ListedEntry? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.first == "", parts.count >= 2, RemoteServer.isValidPath(path),
               parts.dropFirst().allSatisfy({ ContainerCopies.isSafeName(String($0)) }) else { throw POSIXError(.EINVAL) }

@@ -123,9 +123,9 @@ actor S3AccountBackend: ObjectStorageBackend, RemoteRelaySource, RemoteRelayDest
         return try await buckets().first { $0.name == name }
     }
 
-    private func backend(for route: S3AccountPath) async throws -> S3Backend {
+    private func backend(for route: S3AccountPath) async throws -> ObjectBucketBackend {
         guard let bucket = try await entry(named: route.bucket) else { throw S3Error.badResponse }
-        return S3Backend(client: try client.scoped(to: bucket.name, region: bucket.region))
+        return ObjectBucketBackend(client: try client.scoped(to: bucket.name, region: bucket.region))
     }
 
     func list(_ path: String) async throws -> [ListedEntry] {
@@ -162,9 +162,9 @@ actor S3AccountBackend: ObjectStorageBackend, RemoteRelaySource, RemoteRelayDest
         try await backend(for: route).download(route.path, to: destination, limit: limit, progress: progress, stop: stop)
     }
 
-    func uploadObject(_ source: URL, path: String, journal: UploadJournal, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+    func uploadObject(_ source: URL, path: String, journal: UploadJournal?, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let route = try S3AccountPath(path, requiresObject: true)
-        try await backend(for: route).uploadObject(source, path: route.path, journal: journal, stop: stop, progress: progress)
+        try await backend(for: route).uploadObject(source, path: route.path, journal: journal, mayReplace: mayReplace, stop: stop, progress: progress)
     }
 
     func discardUpload(_ source: URL, path: String, journal: UploadJournal) async throws {

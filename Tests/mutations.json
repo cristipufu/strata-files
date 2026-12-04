@@ -1,5 +1,40 @@
 [
   {
+    "file": "Strata/Remote/UploadJournal.swift",
+    "find": "guard unlink(ticket.path) == 0 || errno == ENOENT else",
+    "replace": "guard true else",
+    "rule": "An unstarted upload cancellation retires its ticket without connecting",
+    "tests": "UploadQueueRecoveryTests/reopeningShowsOnePausedTransferAndRefusesAChangedSourceBeforeConnecting"
+  },
+  {
+    "file": "Strata/Remote/ObjectBucketClient.swift",
+    "find": "case .absent: [\"If-None-Match\": \"*\"]",
+    "replace": "case .absent: [:]",
+    "rule": "A small upload never overwrites an unconfirmed S3 or Azure object",
+    "tests": "S3Tests/s3NewSmallUploadRefusesANameTakenAfterConfirmation"
+  },
+  {
+    "file": "Strata/Remote/ObjectBucketClient.swift",
+    "find": "case .absent: [(\"ifGenerationMatch\", \"0\")]",
+    "replace": "case .absent: []",
+    "rule": "A small upload never overwrites an unconfirmed Google object",
+    "tests": "S3Tests/googleNewSmallUploadRefusesANameTakenAfterConfirmation"
+  },
+  {
+    "file": "Strata/Remote/S3ObjectCopy.swift",
+    "find": "guard current.version == source.version, current.etag == tag else",
+    "replace": "guard true else",
+    "rule": "Object move retains a source replaced after copying",
+    "tests": "S3Tests/aReplacedSourceSurvivesAnObjectMove"
+  },
+  {
+    "file": "Strata/Remote/ObjectVersions.swift",
+    "find": "multipartCopy(previous, from: source, to: key, condition: [\"If-Match\": etag])",
+    "replace": "multipartCopy(previous, from: source, to: key, condition: [:])",
+    "rule": "Large S3 restore binds every copied range and the final destination",
+    "tests": "S3Tests/largeVersionRestoreCopiesOnlyTheSelectedObjectAndVersion"
+  },
+  {
     "file": "Strata/Remote/RemoteRelayPipe.swift",
     "find": "if offset + Int64(length) == size { try pipe.verifyEnd() }",
     "replace": "if false { try pipe.verifyEnd() }",
@@ -704,8 +739,8 @@
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
-    "find": "        for item in items { try await client.copy(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count)) }\n        if items.isEmpty { try await client.makeFolder(toPrefix) }\n        for item in items { try await client.delete(item.key) }",
-    "replace": "        for item in items {\n            try await client.copy(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count))\n            try await client.delete(item.key)\n        }\n        if items.isEmpty { try await client.makeFolder(toPrefix) }",
+    "find": "copied.append(try await client.copyForMove(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count)))",
+    "replace": "let done = try await client.copyForMove(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count)); try await client.removeCopied(done)",
     "rule": "An S3 folder's keys are deleted before all are copied",
     "tests": "S3Tests/aCopyThatFails"
   },

@@ -11,6 +11,14 @@ package nonisolated struct GoogleStorageCredentials: Decodable, Sendable {
         case project = "project_id", email = "client_email", privateKey = "private_key", keyID = "private_key_id", type
     }
 
+    package static func validBucket(_ name: String) -> Bool {
+        let bytes = name.utf8
+        func alphanumeric(_ value: UInt8) -> Bool { (97...122).contains(value) || (48...57).contains(value) }
+        guard (3...222).contains(bytes.count), let first = bytes.first, let last = bytes.last,
+              alphanumeric(first), alphanumeric(last), bytes.allSatisfy({ alphanumeric($0) || [45, 46, 95].contains($0) }) else { return false }
+        return name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { (1...63).contains($0.utf8.count) }
+    }
+
     package init(json: String) throws {
         guard json.utf8.count <= 65_536 else { throw RemoteServer.Problem.accessKey }
         do { self = try JSONDecoder().decode(Self.self, from: Data(json.utf8)) }

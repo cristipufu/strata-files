@@ -24,27 +24,22 @@ package nonisolated struct UploadFingerprint: Codable, Equatable, Sendable {
 
 nonisolated final class UploadSource: Sendable {
     let fingerprint: UploadFingerprint
-    let url: URL
-    private let fd: Int32
+    private let source: FileReadSource
+    private let handle: FileHandle
 
     init(_ url: URL) throws {
-        let handle = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-        guard handle >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let source = try FileReadSource(url, resolveParent: false)
+        let handle = try source.open()
         var info = stat()
-        guard fstat(handle, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else {
-            close(handle)
-            throw CocoaError(.fileReadUnsupportedScheme)
-        }
-        self.url = url
+        guard fstat(handle.fileDescriptor, &info) == 0, info.st_size >= 0 else { throw POSIXError(.ESTALE) }
+        self.source = source
+        self.handle = handle
         fingerprint = UploadFingerprint(info)
-        fd = handle
     }
 
-    deinit { close(fd) }
-
     func verify() throws {
-        var info = stat()
-        guard lstat(url.path, &info) == 0, UploadFingerprint(info) == fingerprint else { throw S3Error.changed }
+        do { try source.verify(handle) }
+        catch { throw S3Error.changed }
     }
 
     func read(offset: Int64, length: Int) throws -> Data {
@@ -55,7 +50,7 @@ nonisolated final class UploadSource: Sendable {
             var read = 0
             while read < length {
                 try Task.checkCancellation()
-                let n = pread(fd, start.advanced(by: read), length - read, offset + Int64(read))
+                let n = pread(handle.fileDescriptor, start.advanced(by: read), length - read, offset + Int64(read))
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw CocoaError(.fileReadUnknown) }
                 read += n

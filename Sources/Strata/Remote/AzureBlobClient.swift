@@ -131,8 +131,8 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
         }
     }
 
-    func smallUpload(_ data: Data, key: String, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        try await call("PUT", key, headers: ["x-ms-blob-type": "BlockBlob", "Content-Type": "application/octet-stream"], data: data, progress: progress)
+    func smallUpload(_ data: Data, key: String, condition: ObjectWriteCondition, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await call("PUT", key, headers: condition.headers.merging(["x-ms-blob-type": "BlockBlob", "Content-Type": "application/octet-stream"]) { old, _ in old }, data: data, progress: progress)
     }
 
     func makeFolder(_ prefix: String) async throws {
@@ -201,9 +201,15 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
     /// Azure expires uncommitted blocks. Deleting the blob would also delete the user's previously published object.
     func abandon(key: String, receipt: UploadReceipt) async throws { }
 
-    func copy(_ key: String, to newKey: String) async throws {
+    func removeCopied(_ source: ObjectMetadata) async throws {
+        guard source.object == location(source.object.key), let etag = source.etag else { throw S3Error.changed }
+        try await call("DELETE", source.object.key, headers: ["If-Match": etag])
+    }
+
+    @discardableResult func copyForMove(_ key: String, to newKey: String) async throws -> ObjectMetadata {
         let source = try await metadata(for: key)
         try await copy(key, version: nil, metadata: source, to: newKey, condition: ["If-None-Match": "*"])
+        return source
     }
 
     func restore(_ revision: ObjectRevision, key: String, expected: ObjectMetadata) async throws {

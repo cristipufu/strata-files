@@ -88,15 +88,20 @@ nonisolated final class S3Records: NSObject, XMLParserDelegate {
 }
 
 nonisolated extension S3Client {
-    private func location(_ key: String) -> ObjectLocation {
+    func location(_ key: String) -> ObjectLocation {
         ObjectLocation(host: host, port: port, bucket: bucket, key: key)
     }
 
     func metadata(for key: String) async throws -> ObjectMetadata {
-        let (_, response) = try await checkedRequest("HEAD", key: key)
+        try await metadata(key, version: nil)
+    }
+
+    func metadata(_ key: String, version: String?) async throws -> ObjectMetadata {
+        let (_, response) = try await checkedRequest("HEAD", key: key, query: version.map { [("versionId", $0)] } ?? [])
         var headers: [String: String] = [:]
         let standard = ["content-type", "cache-control", "content-length", "content-disposition", "content-encoding",
-                        "last-modified", "etag", "x-amz-storage-class", "x-amz-version-id"]
+                        "last-modified", "etag", "expires", "content-language", "x-amz-storage-class", "x-amz-version-id",
+                        "x-amz-server-side-encryption", "x-amz-server-side-encryption-aws-kms-key-id", "x-amz-website-redirect-location"]
         for (field, value) in response.allHeaderFields {
             guard let name = (field as? String)?.lowercased(), let value = value as? String,
                   standard.contains(name) || name.hasPrefix("x-amz-meta-") else { continue }
@@ -137,12 +142,17 @@ nonisolated extension S3Client {
     func restore(_ revision: ObjectRevision, key: String, expected: ObjectMetadata) async throws {
         guard !key.isEmpty, revision.object == location(key), expected.object == revision.object, !revision.isLatest, !revision.id.isEmpty, revision.id != "null",
               let etag = expected.etag, !etag.isEmpty else { throw S3Error.changed }
-        guard revision.size <= 5 << 30 else { throw S3Error.tooLarge }
         let current = try await metadata(for: key)
         guard expected.version == current.version, etag == current.etag else { throw S3Error.changed }
         let source = "/" + bucket + "/" + S3Signer.encode(key, keepSlash: true) + "?versionId=" + S3Signer.encode(revision.id, keepSlash: false)
-        let (body, _) = try await checkedRequest("PUT", key: key, headers: ["x-amz-copy-source": source, "If-Match": etag])
-        let copied = try S3Records.parse(body, root: "CopyObjectResult")
-        guard copied.fields["ETag"]?.isEmpty == false else { throw S3Error.badResponse }
+        if revision.size > 5 << 30 {
+            let previous = try await metadata(key, version: revision.id)
+            guard previous.version == revision.id else { throw S3Error.changed }
+            try await multipartCopy(previous, from: source, to: key, condition: ["If-Match": etag])
+        } else {
+            let (body, _) = try await checkedRequest("PUT", key: key, headers: ["x-amz-copy-source": source, "If-Match": etag])
+            let copied = try S3Records.parse(body, root: "CopyObjectResult")
+            guard copied.fields["ETag"]?.isEmpty == false else { throw S3Error.badResponse }
+        }
     }
 }

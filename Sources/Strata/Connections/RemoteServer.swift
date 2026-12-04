@@ -142,7 +142,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         }
         if kind == .googleStorage {
             guard host == "storage.googleapis.com", port == nil else { return .host }
-            guard let bucket, Self.isValidBucket(bucket) else { return .bucket }
+            guard let bucket, GoogleStorageCredentials.validBucket(bucket) else { return .bucket }
             guard let accessKeyID, !accessKeyID.isEmpty, accessKeyID.utf8.count <= 254,
                   accessKeyID.contains("@"), accessKeyID.utf8.allSatisfy({ (33...126).contains($0) }) else { return .accessKey }
         }
