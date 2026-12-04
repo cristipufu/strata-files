@@ -24,7 +24,7 @@ import StrataArchives
     static func isolated(preferences: Prefs, storage: SecureStorage.Context, credentials: RemoteKeychain,
                          connector: RemoteConnector, clipboard: Clipboard,
                          containers: ContainerFiles? = nil, containerStore: ContainerStore = ContainerStore(),
-                         windows: BrowserWindows = .headless, directories: DirectoryReader? = nil,
+                         windows: BrowserWindows = .headless, directories: DirectoryReader? = nil, volumeSpace: VolumeCapacityCache? = nil,
                          mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
                          mediaDetailsReader: @escaping MediaDetails.Reader = ArchiveMetadata.readDetails,
                          mediaAnalysis: MediaAnalysisReader = MediaAnalysisReader(),
@@ -49,7 +49,7 @@ import StrataArchives
         let index = makeIndex?(copies)
         return configured(transfers: transfers, visits: Frecency(preferences: preferences.defaults), windows: windows,
                           remote: remote, containers: containers, containerStore: containerStore, clipboard: clipboard,
-                          directories: directories, mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
+                          directories: directories, volumeSpace: volumeSpace, mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
                           folderSizes: folderSizes, readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience,
                           ejectFailed: ejectFailed, workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders,
                           git: git, index: index, showSetting: showSetting, showSettingsPage: showSettingsPage)
@@ -60,7 +60,7 @@ import StrataArchives
     static func configured(transfers: TransferQueue, visits: Frecency, windows: BrowserWindows,
                            remote: RemoteServices, containers: ContainerFiles, containerStore: ContainerStore,
                            clipboard: Clipboard, directories: DirectoryReader? = nil,
-                           volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
+                           volumeSpace: VolumeCapacityCache? = nil,
                            remoteBrowsing: RemoteBrowsing? = nil,
                            mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
                            mediaDetailsReader: @escaping MediaDetails.Reader = ArchiveMetadata.readDetails,
@@ -127,7 +127,7 @@ import StrataArchives
     let folderSizes: FolderSizer.Reader
     let thumbnails: FileThumbnails
     let itemInfo: ItemInfoLoader
-    let volumeSpace: VolumeSpaceReader
+    let volumeSpace: VolumeCapacityCache
     let windows: BrowserWindows
     let windowTabbingIdentifier: NSWindow.TabbingIdentifier
     let tags: TagStore
@@ -139,7 +139,7 @@ import StrataArchives
     var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git) }
 
     private init(transfers: TransferQueue, visits: Frecency, directories: DirectoryReader? = nil, windows: BrowserWindows,
-                 windowTabbingIdentifier: NSWindow.TabbingIdentifier = UUID().uuidString, volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
+                 windowTabbingIdentifier: NSWindow.TabbingIdentifier = UUID().uuidString, volumeSpace: VolumeCapacityCache? = nil,
                  remote: RemoteServices, remoteBrowsing: RemoteBrowsing? = nil,
                  containers: ContainerFiles, containerStore: ContainerStore, clipboard: Clipboard,
                  mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
@@ -192,7 +192,7 @@ import StrataArchives
         self.tags = tags
         self.thumbnails = thumbnails ?? FileThumbnails(copies: self.copies, containerStore: containerStore, tags: tags)
         self.itemInfo = itemInfo ?? ItemInfoLoader(copies: self.copies, containerStore: containerStore, mediaReader: mediaReader)
-        self.volumeSpace = volumeSpace
+        self.volumeSpace = volumeSpace ?? VolumeCapacityCache(reader: VolumeSpaceReader(), workspace: workspaceNotifications)
         self.windows = windows
         self.windowTabbingIdentifier = windowTabbingIdentifier
         // An environment of its own reads its own: unstarted indexes in its History's storage, and stores no other window
@@ -209,6 +209,25 @@ import StrataArchives
         self.index = index ?? FileIndex(storage: transfers.history.storage, copies: transfers.copies,
                                         preferences: transfers.preferences)
         self.contentIndex = contentIndex ?? SemanticIndex(configuration: .init(roots: [], storage: transfers.history.storage))
+        NotificationCenter.default.addObserver(self, selector: #selector(capacityIndexChanged(_:)), name: .indexDidChange, object: self.index)
+        NotificationCenter.default.addObserver(self, selector: #selector(capacityDeletionFinished(_:)), name: FileCommands.deletionDidFinishNotification, object: files)
+        NotificationCenter.default.addObserver(self, selector: #selector(capacityOperationChanged(_:)), name: .operationLogChanged, object: transfers.history)
+    }
+
+    @objc private func capacityIndexChanged(_ notification: Notification) {
+        let changes = notification.userInfo?[FileIndex.changesKey] as? IndexChanges ?? .all
+        if changes.affectsCapacity { volumeSpace.refreshObserved(changedPaths: changes.pathsAffectingCapacity) }
+    }
+
+    @objc private func capacityDeletionFinished(_ notification: Notification) {
+        guard let urls = notification.userInfo?[FileCommands.deletionURLsKey] as? [URL] else { return }
+        let paths = urls.count <= IndexChanges.pathLimit ? Set(urls.map(\.path)) : nil
+        volumeSpace.refreshObserved(changedPaths: paths, after: .completedOperation)
+    }
+
+    @objc private func capacityOperationChanged(_ notification: Notification) {
+        guard let entry = notification.userInfo?[OperationLog.changedEntryKey] as? OperationLog.Entry else { return }
+        volumeSpace.refreshObserved(changedPaths: entry.affectedPaths(limit: IndexChanges.pathLimit), after: .completedOperation)
     }
 
     isolated deinit {

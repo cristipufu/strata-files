@@ -19,6 +19,24 @@ package nonisolated enum MountPoints {
     }
 
     package static func current() -> Set<String> {
+        Set(volumes().map(\.path))
+    }
+
+    package struct Volume: Hashable, Sendable {
+        package let path: String
+        package let device: Int32
+        package let type: Int32
+        package let isLocal: Bool
+
+        package init(path: String, device: Int32, type: Int32, isLocal: Bool) {
+            self.path = path
+            self.device = device
+            self.type = type
+            self.isLocal = isLocal
+        }
+    }
+
+    package static func volumes() -> [Volume] {
         let count = getfsstat(nil, 0, MNT_NOWAIT)
         guard count > 0 else { return [] }
         // Room for disks mounted between the two calls.
@@ -26,8 +44,10 @@ package nonisolated enum MountPoints {
         let bytes = Int32(clamping: entries.count * MemoryLayout<statfs>.stride)
         let filled = entries.withUnsafeMutableBufferPointer { getfsstat($0.baseAddress, bytes, MNT_NOWAIT) }
         guard filled > 0 else { return [] }
-        return Set(entries.prefix(min(Int(filled), entries.count)).map { entry in
-            withUnsafeBytes(of: entry.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        })
+        return entries.prefix(min(Int(filled), entries.count)).map { entry in
+            let path = withUnsafeBytes(of: entry.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            return Volume(path: path, device: entry.f_fsid.val.0, type: entry.f_fsid.val.1,
+                          isLocal: entry.f_flags & UInt32(MNT_LOCAL) != 0)
+        }
     }
 }

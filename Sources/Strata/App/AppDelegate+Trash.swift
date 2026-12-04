@@ -46,7 +46,10 @@ extension AppDelegate {
                 guard response == .alertFirstButtonReturn else { return }
                 Task {
                     let emptied = await Trash.empty()
-                    if emptied.removed > 0 { Sounds.emptiedTrash() }
+                    if emptied.removed > 0 {
+                        Sounds.emptiedTrash()
+                        BrowserServices.shared.files.deletionFinished(at: contents.map(\.folder))
+                    }
                     NotificationCenter.default.post(name: .trashChanged, object: nil)
                     if !emptied.failures.isEmpty { FileAlerts.report(emptied.failures, .delete, in: window) }
                 }

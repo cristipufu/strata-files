@@ -92,7 +92,7 @@ final class LocalFileCommands {
             } catch let noTrash as FileOps.NoTrash {
                 guard let context, context.navigationRevision == revision,
                       !asked || FileAlerts.canStillAsk(in: window) else { return }
-                Deletion.confirm(noTrash.urls, in: window, noTrash: true, copies: copies) { [weak context] in
+                Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files) { [weak context] in
                     guard let context, context.navigationRevision == revision else { return }
                     context.refresh()
                 }

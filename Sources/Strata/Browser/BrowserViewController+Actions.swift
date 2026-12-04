@@ -360,7 +360,6 @@ extension BrowserViewController {
             }
             sizer.cancel { [index = services.index] url in !index.isOn || index.folderSizeLookup(url) != .unindexed }
         }
-        if changes.affectsCapacity { refreshVolumeSpaceIfVisible() }
         if !isShowingResults {
             if let directory, !changes.affects(directory.path) { return }
         }
@@ -409,6 +408,10 @@ extension BrowserViewController {
     private var showsVolumeSpace: Bool {
         guard !isShowingResults, let view = viewIfLoaded, let window = view.window else { return false }
         return window.isVisible && window.occlusionState.contains(.visible) && !view.isHiddenOrHasHiddenAncestor
+    }
+
+    @objc func capacityMountsChanged() {
+        if loading.space.needsMountUpdate { refreshVolumeSpaceIfVisible() }
     }
 
     func refreshVolumeSpaceIfVisible() {

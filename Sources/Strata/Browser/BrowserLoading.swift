@@ -32,10 +32,10 @@ import Foundation
     private(set) var isLoadingFolder = false
     private(set) var hasPartialListing = false
 
-    init(reader: DirectoryReader, volumeSpace: VolumeSpaceReader = VolumeSpaceReader(),
+    init(reader: DirectoryReader, volumeSpace: VolumeCapacityCache,
          now: @escaping @Sendable () -> Date = Date.init) {
         self.reader = reader
-        space = BrowserVolumeSpace(reader: volumeSpace, now: now)
+        space = BrowserVolumeSpace(cache: volumeSpace, now: now)
         reads = DirectoryReadSession(reader: reader)
     }
 

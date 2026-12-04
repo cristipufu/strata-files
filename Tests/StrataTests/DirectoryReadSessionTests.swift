@@ -45,7 +45,8 @@ struct DirectoryReadSessionTests {
             containerStore: testEnvironment.services.containerStore,
             clipboard: testEnvironment.services.clipboard,
             directories: reads.reader,
-            volumeSpace: VolumeSpaceReader(capacity: { _ in VolumeSpace(free: 123) }))
+            volumeSpace: VolumeCapacityCache(reader: VolumeSpaceReader(capacity: { _ in VolumeSpace(free: 123) }),
+                                            workspace: testEnvironment.services.workspaceNotifications))
         let browser = BrowserViewController(services: services)
         let window = FooterTestWindow(browser: browser)
         defer { withExtendedLifetime(window) {} }

@@ -35,6 +35,7 @@ package final class OperationLog {
         }
     }
 
+    package static let changedEntryKey = "changedEntry"
     package static let shared = OperationLog(storage: .shared, copies: .live)
 
     package private(set) var entries: [Entry] = []
@@ -134,7 +135,7 @@ package final class OperationLog {
         entry.date = entries[index].date
         entry.changed = entries[index].changed
         entries[index] = entry
-        save()
+        save(changed: entry)
         return id
     }
 
@@ -159,7 +160,7 @@ package final class OperationLog {
         if undone { retiredTransfers.insert(id) }
         entries[index].undone = undone
         entries[index].changed = Date()
-        save()
+        save(changed: entries[index])
     }
 
     /// Redo can recreate containers with new identities. Update only the folders already belonging to this entry,
@@ -331,11 +332,11 @@ package final class OperationLog {
             entries.removeFirst(entries.count - limit)
             retiredTransfers.formIntersection(Set(entries.map(\.id)))
         }
-        save()
+        save(changed: entry)
         return entry.id
     }
 
-    private func save() {
+    private func save(changed entry: Entry? = nil) {
         if unsaved.keep(entries) {
             let unsaved = unsaved, storage = storage, file = file
             Self.writes.async {
@@ -349,6 +350,6 @@ package final class OperationLog {
                 }
             }
         }
-        NotificationCenter.default.post(name: .operationLogChanged, object: self)
+        NotificationCenter.default.post(name: .operationLogChanged, object: self, userInfo: entry.map { [Self.changedEntryKey: $0] })
     }
 }

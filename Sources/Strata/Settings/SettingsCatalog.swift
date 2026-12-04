@@ -21,7 +21,7 @@ nonisolated enum SettingID: String, CaseIterable, Sendable {
     case language, hiddenFiles, foldersFirst, addressBars, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
     case newFileExtension, updates, verifyCopies, gitIntegration, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
-    case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, shortcuts
+    case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts
     case folderView, folderGrouping, folderSort, iconSize, itemInfo, folderInfo, listColumns, nameExtensions, fitColumnWidths
 
     var requiresFolder: Bool { [.folderView, .folderGrouping, .folderSort, .iconSize].contains(self) }
@@ -71,6 +71,7 @@ enum SettingsCatalog {
         entry(.iconPreviews, .appearance, "Show icon previews", "thumbnails icons pictures previews"),
         entry(.cloudRootCrumbs, .appearance, "Show cloud folders as their own place",
               "dropbox icloud google drive onedrive box cloud storage path bar breadcrumbs"),
+        entry(.sidebarDiskSpace, .appearance, "Show free space beside disks", "sidebar available free capacity drives volumes"),
         entry(.separateDevices, .appearance, "Devices in their own section", "sidebar devices disks drives volumes locations section separate"),
         entry(.shortcuts, .shortcuts, "Shortcuts", "keyboard shortcuts key bindings hotkeys"),
         entry(.folderView, .viewOptions, "View", "folder view mode icons gallery columns use as defaults reset"),

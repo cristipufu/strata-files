@@ -72,6 +72,13 @@ extension OperationLog {
             }
         }
 
+        /// A large operation supplies a broad change hint without walking its entire selection on the main actor.
+        package func affectedPaths(limit: Int) -> Set<String>? {
+            guard created.count + moves.count + replacements.count + containers.count <= limit else { return nil }
+            let pairs = moves + replacements
+            return Set(created + containers + pairs.map(\.from) + pairs.map(\.to))
+        }
+
         package func expectation(at path: String) -> HistoryIdentity { ownership[path] ?? .unavailable }
 
         package var identityKeys: [String: String] { ownership.compactMapValues(\.key) }

@@ -17,6 +17,7 @@ extension Notification.Name {
     /// A sidebar section was hidden or shown: every window's sidebar follows.
     package static let sidebarSectionsCollapsed = Notification.Name("StrataSidebarSectionsCollapsed")
     package static let sidebarHiddenChanged = Notification.Name("StrataSidebarHiddenChanged")
+    package static let sidebarDiskSpaceChanged = Notification.Name("StrataSidebarDiskSpaceChanged")
     package static let sidebarDevicesChanged = Notification.Name("StrataSidebarDevicesChanged")
     package static let sidebarSectionOrderChanged = Notification.Name("StrataSidebarSectionOrderChanged")
     /// The folders excluded from the file index changed (Settings ▸ Search & Index); posted by the preferences that changed.
@@ -116,6 +117,7 @@ package final class Prefs: PreviewTextSettings {
         static let sidebarSectionOrder = "sidebarSectionOrder"
         static let hiddenSidebarSections = "hiddenSidebarSections"
         static let hiddenSidebarItems = "hiddenSidebarItems"
+        static let sidebarShowsDiskSpace = "sidebarShowsDiskSpace"
         static let sidebarSeparatesDevices = "sidebarSeparatesDevices"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
@@ -183,6 +185,15 @@ package final class Prefs: PreviewTextSettings {
             guard newValue != hiddenSidebarItems else { return }
             defaults.set(newValue.sorted(), forKey: Key.hiddenSidebarItems)
             notifications.post(name: .sidebarHiddenChanged, object: self)
+        }
+    }
+
+    package var sidebarShowsDiskSpace: Bool {
+        get { defaults.object(forKey: Key.sidebarShowsDiskSpace) as? Bool ?? true }
+        set {
+            guard newValue != sidebarShowsDiskSpace else { return }
+            defaults.set(newValue, forKey: Key.sidebarShowsDiskSpace)
+            notifications.post(name: .sidebarDiskSpaceChanged, object: self)
         }
     }
 

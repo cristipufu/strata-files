@@ -10,6 +10,7 @@ struct AppearanceSettings: View {
     @State private var alternatingRows: Bool
     @State private var previews: Bool
     @State private var cloudRoots: Bool
+    @State private var showsDiskSpace: Bool
     @State private var separatesDevices: Bool
 
     init(themes: ThemeChoices, preferences: Prefs) {
@@ -21,6 +22,7 @@ struct AppearanceSettings: View {
         _alternatingRows = State(initialValue: preferences.alternatingRows)
         _previews = State(initialValue: preferences.showIconPreviews)
         _cloudRoots = State(initialValue: preferences.cloudRootCrumbs)
+        _showsDiskSpace = State(initialValue: preferences.sidebarShowsDiskSpace)
         _separatesDevices = State(initialValue: preferences.sidebarSeparatesDevices)
     }
 
@@ -100,6 +102,10 @@ struct AppearanceSettings: View {
                     Text("Devices in their own section")
                     Text("Lists disks in a Devices section above Locations, which keeps cloud folders, Containers and the Trash.")
                 }.settingAnchor(.separateDevices)
+                Toggle("Show free space beside disks", isOn: Binding(get: { showsDiskSpace }, set: {
+                    showsDiskSpace = $0
+                    preferences.sidebarShowsDiskSpace = $0
+                })).settingAnchor(.sidebarDiskSpace)
             }
         }
         .formStyle(.grouped)
@@ -112,6 +118,7 @@ struct AppearanceSettings: View {
             previews = preferences.showIconPreviews
         }
         .onReceive(preferences.notifications.publisher(for: .cloudRootCrumbsChanged, object: preferences)) { _ in cloudRoots = preferences.cloudRootCrumbs }
+        .onReceive(preferences.notifications.publisher(for: .sidebarDiskSpaceChanged, object: preferences)) { _ in showsDiskSpace = preferences.sidebarShowsDiskSpace }
         .onReceive(preferences.notifications.publisher(for: .sidebarDevicesChanged, object: preferences)) { _ in separatesDevices = preferences.sidebarSeparatesDevices }
         .onReceive(preferences.notifications.publisher(for: .alternatingRowsChanged, object: preferences)) { _ in alternatingRows = preferences.alternatingRows }
     }

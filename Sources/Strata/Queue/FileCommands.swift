@@ -3,6 +3,14 @@ import Foundation
 /// Executes local file commands with one owner for History, preferences, copy routing and transfers. AppKit keeps
 /// selection, confirmation sheets and presentation; this layer receives the captured items and never rereads a view.
 package final class FileCommands {
+    /// Permanent deletions have no History entry. Their completion tells views of this environment which disks changed.
+    package static let deletionDidFinishNotification = Notification.Name("StrataDeletionFinished")
+    package static let deletionURLsKey = "deletionURLs"
+
+    package func deletionFinished(at urls: [URL]) {
+        NotificationCenter.default.post(name: Self.deletionDidFinishNotification, object: self, userInfo: [Self.deletionURLsKey: urls])
+    }
+
     package let transfers: TransferQueue
     package var history: OperationLog { transfers.history }
     package var copies: CopyProviders { transfers.copies }

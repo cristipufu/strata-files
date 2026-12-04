@@ -45,25 +45,25 @@ nonisolated struct VolumeSpaceReader: Sendable {
 
 /// The footer belongs to the pane's settled folder. Listing the same folder again doesn't replace its capacity reads.
 @MainActor final class BrowserVolumeSpace {
-    static let refreshInterval: TimeInterval = 60
     private static let estimateLifetime: TimeInterval = 60
 
     private struct Estimate {
+        weak var disk: VolumeCapacityCache.Disk?
         let bytes: Int64?
         let readAt: Date
     }
 
-    private let reader: VolumeSpaceReader
+    private let cache: VolumeCapacityCache
     private let now: @Sendable () -> Date
     private var folder: URL?
-    private var capacityReadAt: Date?
+    private var observation: VolumeCapacityCache.Disk.Observation?
     private var estimates: [String: Estimate] = [:]
     private(set) var value: VolumeSpace?
-    private(set) var capacityTask: Task<Void, Never>?
+    var capacityTask: Task<Void, Never>? { observation?.disk.task }
     private(set) var detailsTask: Task<Void, Never>?
 
-    init(reader: VolumeSpaceReader, now: @escaping @Sendable () -> Date = Date.init) {
-        self.reader = reader
+    init(cache: VolumeCapacityCache, now: @escaping @Sendable () -> Date = Date.init) {
+        self.cache = cache
         self.now = now
     }
 
@@ -74,30 +74,37 @@ nonisolated struct VolumeSpaceReader: Sendable {
         cancelReads()
         self.folder = folder
         value = nil
-        capacityReadAt = nil
     }
 
     func cancelReads() {
-        capacityTask?.cancel()
-        capacityTask = nil
+        observation = nil
         detailsTask?.cancel()
         detailsTask = nil
     }
 
+    var needsMountUpdate: Bool {
+        guard let folder else { return false }
+        return observation?.disk !== cache.disk(for: folder)
+    }
+
     func refresh(changed: @escaping () -> Void) {
-        guard let folder, capacityTask == nil else { return }
-        if let capacityReadAt, isFresh(capacityReadAt, for: Self.refreshInterval) { return }
-        let read = reader.capacity
-        capacityTask = Task { [weak self] in
-            guard !Task.isCancelled else { return }
-            let capacity = await read(folder)
-            guard let self, !Task.isCancelled else { return }
-            capacityTask = nil
-            capacityReadAt = now()
-            guard capacity != value else { return }
-            value = capacity
-            changed()
+        guard let folder else { return }
+        let disk = cache.disk(for: folder)
+        if observation?.disk !== disk {
+            cancelReads()
+            observation = disk?.observe { [weak self, weak disk] in
+                guard let self, observation?.disk === disk else { return }
+                apply(disk?.value, changed: changed)
+            }
         }
+        disk?.refresh()
+        apply(disk?.value, changed: changed)
+    }
+
+    private func apply(_ capacity: VolumeSpace?, changed: () -> Void) {
+        guard capacity != value else { return }
+        value = capacity
+        changed()
     }
 
     /// Volumes without a UUID can still reuse an estimate within the same folder.
@@ -107,7 +114,7 @@ nonisolated struct VolumeSpaceReader: Sendable {
     }
 
     var availableIncludingReclaimable: Int64? {
-        guard let key = estimateKey, let estimate = estimates[key],
+        guard let key = estimateKey, let estimate = estimates[key], estimate.disk === observation?.disk,
               isFresh(estimate.readAt, for: Self.estimateLifetime) else { return nil }
         return estimate.bytes
     }
@@ -115,22 +122,23 @@ nonisolated struct VolumeSpaceReader: Sendable {
     func requestDetails(changed: @escaping () -> Void) {
         guard let folder, detailsTask == nil else { return }
         refresh(changed: changed)
-        let pendingCapacity = capacityTask, read = reader.includingReclaimable
+        guard self.folder == folder, let disk = observation?.disk else { return }
+        let read = cache.reader.includingReclaimable
         detailsTask = Task { [weak self] in
-            await pendingCapacity?.value
+            await disk.waitForCurrentRead()
             guard !Task.isCancelled else { return }
             defer { if !Task.isCancelled { self?.detailsTask = nil } }
             guard let key = self?.uncachedEstimateKey() else { return }
             let bytes = await read(folder)
             guard let self, !Task.isCancelled, estimateKey == key else { return }
-            estimates[key] = Estimate(bytes: bytes, readAt: now())
+            estimates[key] = Estimate(disk: disk, bytes: bytes, readAt: now())
             changed()
         }
     }
 
     private func uncachedEstimateKey() -> String? {
         estimates = estimates.filter { isFresh($0.value.readAt, for: Self.estimateLifetime) }
-        guard let key = estimateKey, estimates[key] == nil else { return nil }
+        guard let key = estimateKey, estimates[key]?.disk !== observation?.disk else { return nil }
         return key
     }
 

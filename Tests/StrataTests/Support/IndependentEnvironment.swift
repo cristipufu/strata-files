@@ -23,6 +23,7 @@ final class IndependentEnvironment {
          mediaDetailsReader: @escaping MediaDetails.Reader = MediaDetails.read,
          folderSizes: @escaping FolderSizer.Reader = FolderSizer.measureFolder,
          indexedFolders: (home: URL, applications: URL)? = nil,
+         volumeSpace: VolumeCapacityCache? = nil,
          readPlaces: @escaping PlaceChecks.Read = PlaceChecks.read,
          containerStore: ContainerStore = ContainerStore(),
          cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
@@ -56,7 +57,7 @@ final class IndependentEnvironment {
         services = BrowserServices.isolated(preferences: preferences, storage: storage, credentials: credentials,
             connector: RemoteConnector { _, _ in throw RemoteError.unknownServer },
             clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), containers: containers,
-            containerStore: containerStore, directories: directories, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
+            containerStore: containerStore, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
             workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders, git: git, makeIndex: makeIndex,
             showSetting: showSetting, showSettingsPage: showSettingsPage)

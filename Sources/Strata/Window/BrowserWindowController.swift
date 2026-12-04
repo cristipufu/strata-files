@@ -812,6 +812,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         services.windowSession.windowWillClose(self)
         navigationGestures.cancel()
         isClosed = true
+        split.sidebar.stopDiskSpace()
         split.inspector.stopPreviewing()
         stopClipboardMonitoring()
         panes.forEach { $0.stopBackgroundWork() }
@@ -832,11 +833,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         // Catch commits, checkouts and edits made in other apps while we were in the background (tags in Finder too).
         for p in panes { services.git.invalidate(containing: p.location) }
         panes.forEach { $0.browser.rereadTags() }
+        split.sidebar.refreshDiskSpace()
         panes.forEach { $0.browser.refreshVolumeSpaceIfVisible() }
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard !isClosed else { return }
+        split.sidebar.refreshDiskSpace()
         panes.forEach { $0.browser.refreshVolumeSpaceIfVisible() }
     }
 

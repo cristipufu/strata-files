@@ -6,14 +6,14 @@ nonisolated package struct IndexChanges: Sendable, Equatable {
     private var shallowPaths: Set<String> = []
     private var visiblePaths: Set<String> = []
     private var shallowVisiblePaths: Set<String> = []
-    private var capacityAffected = false
+    private var capacityPaths: Set<String> = []
+    package var pathsAffectingCapacity: Set<String>? { paths == nil ? nil : capacityPaths }
     package static let pathLimit = 256
-    package static let all = IndexChanges(paths: nil, capacityAffected: true)
+    package static let all = IndexChanges(paths: nil)
 
     package init() {}
-    private init(paths: Set<String>?, capacityAffected: Bool) {
+    private init(paths: Set<String>?) {
         self.paths = paths
-        self.capacityAffected = capacityAffected
     }
 
     package var hasChanges: Bool {
@@ -29,14 +29,14 @@ nonisolated package struct IndexChanges: Sendable, Equatable {
     }
 
     package var affectsCapacity: Bool {
-        paths == nil || capacityAffected
+        paths == nil || !capacityPaths.isEmpty
     }
 
     package mutating func insert(_ path: String, descendants: Bool = true, hiddenOrNoise: Bool = false,
                                  affectsCapacity: Bool = true) {
         guard paths != nil else { return }
-        if affectsCapacity { capacityAffected = true }
         let path = Self.canonical(path)
+        if affectsCapacity { capacityPaths.insert(path) }
         if descendants {
             shallowPaths.remove(path)
             paths?.insert(path)
@@ -63,7 +63,8 @@ nonisolated package struct IndexChanges: Sendable, Equatable {
 
     package mutating func formUnion(_ other: Self) {
         guard let incoming = other.paths else { self = .all; return }
-        if other.capacityAffected { capacityAffected = true }
+        guard paths != nil else { return }
+        capacityPaths.formUnion(other.capacityPaths)
         for path in incoming {
             insert(path, descendants: true, hiddenOrNoise: !other.visiblePaths.contains(path),
                    affectsCapacity: false)

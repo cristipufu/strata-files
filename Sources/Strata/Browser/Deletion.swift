@@ -6,17 +6,17 @@ enum Deletion {
     /// Asks, then deletes `urls` for good (see `plan`): everything it may delete is tried, and whatever couldn't
     /// be deleted is listed. `noTrash`: they were headed for the Trash, but their disk has none.
     static func confirm(_ urls: [URL], in window: NSWindow?, noTrash: Bool = false,
-                              copies: CopyProviders, then done: @escaping () -> Void) {
+                              files: FileCommands, then done: @escaping () -> Void) {
         let asked = window != nil
         Task { [weak window] in
-            let decided = await plan(urls, copies: copies)
+            let decided = await plan(urls, copies: files.copies)
             // The window to ask in closed while the plan was read: nothing changes.
             guard !asked || FileAlerts.canStillAsk(in: window) else { return }
-            ask(decided, in: window, noTrash: noTrash, then: done)
+            ask(decided, in: window, noTrash: noTrash, files: files, then: done)
         }
     }
 
-    private static func ask(_ plan: Plan, in window: NSWindow?, noTrash: Bool, then done: @escaping () -> Void) {
+    private static func ask(_ plan: Plan, in window: NSWindow?, noTrash: Bool, files: FileCommands, then done: @escaping () -> Void) {
         let (candidates, refused) = (plan.candidates, plan.refused)
         guard let first = candidates.first else {
             if let item = refused.first {
@@ -59,6 +59,7 @@ enum Deletion {
             guard response == .alertFirstButtonReturn else { return }
             Task {
                 let failures = await deleteAll(chosen)
+                files.deletionFinished(at: candidates)
                 if candidates.contains(where: Trash.isInTrash) { NotificationCenter.default.post(name: .trashChanged, object: nil) }
                 done()
                 if !failures.isEmpty { FileAlerts.report(failures, .delete, in: window) }

@@ -84,8 +84,8 @@ struct DiskSpaceTests {
         let services = BrowserServices.configured(transfers: owner.transfers, visits: owner.visits,
             windows: .headless, remote: owner.remote, containers: owner.containers, containerStore: owner.containerStore,
             clipboard: owner.clipboard, directories: reads.reader,
-            volumeSpace: VolumeSpaceReader(capacity: { _ in VolumeSpace(free: 100, total: 1000, volumeID: "disk") },
-                                           includingReclaimable: { _ in 300 }))
+            volumeSpace: VolumeCapacityCache(reader: VolumeSpaceReader(capacity: { _ in VolumeSpace(free: 100, total: 1000, volumeID: "disk") },
+                                           includingReclaimable: { _ in 300 }), workspace: owner.workspaceNotifications))
         let browser = BrowserViewController(services: services)
         let window = FooterTestWindow(browser: browser)
         let footer = BrowserStatusView(clipboard: services.clipboard)

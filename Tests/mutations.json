@@ -2805,17 +2805,31 @@
   },
   {
     "file": "Strata/Browser/BrowserVolumeSpace.swift",
-    "find": "        value = nil\n        capacityReadAt = nil",
-    "replace": "        capacityReadAt = nil",
+    "find": "        self.folder = folder\n        value = nil",
+    "replace": "        self.folder = folder",
     "rule": "Browser loading new folders retain the previous volumes free space",
     "tests": "BrowserLoadingTests/freeSpaceBelongsToTheCurrentFolderAndLateReadsCannotClearNewWork"
   },
   {
-    "file": "Strata/Browser/BrowserVolumeSpace.swift",
-    "find": "            guard let self, !Task.isCancelled else { return }",
-    "replace": "            guard let self else { return }",
-    "rule": "Browser loading obsolete free space overwrites the current folder",
-    "tests": "BrowserLoadingTests/freeSpaceBelongsToTheCurrentFolderAndLateReadsCannotClearNewWork"
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "let urls = preferences.sidebarShowsDiskSpace ? Set(visibleDiskRows.map(\\.1)) : []",
+    "replace": "let urls = Set(visibleDiskRows.map(\\.1))",
+    "rule": "Sidebar capacity: disabling free space leaves disk reads active",
+    "tests": "SidebarDiskSpaceTests/visibleDiskRowsShareTheFooterReadAndStopRequestingWhenHidden"
+  },
+  {
+    "file": "Strata/Browser/VolumeCapacityCache.swift",
+    "find": "                changedDuringRead = true",
+    "replace": "                changedDuringRead = false",
+    "rule": "Sidebar capacity: a file operation during the read loses its follow-up",
+    "tests": "SidebarDiskSpaceTests/completedOperationsGetOneFollowUpAndHidingTheLastRowCancelsIt"
+  },
+  {
+    "file": "Strata/Browser/VolumeCapacityCache.swift",
+    "find": "disks.removeValue(forKey: volume)?.retire()",
+    "replace": "_ = disks.removeValue(forKey: volume)",
+    "rule": "Volume capacity: an unmounted disk keeps its obsolete read",
+    "tests": "SidebarDiskSpaceTests/aRemountedDiskRejectsAnOldReadAtTheSamePath"
   },
   {
     "file": "Strata/Browser/BrowserLoading.swift",
@@ -2854,8 +2868,8 @@
   },
   {
     "file": "Strata/Browser/BrowserVolumeSpace.swift",
-    "find": "capacityTask = Task { [weak self] in\n            guard !Task.isCancelled else { return }\n            let capacity = await read(folder)\n            guard let self, !Task.isCancelled else { return }",
-    "replace": "capacityTask = Task { [self] in\n            guard !Task.isCancelled else { return }\n            let capacity = await read(folder)\n            guard !Task.isCancelled else { return }",
+    "find": "observation = disk?.observe { [weak self, weak disk] in\n                guard let self, observation?.disk === disk else { return }",
+    "replace": "observation = disk?.observe { [self, weak disk] in\n                guard observation?.disk === disk else { return }",
     "rule": "Browser loading capacity work retains a closed browser",
     "tests": "BrowserLoadingTests/outstandingCapacityAndChildWorkDoNotRetainTheOwner"
   },
@@ -9746,8 +9760,8 @@
   },
   {
     "file": "Strata/Browser/BrowserVolumeSpace.swift",
-    "find": "            guard capacity != value else { return }",
-    "replace": "            // Notify even when the value didn't change.",
+    "find": "        guard capacity != value else { return }",
+    "replace": "        // Notify even when the value is unchanged.",
     "rule": "Unchanged background volume capacity reads do not notify the browser",
     "tests": "BrowserLoadingTests/freeSpaceRefreshesAreCoalescedAndUseTheInjectedClock"
   },

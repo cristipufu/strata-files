@@ -89,6 +89,8 @@ final class SidebarItem {
     /// A folder row you can hide: a disk, a cloud folder or the Trash, by where it is.
     static func hideKey(forFolder url: URL) -> String { "folder:" + url.lexicallyStandardized.path }
 
+    var diskURL: URL? { placeKind == .disk ? url : nil }
+
     var url: URL? {
         if case .folder(let url) = target { return url }
         return nil
