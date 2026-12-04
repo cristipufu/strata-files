@@ -1,6 +1,6 @@
 import AppKit
 
-/// Sidebar | one or two panes (with the status bar under them) | inspector.
+/// Sidebar | one or two sides of panes (with the status bar under them) | inspector.
 final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowContent {
     let sidebar: SidebarViewController
     let panes: PaneContainerViewController
@@ -10,8 +10,7 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
     let noticeBar = NoticeBar()
     let inspectorItem: NSSplitViewItem
 
-    init(firstPane: PaneHostViewController) {
-        let services = firstPane.browser.services
+    init(firstPane: NSViewController, services: BrowserServices) {
         status = StatusBarController(clipboard: services.clipboard)
         sidebar = SidebarViewController(services: services)
         panes = PaneContainerViewController(first: firstPane)

@@ -16,7 +16,7 @@ extension ColorThemeTests {
         let tree = try TestTree("Folder/", "one.zip", "two.zip")
         let first = PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services))
         let second = PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services))
-        let split = MainSplitViewController(firstPane: first)
+        let split = MainSplitViewController(firstPane: first, services: first.browser.services)
         split.loadViewIfNeeded()
         split.splitView.autosaveName = nil
         split.panes.add(second)

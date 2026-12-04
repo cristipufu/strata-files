@@ -292,9 +292,9 @@ private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
     }
 }
 
-/// Holds one or two panes side by side.
+/// Holds one or two sides of panes side by side.
 final class PaneContainerViewController: NSSplitViewController {
-    init(first: PaneHostViewController) {
+    init(first: NSViewController) {
         super.init(nibName: nil, bundle: nil)
         splitView = PaneSplitView()
         splitView.isVertical = true
@@ -305,7 +305,7 @@ final class PaneContainerViewController: NSSplitViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func add(_ host: PaneHostViewController) {
+    func add(_ host: NSViewController) {
         let item = NSSplitViewItem(viewController: host)
         item.minimumThickness = 300
         addSplitViewItem(item)
@@ -319,7 +319,7 @@ final class PaneContainerViewController: NSSplitViewController {
         }
     }
 
-    func remove(_ host: PaneHostViewController) {
+    func remove(_ host: NSViewController) {
         guard let item = splitViewItems.first(where: { $0.viewController === host }) else { return }
         removeSplitViewItem(item)
     }

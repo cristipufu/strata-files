@@ -16,6 +16,11 @@ extension BrowserViewController {
     /// The view that should have keyboard focus.
     var focusView: NSView { accountBrowser?.table ?? activeView?.focusView ?? outlineView }
 
+    /// The view is back in the window: restores what leaving it cleared (Gallery's preview of its selection).
+    func reattached() {
+        activeView?.reattached()
+    }
+
     /// Where new folders and pastes go: the focused column in column view, otherwise the current folder.
     var targetDirectory: URL? {
         guard !isShowingResults else { return nil }
@@ -257,7 +262,7 @@ extension BrowserViewController: FileCollectionViewDelegate {
     }
 
     func fileView(_ view: NSViewController, rename entry: FileEntry, to name: String) {
-        renameItem(entry.url, to: name)
+        renameItem(entry.url, to: name, confirm: confirmRename)
     }
 
     func fileView(_ view: NSViewController, renameClicked url: URL) {

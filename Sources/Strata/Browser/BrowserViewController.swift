@@ -159,6 +159,10 @@ final class BrowserViewController: NSViewController {
         springLoad(folder, drag: drag)
     })
     let inlineRename = BrowserRenaming()
+    /// How a name typed in place is confirmed before it's used.
+    var confirmRename: BrowserRename.Confirmation = BrowserRename.confirm
+    /// Renames waiting for their confirmation (`RenameConfirmationWait` counts them).
+    var renameConfirmationsWaiting = 0
     private(set) lazy var resorting = BrowserResorting { [weak self] in self?.resortAfterMetadata() }
     /// The folders whose sizes arrived since the window last heard of any, and the one telling that is under way.
     private var sizesArrived: Set<String> = []

@@ -19,7 +19,7 @@ final class IndependentEnvironment {
     var preferences: Prefs { services.preferences }
     var defaults: UserDefaults { preferences.defaults }
 
-    init(directories: DirectoryReader? = nil, preferences supplied: Prefs? = nil,
+    init(directories: DirectoryReader? = nil, preferences supplied: Prefs? = nil, windows: BrowserWindows = .headless,
          mediaDetailsReader: @escaping MediaDetails.Reader = MediaDetails.read,
          folderSizes: @escaping FolderSizer.Reader = FolderSizer.measureFolder,
          indexedFolders: (home: URL, applications: URL)? = nil,
@@ -57,7 +57,7 @@ final class IndependentEnvironment {
         services = BrowserServices.isolated(preferences: preferences, storage: storage, credentials: credentials,
             connector: RemoteConnector { _, _ in throw RemoteError.unknownServer },
             clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), containers: containers,
-            containerStore: containerStore, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
+            containerStore: containerStore, windows: windows, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
             workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders, git: git, makeIndex: makeIndex,
             showSetting: showSetting, showSettingsPage: showSettingsPage)

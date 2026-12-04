@@ -525,10 +525,15 @@ extension BrowserViewController {
 
     // MARK: - Rename
 
+    /// Set while a rename waits for its confirmation: from the call of `confirm` until it answers or is dropped.
+    var renameConfirmationPending: Bool { renameConfirmationsWaiting > 0 }
+
     func renameItem(_ url: URL, to newName: String, confirm: BrowserRename.Confirmation = BrowserRename.confirm) {
         guard let identity = FileIdentity.read(url.path) else { return }
         let revision = navigationRevision
+        let waiting = RenameConfirmationWait(self)
         confirm(url, newName, view.window) { [weak self] name in
+            waiting.end()
             guard let self, navigationRevision == revision, name != url.lastPathComponent else { return }
             guard FileIdentity.read(url.path) == identity else { return }
             if services.remote.copies.contains(url) { return serverCommands.rename(url, to: name) }
@@ -561,4 +566,22 @@ extension BrowserViewController {
               let field = cell.textField else { return }
         inlineRename.begin(node, in: field, delegate: self, window: view.window)
     }
+}
+
+/// A rename's wait for its confirmation, held only by the confirmation's answer: answering, or dropping the answer
+/// unanswered, ends it once.
+@MainActor private final class RenameConfirmationWait {
+    private weak var browser: BrowserViewController?
+
+    init(_ browser: BrowserViewController) {
+        self.browser = browser
+        browser.renameConfirmationsWaiting += 1
+    }
+
+    func end() {
+        browser?.renameConfirmationsWaiting -= 1
+        browser = nil
+    }
+
+    isolated deinit { end() }
 }

@@ -18,7 +18,7 @@ struct PaneDividerTests {
     func closingTheOtherPaneKeepsItsDividerOutOfTheSharedFooter(_ mode: BrowserViewMode) async throws {
         let first = PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services))
         first.browser.setMode(mode, remember: false)
-        let controller = MainSplitViewController(firstPane: first)
+        let controller = MainSplitViewController(firstPane: first, services: first.browser.services)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 780),
                               styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.contentViewController = controller

@@ -61,7 +61,7 @@ import Testing
         let hosts = (0..<2).map { _ in
             PaneHostViewController(browser: BrowserViewController(services: environment.services))
         }
-        let controller = MainSplitViewController(firstPane: hosts[0])
+        let controller = MainSplitViewController(firstPane: hosts[0], services: hosts[0].browser.services)
         let window = window(containing: controller)
         controller.panes.add(hosts[1])
         controller.status.isHidden = true

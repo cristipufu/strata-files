@@ -32,8 +32,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let imageComparison = ImageComparisonPanel()
     let services: BrowserServices
     private(set) lazy var navigationGestures = BrowserNavigation(owner: self)
-    private(set) var panes: [Pane]
-    /// The pane with focus; navigation, search and the inspector act on it.
+    /// The window's sides, left then right, each with its tabs. Changed only by toggling Dual Pane and the tab steps.
+    var sides: [PaneSide]
+    /// The panes on show, left then right.
+    var panes: [Pane] { sides.map(\.pane) }
+    /// Every tab of every side, on show or not.
+    var allPanes: [Pane] { sides.flatMap(\.tabs) }
+    /// The pane with focus, always one of `panes`; navigation, search and the inspector act on it.
     private(set) var pane: Pane
     var onClose: (() -> Void)?
 
@@ -53,7 +58,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// In dual pane, the pane that isn't focused (Copy and Move to Other Pane send there).
     var otherBrowser: BrowserViewController? { panes.first { $0 !== pane }?.browser }
     var splitController: NSSplitViewController { split }
-    var isDualPane: Bool { panes.count > 1 }
+    var isDualPane: Bool { sides.count > 1 }
 
     var destination: Destination {
         get { pane.destination }
@@ -67,9 +72,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         pathBar = PathBar(preferences: services.preferences, places: services.places, index: services.index, copies: services.copies,
                           names: services.folderNames, clipboard: services.clipboard)
         let first = Pane(location: location, services: services)
-        panes = [first]
+        sides = [PaneSide(first)]
         pane = first
-        split = MainSplitViewController(firstPane: first.host)
+        split = MainSplitViewController(firstPane: sides[0].container, services: services)
         let window = Self.makeWindow(tabbingIdentifier: services.windowTabbingIdentifier)
         super.init(window: window)
         services.windowSession.cancelRestoration()
@@ -191,7 +196,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             .forEach { $0.finishFullScreenTransition() }
     }
 
-    private func configure(_ pane: Pane) {
+    func configure(_ pane: Pane) {
         pane.browser.delegate = self
         // Each pane keeps its search's line; the active pane's shows (the other's when you switch).
         pane.search.onSummary = { [weak self, weak pane] summary in
@@ -238,19 +243,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if split.splitViewItems.first?.isCollapsed == true { split.toggleSidebar(nil) }
     }
 
-    /// Adds a second pane (at `url`, or where the current one is), or closes the pane without focus.
+    /// Adds a second pane (at `url`, or where the current one is), or closes the side without focus and every tab in it.
     func toggleDualPane(at url: URL?) {
         if isDualPane {
-            guard let closing = panes.first(where: { $0 !== pane }) else { return }
-            closing.stopBackgroundWork()
-            split.panes.remove(closing.host)
-            panes.removeAll { $0 === closing }
+            guard let closing = sides.firstIndex(where: { $0.pane !== pane }) else { return }
+            sides[closing].tabs.forEach { $0.stopBackgroundWork() }
+            split.panes.remove(sides[closing].container)
+            sides.remove(at: closing)
             invalidateComparisonsIfNeeded()
         } else {
             let second = Pane(location: url ?? pane.location, services: services)
             configure(second)
-            panes.append(second)
-            split.panes.add(second.host)
+            sides.append(PaneSide(second))
+            split.panes.add(sides[1].container)
             go(.folder(second.location), in: second, recordHistory: false)
         }
         refreshPanels()
@@ -838,7 +843,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         split.sidebar.stopDiskSpace()
         split.inspector.stopPreviewing()
         stopClipboardMonitoring()
-        panes.forEach { $0.stopBackgroundWork() }
+        allPanes.forEach { $0.stopBackgroundWork() }
         onClose?()
     }
 
