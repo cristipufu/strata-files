@@ -11,18 +11,78 @@ extension SidebarViewController: NSMenuDelegate {
 
     func updateMenu(_ menu: NSMenu, for row: Any?) {
         menu.removeAllItems()
+        defer { addHiddenItems(to: menu) }
         if let section = row as? SidebarSection {
-            addSectionMoves(section, to: menu)
+            addSectionActions(section, to: menu)
             return
         }
         guard let item = row as? SidebarItem else { return }
         addItemActions(item, to: menu)
+        if let key = item.hideKey {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let hide = menu.addItem(withTitle: String(localized: "Hide “\(item.title)”"), action: #selector(hideItem(_:)), keyEquivalent: "")
+            hide.target = self
+            hide.representedObject = Hidden.item(key)
+        }
         // Headers are unselectable. The selected child's menu also gives keyboard users access to its section.
         guard let section = outline.parent(forItem: item) as? SidebarSection else { return }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         let submenu = NSMenu(title: section.title)
-        addSectionMoves(section, to: submenu)
+        addSectionActions(section, to: submenu)
         menu.addItem(withTitle: section.title, action: nil, keyEquivalent: "").submenu = submenu
+    }
+
+    /// The stable identity captured when a visibility menu item is built.
+    private enum Hidden {
+        case item(String)
+        case section(String)
+    }
+
+    private func addSectionActions(_ section: SidebarSection, to menu: NSMenu) {
+        addSectionMoves(section, to: menu)
+        menu.addItem(.separator())
+        let hide = menu.addItem(withTitle: String(localized: "Hide “\(section.title)”"), action: #selector(hideSection(_:)), keyEquivalent: "")
+        hide.target = self
+        hide.representedObject = Hidden.section(section.id)
+    }
+
+    /// What you hid, still there to show again: from any menu of the sidebar, its empty space included.
+    private func addHiddenItems(to menu: NSMenu) {
+        let rows = layout.hiddenRows, sections = layout.hiddenSections
+        guard !rows.isEmpty || !sections.isEmpty else { return }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let submenu = NSMenu(title: String(localized: "Hidden in Sidebar"))
+        func addShow(_ title: String, _ hidden: Hidden) {
+            let show = submenu.addItem(withTitle: String(localized: "Show “\(title)”"), action: #selector(showHidden(_:)), keyEquivalent: "")
+            show.target = self
+            show.representedObject = hidden
+        }
+        let names = Dictionary(grouping: rows.map(\.title) + sections.map(\.title), by: { $0 })
+        for row in rows {
+            guard let key = row.hideKey else { continue }
+            let ambiguous = (names[row.title]?.count ?? 0) > 1
+            addShow(ambiguous ? row.url?.path ?? row.title : row.title, .item(key))
+        }
+        for section in sections { addShow(section.title, .section(section.id)) }
+        menu.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "").submenu = submenu
+    }
+
+    @objc private func hideSection(_ sender: NSMenuItem) {
+        guard case .section(let id)? = sender.representedObject as? Hidden else { return }
+        preferences.hiddenSidebarSections.insert(id)
+    }
+
+    @objc private func hideItem(_ sender: NSMenuItem) {
+        guard case .item(let key)? = sender.representedObject as? Hidden else { return }
+        preferences.hiddenSidebarItems.insert(key)
+    }
+
+    @objc private func showHidden(_ sender: NSMenuItem) {
+        switch sender.representedObject as? Hidden {
+        case .item(let key)?: preferences.hiddenSidebarItems.remove(key)
+        case .section(let id)?: preferences.hiddenSidebarSections.remove(id)
+        case nil: break
+        }
     }
 
     private func addItemActions(_ item: SidebarItem, to menu: NSMenu) {
