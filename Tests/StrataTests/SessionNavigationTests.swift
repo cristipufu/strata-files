@@ -169,7 +169,10 @@ struct SessionNavigationTests {
         #expect(try #require(SessionStorage.bounded([extraSide]).first).paneTabs == nil)
         let empty = Workspace(name: "", tabs: [["/a"]], paneTabs: [[SavedPaneTabs(before: [SavedPaneTab(path: "relative")])]])
         let bytes = try #require(SessionStorage.encode([empty]))
-        #expect(bytes == SessionStorage.encode([Workspace(name: "", tabs: [["/a"]])]))
+        // Key order differs between two encodings: compare what was saved, and that the field is absent.
+        let plain = try #require(SessionStorage.encode([Workspace(name: "", tabs: [["/a"]])]))
+        #expect(try JSONDecoder().decode([Workspace].self, from: bytes) == JSONDecoder().decode([Workspace].self, from: plain))
+        #expect(!String(decoding: bytes, as: UTF8.self).contains("paneTabs"))
     }
 
     @Test func backgroundTabHistoriesComeAfterTheLayoutsInTheMetadataBudget() throws {
