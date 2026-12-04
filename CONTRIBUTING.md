@@ -32,6 +32,9 @@ scripts/build.sh debug --open    # builds build/Strata.app and opens it
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
+Local builds use ad-hoc signing when a Developer ID certificate is unavailable. To use an Apple Development
+certificate, set `STRATA_SIGNING_IDENTITY` to its name or SHA-1 fingerprint. Set it to `-` to force ad-hoc signing.
+
 [AGENTS.md](AGENTS.md) has the project's layout and detailed rules. The essentials:
 
 - **Changes that touch files need tests.** Anything that deletes, trashes, moves, renames or overwrites files needs
