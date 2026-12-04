@@ -1457,6 +1457,7 @@
     "Open in Terminal": "Otevřít v Terminálu",
     "Open in Terminal uses": "Příkaz Otevřít v Terminálu používá",
     "Open Index Settings…": "Otevřít nastavení indexu…",
+    "Open new tabs in each pane": "Otevírat nové panely v každém podokně",
     "Open Privacy Settings": "Otevřít nastavení soukromí",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Otevřete nastavení soukromí, přetáhněte ikonu výše do seznamu (nebo klikněte na +) a zapněte Strata.",
     "Open Privacy Settings…": "Otevřít nastavení soukromí…",
@@ -2347,6 +2348,7 @@
     "“%@”: %@": "„%@“: %@",
     "← Copy": "← Kopírovat",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Vybrat   ↩ Otevřít   ⇥ Doplnit   esc Zavřít",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T otevře panel v podokně, které má fokus, místo panelu okna. Každé podokno má své vlastní panely.",
     "✓ Full Disk Access is on. You’re all set.": "✓ Plný přístup k disku je zapnutý. Vše je připraveno."
   }
 }

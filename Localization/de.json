@@ -1342,6 +1342,7 @@
     "Open in Terminal": "Im Terminal öffnen",
     "Open in Terminal uses": "„Im Terminal öffnen“ verwendet",
     "Open Index Settings…": "Indexeinstellungen öffnen …",
+    "Open new tabs in each pane": "Neue Tabs in jedem Bereich öffnen",
     "Open Privacy Settings": "Datenschutzeinstellungen öffnen",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Öffne die Datenschutzeinstellungen, ziehe das Symbol oben in die Liste (oder klicke auf +) und aktiviere Strata.",
     "Open Privacy Settings…": "Datenschutzeinstellungen öffnen …",
@@ -2201,6 +2202,7 @@
     "“%@”: %@": "„%@“: %@",
     "← Copy": "← Kopieren",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Auswählen   ↩ Öffnen   ⇥ Vervollständigen   esc Schließen",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T öffnet einen Tab in dem Bereich mit dem Fokus statt eines Fenster-Tabs. Jeder Bereich behält seine eigenen Tabs.",
     "✓ Full Disk Access is on. You’re all set.": "✓ Festplattenvollzugriff ist aktiviert. Alles bereit."
   }
 }

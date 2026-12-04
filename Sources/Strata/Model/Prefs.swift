@@ -123,6 +123,7 @@ package final class Prefs: PreviewTextSettings {
         static let sidebarSeparatesDevices = "sidebarSeparatesDevices"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
+        static let tabsInPanes = "tabsInPanes"
         static let indexExcludedFolders = "indexExcludedFolders"
         static let indexesFiles = "indexesFiles"
     }
@@ -151,6 +152,12 @@ package final class Prefs: PreviewTextSettings {
     package var dualPaneAddressBars: Bool {
         get { defaults.bool(forKey: Key.dualPaneAddressBars) }
         set { defaults.set(newValue, forKey: Key.dualPaneAddressBars); notifications.post(name: .prefsChanged, object: nil) }
+    }
+
+    /// New tabs open in the focused pane instead of as window tabs.
+    package var tabsInPanes: Bool {
+        get { defaults.bool(forKey: Key.tabsInPanes) }
+        set { defaults.set(newValue, forKey: Key.tabsInPanes); notifications.post(name: .prefsChanged, object: nil) }
     }
 
     /// Sidebar sections you've hidden (Hide on a section's title), by ID: they stay hidden until you show them again.

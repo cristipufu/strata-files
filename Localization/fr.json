@@ -1342,6 +1342,7 @@
     "Open in Terminal": "Ouvrir dans Terminal",
     "Open in Terminal uses": "Ouvrir dans Terminal utilise",
     "Open Index Settings…": "Ouvrir les réglages de l’index…",
+    "Open new tabs in each pane": "Ouvrir les nouveaux onglets dans chaque panneau",
     "Open Privacy Settings": "Ouvrir les réglages de confidentialité",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Ouvrez les réglages de confidentialité, faites glisser l’icône ci-dessus dans la liste (ou cliquez sur +), puis activez Strata.",
     "Open Privacy Settings…": "Ouvrir les réglages de confidentialité…",
@@ -2201,6 +2202,7 @@
     "“%@”: %@": "« %@ » : %@",
     "← Copy": "← Copier",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Choisir   ↩ Ouvrir   ⇥ Compléter   esc Fermer",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T ouvre un onglet dans le panneau qui a le focus au lieu d’un onglet de fenêtre. Chaque panneau garde ses propres onglets.",
     "✓ Full Disk Access is on. You’re all set.": "✓ L’accès complet au disque est activé. Tout est prêt."
   }
 }

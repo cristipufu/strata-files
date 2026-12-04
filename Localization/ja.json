@@ -1227,6 +1227,7 @@
     "Open in Terminal": "ターミナルで開く",
     "Open in Terminal uses": "「ターミナルで開く」で使用",
     "Open Index Settings…": "インデックス設定を開く…",
+    "Open new tabs in each pane": "新規タブを各ペインで開く",
     "Open Privacy Settings": "プライバシー設定を開く",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "プライバシー設定を開き、上のアイコンをリストにドラッグ（または+をクリック）して、Strataをオンにしてください。",
     "Open Privacy Settings…": "プライバシー設定を開く…",
@@ -2055,6 +2056,7 @@
     "“%@”: %@": "「%@」: %@",
     "← Copy": "← コピー",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ 選択   ↩ 移動   ⇥ 補完   esc 閉じる",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘Tで、ウインドウのタブではなく、フォーカスのあるペインにタブを開きます。各ペインが自分のタブを保持します。",
     "✓ Full Disk Access is on. You’re all set.": "✓ フルディスクアクセスはオンです。準備完了です。"
   }
 }

@@ -1342,6 +1342,7 @@
     "Open in Terminal": "Open in Terminal",
     "Open in Terminal uses": "“Open in Terminal” gebruikt",
     "Open Index Settings…": "Open indexinstellingen…",
+    "Open new tabs in each pane": "Nieuwe tabbladen in elk paneel openen",
     "Open Privacy Settings": "Open privacyinstellingen",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Open de privacyinstellingen, sleep het bovenstaande symbool naar de lijst (of klik op +) en schakel Strata in.",
     "Open Privacy Settings…": "Open privacyinstellingen…",
@@ -2201,6 +2202,7 @@
     "“%@”: %@": "“%@”: %@",
     "← Copy": "← Kopieer",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Kies   ↩ Ga   ⇥ Vul aan   esc Sluit",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T opent een tabblad in het paneel met focus in plaats van een venstertabblad. Elk paneel houdt zijn eigen tabbladen.",
     "✓ Full Disk Access is on. You’re all set.": "✓ Volledige schijftoegang staat aan. Je bent klaar."
   }
 }

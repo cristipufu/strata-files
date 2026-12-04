@@ -120,10 +120,16 @@ struct PreferencesTests {
         #expect(prefs.reopenWindows && prefs.openArchivesAsFolders && prefs.showIconPreviews)
         #expect(prefs.showListNameExtensions)
         #expect(!prefs.dualPaneAddressBars)
+        #expect(!prefs.tabsInPanes)
         #expect(prefs.density == 1 && prefs.nameTextSize == 13)
         #expect(prefs.favoritePaths == nil)
         prefs.dualPaneAddressBars = true
         #expect(prefs.dualPaneAddressBars)
+        var changes = 0
+        let observer = prefs.notifications.addObserver(forName: .prefsChanged, object: nil, queue: nil) { _ in changes += 1 }
+        prefs.tabsInPanes = true
+        prefs.notifications.removeObserver(observer)
+        #expect(prefs.tabsInPanes && changes == 1)
         prefs.newFileExtension = ".md"
         #expect(prefs.newFileExtension == "md")
         prefs.newFileExtension = "../bad"
@@ -152,6 +158,7 @@ struct PreferencesTests {
         let reopened = Prefs(defaults: try #require(UserDefaults(suiteName: prefs.domainName)),
                              domainName: prefs.domainName)
         #expect(reopened.dualPaneAddressBars)
+        #expect(reopened.tabsInPanes)
         #expect(reopened.favoritePaths == ["/one", "/two"])
         #expect(reopened.collapsedSidebarSections == ["favorites", "volumes"])
         #expect(reopened.hiddenListColumns == ["size", "created"])

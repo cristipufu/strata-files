@@ -1342,6 +1342,7 @@
     "Open in Terminal": "Åpne i Terminal",
     "Open in Terminal uses": "Åpne i Terminal bruker",
     "Open Index Settings…": "Åpne indeksinnstillinger…",
+    "Open new tabs in each pane": "Åpne nye faner i hvert panel",
     "Open Privacy Settings": "Åpne personverninnstillinger",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Åpne personverninnstillingene, dra symbolet over inn i listen (eller klikk på +), og slå på Strata.",
     "Open Privacy Settings…": "Åpne personverninnstillinger…",
@@ -2201,6 +2202,7 @@
     "“%@”: %@": "«%@»: %@",
     "← Copy": "← Kopier",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Velg   ↩ Gå   ⇥ Fullfør   esc Lukk",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T åpner en fane i panelet som har fokus, i stedet for en vindusfane. Hvert panel beholder sine egne faner.",
     "✓ Full Disk Access is on. You’re all set.": "✓ Full disktilgang er på. Alt er klart."
   }
 }

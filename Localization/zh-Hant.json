@@ -1227,6 +1227,7 @@
     "Open in Terminal": "在終端機中打開",
     "Open in Terminal uses": "「在終端機中打開」使用",
     "Open Index Settings…": "打開索引設定⋯",
+    "Open new tabs in each pane": "在每個窗格中打開新標籤頁",
     "Open Privacy Settings": "打開隱私權設定",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "打開隱私權設定，將上方的圖像拖到列表中（或按一下+），然後開啟Strata。",
     "Open Privacy Settings…": "打開隱私權設定⋯",
@@ -2055,6 +2056,7 @@
     "“%@”: %@": "「%@」：%@",
     "← Copy": "← 拷貝",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ 選擇   ↩ 前往   ⇥ 自動完成   esc 關閉",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T 會在取得焦點的窗格中打開標籤頁，而不是視窗標籤頁。每個窗格保留各自的標籤頁。",
     "✓ Full Disk Access is on. You’re all set.": "✓「完全取用磁碟」權限已開啟。一切就緒。"
   }
 }

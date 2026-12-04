@@ -1227,6 +1227,7 @@
     "Open in Terminal": "在终端中打开",
     "Open in Terminal uses": "“在终端中打开”使用",
     "Open Index Settings…": "打开索引设置…",
+    "Open new tabs in each pane": "在每个窗格中打开新标签页",
     "Open Privacy Settings": "打开隐私设置",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "打开隐私设置，将上方的图标拖到列表中（或点按+），然后打开Strata。",
     "Open Privacy Settings…": "打开隐私设置…",
@@ -2055,6 +2056,7 @@
     "“%@”: %@": "“%@”：%@",
     "← Copy": "← 拷贝",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ 选择   ↩ 前往   ⇥ 补全   esc 关闭",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T 会在获得焦点的窗格中打开标签页，而不是窗口标签页。每个窗格保留各自的标签页。",
     "✓ Full Disk Access is on. You’re all set.": "✓ 完全磁盘访问权限已打开。一切就绪。"
   }
 }

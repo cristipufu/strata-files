@@ -1342,6 +1342,7 @@
     "Open in Terminal": "Abrir no Terminal",
     "Open in Terminal uses": "Abrir no Terminal usa",
     "Open Index Settings…": "Abrir definições do índice…",
+    "Open new tabs in each pane": "Abrir novos separadores em cada painel",
     "Open Privacy Settings": "Abrir definições de privacidade",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Abra as definições de privacidade, arraste o ícone acima para a lista (ou clique em +) e ative o Strata.",
     "Open Privacy Settings…": "Abrir definições de privacidade…",
@@ -2201,6 +2202,7 @@
     "“%@”: %@": "“%@”: %@",
     "← Copy": "← Copiar",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Escolher   ↩ Ir   ⇥ Completar   esc Fechar",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T abre um separador no painel que tem o foco, em vez de um separador de janela. Cada painel mantém os seus próprios separadores.",
     "✓ Full Disk Access is on. You’re all set.": "✓ O Acesso total ao disco está ativado. Está tudo pronto."
   }
 }

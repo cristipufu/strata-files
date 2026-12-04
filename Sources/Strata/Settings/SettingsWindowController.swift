@@ -181,6 +181,9 @@ private struct GeneralSettings: View {
                 PrefToggle(title: "Address bar in each pane",
                            caption: "In Dual Pane, each side has its own path bar instead of just the folder name.",
                            get: { preferences.dualPaneAddressBars }, set: { preferences.dualPaneAddressBars = $0 }).settingAnchor(.addressBars)
+                PrefToggle(title: "Open new tabs in each pane",
+                           caption: "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.",
+                           get: { preferences.tabsInPanes }, set: { preferences.tabsInPanes = $0 }).settingAnchor(.tabsInPanes)
                 PrefToggle(title: "Reopen windows from last time", caption: "Windows, tabs and panes come back when Strata starts.",
                            get: { preferences.reopenWindows }, set: { preferences.reopenWindows = $0 }).settingAnchor(.reopenWindows)
                 PrefToggle(title: "Open archives like folders",

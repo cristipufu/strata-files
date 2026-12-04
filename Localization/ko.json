@@ -1227,6 +1227,7 @@
     "Open in Terminal": "터미널에서 열기",
     "Open in Terminal uses": "‘터미널에서 열기’에 사용할 앱",
     "Open Index Settings…": "인덱스 설정 열기…",
+    "Open new tabs in each pane": "각 패널에서 새로운 탭 열기",
     "Open Privacy Settings": "개인정보 보호 설정 열기",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "개인정보 보호 설정을 열고 위의 아이콘을 목록으로 드래그(또는 + 클릭)한 다음 Strata를 켜십시오.",
     "Open Privacy Settings…": "개인정보 보호 설정 열기…",
@@ -2055,6 +2056,7 @@
     "“%@”: %@": "‘%@’: %@",
     "← Copy": "← 복사",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ 선택   ↩ 이동   ⇥ 완성   esc 닫기",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T는 윈도우 탭 대신 포커스가 있는 패널에 탭을 엽니다. 각 패널은 자체 탭을 유지합니다.",
     "✓ Full Disk Access is on. You’re all set.": "✓ 전체 디스크 접근 권한이 켜져 있습니다. 모든 준비가 완료되었습니다."
   }
 }

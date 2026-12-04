@@ -1342,6 +1342,7 @@
     "Open in Terminal": "Megnyitás a Terminálban",
     "Open in Terminal uses": "Megnyitás a Terminálban ezzel",
     "Open Index Settings…": "Indexbeállítások megnyitása…",
+    "Open new tabs in each pane": "Új lapok megnyitása minden panelen",
     "Open Privacy Settings": "Adatvédelmi beállítások megnyitása",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Nyissa meg az adatvédelmi beállításokat, húzza a fenti ikont a listába (vagy kattintson a + gombra), és kapcsolja be a Stratát.",
     "Open Privacy Settings…": "Adatvédelmi beállítások megnyitása…",
@@ -2201,6 +2202,7 @@
     "“%@”: %@": "„%@”: %@",
     "← Copy": "← Másolás",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Kiválasztás   ↩ Ugrás   ⇥ Kiegészítés   esc Bezárás",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "A ⌘T a fókuszban lévő panelen nyit lapot ablaklap helyett. Minden panel megtartja a saját lapjait.",
     "✓ Full Disk Access is on. You’re all set.": "✓ A teljes lemezhozzáférés be van kapcsolva. Minden készen áll."
   }
 }

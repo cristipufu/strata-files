@@ -1342,6 +1342,7 @@
     "Open in Terminal": "Terminal’de Aç",
     "Open in Terminal uses": "Terminal’de Aç şunu kullanır:",
     "Open Index Settings…": "Dizin Ayarlarını Aç…",
+    "Open new tabs in each pane": "Yeni sekmeleri her bölmede aç",
     "Open Privacy Settings": "Gizlilik Ayarlarını Aç",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Gizlilik Ayarlarını açın, yukarıdaki simgeyi listeye sürükleyin (veya + düğmesini tıklayın) ve Strata’yı açın.",
     "Open Privacy Settings…": "Gizlilik Ayarlarını Aç…",
@@ -2201,6 +2202,7 @@
     "“%@”: %@": "“%@”: %@",
     "← Copy": "← Kopyala",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Seç   ↩ Git   ⇥ Tamamla   esc Kapat",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T, bir pencere sekmesi yerine odaktaki bölmede sekme açar. Her bölme kendi sekmelerini korur.",
     "✓ Full Disk Access is on. You’re all set.": "✓ Tam Disk Erişimi açık. Her şey hazır."
   }
 }

@@ -1574,6 +1574,7 @@
     "Open in Terminal": "Открыть в Терминале",
     "Open in Terminal uses": "«Открыть в Терминале» использует",
     "Open Index Settings…": "Открыть настройки индекса…",
+    "Open new tabs in each pane": "Открывать новые вкладки в каждой панели",
     "Open Privacy Settings": "Открыть настройки конфиденциальности",
     "Open Privacy Settings, drag the icon above into the list (or click +) and switch Strata on.": "Откройте настройки конфиденциальности, перетащите значок выше в список (или нажмите +) и включите Strata.",
     "Open Privacy Settings…": "Открыть настройки конфиденциальности…",
@@ -2495,6 +2496,7 @@
     "“%@”: %@": "«%@»: %@",
     "← Copy": "← Копировать",
     "↑↓ Choose   ↩ Go   ⇥ Complete   esc Close": "↑↓ Выбрать   ↩ Перейти   ⇥ Дополнить   esc Закрыть",
+    "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.": "⌘T открывает вкладку в панели, находящейся в фокусе, а не вкладку окна. Каждая панель хранит свои вкладки.",
     "✓ Full Disk Access is on. You’re all set.": "✓ Доступ ко всему диску включен. Все готово."
   }
 }
