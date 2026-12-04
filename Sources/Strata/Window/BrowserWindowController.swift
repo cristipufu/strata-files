@@ -39,6 +39,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     var panes: [Pane] { sides.map(\.pane) }
     /// Every tab of every side, on show or not.
     var allPanes: [Pane] { sides.flatMap(\.tabs) }
+    /// What Dual Pane hid, until it is turned on again; see `toggleDualPane(at:)`.
+    var hiddenSide: HiddenSide?
+    var hiddenSideRestore: Task<Void, Never>?
+    var hiddenSideRequest: UUID?
     /// The pane with focus, always one of `panes`; navigation, search and the inspector act on it.
     private(set) var pane: Pane
     var onClose: (() -> Void)?
@@ -251,29 +255,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     @objc func toggleFolderTree(_ sender: Any?) {
         services.preferences.sidebarShowsTree.toggle()
         if split.splitViewItems.first?.isCollapsed == true { split.toggleSidebar(nil) }
-    }
-
-    /// Adds a second pane (at `url`, or where the current one is), or closes the side without focus and every tab in it.
-    func toggleDualPane(at url: URL?) {
-        if isDualPane {
-            guard let closing = sides.firstIndex(where: { $0.pane !== pane }) else { return }
-            sides[closing].tabs.forEach { $0.stopBackgroundWork() }
-            split.panes.remove(sides[closing].container)
-            sides.remove(at: closing)
-            invalidateComparisonsIfNeeded()
-        } else {
-            let second = Pane(location: url ?? pane.location, services: services)
-            configure(second)
-            sides.append(PaneSide(second))
-            wireStrip(of: sides[1].container)
-            split.panes.add(sides[1].container)
-            go(.folder(second.location), in: second, recordHistory: false)
-        }
-        refreshPanels()
-        // Filled symbol while two panes are showing.
-        toolbarItems.dualPane?.image = NSImage(systemSymbolName: isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                                      accessibilityDescription: String(localized: "Dual Pane"))
-        updateHeaders()
     }
 
     @objc func focusOtherPane(_ sender: Any?) {
@@ -863,6 +844,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard !isClosed else { return }
         services.windowSession.windowWillClose(self)
         navigationGestures.cancel()
+        cancelHiddenSideRestore()
         isClosed = true
         split.sidebar.stopDiskSpace()
         split.inspector.stopPreviewing()

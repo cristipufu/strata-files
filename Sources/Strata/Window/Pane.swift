@@ -317,10 +317,10 @@ final class PaneContainerViewController: NSSplitViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func add(_ host: NSViewController) {
+    func add(_ host: NSViewController, at index: Int? = nil) {
         let item = NSSplitViewItem(viewController: host)
         item.minimumThickness = 300
-        addSplitViewItem(item)
+        insertSplitViewItem(item, at: index ?? splitViewItems.count)
         // A new second pane starts as an even split, not squeezed to its minimum width.
         guard splitViewItems.count == 2 else { return }
         DispatchQueue.main.async { [weak self] in

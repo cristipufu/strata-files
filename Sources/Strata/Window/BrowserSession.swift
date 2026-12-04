@@ -160,7 +160,7 @@ extension BrowserWindowController {
 
     /// Puts back `tab`'s Back and Forward history, and says where it was when that was a search, Recents or Duplicates
     /// it isn't at yet.
-    private func restoreHistory(_ navigation: SavedNavigation?, of tab: Pane) -> Destination? {
+    func restoreHistory(_ navigation: SavedNavigation?, of tab: Pane) -> Destination? {
         guard let navigation else { return nil }
         tab.history.back = navigation.back.compactMap { $0.destination(services: services) }
         tab.history.forward = navigation.forward.compactMap { $0.destination(services: services) }
