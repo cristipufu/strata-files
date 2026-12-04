@@ -23,6 +23,28 @@ struct S3Tests {
         headers["Authorization"]?.components(separatedBy: "Signature=").last
     }
 
+    @Test func expiringDownloadLinkMatchesAWSExample() throws {
+        let client = S3Client(host: "s3.amazonaws.com", bucket: "examplebucket", region: "us-east-1",
+                              pathStyle: false, credentials: credentials)
+        let link = try client.downloadLink(for: "test.txt", expires: 86400, date: date)
+        #expect(link.absoluteString == "https://examplebucket.s3.amazonaws.com/test.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host&X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404")
+        #expect(throws: S3Error.badResponse) { try client.downloadLink(for: "test.txt", expires: 0) }
+        #expect(throws: S3Error.badResponse) { try client.downloadLink(for: "test.txt", expires: 604801) }
+        client.close()
+        #expect(throws: CancellationError.self) { try client.downloadLink(for: "test.txt", expires: 3600) }
+    }
+
+    @Test func downloadLinkEscapesKeyAndTemporaryTokenOnCustomEndpoints() throws {
+        var temporary = credentials
+        temporary.sessionToken = "a+/="
+        let client = S3Client(host: "storage.example", port: 9000, bucket: "bucket", region: "auto",
+                              pathStyle: true, credentials: temporary)
+        let link = try client.downloadLink(for: "a/#? %2F", expires: 3600, date: date)
+        #expect(link.absoluteString.hasPrefix("https://storage.example:9000/bucket/a/%23%3F%20%252F?"))
+        #expect(link.absoluteString.contains("X-Amz-Security-Token=a%2B%2F%3D"))
+        #expect(!link.absoluteString.contains(temporary.secretAccessKey))
+    }
+
     @Test func getObject() {
         let headers = S3Signer.sign(method: "GET", host: host, path: "/test.txt", query: [], headers: ["Range": "bytes=0-9"],
                                     payloadHash: S3Signer.emptyHash, credentials: credentials, region: "us-east-1", date: date)

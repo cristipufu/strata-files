@@ -43,6 +43,7 @@ enum MainMenu {
             StrataCommand.openSelection.menuItem(),
             StrataCommand.showPackageContents.menuItem(),
             StrataCommand.editRemoteFile.menuItem(),
+            StrataCommand.copyDownloadLink.menuItem(),
             StrataCommand.openInTerminal.menuItem(),
             StrataCommand.askStrata.menuItem(),
             StrataCommand.showInFinder.menuItem(),

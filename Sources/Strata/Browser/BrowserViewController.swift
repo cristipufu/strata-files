@@ -123,6 +123,7 @@ final class BrowserViewController: NSViewController {
     private(set) lazy var fetches = PaneFetches(services: services, revision: { [weak self] in self?.navigationRevision },
                                                 window: { [weak self] in self?.viewIfLoaded?.window })
     /// Bumped whenever this pane changes folder, column location or results context.
+    var downloadLinkTask: Task<Void, Never>?
     var cancelEditorPreparation: (() -> Void)?
     private(set) var navigationRevision = 0
     /// The latest asynchronous file or server command started by this pane.
@@ -695,6 +696,8 @@ final class BrowserViewController: NSViewController {
     func ordered(_ a: FileEntry, _ b: FileEntry) -> Bool { ordering.ordered(a, b) }
 
     func noteNavigationContextChanged() {
+        downloadLinkTask?.cancel()
+        downloadLinkTask = nil
         cancelEditorPreparation?()
         cancelEditorPreparation = nil
         navigationRevision += 1

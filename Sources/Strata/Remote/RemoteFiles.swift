@@ -339,6 +339,16 @@ package actor RemoteFiles {
         }
     }
 
+    package func downloadLink(for url: URL, expected: RemoteServer, expires: Int) async throws -> URL {
+        let (server, top, path) = try target(url)
+        guard server == expected else { throw CancellationError() }
+        guard let backend = try await serverBackends(server) as? any RemoteDownloadLinks else { throw RemoteError.unknownServer }
+        try ensureCurrent(server, top: top)
+        let link = try await backend.downloadLink(for: path, expires: expires)
+        try ensureCurrent(server, top: top)
+        return link
+    }
+
     /// Lists `folder` again now (after a change).
     private func relist(_ folder: URL) async {
         invalidate(folder)

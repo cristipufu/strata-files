@@ -62,11 +62,7 @@ package nonisolated enum S3Signer {
     /// already encoded; `query` pairs aren't.
     package static func sign(method: String, host: String, path: String, query: [(String, String)], headers: [String: String],
                      payloadHash: String, credentials: S3Credentials, region: String, date: Date) -> [String: String] {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        let amzDate = formatter.string(from: date)
+        let amzDate = timestamp(date)
         let day = String(amzDate.prefix(8))
 
         var signed = headers.reduce(into: [String: String]()) { $0[$1.key.lowercased()] = $1.value.trimmingCharacters(in: .whitespaces) }
@@ -77,25 +73,56 @@ package nonisolated enum S3Signer {
         let names = signed.keys.sorted()
         let canonicalHeaders = names.map { "\($0):\(signed[$0] ?? "")\n" }.joined()
         let signedHeaders = names.joined(separator: ";")
+        let canonicalQuery = canonicalQuery(query)
+        let canonicalRequest = [method, path, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash].joined(separator: "\n")
+        let scope = "\(day)/\(region)/s3/aws4_request"
+        let signature = signature(request: canonicalRequest, credentials: credentials, region: region, timestamp: amzDate, scope: scope)
+
+        var result = ["x-amz-date": amzDate, "x-amz-content-sha256": payloadHash,
+                      "Authorization": "AWS4-HMAC-SHA256 Credential=\(credentials.accessKeyID)/\(scope), SignedHeaders=\(signedHeaders), Signature=\(signature)"]
+        if let token = credentials.sessionToken { result["x-amz-security-token"] = token }
+        return result
+    }
+
+    private static func timestamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        return formatter.string(from: date)
+    }
+
+    static func canonicalQuery(_ query: [(String, String)]) -> String {
         let encodedQuery: [(name: String, value: String)] = query.map { pair in
             (encode(pair.0, keepSlash: false), encode(pair.1, keepSlash: false))
         }
         let sortedQuery = encodedQuery.sorted { a, b in a.name != b.name ? a.name < b.name : a.value < b.value }
-        let canonicalQuery = sortedQuery.map { "\($0.name)=\($0.value)" }.joined(separator: "&")
-        let canonicalRequest = [method, path, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash].joined(separator: "\n")
-        let scope = "\(day)/\(region)/s3/aws4_request"
+        return sortedQuery.map { "\($0.name)=\($0.value)" }.joined(separator: "&")
+    }
+
+    private static func signature(request canonicalRequest: String, credentials: S3Credentials, region: String,
+                                  timestamp amzDate: String, scope: String) -> String {
+        let day = String(amzDate.prefix(8))
         let stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, hex(SHA256.hash(data: Data(canonicalRequest.utf8)))].joined(separator: "\n")
 
         func hmac(_ key: Data, _ message: String) -> Data {
             Data(HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: SymmetricKey(data: key)))
         }
         let signingKey = hmac(hmac(hmac(hmac(Data("AWS4\(credentials.secretAccessKey)".utf8), day), region), "s3"), "aws4_request")
-        let signature = hmac(signingKey, stringToSign).map { String(format: "%02x", $0) }.joined()
+        return hmac(signingKey, stringToSign).map { String(format: "%02x", $0) }.joined()
+    }
 
-        var result = ["x-amz-date": amzDate, "x-amz-content-sha256": payloadHash,
-                      "Authorization": "AWS4-HMAC-SHA256 Credential=\(credentials.accessKeyID)/\(scope), SignedHeaders=\(signedHeaders), Signature=\(signature)"]
-        if let token = credentials.sessionToken { result["x-amz-security-token"] = token }
-        return result
+    static func downloadQuery(host: String, path: String, credentials: S3Credentials, region: String,
+                              date: Date, expires: Int) throws -> String {
+        guard (1...604_800).contains(expires) else { throw S3Error.badResponse }
+        let time = timestamp(date)
+        let scope = "\(time.prefix(8))/\(region)/s3/aws4_request"
+        var fields = [("X-Amz-Algorithm", "AWS4-HMAC-SHA256"), ("X-Amz-Credential", credentials.accessKeyID + "/" + scope),
+                      ("X-Amz-Date", time), ("X-Amz-Expires", String(expires)), ("X-Amz-SignedHeaders", "host")]
+        if let token = credentials.sessionToken { fields.append(("X-Amz-Security-Token", token)) }
+        let query = canonicalQuery(fields)
+        let request = ["GET", path, query, "host:\(host)\n", "host", unsignedPayload].joined(separator: "\n")
+        return query + "&X-Amz-Signature=" + signature(request: request, credentials: credentials, region: region, timestamp: time, scope: scope)
     }
 
     package static func hex<D: Digest>(_ digest: D) -> String {
@@ -209,17 +236,29 @@ package nonisolated final class S3Client: Sendable {
 
     // MARK: - Requests
 
-    private func request(_ method: String, key: String = "", query: [(String, String)] = [], headers: [String: String] = [:],
-                         payloadHash: String = S3Signer.emptyHash) throws -> URLRequest {
+    private func address(_ key: String) -> (String, String, String) {
         let scheme = isLocal ? "http" : "https"
         let serviceRoot = bucket.isEmpty
         let endpoint = host.contains(":") ? "[\(host)]" : host
         let authority = (pathStyle || serviceRoot ? endpoint : "\(bucket).\(endpoint)") + (port.map { ":\($0)" } ?? "")
         let path = (pathStyle && !serviceRoot ? "/\(bucket)/" : "/") + S3Signer.encode(key, keepSlash: true)
-        var text = "\(scheme)://\(authority)\(path)"
-        if !query.isEmpty {
-            text += "?" + query.map { "\(S3Signer.encode($0.0, keepSlash: false))=\(S3Signer.encode($0.1, keepSlash: false))" }.joined(separator: "&")
-        }
+        return (scheme, authority, path)
+    }
+
+    func downloadLink(for key: String, expires: Int, date: Date = Date()) throws -> URL {
+        guard isOpen else { throw CancellationError() }
+        guard !bucket.isEmpty, !key.isEmpty else { throw S3Error.badResponse }
+        let (scheme, authority, path) = address(key)
+        let query = try S3Signer.downloadQuery(host: authority, path: path, credentials: credentials, region: region, date: date, expires: expires)
+        guard let url = URL(string: "\(scheme)://\(authority)\(path)?\(query)") else { throw S3Error.badResponse }
+        return url
+    }
+
+    private func request(_ method: String, key: String = "", query: [(String, String)] = [], headers: [String: String] = [:],
+                         payloadHash: String = S3Signer.emptyHash) throws -> URLRequest {
+        let (scheme, authority, path) = address(key)
+        let encoded = query.map { "\(S3Signer.encode($0.0, keepSlash: false))=\(S3Signer.encode($0.1, keepSlash: false))" }.joined(separator: "&")
+        let text = "\(scheme)://\(authority)\(path)" + (encoded.isEmpty ? "" : "?" + encoded)
         guard let url = URL(string: text), url.scheme == "https" || isLocal else { throw S3Error.insecure }
         var request = URLRequest(url: url)
         request.httpMethod = method

@@ -31,6 +31,7 @@ struct BrowserContextMenu {
         /// For each standard tag, whether every selected item has it (empty for a huge selection), read only when the
         /// tag row is shown.
         var appliedTags: () -> [String: Bool]
+        var offersDownloadLink = false
         var offersCalculateSize = false
         var favoriteTags: [FinderTag] = []
     }
@@ -190,6 +191,7 @@ struct BrowserContextMenu {
     }
 
     private func addServerSelectionItems(to menu: NSMenu) {
+        if facts.offersDownloadLink { add(.copyDownloadLink, to: menu) }
         if facts.serverHasShell, facts.selection.count == 1, let file = facts.selection.first, file.isRegular, !file.isAlias, !file.isSymlink {
             add(.editRemoteFile, to: menu)
         }

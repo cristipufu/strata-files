@@ -44,6 +44,10 @@ package nonisolated protocol RemoteBackend: AnyObject, Sendable {
     func close()
 }
 
+package nonisolated protocol RemoteDownloadLinks: RemoteBackend {
+    func downloadLink(for path: String, expires: Int) async throws -> URL
+}
+
 package nonisolated enum RemoteItemKind: Sendable, Equatable { case file, folder, link, other }
 
 nonisolated extension RemoteBackend {
@@ -272,7 +276,7 @@ package nonisolated final class SFTPBackend: RemoteBackend {
 // MARK: - S3
 
 /// A bucket on S3 or an S3-compatible service. Nothing here ever acts on the bucket itself: every change needs a key.
-package nonisolated final class S3Backend: RemoteBackend {
+package nonisolated final class S3Backend: RemoteDownloadLinks {
     private let client: S3Client
 
     package convenience init(_ server: RemoteServer, credentials: RemoteKeychain) throws {
@@ -294,6 +298,10 @@ package nonisolated final class S3Backend: RemoteBackend {
 
     package var isAlive: Bool { client.isOpen }
     package func close() { client.close() }
+
+    package func downloadLink(for path: String, expires: Int) async throws -> URL {
+        try client.downloadLink(for: Self.changeable(path), expires: expires)
+    }
 
     /// "/photos/2026" → "photos/2026".
     private static func key(_ path: String) -> String {

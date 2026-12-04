@@ -44,6 +44,7 @@ extension BrowserViewController {
     func makeContextMenu() -> NSMenu {
         let calculation = contextSizeCalculation
         var facts = contextMenuFacts
+        facts.offersDownloadLink = PaneCommandAvailability.answer(for: StrataCommand.copyDownloadLink.action, represented: nil, in: self).isEnabled
         facts.offersCalculateSize = calculation != nil
         let urls = facts.selection.map(\.url)
         let selection = SelectionTarget(browser: self, urls: urls)
@@ -51,7 +52,7 @@ extension BrowserViewController {
         let menu = BrowserContextMenu(facts: facts, target: self) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make(in: contextMenu)
-        let boundCommands: [StrataCommand] = [.getInfo, .editRemoteFile, .showPackageContents, .openArchiveAsFolder]
+        let boundCommands: [StrataCommand] = [.getInfo, .editRemoteFile, .copyDownloadLink, .showPackageContents, .openArchiveAsFolder]
         for command in boundCommands {
             menu.items.first { $0.action == command.action }?.representedObject = selection
         }

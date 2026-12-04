@@ -54,3 +54,44 @@ extension BrowserViewController {
         }
     }
 }
+
+extension BrowserViewController {
+    @objc func copyDownloadLink(_ sender: Any?) {
+        guard PaneCommandAvailability.answer(for: StrataCommand.copyDownloadLink.action, represented: nil, in: self).isEnabled,
+              let url = selectedEntries.first?.url, let window = commandWindow, window.attachedSheet == nil,
+              let (server, _) = services.remote.copies.server(containing: url) else { return }
+        let selection = (sender as? NSMenuItem)?.representedObject as? SelectionTarget ?? SelectionTarget(browser: self, urls: [url])
+        guard selection.matches(self) else { return }
+        downloadLinkTask?.cancel()
+        let current = { [weak self, weak window] in
+            guard let self, let window, commandWindow === window, selection.matches(self) else { return false }
+            return services.remote.copies.server(containing: url)?.server == server
+        }
+        let alert = NSAlert()
+        alert.messageText = StrataCommand.copyDownloadLink.title
+        alert.informativeText = String(localized: "Anyone with the link can download this file until it expires.")
+        let expiry = NSPopUpButton()
+        expiry.setAccessibilityLabel(String(localized: "Expires"))
+        for hours in [1, 24, 168] {
+            expiry.addItem(withTitle: Duration.seconds(hours * 3600).formatted(.units(allowed: [.hours], width: .wide)))
+            expiry.lastItem?.tag = hours * 3600
+        }
+        alert.accessoryView = expiry
+        alert.addButton(withTitle: String(localized: "Copy"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.beginSheetModal(for: window) { [weak self, weak window] response in
+            guard response == .alertFirstButtonReturn, let self, current(), let seconds = expiry.selectedItem?.tag else { return }
+            let files = services.remote.files
+            downloadLinkTask = Task { [weak self, weak window] in
+                do {
+                    let link = try await files.downloadLink(for: url, expected: server, expires: seconds)
+                    guard !Task.isCancelled, current() else { return }
+                    self?.services.clipboard.copyText(link.absoluteString)
+                } catch {
+                    guard !Task.isCancelled, !(error is CancellationError), current(), let window, window.attachedSheet == nil else { return }
+                    NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                }
+            }
+        }
+    }
+}
