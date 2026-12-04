@@ -2454,7 +2454,7 @@
     "“%@” is new": "добавлен «%@»",
     "“%@” is on a read-only disk.": "«%@» находится на диске только для чтения.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "«%@» — одна из папок, которые охватывает индекс. Исключите вместо неё папки внутри неё.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "«%@» защищен паролем. Откройте его в Утилите архивирования, чтобы ввести пароль.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "«%@» защищен паролем. Выберите «Распаковать», чтобы ввести пароль.",
     "“%@” is protected by macOS.": "«%@» защищён системой macOS.",
     "“%@” isn’t a valid name": "«%@» — недопустимое имя",
     "“%@” isn’t an archive Strata can open.": "«%@» не является архивом, который Strata может открыть.",

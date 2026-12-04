@@ -2452,7 +2452,7 @@
     "“%@” is new": "додано «%@»",
     "“%@” is on a read-only disk.": "«%@» розташовано на диску лише для читання.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "«%@» — одна з папок, які охоплює індекс. Натомість виключіть папки всередині неї.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "«%@» захищено паролем. Відкрийте його в Архіваторі, щоб ввести пароль.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "«%@» захищено паролем. Виберіть «Розпакувати», щоб ввести пароль.",
     "“%@” is protected by macOS.": "«%@» захищено системою macOS.",
     "“%@” isn’t a valid name": "«%@» — неприпустима назва",
     "“%@” isn’t an archive Strata can open.": "«%@» не є архівом, який Strata може відкрити.",

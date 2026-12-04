@@ -2307,7 +2307,7 @@
     "“%@” is new": "„%@” este nou",
     "“%@” is on a read-only disk.": "„%@” se află pe un disc doar pentru citire.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "„%@” este unul dintre dosarele acoperite de index. Exclude în schimb dosare din interiorul lui.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "„%@” este protejat cu parolă. Deschide-l cu Utilitar arhivare pentru a introduce parola.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "„%@” este protejat cu parolă. Alege „Extrage” pentru a introduce parola.",
     "“%@” is protected by macOS.": "„%@” este protejat de macOS.",
     "“%@” isn’t a valid name": "„%@” nu este un nume valid",
     "“%@” isn’t an archive Strata can open.": "„%@” nu este o arhivă pe care Strata o poate deschide.",

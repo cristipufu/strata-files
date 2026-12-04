@@ -2162,7 +2162,7 @@
     "“%@” is new": "”%@” är ny",
     "“%@” is on a read-only disk.": "”%@” finns på en skrivskyddad skiva.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "”%@” är en av mapparna som indexet omfattar. Utelämna i stället mappar inuti den.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "”%@” är lösenordsskyddat. Öppna det med Arkivverktyg för att ange lösenordet.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "”%@” är lösenordsskyddat. Välj ”Packa upp” för att ange lösenordet.",
     "“%@” is protected by macOS.": "”%@” skyddas av macOS.",
     "“%@” isn’t a valid name": "”%@” är inte ett giltigt namn",
     "“%@” isn’t an archive Strata can open.": "”%@” är inte ett arkiv som Strata kan öppna.",

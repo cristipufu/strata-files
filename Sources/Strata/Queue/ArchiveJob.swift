@@ -29,9 +29,11 @@ package final class ArchiveJob {
     /// Called on the main thread when the state changes, and when it finishes.
     package var onChange: ((ArchiveJob) -> Void)?
     package var onFinish: ((ArchiveJob) -> Void)?
+    private var requestPassword: ArchivePasswordSession.Prompt?
     private let finishWaiters = Waiters()
 
-    package init(_ operation: Operation, undo: UndoManager?) {
+    package init(_ operation: Operation, undo: UndoManager?, requestPassword: ArchivePasswordSession.Prompt? = nil) {
+        self.requestPassword = requestPassword
         self.operation = operation
         self.undoManager = undo
     }
@@ -67,8 +69,8 @@ package final class ArchiveJob {
     package func start(on queue: TransferQueue) {
         guard state == .queued else { return }
         state = .running
-        onChange?(self)
         task = Task { await run(on: queue) }
+        onChange?(self)
     }
 
     package func cancel() {
@@ -86,6 +88,8 @@ package final class ArchiveJob {
     }
 
     private func finish() {
+        requestPassword = nil
+        task = nil
         onChange?(self)
         onFinish?(self)
         finishWaiters.release()
@@ -98,6 +102,7 @@ package final class ArchiveJob {
 
     private func run(on queue: TransferQueue) async {
         do {
+            try Task.checkCancellation()
             let url: URL
             switch operation {
             case .compress(let items):
@@ -107,13 +112,7 @@ package final class ArchiveJob {
                 resultBytes = made.bytes
                 await register(url, made.identity, actionName: "Compress", queue: queue)
             case .extract(let archive, let folder):
-                try Self.requireArchive(archive)
-                let inspection = try await inspect(archive)
-                let control = control, copies = queue.copies
-                let made = try await Self.onWorkerThread {
-                    let url = try Archiver.extract(archive, inspection: inspection, into: folder, copies: copies, control: control)
-                    return (url, FileIdentity.read(url.path))
-                }
+                let made = try await extract(archive, into: folder, copies: queue.copies)
                 url = made.0
                 await register(url, made.1, actionName: "Extract", queue: queue)
             case .browse(let archive, let folder):
@@ -131,13 +130,28 @@ package final class ArchiveJob {
         finish()
     }
 
+    private func extract(_ archive: URL, into folder: URL, copies: CopyProviders) async throws -> (URL, FileIdentity?) {
+        try Self.requireArchive(archive)
+        let selection = try await Self.onWorkerThread { try Archiver.Extraction(archive, into: folder, copies: copies) }
+        let inspection = try await inspect { await Archiver.inspect(selection.source) }
+        let passwords = ArchivePasswordSession(name: archive.lastPathComponent)
+        let control = control
+        return try await passwords.perform(asking: requestPassword) { password in
+            control.resetProgress()
+            return try await Self.onWorkerThread {
+                let url = try Archiver.extract(selection, inspection: inspection, password: password, control: control)
+                return (url, FileIdentity.read(url.path))
+            }
+        }
+    }
+
     /// Unpacks `archive` into its copy in Strata's caches and records it there; a copy that isn't finished (the job
     /// failed or was stopped) is set aside, on the worker: only this job was making it.
     private func browse(_ archive: URL, into folder: URL) async throws -> URL {
         let control = control
         do {
             try Self.requireArchive(archive)
-            let inspection = try await inspect(archive)
+            let inspection = try await inspect { await Archiver.inspect(archive) }
             try await Self.onWorkerThread {
                 try Archiver.extractContents(archive, inspection: inspection, to: folder, control: control)
                 try ArchiveCache.finish(folder, from: archive)
@@ -150,10 +164,10 @@ package final class ArchiveJob {
     }
 
     /// Reads the archive's listing ("Preparing…" meanwhile) for its size and how many entries extraction will report.
-    private func inspect(_ archive: URL) async throws -> Archiver.Inspection {
+    private func inspect(_ survey: () async -> Archiver.Inspection) async throws -> Archiver.Inspection {
         state = .scanning
         onChange?(self)
-        let inspection = await Archiver.inspect(archive)
+        let inspection = await survey()
         try Task.checkCancellation()
         if control.isCancelled { throw CancellationError() }
         totalEntries = inspection.complete ? inspection.entries : 0

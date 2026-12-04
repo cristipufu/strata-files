@@ -23,7 +23,7 @@ extension ColorThemeTests {
         let coordinator = environment.services.previews
         coordinator.show(try #require(FileEntry(url: tree.url("folder"))), from: browser, present: false)
         let window = try #require(coordinator.panel)
-        let password = PreviewPasswordPrompt.makeAlert("fixture.zip")
+        let password = ArchivePasswordPrompt.makeAlert(.init(name: "fixture.zip", retrying: false), confirmation: "Open")
         let passwordField = try #require(password.accessoryView as? NSSecureTextField)
         passwordField.stringValue = "keep this input"
         let content = try #require(coordinator.content)

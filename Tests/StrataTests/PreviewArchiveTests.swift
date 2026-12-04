@@ -454,8 +454,8 @@ struct PreviewArchiveTests {
         access.requestPassword = { _ in prompts += 1; return nil }
         await #expect(throws: CancellationError.self) { try await access.read(member: ["note.txt"]) }
         #expect(prompts == 2)
-        let prompt = PreviewPasswordPrompt()
-        #expect(await prompt.request("fixture", in: nil) == nil)
+        let prompt = ArchivePasswordPrompt()
+        #expect(await prompt.request(.init(name: "fixture", retrying: false), in: nil, confirmation: "Open") == nil)
         #expect(tree.snapshot() == before)
     }
 
@@ -697,6 +697,15 @@ extension PreviewArchiveTests {
         var prompts = 0
         access.requestPassword = { _ in prompts += 1; return "12345678" }
         await #expect(throws: ArchiveReadError.encryption) { try await access.read() }
+        let state = try TestTree()
+        let queue = try PreviewEnvironment(state).services.transfers
+        let job = ArchiveJob(.extract(tree.url("encrypted.7z"), into: tree.root), undo: nil) { _ in
+            prompts += 1
+            return nil
+        }
+        queue.add(job)
+        await job.finished()
+        #expect(job.state == .failed && job.errorMessage == ArchiveReadError.encryption.localizedDescription)
         #expect(prompts == 0)
         #expect(tree.snapshot() == ["encrypted.7z", "sibling"])
     }

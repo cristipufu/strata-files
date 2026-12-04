@@ -2162,7 +2162,7 @@
     "“%@” is new": "“%@” yeni",
     "“%@” is on a read-only disk.": "“%@” salt okunur bir diskte.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "“%@” dizinin kapsadığı klasörlerden biri. Bunun yerine içindeki klasörleri dışarıda bırakın.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "“%@” parola korumalı. Parolayı girmek için onu Arşiv İzlencesi ile açın.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "“%@” parola korumalı. Parolayı girmek için “Ayıkla”yı seçin.",
     "“%@” is protected by macOS.": "“%@”, macOS tarafından korunuyor.",
     "“%@” isn’t a valid name": "“%@” geçerli bir ad değil",
     "“%@” isn’t an archive Strata can open.": "“%@”, Strata’nın açabileceği bir arşiv değil.",

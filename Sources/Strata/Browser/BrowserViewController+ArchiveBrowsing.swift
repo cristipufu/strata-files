@@ -89,7 +89,7 @@ extension BrowserViewController: ArchiveOpeningPane {
 
     private func extract(_ archive: URL, into destination: URL) {
         let revision = archiveOpenRevision
-        let job = ArchiveJob(.extract(archive, into: destination), undo: undoManager)
+        let job = extractionJob(archive, into: destination)
         job.onFinish = { [weak self] job in
             guard let self, archiveOpenRevision == revision, job.state == .finished, let result = job.result else { return }
             delegate?.browser(self, reveal: result)

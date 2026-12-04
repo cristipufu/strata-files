@@ -37,7 +37,14 @@ extension BrowserViewController {
     /// Extracts each selected archive next to it, like Archive Utility.
     @objc func extract(_ sender: Any?) {
         guard !isShowingTrash, !isInsideArchive else { return }
-        run(selectedArchives.map { ArchiveJob(.extract($0, into: $0.deletingLastPathComponent()), undo: undoManager) })
+        run(selectedArchives.map { extractionJob($0, into: $0.deletingLastPathComponent()) })
+    }
+
+    func extractionJob(_ archive: URL, into folder: URL) -> ArchiveJob {
+        let prompt = ArchivePasswordPrompt()
+        return ArchiveJob(.extract(archive, into: folder), undo: undoManager) { [weak window = view.window] challenge in
+            await prompt.request(challenge, in: window, confirmation: String(localized: "Extract"))
+        }
     }
 
     /// Runs the jobs; what they make is selected as it arrives (all of it, for several), while the pane still shows the

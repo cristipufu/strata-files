@@ -16,7 +16,7 @@ import Quartz
     private var ownerID: ObjectIdentifier?
     private var ownerRevision = 0
     private var fullScreen = PreviewFullScreen()
-    private let passwordPrompt = PreviewPasswordPrompt()
+    private let passwordPrompt = ArchivePasswordPrompt()
     private(set) var panel: NSPanel?
     private(set) var content: PreviewBrowserController?
 
@@ -45,9 +45,9 @@ import Quartz
         guard !entries.isEmpty else { return close() }
         if content == nil {
             let session = PreviewSession(reader: directories, isPlaceholder: { [copies] in copies.isPlaceholder($0) })
-            session.archiveAccess.requestPassword = { [weak self] name in
+            session.archiveAccess.requestPassword = { [weak self] challenge in
                 guard let prompt = self?.passwordPrompt else { return nil }
-                return await prompt.request(name, in: self?.panel)
+                return await prompt.request(challenge, in: self?.panel, confirmation: String(localized: "Open"))
             }
             session.archiveAccess.cancelPassword = { [weak self] in self?.passwordPrompt.cancel() }
             let content = PreviewBrowserController(session: session, preferences: preferences, thumbnails: thumbnails, copies: copies, clipboard: clipboard, media: media)

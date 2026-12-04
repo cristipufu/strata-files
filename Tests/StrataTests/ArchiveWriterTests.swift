@@ -311,19 +311,22 @@ struct ArchiveWriterTests {
         #expect(tree.text("out/\(String(repeating: "文", count: 84)) 2") == "second")
     }
 
-    @Test func aStreamThatReachedItsEndMarkIsCompleteWhateverTheServiceSays() {
+    @Test func aStreamThatReachedItsEndMarkIsCompleteWhateverTheServiceSays() throws {
         let archive = URL(fileURLWithPath: "/archives/photos.zip")
-        #expect(Archiver.failure(complete: true, status: .unreadable, archive: archive) == nil)
-        #expect(Archiver.failure(complete: true, status: .success, archive: archive) == nil)
-        // One cut short says why, and a worker that said it finished but didn't is unreadable.
-        #expect(Archiver.failure(complete: false, status: .success, archive: archive)
-            == Archiver.Failure(message: ArchiveReadError.unreadable.localizedDescription))
-        #expect(Archiver.failure(complete: false, status: .password, archive: archive)
-            == Archiver.Failure(message: ArchiveReadError.passwordProtected("photos.zip")))
-        #expect(Archiver.failure(complete: false, status: .limit, archive: archive)
-            == Archiver.Failure(message: "“photos.zip” goes past the limits Strata sets for reading archives, so it wasn’t extracted."))
-        #expect(Archiver.failure(complete: false, status: .unsafe, archive: archive)
-            == Archiver.Failure(message: ArchiveReadError.unsafe.localizedDescription))
+        try Archiver.requireComplete(true, status: .unreadable, archive: archive)
+        try Archiver.requireComplete(true, status: .success, archive: archive)
+        #expect(throws: Archiver.Failure(message: ArchiveReadError.unreadable.localizedDescription)) {
+            try Archiver.requireComplete(false, status: .success, archive: archive)
+        }
+        #expect(throws: ArchiveReadError.password) {
+            try Archiver.requireComplete(false, status: .password, archive: archive)
+        }
+        #expect(throws: Archiver.Failure(message: "“photos.zip” goes past the limits Strata sets for reading archives, so it wasn’t extracted.")) {
+            try Archiver.requireComplete(false, status: .limit, archive: archive)
+        }
+        #expect(throws: Archiver.Failure(message: ArchiveReadError.unsafe.localizedDescription)) {
+            try Archiver.requireComplete(false, status: .unsafe, archive: archive)
+        }
     }
 
     @Test func aHardLinkSharesTheLatestItemOfItsNameAndManyOfOneNameAreNumberedInTurn() throws {

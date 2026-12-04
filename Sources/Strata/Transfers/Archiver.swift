@@ -51,6 +51,7 @@ package nonisolated enum Archiver {
         fileprivate func attach(_ process: Process?) { lock.withLock { self.process = process } }
         /// The read Extract writes from, which cancelling stops.
         fileprivate func attach(reader: PipeReader?) { lock.withLock { self.reader = reader } }
+        package func resetProgress() { lock.withLock { done = 0 } }
         package func advance(_ count: Int) { lock.withLock { done += count } }
     }
 
@@ -117,34 +118,70 @@ package nonisolated enum Archiver {
     /// comes back incomplete, with what it counted so far. Runs off the main thread.
     @concurrent
     package static func inspect(_ archive: URL) async -> Inspection {
-        guard let source = try? FileReadSource(archive.resolvingSymlinksInPath()),
-              let survey = try? await ArchiveReader.survey(source, timeout: 30) else { return Inspection() }
-        return survey
+        guard let source = try? FileReadSource(archive.resolvingSymlinksInPath()) else { return Inspection() }
+        return await inspect(source)
     }
 
-    /// Extracts `archive` into `folder` like Archive Utility: one top-level item keeps its name; several go in a folder
-    /// named after the archive. Taken names get a number. Returns what was created.
+    package static func inspect(_ source: FileReadSource) async -> Inspection {
+        (try? await ArchiveReader.survey(source, timeout: 30)) ?? Inspection()
+    }
+
+    /// The archive and destination selected before requesting a password. Each attempt uses fresh private staging.
+    package struct Extraction: Sendable {
+        let archive: URL
+        package let source: FileReadSource
+        let folder: URL
+        private let destination: FileIdentity
+
+        package init(_ archive: URL, into folder: URL, copies: CopyProviders) throws {
+            try requireWritable(folder)
+            try requireOutsideCopies(folder, copies: copies)
+            self.archive = archive
+            source = try FileReadSource(archive.resolvingSymlinksInPath())
+            self.folder = folder
+            var info = stat()
+            guard stat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { throw POSIXError(.ENOTDIR) }
+            destination = FileIdentity.from(info)
+        }
+
+        fileprivate func verify(control: Control) throws {
+            guard !control.isCancelled else { throw CancellationError() }
+            var info = stat()
+            guard stat(folder.path, &info) == 0, FileIdentity.from(info) == destination,
+                  archive.resolvingSymlinksInPath().path == source.chosen.url.path else { throw POSIXError(.ESTALE) }
+        }
+    }
+
     package static func extract(_ archive: URL, inspection: Inspection, into folder: URL, copies: CopyProviders,
-                        control: Control) throws -> URL {
-        let fm = FileManager.default
-        try requireWritable(folder)
-        try requireOutsideCopies(folder, copies: copies)
+                                control: Control) throws -> URL {
+        try extract(Extraction(archive, into: folder, copies: copies), inspection: inspection, password: nil, control: control)
+    }
+
+    /// One top-level item keeps its name; several go in a folder named after the archive. Taken names get a number.
+    package static func extract(_ selection: Extraction, inspection: Inspection, password: String?, control: Control) throws -> URL {
+        try selection.verify(control: control)
+        let archive = selection.archive, folder = selection.folder, fm = FileManager.default
         let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
         defer { removeTree(work) }
         let root = work.appending(path: "contents", directoryHint: .isDirectory)
-        try unpack(archive, inspection: inspection, into: root, control: control)
+        let quarantine = try unpack(archive, source: selection.source, inspection: inspection, password: password,
+                                    into: root, control: control)
         let top = try listed(root.path, keepingAttributes: keepsAttributes(root.path)).map { root.appending(path: $0) }
         guard let only = top.first else { throw Failure(message: String(localized: "“\(archive.lastPathComponent)” is empty.")) }
+        let item: URL, name: String
         if top.count == 1, !only.lastPathComponent.hasPrefix(".") {
-            // What's placed is that one item, so links inside it must stay inside it, and it can't be a link itself.
             guard !isSymlink(only) else {
                 throw Failure(message: String(localized: "“\(archive.lastPathComponent)” holds only a link, so it wasn’t extracted."))
             }
-            try check(only, control: control, quarantine: quarantine(of: archive))
-            return try place(only, in: folder, as: only.lastPathComponent)
+            item = only
+            name = only.lastPathComponent
+        } else {
+            item = root
+            name = baseName(archive)
         }
-        try check(root, control: control, quarantine: quarantine(of: archive))
-        return try place(root, in: folder, as: baseName(archive))
+        try check(item, control: control, quarantine: quarantine)
+        try selection.verify(control: control)
+        return try place(item, in: folder, as: name)
     }
 
     /// Extracts `archive`'s contents into the new folder `destination` (for browsing an archive as a folder).
@@ -156,8 +193,14 @@ package nonisolated enum Archiver {
         let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: parent, create: true)
         defer { removeTree(work) }
         let root = work.appending(path: "contents", directoryHint: .isDirectory)
-        try unpack(archive, inspection: inspection, into: root, control: control)
-        try check(root, control: control, quarantine: quarantine(of: archive))
+        let source = try FileReadSource(archive.resolvingSymlinksInPath())
+        let quarantine: Data?
+        do {
+            quarantine = try unpack(archive, source: source, inspection: inspection, password: nil, into: root, control: control)
+        } catch ArchiveReadError.password {
+            throw Failure(message: ArchiveReadError.passwordProtected(archive.lastPathComponent))
+        }
+        try check(root, control: control, quarantine: quarantine)
         // The copy's place is new: never replace what's there.
         guard renamex_np(root.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
@@ -181,9 +224,10 @@ package nonisolated enum Archiver {
                                 english: "Archive")
     }
 
-    private static func unpack(_ archive: URL, inspection: Inspection, into root: URL,
-                               control: Control) throws {
-        if inspection.encrypted { throw passwordProtected(archive) }
+    /// Returns the quarantine mark from the same open file whose bytes the worker read.
+    private static func unpack(_ archive: URL, source: FileReadSource, inspection: Inspection, password: String?,
+                               into root: URL, control: Control) throws -> Data? {
+        if inspection.encrypted && password == nil { throw ArchiveReadError.password }
         let disk = root.deletingLastPathComponent()
         // If even what the survey knows the archive holds doesn't fit, the archive won't.
         if let atLeast = inspection.lowerBound, let free = availableSpace(onDiskOf: disk),
@@ -202,9 +246,8 @@ package nonisolated enum Archiver {
         guard fstat(folder, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         var complete = false
         let status: ArchiveService.Status
+        let mark: Data?
         do {
-            // A link to an archive extracts the archive, which mustn't change while it's read.
-            let source = try FileReadSource(archive.resolvingSymlinksInPath())
             let file = try source.open()
             defer { try? file.close() }
             let reader = try PipeReader()
@@ -212,38 +255,37 @@ package nonisolated enum Archiver {
             defer { control.attach(reader: nil) }
             // A Stop that came before the reader was attached would have found nothing to stop.
             guard !control.isCancelled else { throw CancellationError() }
-            status = try ArchiveReader.unpack(file, reader: reader) { output in
+            status = try ArchiveReader.unpack(file, reader: reader, password: password) { output in
                 complete = try ArchiveWriter.write(into: folder, permissions: info.st_mode, control: control) {
                     try reader.readSome(output, into: $0)
                 }
             }
+            mark = quarantine(of: file.fileDescriptor)
             try source.verify(file)
         } catch let error as POSIXError {
             log.info("An archive couldn't be extracted: \(error.localizedDescription, privacy: .public)")
             throw Failure(message: ArchiveReadError.unreadable.localizedDescription)
         }
-        if let failure = failure(complete: complete, status: status, archive: archive) { throw failure }
+        guard !control.isCancelled else { throw CancellationError() }
+        try requireComplete(complete, status: status, archive: archive)
         try checkedPermissions(root.path, 0o700)
+        return mark
     }
 
     /// Why Extract's read of `archive` failed, if it did. A stream that reached its end mark is complete whatever the
     /// service could still say about its worker, which sends that mark only once it has read everything.
-    package static func failure(complete: Bool, status: ArchiveService.Status, archive: URL) -> Failure? {
-        guard !complete else { return nil }
+    package static func requireComplete(_ complete: Bool, status: ArchiveService.Status, archive: URL) throws {
+        guard !complete else { return }
         switch ArchiveReader.error(for: status) {
-        case .password: return passwordProtected(archive)
-        case .limit: return pastLimits(archive)
-        case let error?: return Failure(message: error.localizedDescription)
-        case nil: return Failure(message: ArchiveReadError.unreadable.localizedDescription)
+        case .limit: throw pastLimits(archive)
+        case .password: throw ArchiveReadError.password
+        case let error?: throw Failure(message: error.localizedDescription)
+        case nil: throw Failure(message: ArchiveReadError.unreadable.localizedDescription)
         }
     }
 
     private static func pastLimits(_ archive: URL) -> Failure {
         Failure(message: String(localized: "“\(archive.lastPathComponent)” goes past the limits Strata sets for reading archives, so it wasn’t extracted."))
-    }
-
-    private static func passwordProtected(_ archive: URL) -> Failure {
-        Failure(message: ArchiveReadError.passwordProtected(archive.lastPathComponent))
     }
 
     /// Everything in `boundary` (a folder, or a single file) must stay inside it: a link may only point within it,
@@ -436,11 +478,11 @@ package nonisolated enum Archiver {
     private static let quarantineAttribute = "com.apple.quarantine"
 
     /// The archive's quarantine mark, if it has one.
-    private static func quarantine(of archive: URL) -> Data? {
-        let size = getxattr(archive.path, quarantineAttribute, nil, 0, 0, 0)
+    private static func quarantine(of fd: Int32) -> Data? {
+        let size = fgetxattr(fd, quarantineAttribute, nil, 0, 0, 0)
         guard size > 0, size < 4096 else { return nil }
         var data = Data(count: size)
-        let read = data.withUnsafeMutableBytes { getxattr(archive.path, quarantineAttribute, $0.baseAddress, size, 0, 0) }
+        let read = data.withUnsafeMutableBytes { fgetxattr(fd, quarantineAttribute, $0.baseAddress, size, 0, 0) }
         return read > 0 ? data.prefix(read) : nil
     }
 

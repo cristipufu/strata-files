@@ -2162,7 +2162,7 @@
     "“%@” is new": "“%@” é novo",
     "“%@” is on a read-only disk.": "«%@» está num disco só de leitura.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "“%@” é uma das pastas abrangidas pelo índice. Exclua antes pastas dentro dela.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "“%@” está protegido por palavra-passe. Abra-o com o Utilitário de Arquivo para introduzir a palavra-passe.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "“%@” está protegido por palavra-passe. Escolha «Extrair» para introduzir a palavra-passe.",
     "“%@” is protected by macOS.": "«%@» está protegido pelo macOS.",
     "“%@” isn’t a valid name": "“%@” não é um nome válido",
     "“%@” isn’t an archive Strata can open.": "“%@” não é um arquivo que o Strata possa abrir.",

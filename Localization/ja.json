@@ -2017,7 +2017,7 @@
     "“%@” is new": "「%@」は新規",
     "“%@” is on a read-only disk.": "「%@」は読み出し専用ディスク上にあります。",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "「%@」はインデックスの対象フォルダそのものです。代わりにその中のフォルダを除外してください。",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "「%@」はパスワードで保護されています。パスワードを入力するには、「アーカイブユーティリティ」で開いてください。",
+    "“%@” is password-protected. Choose Extract to enter the password.": "「%@」はパスワードで保護されています。パスワードを入力するには「展開」を選んでください。",
     "“%@” is protected by macOS.": "「%@」はmacOSによって保護されています。",
     "“%@” isn’t a valid name": "「%@」は有効な名前ではありません",
     "“%@” isn’t an archive Strata can open.": "「%@」はStrataで開けるアーカイブではありません。",

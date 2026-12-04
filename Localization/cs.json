@@ -2307,7 +2307,7 @@
     "“%@” is new": "přibylo „%@“",
     "“%@” is on a read-only disk.": "„%@“ je na disku jen pro čtení.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "„%@“ je jedna ze složek, které index pokrývá. Vynechte raději složky uvnitř ní.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "„%@“ je chráněn heslem. Otevřete jej v Archivační utilitě a zadejte heslo.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "„%@“ je chráněn heslem. Zvolte „Rozbalit“ a zadejte heslo.",
     "“%@” is protected by macOS.": "„%@“ je chráněno systémem macOS.",
     "“%@” isn’t a valid name": "„%@“ není platný název",
     "“%@” isn’t an archive Strata can open.": "„%@“ není archiv, který Strata dokáže otevřít.",

@@ -1,3 +1,4 @@
+import StrataArchives
 import Foundation
 import Testing
 @testable import Strata
@@ -73,7 +74,7 @@ struct ArchiveSafetyTests {
         let archive = try await tar(tree, "payload", named: "locked.tar")
         let before = tree.snapshot(), destination = tree.url("dest")
         let encrypted = Archiver.Inspection(entries: 1, bytes: 1, encrypted: true, complete: true)
-        await #expect(throws: Archiver.Failure.self) {
+        await #expect(throws: ArchiveReadError.password) {
             try await TestWork.run {
                 try Archiver.extract(archive, inspection: encrypted, into: destination, copies: .live, control: Archiver.Control())
             }

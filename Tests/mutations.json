@@ -4396,8 +4396,8 @@
     "file": "Strata/Transfers/Archiver.swift",
     "rule": "Security review: ZIP metadata links are checked before publication",
     "tests": "ArchiveSecurityReviewTests/zipMetadata",
-    "find": "        try check(root, control: control, quarantine: quarantine(of: archive))\n        return try place(root, in: folder, as: baseName(archive))",
-    "replace": "        return try place(root, in: folder, as: baseName(archive))"
+    "find": "        try check(item, control: control, quarantine: quarantine)",
+    "replace": "        // Skip the safety check before publishing the extracted item."
   },
   {
     "file": "Strata/Transfers/Archiver.swift",
@@ -5411,10 +5411,45 @@
   },
   {
     "file": "Strata/Transfers/Archiver.swift",
-    "find": "if inspection.encrypted { throw passwordProtected(archive) }",
-    "replace": "if false { throw passwordProtected(archive) }",
+    "find": "if inspection.encrypted && password == nil { throw ArchiveReadError.password }",
+    "replace": "if false { throw ArchiveReadError.password }",
     "rule": "Extract: an encrypted archive is unpacked without asking for its password",
     "tests": "ArchiveSafetyTests/anEncryptedArchiveIsRefused"
+  },
+  {
+    "file": "Strata/Archives/ArchiveReader.swift",
+    "find": "ArchiveService.Request(mode: .unpack).encoded(password: ArchiveService.Secret(password ?? \"\"))",
+    "replace": "ArchiveService.Request(mode: .unpack).encoded(password: ArchiveService.Secret(\"\"))",
+    "rule": "Password extraction: the worker never receives the chosen password",
+    "tests": "ArchiveExtractTests/passwordExtractionRetriesInPrivate"
+  },
+  {
+    "file": "Strata/Archives/ArchivePasswordSession.swift",
+    "find": "guard attempts < Self.maximumAttempts else",
+    "replace": "guard attempts <= Self.maximumAttempts else",
+    "rule": "Password extraction: the job asks again after the last rejected password",
+    "tests": "ArchiveExtractTests/passwordExtractionStopsWithoutPublishing"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "FileIdentity.from(info) == destination,",
+    "replace": "info.st_mode & S_IFMT == S_IFDIR,",
+    "rule": "Password extraction: a replaced destination receives decrypted files",
+    "tests": "ArchiveExtractTests/passwordExtractionRefusesAReplaced"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "try unpack(archive, source: selection.source, inspection: inspection, password: password,",
+    "replace": "try unpack(archive, source: FileReadSource(archive.resolvingSymlinksInPath()), inspection: inspection, password: password,",
+    "rule": "Password extraction: a password follows a replacement archive after the prompt",
+    "tests": "ArchiveExtractTests/passwordExtractionRefusesAReplaced"
+  },
+  {
+    "file": "Strata/Queue/ArchiveJob.swift",
+    "find": "        requestPassword = nil\n        task = nil",
+    "replace": "        task = nil",
+    "rule": "Password extraction: a finished queue job keeps its password prompt",
+    "tests": "ArchiveExtractTests/stoppingAnExtractionDiscardsALatePassword"
   },
   {
     "file": "CArchiveSandbox/ReadWorker.c",

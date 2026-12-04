@@ -2017,7 +2017,7 @@
     "“%@” is new": "「%@」是新項目",
     "“%@” is on a read-only disk.": "「%@」位於唯讀磁碟上。",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "「%@」是索引涵蓋的檔案夾之一。請改為排除其中的檔案夾。",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "「%@」受密碼保護。請使用「封存工具程式」打開以輸入密碼。",
+    "“%@” is password-protected. Choose Extract to enter the password.": "「%@」受密碼保護。選擇「解壓縮」以輸入密碼。",
     "“%@” is protected by macOS.": "「%@」受到 macOS 保護。",
     "“%@” isn’t a valid name": "「%@」不是有效的名稱",
     "“%@” isn’t an archive Strata can open.": "「%@」不是Strata可以打開的封存檔。",

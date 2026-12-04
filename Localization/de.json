@@ -2162,7 +2162,7 @@
     "“%@” is new": "„%@“ ist neu",
     "“%@” is on a read-only disk.": "„%@“ befindet sich auf einem schreibgeschützten Laufwerk.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "„%@“ ist einer der Ordner, die der Index abdeckt. Schließe stattdessen Ordner darin aus.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "„%@“ ist passwortgeschützt. Öffne es mit dem Archivierungsprogramm, um das Passwort einzugeben.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "„%@“ ist passwortgeschützt. Wähle „Entpacken“, um das Passwort einzugeben.",
     "“%@” is protected by macOS.": "„%@“ ist durch macOS geschützt.",
     "“%@” isn’t a valid name": "„%@“ ist kein gültiger Name",
     "“%@” isn’t an archive Strata can open.": "„%@“ ist kein Archiv, das Strata öffnen kann.",

@@ -2452,7 +2452,7 @@
     "“%@” is new": "dodano „%@”",
     "“%@” is on a read-only disk.": "„%@” znajduje się na dysku tylko do odczytu.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "„%@” to jeden z folderów objętych indeksem. Pomiń zamiast tego foldery w jego wnętrzu.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "„%@” jest chronione hasłem. Otwórz je w Narzędziu archiwizującym, aby podać hasło.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "„%@” jest chronione hasłem. Wybierz „Rozpakuj”, aby podać hasło.",
     "“%@” is protected by macOS.": "System macOS chroni „%@”.",
     "“%@” isn’t a valid name": "„%@” nie jest prawidłową nazwą",
     "“%@” isn’t an archive Strata can open.": "„%@” nie jest archiwum, które Strata potrafi otworzyć.",

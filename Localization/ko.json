@@ -2017,7 +2017,7 @@
     "“%@” is new": "‘%@’은(는) 새 항목임",
     "“%@” is on a read-only disk.": "“%@”은(는) 읽기 전용 디스크에 있습니다.",
     "“%@” is one of the folders the index covers. Exclude folders inside it instead.": "‘%@’은(는) 인덱스가 다루는 폴더입니다. 대신 그 안의 폴더를 제외하십시오.",
-    "“%@” is password-protected. Open it with Archive Utility to enter the password.": "‘%@’은(는) 암호로 보호되어 있습니다. 암호를 입력하려면 아카이브 유틸리티로 여십시오.",
+    "“%@” is password-protected. Choose Extract to enter the password.": "‘%@’은(는) 암호로 보호되어 있습니다. 암호를 입력하려면 ‘압축 해제’를 선택하십시오.",
     "“%@” is protected by macOS.": "“%@”은(는) macOS에서 보호합니다.",
     "“%@” isn’t a valid name": "‘%@’은(는) 유효한 이름이 아님",
     "“%@” isn’t an archive Strata can open.": "‘%@’은(는) Strata가 열 수 있는 아카이브가 아닙니다.",

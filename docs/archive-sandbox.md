@@ -83,6 +83,11 @@ preview's limits on how much it reads or lists apply, only the worker's own CPU,
 totals as it goes, so a check cut short still gives lower bounds: if even those don't fit on the disk, Extract
 refuses, and a large total still asks before opening the archive as a folder.
 
+An explicit Extract and a Space preview share a password prompt. The password travels to the worker in the request
+pipe and belongs to that job or preview. Each extraction attempt uses fresh private staging. Cancelling or exhausting
+three password attempts leaves the destination untouched. Background listings and browsing an archive as a folder
+never prompt for credentials.
+
 **Extracting.** For Extract, and for opening an archive as a folder, the worker sends every entry `tar` would write: its
 name, contents, permissions, times and Mac metadata, which goes back on its items, including the metadata a zip keeps in
 its `__MACOSX` folder. Only a zip's directory tells that metadata from the zip's own items: a damaged zip that can be

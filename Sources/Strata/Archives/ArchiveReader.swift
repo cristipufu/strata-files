@@ -8,7 +8,7 @@ nonisolated package enum ArchiveReadError: Error, LocalizedError {
     case password, limit, unsafe, unreadable, encryption, needsExtraction
     /// Why an archive called `name` can't be read without its password: Strata's listings never ask for one.
     package static func passwordProtected(_ name: String) -> String {
-        String(localized: "“\(name)” is password-protected. Open it with Archive Utility to enter the password.")
+        String(localized: "“\(name)” is password-protected. Choose Extract to enter the password.")
     }
 
     package var errorDescription: String? {
@@ -134,9 +134,14 @@ nonisolated package enum ArchiveReader {
 
     private static func requested(_ member: [String], password: String?) throws -> Data {
         let path = Data(member.joined(separator: "/").utf8)
-        guard path.count <= 4096, (password?.utf8.count ?? 0) <= 1024, !path.contains(0),
-              !(password?.utf8.contains(0) ?? false) else { throw ArchiveReadError.limit }
+        try validate(password: password)
+        guard path.count <= 4096, !path.contains(0) else { throw ArchiveReadError.limit }
         return path
+    }
+
+    private static func validate(password: String?) throws {
+        guard let password else { return }
+        guard password.utf8.count <= 1024, !password.utf8.contains(0) else { throw ArchiveReadError.password }
     }
 
     /// Reads a worker's copy of the file at `path` from `output` as it comes, and says whether it was all of it, read
@@ -219,9 +224,10 @@ nonisolated package enum ArchiveReader {
 
     /// Extract's read, on the calling thread: the worker sends every entry of `archive` to `consume`, which reads the
     /// pipe it is given through `reader` (see `ArchiveWriter`). The read's status, once its worker has ended.
-    package static func unpack(_ archive: FileHandle, reader: PipeReader, consume: (Int32) throws -> Void) throws
+    package static func unpack(_ archive: FileHandle, reader: PipeReader, password: String? = nil, consume: (Int32) throws -> Void) throws
         -> ArchiveService.Status {
-        let request = ArchiveService.Request(mode: .unpack).encoded(password: ArchiveService.Secret(""))
+        try validate(password: password)
+        let request = ArchiveService.Request(mode: .unpack).encoded(password: ArchiveService.Secret(password ?? ""))
         return try routed(request, archive: archive, harness: ["--unpacking"], consume: consume) {
             try ArchiveService.unpack(encoded: request, to: $0, archive: archive, reader: reader, consume: consume)
         }

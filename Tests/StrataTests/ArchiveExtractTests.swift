@@ -452,10 +452,116 @@ struct ArchiveExtractTests {
         try whole.prefix(whole.count / 2).write(to: damaged)
         await #expect(throws: Archiver.Failure.self) { _ = try await extract(damaged, into: tree.url("out")) }
         try await run("zip", ["-q", "-P", "secret", "../locked.zip", "a.txt"], in: tree.url("payload"))
-        await #expect(throws: Archiver.Failure(message: ArchiveReadError.passwordProtected("locked.zip"))) {
+        await #expect(throws: ArchiveReadError.password) {
             _ = try await extract(tree.url("locked.zip"), into: tree.url("out"))
         }
         #expect(tree.snapshot() == ["damaged.tar.gz", "locked.zip", "out/", "payload/", "payload/a.txt", "payload/b.txt"])
+    }
+
+    /// One public member precedes the encrypted one, so a failed password can already have written private staging.
+    private func mixedArchive(_ tree: TestTree) async throws -> URL {
+        try await run("zip", ["-q", "../locked.zip", "public"], in: tree.url("payload"))
+        try await run("zip", ["-q", "-P", "fixture", "../locked.zip", "secret"], in: tree.url("payload"))
+        return tree.url("locked.zip")
+    }
+
+    @Test func passwordExtractionRetriesInPrivateAndRecordsOnlyTheCompletedResult() async throws {
+        let tree = try TestTree("payload/public", "payload/secret", "out/locked/keep")
+        let state = try TestTree()
+        let queue = try PreviewEnvironment(state).services.transfers
+        let archive = try await mixedArchive(tree)
+        let before = tree.snapshot()
+        var prompts: [Bool] = []
+        let job = ArchiveJob(.extract(archive, into: tree.url("out")), undo: nil) { challenge in
+            #expect(challenge.name == "locked.zip")
+            #expect(tree.snapshot() == before && queue.history.entries.isEmpty)
+            prompts.append(challenge.retrying)
+            return prompts.count == 1 ? "incorrect" : "fixture"
+        }
+        queue.add(job)
+        await job.finished()
+        #expect(job.state == .finished, "\(job.errorMessage ?? "")")
+        #expect(prompts == [false, true])
+        #expect(job.result?.path == tree.url("out/locked 2").path)
+        #expect(tree.text("out/locked 2/public") == "payload/public")
+        #expect(tree.text("out/locked 2/secret") == "payload/secret")
+        #expect(tree.text("out/locked/keep") == "out/locked/keep")
+        #expect(queue.history.entries.map(\.created) == [[tree.url("out/locked 2").path]])
+    }
+
+    @Test func passwordExtractionStopsWithoutPublishingOrRememberingCredentials() async throws {
+        let tree = try TestTree("payload/public", "payload/secret", "out/keep")
+        let state = try TestTree()
+        let queue = try PreviewEnvironment(state).services.transfers
+        let archive = try await mixedArchive(tree)
+        for decline in [false, true] {
+            var prompts = 0
+            let before = tree.snapshot()
+            let job = ArchiveJob(.extract(archive, into: tree.url("out")), undo: nil) { _ in
+                prompts += 1
+                return decline || prompts > 3 ? nil : "incorrect"
+            }
+            queue.add(job)
+            await job.finished()
+            #expect(prompts == (decline ? 1 : 3))
+            #expect(job.state == (decline ? .cancelled : .failed))
+            #expect(job.errorMessage == (decline ? nil : ArchiveReadError.password.localizedDescription))
+            #expect(job.result == nil && queue.history.entries.isEmpty && tree.snapshot() == before)
+        }
+    }
+
+    @Test func stoppingAnExtractionDiscardsALatePasswordAndReleasesItsPrompt() async throws {
+        final class Prompt {
+            weak var job: ArchiveJob?
+            func answer() -> String? {
+                job?.cancel()
+                return "fixture"
+            }
+        }
+        let tree = try TestTree("payload/public", "payload/secret", "out/keep")
+        let state = try TestTree()
+        let queue = try PreviewEnvironment(state).services.transfers
+        let archive = try await mixedArchive(tree)
+        let before = tree.snapshot()
+        weak var released: Prompt?
+        let job: ArchiveJob
+        do {
+            let prompt = Prompt()
+            released = prompt
+            job = ArchiveJob(.extract(archive, into: tree.url("out")), undo: nil) { _ in prompt.answer() }
+            prompt.job = job
+        }
+        queue.add(job)
+        await job.finished()
+        #expect(job.state == .cancelled && job.result == nil && queue.history.entries.isEmpty)
+        #expect(released == nil && tree.snapshot() == before)
+    }
+
+    @Test func passwordExtractionRefusesAReplacedArchiveOrDestination() async throws {
+        for replaceArchive in [true, false] {
+            let tree = try TestTree("payload/public", "payload/secret", "out/keep", "replacement/other")
+            let state = try TestTree()
+            let queue = try PreviewEnvironment(state).services.transfers
+            let archive = try await mixedArchive(tree)
+            let bytes = try Data(contentsOf: archive)
+            var afterReplacement: [String] = []
+            let job = ArchiveJob(.extract(archive, into: tree.url("out")), undo: nil) { _ in
+                do {
+                    if replaceArchive {
+                        try bytes.write(to: archive, options: .atomic)
+                    } else {
+                        try FileManager.default.moveItem(at: tree.url("out"), to: tree.url("original"))
+                        try FileManager.default.moveItem(at: tree.url("replacement"), to: tree.url("out"))
+                    }
+                } catch { Issue.record(error) }
+                afterReplacement = tree.snapshot()
+                return "fixture"
+            }
+            queue.add(job)
+            await job.finished()
+            #expect(job.state == .failed && job.result == nil && queue.history.entries.isEmpty)
+            #expect(!afterReplacement.isEmpty && tree.snapshot() == afterReplacement)
+        }
     }
 
     @Test func aReadItsWriterStopsEndsAtOnce() async throws {
