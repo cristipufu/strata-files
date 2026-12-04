@@ -575,6 +575,8 @@
     "By date (today, yesterday, 2026, >30d)": "Op datum (today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "Op grootte (ook size:1mb..1gb)",
     "by “%@”": "door “%@”",
+    "Calculate All Folder Sizes": "Alle mapgroottes berekenen",
+    "Calculate all folder sizes": "Alle mapgroottes berekenen",
     "Calculate Size": "Bereken grootte",
     "Calculating sizes…": "Groottes berekenen…",
     "Calculating…": "Berekenen…",

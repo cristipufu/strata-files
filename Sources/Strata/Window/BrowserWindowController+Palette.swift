@@ -220,6 +220,7 @@ extension BrowserWindowController {
         commands.add(.copyPath)
         commands.add(.toggleHiddenFiles, title: StrataCommand.hiddenFilesTitle(showing: services.preferences.showHidden))
         commands.add(.toggleFoldersFirst, title: services.preferences.foldersFirst ? String(localized: "Mix Folders with Files") : String(localized: "Keep Folders on Top"))
+        commands.add(.calculateAllSizes, keywords: ["Size", "Measure", "Folders", "Disk"])
         commands.add(.toggleInspector, title: splitController.splitViewItems.last?.isCollapsed == true ? String(localized: "Show Inspector") : String(localized: "Hide Inspector"))
         commands.add(.toggleSidebar, title: splitController.splitViewItems.first?.isCollapsed == true ? String(localized: "Show Sidebar") : String(localized: "Hide Sidebar"))
         commands.add(.toggleFolderTree, title: services.preferences.sidebarShowsTree ? String(localized: "Show Places in Sidebar") : String(localized: "Show Folder Tree in Sidebar"),

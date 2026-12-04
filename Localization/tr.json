@@ -575,6 +575,8 @@
     "By date (today, yesterday, 2026, >30d)": "Tarihe göre (today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "Büyüklüğe göre (ayrıca size:1mb..1gb)",
     "by “%@”": "yazar “%@”",
+    "Calculate All Folder Sizes": "Tüm Klasör Boyutlarını Hesapla",
+    "Calculate all folder sizes": "Tüm klasör boyutlarını hesapla",
     "Calculate Size": "Boyutu Hesapla",
     "Calculating sizes…": "Büyüklükler hesaplanıyor…",
     "Calculating…": "Hesaplanıyor…",

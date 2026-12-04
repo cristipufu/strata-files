@@ -21,6 +21,21 @@ extension BrowserViewController {
             && FolderSizer.cached(entry.url, asked: true) == nil && !sizer.isAskedFor(entry.url)
     }
 
+    /// The folders listed in the folder the commands act on (the focused column, in Columns) that no walk has been
+    /// asked to measure. While the index is on, sizes come with it and there is nothing to ask for.
+    var foldersToMeasure: [FileEntry] {
+        guard !services.index.isOn, !isShowingResults, effectiveMode != .treemap else { return [] }
+        let listed = effectiveMode == .columns ? columnController?.activeEntries ?? [] : topLevelEntries
+        return listed.filter(canCalculateSize)
+    }
+
+    @objc func calculateAllFolderSizes(_ sender: Any?) {
+        let folders = foldersToMeasure
+        guard !folders.isEmpty else { return }
+        for entry in folders { _ = folderSize(entry.url, request: true, askedBy: .calculateSize) }
+        delegate?.browserContentDidChange(self)
+    }
+
     func sizeCalculation(for entries: [FileEntry]) -> SizeCalculation? {
         guard !services.index.isOn else { return nil }
         let folders = entries.filter(canCalculateSize)

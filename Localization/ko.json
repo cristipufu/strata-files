@@ -483,6 +483,8 @@
     "By date (today, yesterday, 2026, >30d)": "날짜별(today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "크기별(size:1mb..1gb도 가능)",
     "by “%@”": "작성자 ‘%@’",
+    "Calculate All Folder Sizes": "모든 폴더 크기 계산",
+    "Calculate all folder sizes": "모든 폴더 크기 계산",
     "Calculate Size": "크기 계산",
     "Calculating sizes…": "크기 계산 중…",
     "Calculating…": "계산 중…",

@@ -78,6 +78,7 @@ final class ShortcutsWindowController: NSWindowController, NSSearchFieldDelegate
             Shortcut(keys: ["⌃", "⌥", "⌘", "1"], action: "Sort by name (2 kind, 5 date modified, 7 size)"),
             Shortcut(keys: ["⇧", "⌘", "."], action: "Show or hide hidden files"),
             Shortcut(keys: ["⌘", "I"], action: "Inspector"),
+            Shortcut(keys: ["⌥", "⌘", "I"], action: "Calculate all folder sizes"),
             Shortcut(keys: ["⌃", "⌘", "S"], action: "Sidebar"),
             Shortcut(keys: ["⌘", "R"], action: "Reload (and recount sizes)"),
             Shortcut(keys: ["⌃", "⌘", "F"], action: "Full screen"),

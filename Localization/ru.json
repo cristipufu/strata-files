@@ -761,6 +761,8 @@
     "By date (today, yesterday, 2026, >30d)": "По дате (today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "По размеру (также size:1mb..1gb)",
     "by “%@”": "автор «%@»",
+    "Calculate All Folder Sizes": "Рассчитать размеры всех папок",
+    "Calculate all folder sizes": "Рассчитать размеры всех папок",
     "Calculate Size": "Рассчитать размер",
     "Calculating sizes…": "Вычисление размеров…",
     "Calculating…": "Вычисление…",

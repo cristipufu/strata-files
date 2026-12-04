@@ -23,6 +23,8 @@ import AppKit
     var canWriteBesideSelection: Bool { get }
     var isStackContext: Bool { get }
     var hasStackProjects: Bool { get }
+    /// Whether the shown folder has subfolders whose size nobody has asked for.
+    var canCalculateAllSizes: Bool { get }
     /// A shell in the container whose files are shown: nil outside a container's files, else whether it's running.
     var canOpenTerminalInContainer: Bool? { get }
     func isBusy(_ container: ContainerInfo) -> Bool
@@ -68,6 +70,7 @@ enum PaneCommandAvailability {
         #selector(Pane.newFile(_:)), #selector(Pane.renameSelection(_:)), #selector(Pane.toggleQuickLook(_:)), #selector(Pane.previewWithMacOS(_:)), #selector(Pane.pasteAndMove(_:)),
         #selector(Pane.copy(_:)), #selector(Pane.cut(_:)), #selector(Pane.paste(_:)), #selector(Pane.share(_:)),
         #selector(Pane.putBack(_:)), #selector(Pane.deleteImmediately(_:)), #selector(Pane.compress(_:)), #selector(Pane.extract(_:)),
+        #selector(Pane.calculateAllFolderSizes(_:)),
     ]
 
     /// An archive opened as a folder is a copy that isn't saved back: nothing in it is changed from Strata.
@@ -147,6 +150,8 @@ enum PaneCommandAvailability {
             return Answer(isEnabled: hasSelection && pane.effectiveMode != .treemap, title: pane.renameTitle)
         case #selector(Pane.paste(_:)), #selector(Pane.pasteAndMove(_:)):
             return Answer(isEnabled: pane.hasFolder && !pane.isShowingResults && pane.clipboardHasFiles && !pane.isShowingTrash)
+        case #selector(Pane.calculateAllFolderSizes(_:)):
+            return Answer(isEnabled: pane.canCalculateAllSizes)
         case #selector(Pane.newFolder(_:)), #selector(Pane.newFile(_:)):
             // Disk Usage can't show an empty folder or file, so a new one would seem to vanish.
             return Answer(isEnabled: pane.hasFolder && pane.showsEditableFolder && !pane.isShowingTrash)

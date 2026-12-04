@@ -238,6 +238,7 @@ extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
     var hasFolder: Bool { directory != nil }
     var clipboardHasFiles: Bool { services.clipboard.hasFiles }
     var hasStackProjects: Bool { !stackProjectDirectories().isEmpty }
+    var canCalculateAllSizes: Bool { !foldersToMeasure.isEmpty }
 
     func isBusy(_ container: ContainerInfo) -> Bool {
         services.containerStore.busy[container.id] != nil

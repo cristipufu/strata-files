@@ -575,6 +575,8 @@
     "By date (today, yesterday, 2026, >30d)": "Etter dato (today, yesterday, 2026, >30d)",
     "By size (also size:1mb..1gb)": "Etter størrelse (også size:1mb..1gb)",
     "by “%@”": "av «%@»",
+    "Calculate All Folder Sizes": "Beregn alle mappestørrelser",
+    "Calculate all folder sizes": "Beregn alle mappestørrelser",
     "Calculate Size": "Beregn størrelse",
     "Calculating sizes…": "Beregner størrelser…",
     "Calculating…": "Beregner…",

@@ -483,6 +483,8 @@
     "By date (today, yesterday, 2026, >30d)": "按日期（today, yesterday, 2026, >30d）",
     "By size (also size:1mb..1gb)": "按大小（也可用size:1mb..1gb）",
     "by “%@”": "作者“%@”",
+    "Calculate All Folder Sizes": "计算所有文件夹的大小",
+    "Calculate all folder sizes": "计算所有文件夹的大小",
     "Calculate Size": "计算大小",
     "Calculating sizes…": "正在计算大小…",
     "Calculating…": "正在计算…",
