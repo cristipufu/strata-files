@@ -784,8 +784,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     override func newWindowForTab(_ sender: Any?) { openTab(at: location) }
 
+    /// With "Open new tabs in each pane" a tab in the focused side, else a native window tab, as the setting is now.
     private func openTab(at location: URL) {
         guard !isClosed else { return }
+        if services.preferences.tabsInPanes {
+            openPaneTab(at: location)
+            return
+        }
         // A new tab joins the window's workspace and services: updating it saves this tab too.
         let name = groupWorkspaceName
         services.windows.openTab(at: location, in: self)?.workspaceName = name
@@ -1035,6 +1040,9 @@ extension BrowserWindowController: NSMenuItemValidation {
                   let target = other.browser.displayedDirectory,
                   OtherPaneTransfer.route(into: target, copies: services.copies, servers: services.remote.copies) != .refused else { return false }
             return !browser.selectedURLs.isEmpty
+        case #selector(closeBrowserWindow(_:)), #selector(showNextPaneTab(_:)), #selector(showPreviousPaneTab(_:)),
+             #selector(moveTabToOtherPane(_:)):
+            return validateTabCommand(item) ?? false
         case #selector(goToEnclosingFolder(_:)):
             if case .folder = destination {
                 let current = (browser.mode == .columns ? pane.columnLocation : nil) ?? location
