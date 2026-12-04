@@ -1,4 +1,5 @@
 import Foundation
+import StrataArchives
 
 /// A git work tree found by walking up from a folder.
 package nonisolated struct GitRepository: Sendable, Hashable {
@@ -27,37 +28,54 @@ package nonisolated struct GitRepository: Sendable, Hashable {
     /// would otherwise make every folder you browse "untracked" and run status over your whole home.
     package static let excludedRoots: Set<String> = ["/", FileManager.default.homeDirectoryForCurrentUser.lexicallyStandardized.path]
 
-    /// The repository containing `url` (a folder, or a file whose folder is used), or nil. A few `lstat`s per level,
-    /// no git process.
-    package static func locate(from url: URL) -> GitRepository? {
+    enum LookupPurpose { case status, cleanup }
+
+    enum Lookup {
+        case found(GitRepository), outside, unverified
+
+        var repository: GitRepository? {
+            guard case .found(let repository) = self else { return nil }
+            return repository
+        }
+    }
+
+    /// Status skips broad roots such as a dotfiles repository in the home folder. Cleanup checks those roots
+    /// too and distinguishes an ordinary folder from a repository whose metadata could not be verified.
+    @concurrent static func lookup(from url: URL, for purpose: LookupPurpose) async -> Lookup {
         let fm = FileManager.default
         var path = url.lexicallyStandardized.path
         var isDirectory: ObjCBool = false
         if fm.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue {
             path = (path as NSString).deletingLastPathComponent
         }
-        let excluded = excludedRoots
-        while true {
-            defer { path = (path as NSString).deletingLastPathComponent }
-            // Inside a .git folder itself there's no work tree to report on.
-            if (path as NSString).lastPathComponent == ".git" { return nil }
+        while !Task.isCancelled {
+            if (path as NSString).lastPathComponent == ".git" { return .unverified }
             let candidate = (path as NSString).appendingPathComponent(".git")
             var info = stat()
             if lstat(candidate, &info) == 0 {
-                if excluded.contains(path) { return nil }
-                let root = URL(fileURLWithPath: path, isDirectory: true)
-                // A .git folder without HEAD isn't a repository (leftover or half-copied); keep looking above it.
-                if (info.st_mode & S_IFMT) == S_IFDIR, fm.fileExists(atPath: (candidate as NSString).appendingPathComponent("HEAD")) {
-                    return GitRepository(root: root, gitDirectory: URL(fileURLWithPath: candidate, isDirectory: true),
-                                         isLinked: false, isWorktree: false)
-                }
-                if (info.st_mode & S_IFMT) == S_IFREG, let gitDir = resolveGitFile(candidate, relativeTo: path) {
-                    let isWorktree = fm.fileExists(atPath: gitDir.appending(path: "commondir").path)
-                    return GitRepository(root: root, gitDirectory: gitDir, isLinked: true, isWorktree: isWorktree)
-                }
+                if purpose == .status, excludedRoots.contains(path) { return .unverified }
+                if let repository = repository(at: path, marker: candidate, mode: info.st_mode) { return .found(repository) }
+                if purpose == .cleanup { return .unverified }
+            } else if errno != ENOENT, purpose == .cleanup {
+                return .unverified
             }
-            if path == "/" || path.isEmpty { return nil }
+            if path == "/" || path.isEmpty { return .outside }
+            path = (path as NSString).deletingLastPathComponent
         }
+        return .unverified
+    }
+
+    private static func repository(at path: String, marker: String, mode: mode_t) -> GitRepository? {
+        let root = URL(fileURLWithPath: path, isDirectory: true)
+        if mode & S_IFMT == S_IFDIR, FileManager.default.fileExists(atPath: (marker as NSString).appendingPathComponent("HEAD")) {
+            return GitRepository(root: root, gitDirectory: URL(fileURLWithPath: marker, isDirectory: true),
+                                 isLinked: false, isWorktree: false)
+        }
+        if mode & S_IFMT == S_IFREG, let gitDir = resolveGitFile(marker, relativeTo: path) {
+            let isWorktree = FileManager.default.fileExists(atPath: gitDir.appending(path: "commondir").path)
+            return GitRepository(root: root, gitDirectory: gitDir, isLinked: true, isWorktree: isWorktree)
+        }
+        return nil
     }
 
     /// `.git` files contain `gitdir: <path>`, relative to the folder holding the file.
@@ -148,16 +166,6 @@ package nonisolated enum GitRunner {
 
     package static var isAvailable: Bool { executable != nil }
 
-    /// Runs `git --no-optional-locks -C <directory> <arguments>` on a background queue. Never blocks a Swift
-    /// concurrency thread: the blocking wait happens on a GCD utility thread. Killed after `timeout` seconds.
-    package static func run(_ arguments: [String], in directory: URL, timeout: TimeInterval) async -> GitRunResult {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                continuation.resume(returning: runBlocking(arguments, in: directory, timeout: timeout))
-            }
-        }
-    }
-
     /// A repository you merely browse (say, one that came in a zip) brings its own `.git/config`, and git runs
     /// commands named there during plain reads: `core.fsmonitor` on every `status`, filter drivers' clean or process
     /// commands when it re-hashes a changed file, and, in a partial clone missing an object, a lazy fetch that runs the
@@ -166,26 +174,18 @@ package nonisolated enum GitRunner {
     private static let hardening = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
                                     "-c", "protocol.allow=never"]
 
-    package static func runBlocking(_ arguments: [String], in directory: URL, timeout: TimeInterval) -> GitRunResult {
+    @concurrent package static func run(_ arguments: [String], in directory: URL, timeout: TimeInterval) async -> GitRunResult {
         let start = Date()
-        // Fail closed: if the repository's filter drivers can't be listed, don't run git there at all.
-        guard let overrides = repositoryFilterOverrides(in: directory, timeout: timeout) else {
-            return GitRunResult(exitCode: -1, output: Data(), errorOutput: "couldn't read the repository's git config",
+        let config = await execute(hardening + ["config", "--includes", "--show-scope", "--name-only", "-z", "--get-regexp",
+                                                 #"^filter\..*\.(clean|smudge|process)$"#],
+                                   in: directory, timeout: timeout, start: start)
+        // Git exits with 1 when no filter is configured. Any other failure, including a signal, stops the request.
+        guard config.succeeded || (config.exitCode == 1 && !config.timedOut) else { return config }
+        guard let overrides = config.exitCode == 1 ? [] : filterOverrides(config.output) else {
+            return GitRunResult(exitCode: -1, output: Data(), errorOutput: "couldn’t read the repository’s git config",
                                 timedOut: false, duration: Date().timeIntervalSince(start))
         }
-        return execute(hardening + overrides + arguments, in: directory, timeout: timeout, start: start)
-    }
-
-    /// Browsing never runs filters, including global drivers whose behavior can depend on repository config.
-    /// Unrepresentable driver names fail closed rather than leaving a differently spelled command enabled.
-    private static func repositoryFilterOverrides(in directory: URL, timeout: TimeInterval) -> [String]? {
-        let run = execute(hardening + ["config", "--includes", "--show-scope", "--name-only", "-z", "--get-regexp",
-                                       #"^filter\..*\.(clean|smudge|process)$"#],
-                          in: directory, timeout: timeout, start: Date())
-        // Exit status 1 just means no filter is configured anywhere.
-        if run.exitCode == 1 && !run.timedOut { return [] }
-        guard run.succeeded else { return nil }
-        return filterOverrides(run.output)
+        return await execute(hardening + overrides + arguments, in: directory, timeout: timeout, start: start)
     }
 
     package static func filterOverrides(_ output: Data) -> [String]? {
@@ -213,39 +213,32 @@ package nonisolated enum GitRunner {
         }
     }
 
-    private static func execute(_ arguments: [String], in directory: URL, timeout: TimeInterval, start: Date) -> GitRunResult {
-        guard let executable else {
-            return GitRunResult(exitCode: -1, output: Data(), errorOutput: "git not found", timedOut: false, duration: 0)
+    @concurrent private static func execute(_ arguments: [String], in directory: URL, timeout: TimeInterval,
+                                            start: Date) async -> GitRunResult {
+        func failure(_ message: String) -> GitRunResult {
+            GitRunResult(exitCode: -1, output: Data(), errorOutput: message, timedOut: false, duration: Date().timeIntervalSince(start))
         }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["--no-optional-locks", "-C", directory.path] + arguments
-        process.currentDirectoryURL = directory
-        process.environment = hardenedEnvironment()
-        let stdout = PipeCollector()
+        guard !Task.isCancelled else { return failure("cancelled") }
+        guard let executable else { return failure("git not found") }
         let stderr = PipeCollector()
-        process.standardOutput = stdout.pipe
-        process.standardError = stderr.pipe
-        process.standardInput = FileHandle.nullDevice
-
+        let writer = stderr.pipe.fileHandleForWriting
         do {
-            try process.run()
-        } catch {
-            return GitRunResult(exitCode: -1, output: Data(), errorOutput: error.localizedDescription, timedOut: false,
+            let options = ProcessRunner.Options(environment: hardenedEnvironment(), standardError: writer)
+            let result = try await ProcessRunner.run(executable, ["--no-optional-locks", "-C", directory.path] + arguments,
+                                                     timeout: timeout, options: options)
+            try writer.close()
+            stderr.finish(within: 0.2)
+            let readError: String?
+            if result.truncated { readError = "git output exceeded limit" }
+            else if result.failed { readError = "git output read failed" }
+            else { readError = stderr.readError }
+            return GitRunResult(exitCode: readError == nil && !result.terminatedBySignal ? result.status : -1, output: result.output,
+                                errorOutput: readError ?? String(decoding: stderr.data, as: UTF8.self), timedOut: result.timedOut,
                                 duration: Date().timeIntervalSince(start))
+        } catch {
+            stderr.stopReading()
+            return failure(error.localizedDescription)
         }
-        let (timer, timedOut) = stopAfter(timeout, process)
-        process.waitUntilExit()
-        timer.cancel()
-        // Output is collected as it arrives (so a full pipe never stalls git). After exit, wait briefly for the pipes
-        // to reach EOF; a lingering grandchild holding them open can't keep us here.
-        stdout.finish(within: 1)
-        stderr.finish(within: 0.2)
-
-        let readError = stdout.readError ?? stderr.readError
-        return GitRunResult(exitCode: readError == nil ? process.terminationStatus : -1, output: stdout.data,
-                            errorOutput: readError ?? String(decoding: stderr.data, as: UTF8.self), timedOut: timedOut.isSet,
-                            duration: Date().timeIntervalSince(start))
     }
 
     /// This process's environment, without what could point git at another repository or undo the hardening of its
@@ -266,25 +259,6 @@ package nonisolated enum GitRunner {
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["LC_ALL"] = "C"
         return environment
-    }
-
-    /// Ends `process` once `timeout` passes: SIGTERM, then SIGKILL if it's stuck in uninterruptible I/O. The timer to
-    /// cancel when it's done, and whether it timed out.
-    private static func stopAfter(_ timeout: TimeInterval, _ process: Process) -> (DispatchSourceTimer, TimeoutFlag) {
-        let flag = TimeoutFlag()
-        let pid = process.processIdentifier
-        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        timer.schedule(deadline: .now() + timeout)
-        timer.setEventHandler {
-            guard process.isRunning else { return }
-            flag.set()
-            process.terminate()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-                if process.isRunning { kill(pid, SIGKILL) }
-            }
-        }
-        timer.resume()
-        return (timer, flag)
     }
 }
 
@@ -339,18 +313,15 @@ package nonisolated final class PipeCollector: @unchecked Sendable {
 
     package func finish(within seconds: TimeInterval) {
         _ = eof.wait(timeout: .now() + seconds)
+        stopReading()
+    }
+
+    func stopReading() {
         pipe.fileHandleForReading.readabilityHandler = nil
     }
 
     package var data: Data { lock.withLock { buffer } }
     package var readError: String? { lock.withLock { failure } }
-}
-
-nonisolated private final class TimeoutFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    func set() { lock.withLock { value = true } }
-    var isSet: Bool { lock.withLock { value } }
 }
 
 // MARK: - Loading status
@@ -376,11 +347,11 @@ package nonisolated enum GitStatusLoader {
             outcome = .ok
         }
         var parsed = outcome == .ok ? GitStatusParser.parse(run.output) : GitStatusParser.Result()
-        if outcome != .ok {
+        if outcome != .ok, !Task.isCancelled {
             // Still show which branch we're on.
             parsed.branch.head = repository.currentBranchName()
         }
-        let operation = repository.operationInProgress()
+        let operation = Task.isCancelled ? nil : repository.operationInProgress()
         if parsed.branch.head == nil, case .rebasing = operation {
             parsed.branch.head = repository.rebasingBranchName()
         }
@@ -403,7 +374,7 @@ package nonisolated enum GitStatusLoader {
         guard !paths.isEmpty else { return [] }
         let run = await GitRunner.run(["ls-files", "-z", "--"] + paths.map { ":(literal)" + $0 },
                                       in: repository.root, timeout: timeout)
-        guard run.succeeded else { return nil }
+        guard run.succeeded, !Task.isCancelled else { return nil }
         var tracked: Set<String> = []
         for record in run.output.split(separator: 0) {
             let file = String(decoding: record, as: UTF8.self)

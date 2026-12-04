@@ -19,16 +19,23 @@ extension ProjectInfo {
     package static func load(for folder: URL, store: GitStatusStore, measuresArtifacts: Bool,
                              onUpdate: (@MainActor (ProjectInfo) -> Void)? = nil) async -> ProjectInfo? {
         let folder = folder.lexicallyStandardized
+        let generation = store.generation
         var info = await ProjectDetector.detect(folder)
+        guard store.accepts(generation) else { return nil }
+        info.gitGeneration = generation
         let repository = await store.repositoryFound(containing: folder)
         let isRoot = repository?.rootPath == folder.path
-        guard info.isProject || isRoot, !Task.isCancelled else { return nil }
+        guard info.isProject || isRoot, store.accepts(generation) else { return nil }
 
-        if let repository, let snapshot = await store.status(of: repository) {
+        if let repository {
+            guard let snapshot = await store.status(of: repository),
+                  store.accepts(generation) else { return nil }
             info.git = ProjectGitSummary(snapshot, folder: folder)
-            info.artifacts = await untrackedArtifacts(info.artifacts, snapshot: snapshot, timeout: store.timeout)
+            info.artifacts = await untrackedArtifacts(info.artifacts, snapshot: snapshot, store: store)
+        } else if !store.isEnabled && GitRunner.isAvailable {
+            info.artifacts = []
         }
-        guard !Task.isCancelled else { return nil }
+        guard store.accepts(generation) else { return nil }
 
         // Sizes already known: measured here recently, or by the list's size column.
         let now = Date()
@@ -45,9 +52,10 @@ extension ProjectInfo {
         info.measuresArtifacts = measuresArtifacts
         guard measuresArtifacts, info.hasUnknownArtifactSizes else { return info }
         onUpdate?(info)
+        guard store.accepts(generation) else { return nil }
 
         info.artifacts = await ProjectDetector.measure(info.artifacts)
-        guard !Task.isCancelled else { return nil }
+        guard store.accepts(generation) else { return nil }
         for artifact in info.artifacts where artifact.urls.count == 1 {
             if let bytes = artifact.bytes, let files = artifact.files {
                 sizeCache[artifact.urls[0].path] = (bytes, files, Date())
@@ -67,6 +75,34 @@ extension ProjectInfo {
         return copy
     }
 
+    /// Rechecks the selected folders when the cleanup sheet is accepted. A folder may have become tracked,
+    /// or the user may have changed Git settings, while the sheet was open.
+    @MainActor
+    func confirmedCleanupURLs(_ chosen: [ProjectArtifact], store: GitStatusStore) async -> [URL] {
+        let urls = chosen.flatMap(\.urls)
+        guard !urls.isEmpty, store.accepts(gitGeneration) else { return [] }
+        if GitRunner.isAvailable {
+            guard store.isEnabled else { return [] }
+            let lookup = await GitRepository.lookup(from: folder, for: .cleanup)
+            guard store.accepts(gitGeneration) else { return [] }
+            switch lookup {
+            case .unverified: return []
+            case .outside: break
+            case .found(let repository):
+                let paths = urls.compactMap { GitStatusSnapshot.relativePath($0.lexicallyStandardized.path, root: repository.rootPath) }
+                guard paths.count == urls.count, !paths.contains(""),
+                      let tracked = await store.trackedPaths(paths, in: repository),
+                      tracked.isEmpty else { return [] }
+            }
+        }
+        let current = await ProjectDetector.detect(folder)
+        guard store.accepts(gitGeneration), urls.allSatisfy({ url in
+            guard let original = artifactIdentities[url] else { return false }
+            return current.artifactIdentities[url] == original
+        }) else { return [] }
+        return urls
+    }
+
     /// Forgets measured sizes under `folder` (after cleaning, or a reload).
     package static func invalidateSizes(under folder: URL) {
         let prefix = folder.lexicallyStandardized.path + "/"
@@ -75,8 +111,8 @@ extension ProjectInfo {
 
     /// Keeps only folders git doesn't track. Ignored or untracked per the snapshot is enough; anything else is checked
     /// with one `git ls-files`, and dropped if that check fails (never offer to delete what we couldn't verify).
-    private static func untrackedArtifacts(_ artifacts: [ProjectArtifact], snapshot: GitStatusSnapshot,
-                                           timeout: TimeInterval) async -> [ProjectArtifact] {
+    @MainActor private static func untrackedArtifacts(_ artifacts: [ProjectArtifact], snapshot: GitStatusSnapshot,
+                                                      store: GitStatusStore) async -> [ProjectArtifact] {
         var unknown: [String] = []
         for artifact in artifacts {
             for url in artifact.urls {
@@ -88,11 +124,11 @@ extension ProjectInfo {
         if unknown.isEmpty {
             tracked = []
         } else {
-            tracked = await GitStatusLoader.trackedPaths(unknown, in: snapshot.repository, timeout: timeout) ?? Set(unknown)
+            tracked = await store.trackedPaths(unknown, in: snapshot.repository) ?? Set(unknown)
         }
         return artifacts.compactMap { artifact in
             let urls = artifact.urls.filter { url in
-                guard let path = snapshot.relativePath(url) else { return true }
+                guard let path = snapshot.relativePath(url), !path.isEmpty else { return false }
                 return !tracked.contains(path)
             }
             guard !urls.isEmpty else { return nil }
@@ -107,8 +143,8 @@ extension ProjectInfo {
 package enum ProjectActions {
     /// Asks before moving `artifacts` to the Trash (sheet on `window`), then trashes them with undo. Calls
     /// `completion` with the trashed folders (empty when cancelled or failed).
-    package static func confirmClean(_ artifacts: [ProjectArtifact], window: NSWindow,
-                             files: FileCommands,
+    package static func confirmClean(_ artifacts: [ProjectArtifact], from project: ProjectInfo, window: NSWindow,
+                                     files: FileCommands, git: GitStatusStore,
                              completion: @escaping ([URL]) -> Void) {
         guard !artifacts.isEmpty else { return completion([]) }
         let total = artifacts.compactMap(\.bytes).saturatingSum
@@ -143,10 +179,11 @@ package enum ProjectActions {
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.beginSheetModal(for: window) { [weak window] response in
             guard response == .alertFirstButtonReturn, let window else { return completion([]) }
-            let undo = window.undoManager
             Task { [weak window] in
+                let urls = await project.confirmedCleanupURLs(artifacts, store: git)
+                guard !urls.isEmpty, git.accepts(project.gitGeneration), window != nil else { return completion([]) }
+                let undo = window?.undoManager
                 do {
-                    let urls = artifacts.flatMap(\.urls)
                     try await files.trash(urls, undo: undo)
                     completion(urls)
                 } catch {

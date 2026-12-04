@@ -3,7 +3,7 @@ import StrataArchives
 
 /// Services shared by a window and its panes. Production windows share one set; headless windows can own independent
 /// preferences, transfers and visit history without changing AppKit's responder chain or presentation controllers.
-final class BrowserServices {
+@MainActor final class BrowserServices {
     static let shared = application()
     let expandedFolderBudget = FolderWatchers.Budget()
 
@@ -14,7 +14,7 @@ final class BrowserServices {
                                unmount: VolumeEjector.unmountAndEject, ejectPatience: VolumeEjector.waitBeforeGivingUp,
                                ejectFailed: { ejectFailures.present($0, in: $1) },
                                workspaceNotifications: NSWorkspace.shared.notificationCenter, homeFolder: Places.home,
-                               cloudFolders: CloudFolders.discover, tags: .shared, cloud: .shared, git: .shared, index: .shared,
+                               cloudFolders: CloudFolders.discover, tags: .shared, cloud: .shared, index: .shared,
                                contentIndex: .shared, showSetting: SettingsWindowController.present,
                                showSettingsPage: SettingsWindowController.presentPage)
     }
@@ -35,6 +35,7 @@ final class BrowserServices {
                          ejectFailed: @escaping VolumeEjector.Report = { _, _ in },
                          workspaceNotifications: NotificationCenter = NotificationCenter(), homeFolder: URL = Places.home,
                          cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
+                         git: GitStatusStore? = nil,
                          makeIndex: (@MainActor (CopyProviders) -> FileIndex)? = nil,
                          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
                          showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in }) -> BrowserServices {
@@ -51,7 +52,7 @@ final class BrowserServices {
                           directories: directories, mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
                           folderSizes: folderSizes, readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience,
                           ejectFailed: ejectFailed, workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders,
-                          index: index, showSetting: showSetting, showSettingsPage: showSettingsPage)
+                          git: git, index: index, showSetting: showSetting, showSettingsPage: showSettingsPage)
     }
 
     /// Explicit composition for custom providers and readers. The queue is the sole owner of preferences, History
@@ -131,6 +132,7 @@ final class BrowserServices {
     let tags: TagStore
     let cloud: CloudStore
     let git: GitStatusStore
+    private var gitIntegrationObserver: NSObjectProtocol?
     let index: FileIndex
     let contentIndex: SemanticIndex
     var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git) }
@@ -195,9 +197,20 @@ final class BrowserServices {
         // An environment of its own reads its own: unstarted indexes in its History's storage, and stores no other window
         // shares.
         self.cloud = cloud ?? CloudStore()
-        self.git = git ?? GitStatusStore()
+        let gitWanted = transfers.preferences.gitIntegration && GitRunner.isAvailable
+        let git = git ?? GitStatusStore(isEnabled: gitWanted)
+        git.isEnabled = gitWanted
+        self.git = git
+        gitIntegrationObserver = transfers.preferences.notifications.addObserver(
+            forName: .gitIntegrationChanged, object: transfers.preferences, queue: .main) { [weak git, preferences = transfers.preferences] _ in
+            MainActor.assumeIsolated { git?.isEnabled = preferences.gitIntegration && GitRunner.isAvailable }
+        }
         self.index = index ?? FileIndex(storage: transfers.history.storage, copies: transfers.copies,
                                         preferences: transfers.preferences)
         self.contentIndex = contentIndex ?? SemanticIndex(configuration: .init(roots: [], storage: transfers.history.storage))
+    }
+
+    isolated deinit {
+        if let gitIntegrationObserver { preferences.notifications.removeObserver(gitIntegrationObserver) }
     }
 }

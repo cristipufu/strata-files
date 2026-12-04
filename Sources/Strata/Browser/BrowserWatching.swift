@@ -29,18 +29,28 @@ import Foundation
         let listing = ListingWatch(folders, changed: changed, poll: poll,
                                    hasUnwatchedChildren: hasUnwatchedChildren, filesChanged: filesChanged)
         self.listing = listing
+        observeRepository(of: folder, in: store, isCurrent: isCurrent)
+        return listing.ready
+    }
+
+    /// Looks for the repository again, as when git was turned on while this folder was shown.
+    func observeRepository(of folder: URL, in store: GitStatusStore, isCurrent: @escaping () -> Bool) {
+        finding?.cancel()
+        finding = nil
+        git = nil
+        guard store.isEnabled else { return }
         finding = Task { [weak self] in
             let observation = await store.observe(folder)
             guard let self, !Task.isCancelled, isCurrent() else { return }
             git = observation
         }
-        return listing.ready
     }
 
     func stop() {
         folder = nil
         listing = nil
         finding?.cancel()
+        finding = nil
         git = nil
     }
 }

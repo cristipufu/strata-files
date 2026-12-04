@@ -535,6 +535,41 @@
     "tests": "PlanSafetyTests"
   },
   {
+    "file": "Strata/Dev/ProjectActions.swift",
+    "find": "        } else if !store.isEnabled && GitRunner.isAvailable {",
+    "replace": "        } else if !store.isEnabled && !GitRunner.isAvailable {",
+    "rule": "Git cleanup offers folders while tracking is disabled",
+    "tests": "GitIntegrationSettingTests/projectCleanupOffersNothingWhileGitCannotSayWhatItTracks"
+  },
+  {
+    "file": "Strata/Dev/GitStatusStore.swift",
+    "find": "        self.generation == generation && !Task.isCancelled",
+    "replace": "        !Task.isCancelled",
+    "rule": "Git cleanup confirmation survives an off-on cycle",
+    "tests": "GitIntegrationSettingTests/aCleanupConfirmationRechecksGitAndEachSelectedFolder"
+  },
+  {
+    "file": "Strata/Dev/ProjectActions.swift",
+    "find": "            case .unverified: return []",
+    "replace": "            case .unverified: break",
+    "rule": "Git cleanup confirmation accepts unverifiable repository metadata",
+    "tests": "GitIntegrationSettingTests/aCleanupConfirmationRefusesUnreadableRepositoryMetadata"
+  },
+  {
+    "file": "Strata/Dev/ProjectActions.swift",
+    "find": "                      tracked.isEmpty else { return [] }",
+    "replace": "                      !tracked.contains(\"\") else { return [] }",
+    "rule": "Git cleanup confirmation accepts newly tracked folders",
+    "tests": "GitIntegrationSettingTests/aCleanupConfirmationRechecksGitAndEachSelectedFolder"
+  },
+  {
+    "file": "Strata/Dev/ProjectActions.swift",
+    "find": "            return current.artifactIdentities[url] == original",
+    "replace": "            return current.artifactIdentities[url] != nil",
+    "rule": "Git cleanup confirmation accepts a replacement directory",
+    "tests": "GitIntegrationSettingTests/aCleanupConfirmationRefusesAReplacementAtTheSamePath"
+  },
+  {
     "file": "Strata/Dev/ProjectDetector.swift",
     "find": "                guard isRealDirectory(step.path) else { return }",
     "replace": "",
@@ -946,8 +981,8 @@
   },
   {
     "file": "Strata/Dev/GitRepository.swift",
-    "find": "        return execute(hardening + overrides + arguments, in: directory, timeout: timeout, start: start)",
-    "replace": "        return execute(hardening + arguments, in: directory, timeout: timeout, start: start)",
+    "find": "        return await execute(hardening + overrides + arguments, in: directory, timeout: timeout, start: start)",
+    "replace": "        return await execute(hardening + arguments, in: directory, timeout: timeout, start: start)",
     "rule": "A browsed repository's filter drivers run",
     "tests": "GitSafetyTests"
   },

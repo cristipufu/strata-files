@@ -10,7 +10,7 @@
  {
   "file": "Sources/Strata/Browser/BrowserServices.swift",
   "instance": "*",
-  "count": 11,
+  "count": 10,
   "reason": "BrowserServices.application() composes the app's services from the app's queue, visits, servers, containers, clipboard, stores and indexes (a function: the initializer's concurrent defaults can't be read in a static's)."
  },
  {

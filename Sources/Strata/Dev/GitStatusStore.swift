@@ -5,6 +5,9 @@ import StrataSupport
 extension Notification.Name {
     /// Posted on the main thread when a repository's status changed. `userInfo["root"]` is the work tree URL.
     package static let gitStatusDidChange = Notification.Name("StrataGitStatusDidChange")
+    /// Posted on the main thread when a store was turned on or off: it knows nothing of any repository yet (or any
+    /// more), so whoever drew its answers draws them again and observes the folder it shows.
+    package static let gitIntegrationDidChange = Notification.Name("StrataGitIntegrationDidChange")
 }
 
 /// Caches `git status` per repository and answers per-URL questions for the file list.
@@ -13,10 +16,17 @@ extension Notification.Name {
 /// last snapshot. Refreshes coalesce: while one runs for a repository, further requests queue a single follow-up, and
 /// runs are spaced at least `minimumInterval` apart. A run that times out leaves the repository alone for
 /// `timeoutBackoff` unless a refresh is forced (⌘R).
-package final class GitStatusStore {
-    package static let shared = GitStatusStore()
+@MainActor package final class GitStatusStore {
+    private let readFilter: @Sendable (GitRepository) async -> GitEventFilter
+    private let loadStatus: @Sendable (GitRepository, GitIgnoredMode, TimeInterval) async -> GitStatusSnapshot
 
-    package init() {}
+    package init(isEnabled: Bool = GitRunner.isAvailable,
+                 readFilter: @escaping @Sendable (GitRepository) async -> GitEventFilter = GitEventFilter.read,
+                 loadStatus: @escaping @Sendable (GitRepository, GitIgnoredMode, TimeInterval) async -> GitStatusSnapshot = GitStatusLoader.load) {
+        self.readFilter = readFilter
+        self.loadStatus = loadStatus
+        self.isEnabled = isEnabled
+    }
 
     package var timeout: TimeInterval = 3
     package var ignoredMode: GitIgnoredMode = .matching
@@ -24,8 +34,21 @@ package final class GitStatusStore {
     package var timeoutBackoff: TimeInterval = 30
     /// A snapshot younger than this is reused when navigating between folders of the same repository.
     package var maximumAge: TimeInterval = 2
-    /// Off when no git binary is installed.
-    package var isEnabled = GitRunner.isAvailable
+    /// Off when no git binary is installed, or when it's turned off. Turning it off forgets everything and stops every
+    /// run and watcher; turning it on starts from nothing, as a window that was just opened would.
+    package var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            forgetEverything()
+            NotificationCenter.default.post(name: .gitIntegrationDidChange, object: self)
+        }
+    }
+    /// Which generation of answers a run belongs to: one that ends after `forgetEverything` records nothing.
+    private(set) var generation = UUID()
+    func accepts(_ generation: UUID?) -> Bool {
+        self.generation == generation && !Task.isCancelled
+    }
+
     /// Number of status runs so far, for diagnostics.
     package private(set) var completedRuns = 0
 
@@ -35,12 +58,37 @@ package final class GitStatusStore {
     private var snapshots: [String: GitStatusSnapshot] = [:]
     private var lastFailure: [String: (outcome: GitStatusSnapshot.Outcome, date: Date)] = [:]
     private var stale: Set<String> = []
-    private var running: [String: Task<GitStatusSnapshot, Never>] = [:]
+    private var running: [String: Task<GitStatusSnapshot?, Never>] = [:]
+    private var trackedPathReads: [UUID: Task<Set<String>?, Never>] = [:]
     private var rerun: Set<String> = []
     private var lastStart: [String: Date] = [:]
-    private var watchers: [String: (watcher: GitRepoWatcher, count: Int)] = [:]
+    private var watchers: [String: (id: UUID, watcher: GitRepoWatcher, count: Int)] = [:]
 
     private static func key(_ url: URL) -> String { url.lexicallyStandardized.path }
+
+    isolated deinit { cancelRequests() }
+
+    private func cancelRequests() {
+        for task in running.values { task.cancel() }
+        for lookup in finding.values { lookup.task.cancel() }
+        for task in trackedPathReads.values { task.cancel() }
+    }
+
+    private func forgetEverything() {
+        generation = UUID()
+        cancelRequests()
+        running.removeAll()
+        trackedPathReads.removeAll()
+        finding.removeAll()
+        rerun.removeAll()
+        stale.removeAll()
+        lastStart.removeAll()
+        lastFailure.removeAll()
+        snapshots.removeAll()
+        repositoriesByFolder.removeAll()
+        repositoriesByRoot.removeAll()
+        watchers.removeAll()
+    }
 
     // MARK: - Repositories
 
@@ -48,6 +96,7 @@ package final class GitStatusStore {
     /// main thread (an lstat or two at every level up to "/", each a round trip on a server) and nil until then; a
     /// status change says when it's found. `observe` looks again.
     package func repository(containing folder: URL) -> GitRepository? {
+        guard isEnabled else { return nil }
         let path = folder.lexicallyStandardized.path
         if let cached = repositoriesByFolder[path] { return cached }
         find(path)
@@ -57,9 +106,12 @@ package final class GitStatusStore {
     /// The same, waiting for the lookup when it isn't known yet: for deciding something by it, such as which of a
     /// project's folders git tracks.
     package func repositoryFound(containing folder: URL) async -> GitRepository? {
+        guard isEnabled else { return nil }
         let path = folder.lexicallyStandardized.path
         if let cached = repositoriesByFolder[path] { return cached }
-        return await find(path).value
+        let generation = generation
+        let repository = await find(path).value
+        return accepts(generation) ? repository : nil
     }
 
     /// The repository an item in the list belongs to: its parent folder's. (A nested repository's root is an
@@ -68,18 +120,18 @@ package final class GitStatusStore {
         repository(containing: url.lexicallyStandardized.deletingLastPathComponent())
     }
 
-    /// Each folder's newest lookup: only it may record what it found, however the lookups end.
+    /// Concurrent requests for the same folder share one disk lookup.
     private var finding: [String: (id: UUID, task: Task<GitRepository?, Never>)] = [:]
 
-    /// Looks for the repository holding `path` away from the main thread, once however often it's asked meanwhile;
-    /// `fresh` looks again even then.
+    /// Looks for the repository holding `path` away from the main thread, bypassing the cache.
     @discardableResult
-    private func find(_ path: String, fresh: Bool = false) -> Task<GitRepository?, Never> {
-        if !fresh, let finding = finding[path] { return finding.task }
-        let enabled = isEnabled, id = UUID()
-        let task = Task { [weak self] in
-            let repository = enabled ? await Self.locate(path) : nil
-            guard let self, finding[path]?.id == id else { return repository }
+    private func find(_ path: String) -> Task<GitRepository?, Never> {
+        if let finding = finding[path] { return finding.task }
+        let id = UUID()
+        let task = Task<GitRepository?, Never> { [weak self] in
+            guard !Task.isCancelled else { return nil }
+            let repository = await GitRepository.lookup(from: URL(fileURLWithPath: path, isDirectory: true), for: .status).repository
+            guard let self, finding[path]?.id == id else { return nil }
             finding[path] = nil
             let known = repositoriesByFolder[path] != nil
             record(repository, at: path)
@@ -90,10 +142,6 @@ package final class GitStatusStore {
         }
         finding[path] = (id, task)
         return task
-    }
-
-    @concurrent private static func locate(_ path: String) async -> GitRepository? {
-        GitRepository.locate(from: URL(fileURLWithPath: path, isDirectory: true))
     }
 
     private func record(_ repository: GitRepository?, at path: String) {
@@ -127,9 +175,13 @@ package final class GitStatusStore {
     /// staging, commits and checkouts made anywhere refresh it, and runs status unless a watched snapshot is already
     /// current. Returns nil outside a repository.
     package func observe(_ folder: URL) async -> GitObservation? {
-        guard let repository = await find(folder.lexicallyStandardized.path, fresh: true).value else { return nil }
+        guard isEnabled, !Task.isCancelled else { return nil }
+        let generation = generation
+        guard let repository = await find(folder.lexicallyStandardized.path).value,
+              accepts(generation) else { return nil }
         // Read before anything's decided: no await comes between finding there's no watcher and making one.
-        let filter = await GitEventFilter.read(repository)
+        let filter = await readFilter(repository)
+        guard accepts(generation) else { return nil }
         let root = repository.rootPath
         let watched = watchers[root] != nil
         let isFresh = snapshots[root].map { watched || Date().timeIntervalSince($0.date) < maximumAge } ?? false
@@ -137,12 +189,15 @@ package final class GitStatusStore {
         if var entry = watchers[root] {
             entry.count += 1
             watchers[root] = entry
-        } else if let watcher = GitRepoWatcher(repository: repository, filter: filter, snapshot: snapshots[root], onChange: { [weak self] in
-            self?.invalidate(rootPath: root)
-        }) {
-            watchers[root] = (watcher, 1)
+        } else {
+            let id = UUID()
+            let watcher = GitRepoWatcher(repository: repository, filter: filter, snapshot: snapshots[root]) { [weak self] in
+                guard let self, watchers[root]?.id == id else { return }
+                invalidate(rootPath: root)
+            }
+            if let watcher { watchers[root] = (id, watcher, 1) }
         }
-        return GitObservation(store: self, repository: repository)
+        return GitObservation(store: self, repository: repository, watcherID: watchers[root]?.id)
     }
 
     /// Whether an FSEvents watcher is keeping `root` current (it can fail to start, e.g. on some network volumes).
@@ -150,8 +205,13 @@ package final class GitStatusStore {
         watchers[Self.key(root)] != nil
     }
 
-    fileprivate func endObserving(_ root: String) {
-        guard var entry = watchers[root] else { return }
+    fileprivate func isWatching(_ root: String, id: UUID?) -> Bool {
+        guard let id else { return false }
+        return watchers[root]?.id == id
+    }
+
+    fileprivate func endObserving(_ root: String, id: UUID?) {
+        guard var entry = watchers[root], entry.id == id else { return }
         entry.count -= 1
         watchers[root] = entry.count > 0 ? entry : nil
     }
@@ -165,6 +225,7 @@ package final class GitStatusStore {
     }
 
     private func invalidate(rootPath root: String) {
+        guard isEnabled else { return }
         stale.insert(root)
         if let repository = repositoriesByRoot[root] { refresh(repository) }
     }
@@ -190,12 +251,15 @@ package final class GitStatusStore {
         let delay = max(0, minimumInterval - Date().timeIntervalSince(lastStart[root] ?? .distantPast))
         let mode = ignoredMode
         let timeout = timeout
-        running[root] = Task {
+        let generation = generation
+        running[root] = Task { [weak self, loadStatus] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-            self.lastStart[root] = Date()
-            self.stale.remove(root)
-            let snapshot = await GitStatusLoader.load(repository, mode: mode, timeout: timeout)
-            self.finish(snapshot)
+            guard self?.accepts(generation) == true else { return nil }
+            self?.lastStart[root] = Date()
+            self?.stale.remove(root)
+            let snapshot = await loadStatus(repository, mode, timeout)
+            guard self?.accepts(generation) == true else { return nil }
+            self?.finish(snapshot)
             return snapshot
         }
     }
@@ -203,20 +267,38 @@ package final class GitStatusStore {
     /// The current status of `repository`: the cached snapshot when fresh, else the result of the running or a new
     /// run. Used by loaders that need status before they can answer (the project inspector).
     package func status(of repository: GitRepository) async -> GitStatusSnapshot? {
+        guard isEnabled, !Task.isCancelled else { return nil }
+        let generation = generation
         let root = repository.rootPath
-        if let task = running[root] { return await task.value }
-        if let snapshot = snapshots[root], !stale.contains(root), Date().timeIntervalSince(snapshot.date) < maximumAge {
-            return snapshot
+        if running[root] == nil {
+            if let snapshot = snapshots[root], !stale.contains(root), Date().timeIntervalSince(snapshot.date) < maximumAge {
+                return snapshot
+            }
+            refresh(repository, force: true)
         }
-        refresh(repository, force: true)
-        guard let task = running[root] else { return snapshots[root] }
-        return await task.value
+        let snapshot = await running[root]?.value
+        return accepts(generation) ? snapshot : nil
+    }
+
+    /// Each cleanup check belongs to its caller and also ends when this store is switched off.
+    func trackedPaths(_ paths: [String], in repository: GitRepository) async -> Set<String>? {
+        guard isEnabled, !Task.isCancelled else { return nil }
+        let generation = generation
+        let id = UUID()
+        let task = Task { [timeout] in
+            await GitStatusLoader.trackedPaths(paths, in: repository, timeout: timeout)
+        }
+        trackedPathReads[id] = task
+        defer { trackedPathReads[id] = nil }
+        let tracked = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        return accepts(generation) ? tracked : nil
     }
 
     private func finish(_ snapshot: GitStatusSnapshot) {
         let root = snapshot.repository.rootPath
         running[root] = nil
         completedRuns += 1
+        let generation = generation
         let previous = snapshots[root]
         if snapshot.isComplete {
             lastFailure[root] = nil
@@ -230,7 +312,7 @@ package final class GitStatusStore {
             if let current = snapshots[root] { watchers[root]?.watcher.update(from: current) }
             NotificationCenter.default.post(name: .gitStatusDidChange, object: self, userInfo: ["root": snapshot.root])
         }
-        if rerun.remove(root) != nil, let repository = repositoriesByRoot[root] {
+        if self.generation == generation, rerun.remove(root) != nil, let repository = repositoriesByRoot[root] {
             refresh(repository)
         }
     }
@@ -267,6 +349,7 @@ package final class GitStatusStore {
     /// The hot path for list rows: plain string work on `url.path`, which the browser already standardizes. Other
     /// spellings (`/private/tmp/…`, `..`) are standardized as strings too: rows are drawn on the main thread.
     private func locateItem(_ url: URL) -> (GitStatusSnapshot, String)? {
+        guard isEnabled else { return nil }
         let path = url.path
         if let found = locateItem(path: path) { return found }
         guard path.hasPrefix("/private/") || path.contains("/./") || path.contains("/../") || path.contains("//") else {
@@ -294,17 +377,20 @@ package final class GitStatusStore {
     package let repository: GitRepository
     private weak var store: GitStatusStore?
 
-    fileprivate init(store: GitStatusStore, repository: GitRepository) {
+    private let watcherID: UUID?
+
+    fileprivate init(store: GitStatusStore, repository: GitRepository, watcherID: UUID?) {
+        self.watcherID = watcherID
         self.store = store
         self.repository = repository
     }
 
     /// False when FSEvents couldn't watch the repository: callers should then invalidate on their own change
     /// signals (the browser's DirectoryWatcher).
-    package var isWatching: Bool { store?.isWatching(root: repository.root) ?? false }
+    package var isWatching: Bool { store?.isWatching(repository.rootPath, id: watcherID) ?? false }
 
     isolated deinit {
-        store?.endObserving(repository.rootPath)
+        store?.endObserving(repository.rootPath, id: watcherID)
     }
 }
 

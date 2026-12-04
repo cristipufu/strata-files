@@ -4,10 +4,22 @@ import StrataArchiveClient
 /// Runs a command-line tool off the main thread, collecting its output, with a timeout and an output cap,
 /// and terminating it if the calling task is cancelled.
 nonisolated package enum ProcessRunner {
+    package struct Options: Sendable {
+        package var environment: [String: String]
+        package var standardError: FileHandle?
+
+        package init(environment: [String: String] = ["LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8", "PATH": "/usr/bin:/bin"],
+                     standardError: FileHandle? = nil) {
+            self.environment = environment
+            self.standardError = standardError
+        }
+    }
+
     package struct Result: Sendable {
         package var output: Data
         package var status: Int32
         package var timedOut: Bool
+        package var terminatedBySignal = false
         /// The output went past `outputLimit`; what came stops there.
         package var truncated: Bool
         /// Reading the output failed; what came is incomplete.
@@ -27,13 +39,13 @@ nonisolated package enum ProcessRunner {
     /// Standard input and one more file (descriptor 3 in the child) are optional; the caller keeps both open until this
     /// call returns. Secrets reach the child through them, never its arguments.
     package static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                            standardInput: FileHandle? = nil, file: FileHandle? = nil) async throws -> Result {
+                            standardInput: FileHandle? = nil, file: FileHandle? = nil, options: Options = Options()) async throws -> Result {
         let box = ProcessBox()
         let result = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result, Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(with: Swift.Result {
-                        try box.run(executable, arguments, timeout: timeout, standardInput: standardInput, file: file)
+                        try box.run(executable, arguments, timeout: timeout, standardInput: standardInput, file: file, options: options)
                     })
                 }
             }
@@ -61,8 +73,8 @@ nonisolated package enum ProcessRunner {
         private var cancelled = false
 
         func run(_ executable: String, _ arguments: [String], timeout: TimeInterval, standardInput: FileHandle?,
-                 file: FileHandle?) throws -> Result {
-            let outputFD = try start(executable, arguments, standardInput: standardInput, file: file)
+                 file: FileHandle?, options: Options) throws -> Result {
+            let outputFD = try start(executable, arguments, standardInput: standardInput, file: file, options: options)
             let deadline = DispatchWorkItem { [weak self] in
                 guard let self, lock.withLock({ () -> Bool in
                     guard pid != nil else { return false }
@@ -78,8 +90,10 @@ nonisolated package enum ProcessRunner {
             close(outputFD)
             let truncated = ending == .truncated, failed = ending == .failed
             if truncated || failed { terminate() }
-            let code = reap()
-            return Result(output: data, status: code, timedOut: lock.withLock { timedOut }, truncated: truncated, failed: failed)
+            let exit = reap()
+            var result = Result(output: data, status: exit.code, timedOut: lock.withLock { timedOut }, truncated: truncated, failed: failed)
+            result.terminatedBySignal = exit.signaled
+            return result
         }
 
         func stream(_ executable: String, _ arguments: [String], standardInput: FileHandle?, file: FileHandle?,
@@ -88,23 +102,23 @@ nonisolated package enum ProcessRunner {
             let consumed = Swift.Result { try consume(outputFD) }
             close(outputFD)
             if case .failure = consumed { terminate() }
-            let code = reap()
+            let exit = reap()
             try consumed.get()
-            return code
+            return exit.code
         }
 
         private func start(_ executable: String, _ arguments: [String], standardInput: FileHandle?,
-                           file: FileHandle?) throws -> Int32 {
+                           file: FileHandle?, options: Options = Options()) throws -> Int32 {
             try lock.withLock {
                 guard !cancelled else { throw CancellationError() }
-                let child = try Self.launch(executable, arguments, standardInput: standardInput, file: file)
+                let child = try Self.launch(executable, arguments, standardInput: standardInput, file: file, options: options)
                 pid = child.pid
                 return child.output
             }
         }
 
         /// Waits for the child to exit: its exit status, or the signal that ended it.
-        private func reap() -> Int32 {
+        private func reap() -> (code: Int32, signaled: Bool) {
             var status: Int32 = 0
             while true {
                 let finished = lock.withLock { () -> Bool in
@@ -120,7 +134,9 @@ nonisolated package enum ProcessRunner {
                 if finished { break }
                 usleep(1000)
             }
-            return status < 0 ? -1 : status & 0x7f == 0 ? (status >> 8) & 0xff : status & 0x7f
+            guard status >= 0 else { return (-1, false) }
+            let signal = status & 0x7f
+            return signal == 0 ? ((status >> 8) & 0xff, false) : (signal, true)
         }
 
         /// Ends the process group. A read still in progress goes on until the pipe closes, so output already written is
@@ -143,9 +159,9 @@ nonisolated package enum ProcessRunner {
         }
 
         /// A separate process group lets cancellation stop decompressors too. Only stdout, the given standard input
-        /// (else /dev/null) and file are inherited; stderr goes to /dev/null.
+        /// (else /dev/null) and explicitly supplied descriptors are inherited.
         private static func launch(_ executable: String, _ arguments: [String], standardInput: FileHandle?,
-                                   file: FileHandle?) throws -> (pid: pid_t, output: Int32) {
+                                   file: FileHandle?, options: Options) throws -> (pid: pid_t, output: Int32) {
             let output = try Pipes.make()
             var succeeded = false
             defer {
@@ -173,7 +189,8 @@ nonisolated package enum ProcessRunner {
             try place(output.write, at: STDOUT_FILENO)
             if let standardInput { try place(standardInput.fileDescriptor, at: STDIN_FILENO) }
             else { try checked(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)) }
-            try checked(posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0))
+            if let error = options.standardError { try place(error.fileDescriptor, at: STDERR_FILENO) }
+            else { try checked(posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)) }
             if let file { try place(file.fileDescriptor, at: 3) }
             // Spawned from a Dispatch thread, which blocks asynchronous signals, the tool would inherit that mask and
             // never see the SIGTERM that lets it stop cleanly. It starts with none blocked and every one at its default.
@@ -187,7 +204,7 @@ nonisolated package enum ProcessRunner {
             try checked(posix_spawnattr_setpgroup(&attributes, 0))
             var child: pid_t = 0
             try cStrings([executable] + arguments) { argv in
-                try cStrings(["LC_ALL=en_US.UTF-8", "LANG=en_US.UTF-8", "PATH=/usr/bin:/bin"]) { environment in
+                try cStrings(options.environment.map { "\($0.key)=\($0.value)" }) { environment in
                     try checked(posix_spawn(&child, executable, &actions, &attributes, argv, environment))
                 }
             }

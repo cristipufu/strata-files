@@ -118,6 +118,8 @@ package nonisolated struct ProjectInfo: Sendable {
     package var scripts: [ProjectScript]
     package var git: ProjectGitSummary?
 
+    var artifactIdentities: [URL: FileIdentity] = [:]
+    var gitGeneration: UUID?
     package var measuresArtifacts = true
     package var hasUnknownArtifactSizes: Bool { artifacts.contains { !$0.isMeasured } }
     package var isProject: Bool { !kinds.isEmpty || !scripts.isEmpty }
@@ -143,8 +145,12 @@ package nonisolated enum ProjectDetector {
         detection.python()
         detection.others()
         detection.taskRunners()
-        return ProjectInfo(folder: folder, kinds: detection.kinds, artifacts: detection.artifacts,
-                           scripts: detection.scripts, git: nil)
+        var project = ProjectInfo(folder: folder, kinds: detection.kinds, artifacts: detection.artifacts,
+                                  scripts: detection.scripts, git: nil)
+        for url in detection.artifacts.flatMap(\.urls) {
+            project.artifactIdentities[url] = FileIdentity.read(url.path)
+        }
+        return project
     }
 
     /// One folder's detection: its listing, read once, and what each kind of project found in it.

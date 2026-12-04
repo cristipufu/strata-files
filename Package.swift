@@ -236,7 +236,7 @@ let package = Package(
         ),
         .target(
             name: "StrataDev",
-            dependencies: ["StrataQueue", "CNativeDrawing"],
+            dependencies: ["StrataQueue", "StrataArchives", "CNativeDrawing"],
             path: "Sources/Strata/Dev",
             swiftSettings: strataSwiftSettings
         ),
