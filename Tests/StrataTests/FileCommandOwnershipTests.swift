@@ -15,12 +15,32 @@ struct FileCommandOwnershipTests {
     @Test func anEnvironmentsIndexesAreItsOwnAndSaveIntoItsStorage() async throws {
         let environment = try IndependentEnvironment()
         let services = environment.services, folder = environment.storage.directory.path + "/"
-        #expect(services.index !== FileIndex.shared && services.contentIndex !== SemanticIndex.shared)
+        let other = try IndependentEnvironment()
+        #expect(services.index !== other.services.index && services.contentIndex !== other.services.contentIndex)
         let config = await services.index.currentConfig()
         #expect(config.storage === environment.storage && config.file.path.hasPrefix(folder))
         let content = await services.contentIndex.configuration
         #expect(content.storage === environment.storage && content.storeDirectory.path.hasPrefix(folder))
         #expect(content.roots.isEmpty)
+    }
+
+    @Test func operationResultRefreshUsesItsOwningPreferences() async throws {
+        let tree = try TestTree("documents/quartz.txt", "elsewhere/secret.txt")
+        let environment = try IndependentEnvironment()
+        let owner = environment.services
+        let services = BrowserServices.configured(transfers: owner.transfers, visits: owner.visits, windows: .headless,
+            remote: owner.remote, containers: owner.containers, containerStore: owner.containerStore,
+            clipboard: owner.clipboard, contentRoots: [tree.url("documents")])
+        let results = [tree.url("documents/quartz.txt"), tree.url("elsewhere/secret.txt")]
+        services.preferences.indexesFiles = false
+        #expect(services.refreshContent(results) == nil)
+        services.preferences.indexesFiles = true
+        services.preferences.indexExcludedFolders = [tree.url("documents").path]
+        await services.refreshContent(results)?.value
+        #expect(await services.contentIndex.indexedFileCount == 0)
+        services.preferences.indexExcludedFolders = []
+        await services.refreshContent(results)?.value
+        #expect(await services.contentIndex.indexedFileCount == 1)
     }
 
     private func undoManager() -> UndoManager {

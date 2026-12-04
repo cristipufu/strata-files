@@ -67,7 +67,7 @@ struct EmbedderCancellationTests {
         let fixture = SemanticFixture.make(passages: 1, sentences: false, root: tree.root)
         try SemanticFixture.write(fixture, to: tree.url("store"))
         let original = try Data(contentsOf: tree.url("store/index.sealed"))
-        var configuration = SemanticIndex.Configuration(roots: [], storage: .shared)
+        var configuration = SemanticIndex.Configuration(roots: [tree.root], storage: .shared)
         configuration.storeDirectory = tree.url("store")
         let calculation = Calculation()
         defer { calculation.release.signal() }
@@ -87,10 +87,28 @@ struct EmbedderCancellationTests {
         #expect(tree.snapshot() == ["document-0.txt", "store/", "store/index.sealed"])
     }
 
+    @Test func disablingIndexDuringRefreshDiscardsItsResult() async throws {
+        let tree = try TestTree("documents/quartz.txt", "store/")
+        let roots = [tree.url("documents")]
+        var configuration = SemanticIndex.Configuration(roots: roots, storage: .shared)
+        configuration.storeDirectory = tree.url("store")
+        let calculation = Calculation()
+        defer { calculation.release.signal() }
+        let index = SemanticIndex(configuration: configuration, indexEmbedder: calculation.embedder())
+        let task = Task { await index.refresh(tree.url("documents/quartz.txt")) }
+        try await calculation.waitUntilStarted()
+        index.scope.configure(enabled: false, roots: roots, excluding: [])
+        calculation.release.signal()
+        await task.value
+        #expect(await index.indexedFileCount == 0)
+        await index.save()
+        #expect(!FileManager.default.fileExists(atPath: tree.url("store/index.sealed").path))
+    }
+
     @Test func aCancelledSearchDoesNotPublishOrBlockTheNextQuery() async throws {
         let tree = try TestTree("store/")
         try SemanticFixture.write(SemanticFixture.make(passages: 10, sentences: false, root: tree.root), to: tree.url("store"))
-        var configuration = SemanticIndex.Configuration(roots: [], storage: .shared)
+        var configuration = SemanticIndex.Configuration(roots: [tree.root], storage: .shared)
         configuration.storeDirectory = tree.url("store")
         let calculation = Calculation()
         defer { calculation.release.signal() }

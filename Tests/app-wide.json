@@ -10,7 +10,7 @@
  {
   "file": "Sources/Strata/Browser/BrowserServices.swift",
   "instance": "*",
-  "count": 10,
+  "count": 9,
   "reason": "BrowserServices.application() composes the app's services from the app's queue, visits, servers, containers, clipboard, stores and indexes (a function: the initializer's concurrent defaults can't be read in a static's)."
  },
  {
@@ -124,12 +124,6 @@
   "instance": "RemoteCopyStore.shared",
   "count": 1,
   "reason": "ReadOnlyCopies: refusing a change inside a copy Strata keeps is never wrong, so every window refuses changes in the app's own copies too, not only in its environment's."
- },
- {
-  "file": "Sources/Strata/AI/AIIntegration.swift",
-  "instance": "SemanticIndex.shared",
-  "count": 2,
-  "reason": "Indexing the contents of your Documents, Desktop and Downloads is the app's, started at launch and from Settings; windows search their own environment's content index."
  },
  {
   "file": "Sources/Strata/Model/ArchiveCache.swift",

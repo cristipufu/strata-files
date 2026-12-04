@@ -534,7 +534,7 @@ enum DockSearchItems {
             let known = Set(found.hits.map(\.path))
             // The costliest part (it reads meaning, not just names): not for words already typed over.
             guard !Task.isCancelled else { return [] }
-            let hits = await Self.unseen(await SemanticIndex.shared.search(contentQuery, limit: 8), known: known,
+            let hits = await Self.unseen(await BrowserServices.shared.contentIndex.search(contentQuery, limit: 8), known: known,
                                          passing: structural)
             items += PaletteItem.contentMatches(hits) { NSWorkspace.shared.open($0) }
         }

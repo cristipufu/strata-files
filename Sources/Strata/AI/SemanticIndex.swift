@@ -78,12 +78,7 @@ package actor SemanticIndex {
         }
     }
 
-    /// The content index over ~/Documents, ~/Desktop and ~/Downloads, in the app's saved state.
-    package static let shared = SemanticIndex(configuration: {
-        var config = Configuration(roots: standardRoots, storage: .shared)
-        config.extraction.metadata = true
-        return config
-    }())
+    package nonisolated let scope: ContentIndexScope
 
     package nonisolated static var standardRoots: [URL] {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -112,6 +107,7 @@ package actor SemanticIndex {
 
     package init(configuration: Configuration, indexEmbedder: Embedder? = nil, queryEmbedder: Embedder? = nil,
                  now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+        scope = ContentIndexScope(roots: configuration.roots)
         self.configuration = configuration
         self.now = now
         lastSave = now()
@@ -119,10 +115,6 @@ package actor SemanticIndex {
         sentenceRows = VectorRows(dimension: configuration.sentenceEmbeddings ? Embedder.sentenceDimension : 0)
         self.indexEmbedder = indexEmbedder ?? Embedder(label: "dev.strata.semantic.index", qos: .utility, sentences: configuration.sentenceEmbeddings)
         self.queryEmbedder = queryEmbedder ?? Embedder(label: "dev.strata.semantic.query", qos: .userInitiated, sentences: configuration.sentenceEmbeddings)
-    }
-
-    package func setRoots(_ roots: [URL]) {
-        configuration.roots = roots
     }
 
     /// Maintained with the records so progress does not traverse the entire index after every document.
@@ -135,6 +127,8 @@ package actor SemanticIndex {
 
     /// Brings the index up to date with the roots. Cancel the calling task to stop; work done so far is kept.
     package func update(progress: (@Sendable (SemanticIndexProgress) -> Void)? = nil) async throws {
+        let policy = scope.current
+        guard policy.enabled, !policy.roots.isEmpty else { return }
         try Task.checkCancellation()
         await loadIfNeeded()
         try Task.checkCancellation()
@@ -143,7 +137,8 @@ package actor SemanticIndex {
         defer { updating = false }
 
         progress?(SemanticIndexProgress(phase: .scanning, indexedFiles: indexedFileCount))
-        let scanned = await Self.scan(configuration)
+        let scanned = await Self.scan(configuration, policy: policy, scope: scope)
+        guard scope.accepts(policy) else { throw CancellationError() }
         try Task.checkCancellation()
 
         for path in files.keys where scanned.found[path] == nil && !Self.isDatalessOrInsideDataless(path, dataless: scanned.dataless) {
@@ -160,6 +155,7 @@ package actor SemanticIndex {
         do {
             for (index, (path, stamp)) in todo.enumerated() {
                 try Task.checkCancellation()
+                guard scope.accepts(policy) else { throw CancellationError() }
                 let url = URL(fileURLWithPath: path)
                 report.processed = index
                 report.current = url
@@ -168,6 +164,7 @@ package actor SemanticIndex {
 
                 let record = await Self.process(url, stamp: stamp, configuration: configuration, embedder: indexEmbedder)
                 try Task.checkCancellation()
+                guard scope.accepts(policy) else { throw CancellationError() }
                 if let record { store(record, at: path) }
                 if now() - lastSave >= Self.checkpointInterval { await save() }
                 try await throttle()
@@ -184,22 +181,25 @@ package actor SemanticIndex {
         progress?(SemanticIndexProgress(phase: .done, processed: todo.count, total: todo.count, indexedFiles: indexedFileCount))
     }
 
-    /// Indexes or re-indexes one file now (for example right after Strata renamed or saved it), regardless of roots.
+    /// Rechecks the same ancestors and file eligibility as enumeration before reading a single result.
     package func refresh(_ url: URL) async {
-        guard !Task.isCancelled else { return }
+        let policy = scope.current
+        let path = PathSpelling.short(url)
+        guard !Task.isCancelled, let root = policy.root(for: path), path != root.path else { return }
         await loadIfNeeded()
-        guard !Task.isCancelled else { return }
-        let path = url.lexicallyStandardized.path
-        let isRTFD = (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
-            && url.pathExtension.lowercased() == "rtfd"
-        guard !Self.isDataless(url, isPackage: isRTFD, configuration: configuration) else { return }
-        guard let stamp = Self.stamp(url) else {
-            remove(path)
-            return
+        guard !Task.isCancelled, scope.accepts(policy) else { return }
+        let candidate = URL(filePath: path, directoryHint: .notDirectory)
+        let decision = await Self.refreshCandidate(candidate, root: root, configuration: configuration)
+        guard !Task.isCancelled, scope.accepts(policy) else { return }
+        switch decision {
+        case .skip, .skipDirectory, .directory: remove(path)
+        case .dataless: return
+        case .file(let stamp):
+            guard files[path] != nil || files.count < configuration.maxFiles else { return }
+            let record = await Self.process(candidate, stamp: stamp, configuration: configuration, embedder: indexEmbedder)
+            guard !Task.isCancelled, scope.accepts(policy) else { return }
+            if let record, files[path] != nil || files.count < configuration.maxFiles { store(record, at: path) }
         }
-        let record = await Self.process(url, stamp: stamp, configuration: configuration, embedder: indexEmbedder)
-        guard !Task.isCancelled else { return }
-        if let record { store(record, at: path) }
     }
 
     /// Forgets a file (deleted or moved out of the roots).
@@ -269,12 +269,13 @@ package actor SemanticIndex {
     // MARK: - Search
 
     /// Documents whose content best matches `text`, best first.
-    package func search(_ text: String, limit: Int = 20) async -> [SemanticHit] {
-        guard !Task.isCancelled else { return [] }
+    package func search(_ text: String, in folder: URL? = nil, limit: Int = 20) async -> [SemanticHit] {
+        let policy = scope.current
+        guard !Task.isCancelled, policy.enabled else { return [] }
         await loadIfNeeded()
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !Task.isCancelled, !query.isEmpty, !files.isEmpty, limit > 0,
-              let signals = await signals(for: query) else { return [] }
+              let signals = await signals(for: query, in: folder.map(PathSpelling.short), policy: policy) else { return [] }
 
         var ranked: [(path: String, score: Float, semantic: Float, keyword: Float)] = []
         for candidate in signals.candidates {
@@ -301,21 +302,21 @@ package actor SemanticIndex {
                                     snippet: snippet.text, highlights: snippet.highlights, page: snippet.page,
                                     semanticScore: match.semantic, keywordScore: match.keyword))
         }
-        return hits
+        return scope.accepts(policy) ? hits : []
     }
 
     /// Diagnostics: the raw signals behind a search, per document (best passage cosines, keyword score, name overlap).
     package func explain(_ text: String) async -> [(url: URL, word: Float, sentence: Float, keyword: Float, name: Float)] {
         guard !Task.isCancelled else { return [] }
         await loadIfNeeded()
-        guard !Task.isCancelled, let signals = await signals(for: text) else { return [] }
+        guard !Task.isCancelled, let signals = await signals(for: text, in: nil, policy: scope.current) else { return [] }
         return signals.candidates.compactMap {
             guard !$0.path.isEmpty else { return nil }
             return (URL(fileURLWithPath: $0.path), $0.word, $0.sentence, $0.keyword, $0.name)
         }
     }
 
-    private func signals(for query: String) async -> QuerySignals? {
+    private func signals(for query: String, in folder: String?, policy: ContentIndexScope.Snapshot) async -> QuerySignals? {
         guard !Task.isCancelled else { return nil }
         let terms = Array(Set(Terms.normalize(query)))
         let embedding = await queryEmbedder.embed([query]).first ?? PassageEmbedding()
@@ -323,9 +324,13 @@ package actor SemanticIndex {
         let wordCosines = embedding.word.map { wordRows.similarities(to: $0, rows: rowCount) } ?? []
         let sentenceCosines = embedding.sentence.map { sentenceRows.similarities(to: $0, rows: rowCount) } ?? []
         guard !Task.isCancelled else { return nil }
-        let keyword = KeywordScorer(terms: terms, files: files)
+        let eligible = files.filter { path, file in
+            !file.chunks.isEmpty && policy.root(for: path) != nil
+                && (folder.map { ContentIndexScope.Snapshot.contains(path, in: $0) } ?? true)
+        }
+        let keyword = KeywordScorer(terms: terms, files: eligible)
         var candidates: [QuerySignals.Candidate] = []
-        for (path, file) in files where !file.chunks.isEmpty {
+        for (path, file) in eligible {
             guard !Task.isCancelled else { return nil }
             let name = keyword.nameOverlap(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent, title: file.title)
             candidates.append(.init(path: path, word: file.chunks.map { wordCosines[safe: $0.row] }.max() ?? 0,
@@ -509,50 +514,86 @@ package actor SemanticIndex {
 
     // MARK: - Scanning and processing (off the actor)
 
-    @concurrent
-    private static func scan(_ configuration: Configuration) async -> (found: [String: FileStamp], dataless: Set<String>) {
-        DatalessFile.withoutMaterializing { scanSync(configuration) }
+    private nonisolated enum Candidate: Sendable { case file(FileStamp), directory, dataless, skipDirectory, skip }
+
+    private nonisolated static let candidateKeys: Set<URLResourceKey> = [
+        .isRegularFileKey, .isDirectoryKey, .isPackageKey, .isHiddenKey, .isSymbolicLinkKey,
+        .fileSizeKey, .contentModificationDateKey, .contentTypeKey,
+    ]
+
+    private nonisolated static func classify(_ url: URL, configuration: Configuration) -> Candidate {
+        guard !url.lastPathComponent.hasPrefix("."), let values = try? url.resourceValues(forKeys: candidateKeys),
+              values.isHidden != true, values.isSymbolicLink != true else { return .skip }
+        if values.isDirectory == true, values.isPackage != true {
+            if configuration.isDataless(url) { return .dataless }
+            if configuration.excludedFolderNames.contains(url.lastPathComponent)
+                || (configuration.skipsRepositories && FileManager.default.fileExists(atPath: url.appending(path: ".git").path)) {
+                return .skipDirectory
+            }
+            return .directory
+        }
+        let rtfd = values.isPackage == true && url.pathExtension.lowercased() == "rtfd"
+        guard values.isRegularFile == true || rtfd,
+              TextExtractor.canExtract(url, contentType: values.contentType, options: configuration.extraction) else { return .skip }
+        if isDataless(url, isPackage: rtfd, configuration: configuration) { return .dataless }
+        guard let stamp = rtfd ? stamp(url) : FileStamp(values) else { return .skip }
+        return .file(stamp)
     }
 
-    private nonisolated static func scanSync(_ configuration: Configuration) -> (found: [String: FileStamp], dataless: Set<String>) {
-        var found: [String: FileStamp] = [:]
-        var dataless: Set<String> = []
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey,
-                                      .contentTypeKey]
-        let fm = FileManager.default
-        for root in configuration.roots {
-            guard !Task.isCancelled else { return (found, dataless) }
-            guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: keys,
-                                                 options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-            for case let url as URL in enumerator {
-                guard !Task.isCancelled, found.count < configuration.maxFiles else { return (found, dataless) }
-                guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
-                if values.isDirectory == true, values.isPackage != true {
-                    if configuration.isDataless(url) {
-                        dataless.insert(url.lexicallyStandardized.path)
-                        enumerator.skipDescendants()
+    @concurrent private static func refreshCandidate(_ url: URL, root: URL, configuration: Configuration) async -> Candidate {
+        DatalessFile.withoutMaterializing {
+            let components = url.pathComponents.dropFirst(root.pathComponents.count)
+            switch classify(root, configuration: configuration) {
+            case .directory: break
+            case .dataless: return .dataless
+            default: return .skip
+            }
+            var cursor = root
+            for part in components.dropLast() {
+                cursor.appendPathComponent(part, isDirectory: true)
+                switch classify(cursor, configuration: configuration) {
+                case .directory: continue
+                case .dataless: return .dataless
+                default: return .skip
+                }
+            }
+            return classify(url, configuration: configuration)
+        }
+    }
+
+    @concurrent private static func scan(_ configuration: Configuration, policy: ContentIndexScope.Snapshot,
+                                         scope: ContentIndexScope) async -> (found: [String: FileStamp], dataless: Set<String>) {
+        DatalessFile.withoutMaterializing {
+            var found: [String: FileStamp] = [:]
+            var dataless: Set<String> = []
+            for root in policy.roots where !policy.excluded.covers(root.path) {
+                switch classify(root, configuration: configuration) {
+                case .directory: break
+                case .dataless: dataless.insert(root.path); continue
+                default: continue
+                }
+                guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(candidateKeys),
+                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+                for case let url as URL in entries {
+                    guard !Task.isCancelled, scope.accepts(policy), found.count < configuration.maxFiles else { return (found, dataless) }
+                    let path = PathSpelling.short(url)
+                    if policy.excluded.covers(path) {
+                        if url.hasDirectoryPath { entries.skipDescendants() }
                         continue
                     }
-                    // Source repositories are code, not documents: they'd crowd out real documents under `maxFiles`.
-                    if configuration.excludedFolderNames.contains(url.lastPathComponent)
-                        || (configuration.skipsRepositories && fm.fileExists(atPath: url.appending(path: ".git").path)) {
-                        enumerator.skipDescendants()
+                    switch classify(url, configuration: configuration) {
+                    case .directory: continue
+                    case .skip: continue
+                    case .skipDirectory: entries.skipDescendants()
+                    case .dataless:
+                        dataless.insert(path)
+                        if url.hasDirectoryPath { entries.skipDescendants() }
+                    case .file(let stamp): found[path] = stamp
                     }
-                    continue
                 }
-                let isRTFD = values.isPackage == true && url.pathExtension.lowercased() == "rtfd"
-                guard values.isRegularFile == true || isRTFD,
-                      TextExtractor.canExtract(url, contentType: values.contentType, options: configuration.extraction) else { continue }
-                let path = url.lexicallyStandardized.path
-                if isDataless(url, isPackage: isRTFD, configuration: configuration) {
-                    dataless.insert(path)
-                    continue
-                }
-                guard let stamp = isRTFD ? stamp(url) : FileStamp(values) else { continue }
-                found[path] = stamp
             }
+            return (found, dataless)
         }
-        return (found, dataless)
     }
 
     private nonisolated static func isDataless(_ url: URL, isPackage: Bool, configuration: Configuration) -> Bool {
@@ -643,7 +684,8 @@ package actor SemanticIndex {
             let contextLength = context.utf16.count
             guard file.size >= 0, file.modified.isFinite,
                   file.chunks.allSatisfy({ $0.isValid(contextLength: contextLength) }) else { continue }
-            if files[file.path] != nil { remove(file.path) }
+            let path = PathSpelling.short(file.path)
+            if files[path] != nil { remove(path) }
             var chunks: [IndexedFile.Chunk] = []
             for chunk in file.chunks {
                 let row = allocateRow()
@@ -653,7 +695,7 @@ package actor SemanticIndex {
                                                 terms: chunk.terms.unpacked(), counts: [UInt8](chunk.counts), length: chunk.length,
                                                 row: row))
             }
-            files[file.path] = IndexedFile(size: file.size, modified: file.modified, title: file.title, chunks: chunks)
+            files[path] = IndexedFile(size: file.size, modified: file.modified, title: file.title, chunks: chunks)
             if !chunks.isEmpty { indexedFileCount += 1 }
         }
     }

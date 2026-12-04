@@ -1,28 +1,5 @@
 import AppKit
 
-/// App-wide AI services. Everything runs on this Mac; nothing is sent anywhere.
-package enum StrataAI {
-
-    private static let indexing = SemanticIndexing()
-    package static var progress: SemanticIndexProgress { indexing.progress }
-
-    /// Starts a background indexing pass (no-op if one is running). Only roots that can be read without a consent prompt are
-    /// indexed, so launching never triggers a wall of privacy dialogs.
-    package static func startIndexing(onProgress: (@MainActor @Sendable (SemanticIndexProgress) -> Void)? = nil) {
-        guard !indexing.isRunning else { return }
-        let roots = SemanticIndex.standardRoots.filter { !Privacy.measuringWouldPrompt($0, browsing: Places.home) }
-        guard !roots.isEmpty else { return }
-        indexing.start(onProgress: onProgress) { report in
-            await SemanticIndex.shared.setRoots(roots)
-            try? await SemanticIndex.shared.update(progress: report)
-        }
-    }
-
-    package static func stopIndexing() {
-        indexing.stop()
-    }
-}
-
 @MainActor package final class SemanticIndexing {
     package typealias Work = @Sendable (@escaping @Sendable (SemanticIndexProgress) -> Void) async -> Void
     package private(set) var progress = SemanticIndexProgress(phase: .done)

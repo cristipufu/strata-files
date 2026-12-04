@@ -15,7 +15,7 @@ import StrataArchives
                                ejectFailed: { ejectFailures.present($0, in: $1) },
                                workspaceNotifications: NSWorkspace.shared.notificationCenter, homeFolder: Places.home,
                                cloudFolders: CloudFolders.discover, tags: .shared, cloud: .shared, index: .shared,
-                               contentIndex: .shared, showSetting: SettingsWindowController.present,
+                               contentRoots: SemanticIndex.standardRoots, showSetting: SettingsWindowController.present,
                                showSettingsPage: SettingsWindowController.presentPage)
     }
 
@@ -75,7 +75,7 @@ import StrataArchives
                            cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
                            openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                            tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil,
-                           index: FileIndex? = nil, contentIndex: SemanticIndex? = nil,
+                           index: FileIndex? = nil, contentRoots: [URL] = [],
                            showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
                            showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in }) -> BrowserServices {
         BrowserServices(transfers: transfers, visits: visits, directories: directories, windows: windows,
@@ -85,7 +85,7 @@ import StrataArchives
                         readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
                         workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, thumbnails: thumbnails, itemInfo: itemInfo,
                         cloudFolders: cloudFolders, openContainer: openContainer, tags: tags, cloud: cloud, git: git,
-                        index: index, contentIndex: contentIndex, showSetting: showSetting, showSettingsPage: showSettingsPage)
+                        index: index, contentRoots: contentRoots, showSetting: showSetting, showSettingsPage: showSettingsPage)
     }
 
     let preferences: Prefs
@@ -136,6 +136,10 @@ import StrataArchives
     private var gitIntegrationObserver: NSObjectProtocol?
     let index: FileIndex
     let contentIndex: SemanticIndex
+    private let contentRoots: [URL]
+    private let contentPass = SemanticIndexing()
+    private var contentRefreshes: [UUID: Task<Void, Never>] = [:]
+    private var contentStarted = false
     var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git) }
 
     private init(transfers: TransferQueue, visits: Frecency, directories: DirectoryReader? = nil, windows: BrowserWindows,
@@ -153,7 +157,7 @@ import StrataArchives
                  cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
                  openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                  tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil, index: FileIndex? = nil,
-                 contentIndex: SemanticIndex? = nil, showSetting: @escaping @MainActor (SettingID) -> Void,
+                 contentRoots: [URL] = [], showSetting: @escaping @MainActor (SettingID) -> Void,
                  showSettingsPage: @escaping @MainActor (SettingsPage) -> Void) {
         self.preferences = transfers.preferences
         self.showSetting = showSetting
@@ -208,10 +212,55 @@ import StrataArchives
         }
         self.index = index ?? FileIndex(storage: transfers.history.storage, copies: transfers.copies,
                                         preferences: transfers.preferences)
-        self.contentIndex = contentIndex ?? SemanticIndex(configuration: .init(roots: [], storage: transfers.history.storage))
+        self.contentRoots = contentRoots
+        var documents = SemanticIndex.Configuration(roots: contentRoots, storage: transfers.history.storage)
+        documents.extraction.metadata = true
+        contentIndex = SemanticIndex(configuration: documents)
+        configureContentScope()
+        for name in [Notification.Name.indexSwitched, .indexExclusionsChanged] {
+            preferences.notifications.addObserver(self, selector: #selector(contentSettingsChanged), name: name, object: preferences)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(capacityIndexChanged(_:)), name: .indexDidChange, object: self.index)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityDeletionFinished(_:)), name: FileCommands.deletionDidFinishNotification, object: files)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityOperationChanged(_:)), name: .operationLogChanged, object: transfers.history)
+    }
+
+    private func configureContentScope() {
+        let accessible = contentRoots.filter { !Privacy.measuringWouldPrompt($0, browsing: homeFolder) }
+        if contentIndex.scope.configure(enabled: preferences.indexesFiles, roots: accessible, excluding: preferences.indexExcludedFolders) {
+            contentPass.stop()
+            cancelContentRefreshes()
+        }
+    }
+
+    @objc private func contentSettingsChanged() {
+        if contentStarted { startContentIndexing() } else { configureContentScope() }
+    }
+
+    func startContentIndexing() {
+        contentStarted = true
+        configureContentScope()
+        guard preferences.indexesFiles, !contentRoots.isEmpty else { return }
+        contentPass.start { [contentIndex] report in try? await contentIndex.update(progress: report) }
+    }
+
+    @discardableResult func refreshContent(_ urls: [URL]) -> Task<Void, Never>? {
+        guard preferences.indexesFiles, !urls.isEmpty else { return nil }
+        let id = UUID()
+        let task = Task(priority: .utility) { [weak self, contentIndex] in
+            defer { self?.contentRefreshes[id] = nil }
+            for url in urls {
+                guard !Task.isCancelled else { return }
+                await contentIndex.refresh(url)
+            }
+        }
+        contentRefreshes[id] = task
+        return task
+    }
+
+    private func cancelContentRefreshes() {
+        for task in contentRefreshes.values { task.cancel() }
+        contentRefreshes.removeAll()
     }
 
     @objc private func capacityIndexChanged(_ notification: Notification) {
@@ -231,6 +280,7 @@ import StrataArchives
     }
 
     isolated deinit {
+        cancelContentRefreshes()
         if let gitIntegrationObserver { preferences.notifications.removeObserver(gitIntegrationObserver) }
     }
 }

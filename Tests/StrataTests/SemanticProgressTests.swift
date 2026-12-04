@@ -22,6 +22,44 @@ struct SemanticProgressTests {
         return SemanticIndex(configuration: configuration, indexEmbedder: embedder, queryEmbedder: embedder, now: now)
     }
 
+    @Test func folderScopeIsAppliedBeforeTopFifteen() async throws {
+        let paths = (0..<20).map { "documents/folder-\($0)/quartz.txt" }
+        let tree = try TestTree(paths)
+        let index = index(configuration(tree))
+        try await index.update()
+        let everywhere = await index.search("quartz", limit: 15)
+        try #require(everywhere.count == 15)
+        let missing = try #require(paths.map(tree.url).first { file in
+            !everywhere.contains { $0.url.lexicallyStandardized == file.lexicallyStandardized }
+        })
+        let scoped = await index.search("quartz", in: missing.deletingLastPathComponent(), limit: 15)
+        #expect(scoped.map { $0.url.lexicallyStandardized } == [missing.lexicallyStandardized])
+    }
+
+    @Test func refreshAndScanRespectTheSameBoundaries() async throws {
+        let paths = ["documents/kept/quartz.txt", "documents/optout/quartz.txt", "documents/node_modules/quartz.txt",
+                     "documents/repo/.git/", "documents/repo/quartz.txt", "documents/.hidden/quartz.txt",
+                     "documents-old/quartz.txt", "documents/link -> documents-old"]
+        let tree = try TestTree(paths)
+        let roots = [tree.url("documents")]
+        let exclusions = [tree.url("documents/optout").path]
+        let index = index(configuration(tree))
+        index.scope.configure(enabled: true, roots: roots, excluding: exclusions)
+        for path in paths.filter({ $0.hasSuffix(".txt") }) + ["documents/link/quartz.txt"] {
+            await index.refresh(tree.url(path))
+        }
+        #expect(await index.indexedFileCount == 1)
+        try await index.update()
+        #expect(await index.indexedFileCount == 1)
+        let matches = await index.search("quartz").map { $0.url.lexicallyStandardized.path }
+        #expect(matches == [tree.url(paths[0]).lexicallyStandardized.path])
+        index.scope.configure(enabled: false, roots: roots, excluding: [])
+        await index.refresh(tree.url(paths[1]))
+        try await index.update()
+        #expect(await index.indexedFileCount == 1)
+        #expect(await index.search("quartz").isEmpty)
+    }
+
     @Test(arguments: [false, true])
     func checkpointsWaitForTheirIntervalAndCompletionAlwaysSaves(advance: Bool) async throws {
         let tree = try TestTree((0..<102).map { "documents/file-\($0).txt" })

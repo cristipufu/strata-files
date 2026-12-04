@@ -888,7 +888,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func privacyChanged() {
         panes.forEach { $0.browser.privacyChanged() }
         services.index.refreshConfig()
-        if services.index.isOn { StrataAI.startIndexing() }
+        services.startContentIndexing()
     }
 
     /// The workspace this tab was opened from or saved as: Window ▸ Workspaces can update it, and opening it again

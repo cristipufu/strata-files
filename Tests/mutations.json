@@ -4240,8 +4240,8 @@
         "replace": "FileIndex(storage: .shared, copies: transfers.copies,"
       },
       {
-        "find": "SemanticIndex(configuration: .init(roots: [], storage: transfers.history.storage))",
-        "replace": "SemanticIndex(configuration: .init(roots: [], storage: .shared))"
+        "find": "SemanticIndex.Configuration(roots: contentRoots, storage: transfers.history.storage)",
+        "replace": "SemanticIndex.Configuration(roots: contentRoots, storage: .shared)"
       }
     ]
   },
@@ -8572,8 +8572,8 @@
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "        guard !Task.isCancelled else { return }\n        if let record { store(record, at: path) }",
-    "replace": "        if let record { store(record, at: path) }",
+    "find": "            guard !Task.isCancelled, scope.accepts(policy) else { return }\n            if let record,",
+    "replace": "            if Task.isCancelled { remove(path) }\n            if let record,",
     "rule": "Semantic cancellation preserves existing passages after a cancelled refresh",
     "tests": "EmbedderCancellationTests/aCancelledRefreshPreservesItsExistingPassagesAndSavedIndex"
   },
@@ -9823,8 +9823,8 @@
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "                if isDataless(url, isPackage: isRTFD, configuration: configuration) {\n                    dataless.insert(path)\n                    continue\n                }",
-    "replace": "",
+    "find": "        if isDataless(url, isPackage: rtfd, configuration: configuration) { return .dataless }",
+    "replace": "        // Skip the file availability check.",
     "rule": "Content indexing skips dataless cloud files without stamping them",
     "tests": "SemanticProgressTests/datalessCloudFilesAreSkippedWithoutStampingAndIndexedOnceDownloadedWithUnchangedMetadata"
   },
@@ -9837,8 +9837,8 @@
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "                    if configuration.isDataless(url) {\n                        dataless.insert(url.lexicallyStandardized.path)\n                        enumerator.skipDescendants()\n                        continue\n                    }",
-    "replace": "",
+    "find": "            if configuration.isDataless(url) { return .dataless }",
+    "replace": "            // Descend into an offloaded directory.",
     "rule": "Dataless folders are skipped without materializing or dropping their indexed documents",
     "tests": "SemanticProgressTests/datalessCloudFilesAreSkippedWithoutStampingAndIndexedOnceDownloadedWithUnchangedMetadata"
   },
