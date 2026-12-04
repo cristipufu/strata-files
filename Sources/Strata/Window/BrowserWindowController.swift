@@ -86,6 +86,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         services.windowSession.place(window, frame: frame)
 
         configure(first)
+        wireStrip(of: sides[0].container)
         wireBars()
         observeChanges()
         observeFocus(in: window)
@@ -263,6 +264,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let second = Pane(location: url ?? pane.location, services: services)
             configure(second)
             sides.append(PaneSide(second))
+            wireStrip(of: sides[1].container)
             split.panes.add(sides[1].container)
             go(.folder(second.location), in: second, recordHistory: false)
         }
@@ -408,10 +410,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         updateTabStrips()
     }
 
+    /// While the tab strips show, they carry the titles: a header stays only for its address bar.
     private func showHeaderTitles() {
+        let visible = isDualPane && (!showsTabStrips || services.preferences.dualPaneAddressBars)
         for p in panes {
             let title = p.title
-            p.host.setHeader(visible: isDualPane, title: title.text, symbol: title.symbol, active: p === pane,
+            p.host.setHeader(visible: visible, title: title.text, symbol: title.symbol, active: p === pane,
                              showsPathBar: services.preferences.dualPaneAddressBars)
         }
     }

@@ -125,6 +125,8 @@ import Testing
 
         #expect(hidden.browser.topLevelEntries.map(\.name) == ["one.txt"])
         #expect(shows(hidden, fixture.url("a")) && PathSpelling.short(hidden.location) == PathSpelling.short(fixture.url("a")))
+        // Its tab in the strip names the folder the link led to.
+        #expect(controller.sides[0].container.strip.items.map(\.title) == ["b", "a"])
         #expect(controller.pane === shown && controller.panes.map(ObjectIdentifier.init) == [ObjectIdentifier(shown)])
         #expect(title == "b" && path.map(PathSpelling.short) == PathSpelling.short(fixture.url("b")))
         #expect(inspected.map(PathSpelling.short) == [PathSpelling.short(fixture.url("b"))] && !status.isEmpty)
@@ -184,19 +186,25 @@ import Testing
         #expect(fixture.tree.snapshot() == Self.files)
     }
 
-    @Test func commandsGetExactlyTheShownTabsSelection() async throws {
+    /// Also once the shown tab has moved to the other side, where the other pane is the tab its side showed next.
+    @Test(arguments: [false, true])
+    func commandsGetExactlyTheShownTabsSelection(moved: Bool) async throws {
         let fixture = try Fixture(secondPane: "c")
         defer { fixture.tree.removeFromTrash(history: fixture.services.transfers.history); fixture.close() }
         let controller = fixture.controller
         await fixture.loaded()
-        let hidden = controller.pane
+        let hidden = controller.pane, right = controller.sides[1].pane
         hidden.browser.select([fixture.url("a/one.txt")])
+        let other = try moved ? #require(controller.openPaneTab(at: fixture.url("c"), inSide: 0)) : right
         let shown = try #require(controller.openPaneTab(at: fixture.url("b"), inSide: 0))
         await fixture.loaded()
         shown.browser.select([fixture.url("b/two.txt")])
+        if moved { #expect(controller.moveTab(shown, toSide: 1)) }
         // The background tab comes before the other pane among all tabs: a command that took any tab would find it.
-        try #require(controller.allPanes.map(ObjectIdentifier.init)
-            == [hidden, shown, controller.sides[1].pane].map(ObjectIdentifier.init))
+        let order = moved ? [hidden, other, right, shown] : [hidden, shown, right]
+        try #require(controller.allPanes.map(ObjectIdentifier.init) == order.map(ObjectIdentifier.init))
+        try #require(controller.pane === shown && controller.panes.contains { $0 === other })
+        #expect(shown.browser.selectedURLs == [fixture.url("b/two.txt")])
         let target = try #require(fixture.commandTarget)
         #expect(target === shown.browser)
 

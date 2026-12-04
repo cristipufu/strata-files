@@ -17,7 +17,18 @@ extension BrowserWindowController {
     }
 
     /// The titles of each side's tabs: all that a tab in the background changes in its window.
-    func updateTabStrips() {}
+    func updateTabStrips() {
+        let visible = showsTabStrips
+        for side in sides {
+            side.container.setStrip(visible: visible)
+            guard visible else { continue }
+            let items = side.tabs.map { tab in
+                let title = tab.title
+                return PaneTabItem(id: ObjectIdentifier(tab), title: title.text, symbol: title.symbol)
+            }
+            side.container.strip.show(items, shown: ObjectIdentifier(side.pane), focused: side.pane === pane)
+        }
+    }
 
     /// What a tab missed in the background, caught up once now that it is shown: where it was to go first, the index's
     /// changes and switch for its search, and what a window coming forward reads again for its panes.
@@ -96,15 +107,126 @@ extension BrowserWindowController {
         guard let side = side(of: tab), let index = sides[side].tabs.firstIndex(where: { $0 === tab }),
               let shownAfter = PaneTabOrder.shownAfterClosing(index, shown: sides[side].shown, count: sides[side].tabs.count),
               prepareTabChange() else { return false }
-        if sides[side].pane === tab {
-            let neighbour = sides[side].tabs[shownAfter < index ? shownAfter : shownAfter + 1]
-            putOnShow(neighbour, inSide: side)
-        }
+        takeOut(index, ofSide: side, showing: shownAfter)
         tab.stopBackgroundWork()
+        keepFocusInFocusedPane()
+        updateHeaders()
+        return true
+    }
+
+    /// In dual pane both sides show their strip as soon as either has two tabs, so the file lists stay level.
+    var showsTabStrips: Bool {
+        sides.contains { $0.tabs.count > 1 }
+    }
+
+    /// Moves `tab`, the same pane with all it has and does, to `position` (nil: the end) in the other side, where it is
+    /// shown and focused. Its old side keeps the tab it showed, or shows a neighbour as when a tab closes. A side's
+    /// only tab stays.
+    @discardableResult
+    func moveTab(_ tab: Pane, toSide target: Int, at position: Int? = nil) -> Bool {
+        guard let source = side(of: tab), source != target, sides.indices.contains(target),
+              let index = sides[source].tabs.firstIndex(where: { $0 === tab }),
+              let shownAfter = PaneTabOrder.shownAfterClosing(index, shown: sides[source].shown, count: sides[source].tabs.count),
+              prepareTabChange() else { return false }
+        takeOut(index, ofSide: source, showing: shownAfter)
+        let count = sides[target].tabs.count
+        let destination = PaneTabOrder.clamped(position ?? count, count: count)
+        sides[target].tabs.insert(tab, at: destination)
+        if destination <= sides[target].shown { sides[target].shown += 1 }
+        putOnShow(tab, inSide: target)
+        focus(tab)
+        return true
+    }
+
+    /// Moves `tab` within its side to `index` (an index into the list without it); the tab on show stays on show.
+    @discardableResult
+    func reorderTab(_ tab: Pane, to index: Int) -> Bool {
+        guard let side = side(of: tab), let from = sides[side].tabs.firstIndex(where: { $0 === tab }),
+              let shown = PaneTabOrder.shownAfterMoving(from: from, to: index, shown: sides[side].shown, count: sides[side].tabs.count),
+              prepareTabChange() else { return false }
+        sides[side].tabs.remove(at: from)
+        sides[side].tabs.insert(tab, at: index)
+        sides[side].shown = shown
+        updateTabStrips()
+        return true
+    }
+
+    /// Leaves `tab` its side's only tab, on show; the others close as panes close.
+    func closeOtherTabs(than tab: Pane) {
+        guard let side = side(of: tab), sides[side].tabs.count > 1, prepareTabChange() else { return }
+        let others = sides[side].tabs.filter { $0 !== tab }
+        putOnShow(tab, inSide: side)
+        sides[side].tabs = [tab]
+        sides[side].shown = 0
+        others.forEach { $0.stopBackgroundWork() }
+        keepFocusInFocusedPane()
+        updateHeaders()
+    }
+
+    /// What the strip of `container`'s side does: a click focuses a tab, its close button closes it, and + opens a tab
+    /// in that side at the folder it shows.
+    func wireStrip(of container: PaneSideViewController) {
+        let strip = container.strip
+        strip.onSelect = { [weak self] id in
+            guard let self, let target = tab(withID: id) else { return }
+            focusTab(target)
+        }
+        strip.onClose = { [weak self] id in
+            guard let self, let target = tab(withID: id) else { return }
+            closeTab(target)
+        }
+        strip.onNew = { [weak self, weak container] in
+            guard let self, let side = sides.firstIndex(where: { $0.container === container }) else { return }
+            openPaneTab(at: sides[side].pane.location, inSide: side)
+        }
+        strip.tabMenu = { [weak self] id in
+            guard let self, let target = tab(withID: id) else { return nil }
+            return tabMenu(for: target)
+        }
+    }
+
+    /// A tab's context menu. Move Tab to Other Pane is there in dual pane only.
+    func tabMenu(for tab: Pane) -> NSMenu? {
+        guard let side = side(of: tab) else { return nil }
+        let several = sides[side].tabs.count > 1
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(PaneTabMenuAction.item(String(localized: "New Tab"), enabled: true) { [weak self, weak tab] in
+            guard let self, let tab, let side = self.side(of: tab) else { return }
+            openPaneTab(at: tab.location, inSide: side)
+        })
+        menu.addItem(PaneTabMenuAction.item(String(localized: "Close Tab", comment: "Accessibility and menu: closes a pane's tab"),
+                                     enabled: several) { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            closeTab(tab)
+        })
+        menu.addItem(PaneTabMenuAction.item(String(localized: "Close Other Tabs", comment: "Menu: closes every tab of a pane but this one"),
+                                     enabled: several) { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            closeOtherTabs(than: tab)
+        })
+        if isDualPane {
+            menu.addItem(PaneTabMenuAction.item(String(localized: "Move Tab to Other Pane", comment: "Menu: moves a pane's tab to the other pane"),
+                                         enabled: several) { [weak self, weak tab] in
+                guard let self, let tab, let side = self.side(of: tab) else { return }
+                moveTab(tab, toSide: 1 - side)
+            })
+        }
+        return menu
+    }
+
+    func tab(withID id: ObjectIdentifier) -> Pane? {
+        allPanes.first { ObjectIdentifier($0) == id }
+    }
+
+    /// Takes the tab at `index` out of `side`; when it was on show, the tab at `shownAfter` (an index into the list
+    /// without it) is put on show first.
+    private func takeOut(_ index: Int, ofSide side: Int, showing shownAfter: Int) {
+        if sides[side].shown == index {
+            putOnShow(sides[side].tabs[shownAfter < index ? shownAfter : shownAfter + 1], inSide: side)
+        }
         sides[side].tabs.remove(at: index)
         sides[side].shown = shownAfter
-        keepFocusInFocusedPane()
-        return true
     }
 
     private func putOnShow(_ tab: Pane, inSide side: Int) {
