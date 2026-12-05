@@ -13024,5 +13024,12 @@
     "replace": "_ = beginRename(url)",
     "rule": "A deeper column's rename begins in a tab that is not on show",
     "tests": "BackgroundTabTests/aColumnsRenameIsCancelledWhenItsListingLandsHidden"
+  },
+  {
+    "file": "Strata/Browser/ArchiveOpening.swift",
+    "find": "while let waiter = waiters.first(where: { $0.current?.isOnShow() == true }) {",
+    "replace": "while let waiter = activeWaiter {",
+    "rule": "A tab in the background is dropped from a big archive's opening while a pane on show is asked",
+    "tests": "ArchiveOpeningOwnershipTests/aTabInTheBackgroundKeepsWaitingWhileAPaneOnShowIsAsked"
   }
 ]

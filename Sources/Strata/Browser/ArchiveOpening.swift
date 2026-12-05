@@ -6,6 +6,7 @@ import AppKit
 @MainActor protocol ArchiveOpeningPane: AnyObject {
     var archiveOpenRevision: Int { get }
     var commandWindow: NSWindow? { get }
+    var isOnShow: () -> Bool { get }
     var archiveQueue: TransferQueue { get }
     func browseArchive(_ archive: URL)
     func showArchiveCopy(_ folder: URL)
@@ -124,9 +125,10 @@ import AppKit
         waiter.current?.showOpening(nil, stop: nil)
     }
 
-    /// The answer belongs to the pane that saw the sheet. Another waiting pane can make its own decision.
+    /// The answer belongs to the pane that saw the sheet. Another waiting pane can make its own decision. A tab in the
+    /// background is asked nothing but keeps waiting, so it still gets the copy a pane on show opens.
     private func confirmBrowse(_ inspection: Archiver.Inspection, confirm: Confirm) async -> Bool {
-        while let waiter = activeWaiter {
+        while let waiter = waiters.first(where: { $0.current?.isOnShow() == true }) {
             let response = await withCheckedContinuation { continuation in
                 guard let window = waiter.current?.commandWindow, FileAlerts.canStillAsk(in: window),
                       window.attachedSheet == nil else { return continuation.resume(returning: NSApplication.ModalResponse.cancel) }

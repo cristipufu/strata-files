@@ -8,10 +8,12 @@ import Testing
     private final class Pane: ArchiveOpeningPane {
         let archiveQueue: TransferQueue
         weak var commandWindow: NSWindow?
+        var isOnShow: () -> Bool = { true }
         var archiveOpenRevision = 0
         var opened: [URL] = []
         var extracted: [URL] = []
         var stop: (() -> Void)?
+        var ended = false
         var receivedStop: ((() -> Void) -> Void)?
         var retries: [URL] = []
 
@@ -22,6 +24,7 @@ import Testing
 
         func showOpening(_ archive: URL?, stop: (() -> Void)?) {
             self.stop = stop
+            if archive == nil { ended = true }
             if let stop { receivedStop?(stop) }
         }
         func showArchiveCopy(_ folder: URL) { opened.append(folder) }
@@ -69,6 +72,30 @@ import Testing
         await opening?.value
         #expect(prompts == 2 && first.extracted.isEmpty && second.extracted == [archive])
         #expect(env.services.transfers.jobs.isEmpty)
+    }
+
+    @Test func aTabInTheBackgroundKeepsWaitingWhileAPaneOnShowIsAsked() async throws {
+        let tree = try TestTree("file.tar")
+        let env = try IndependentEnvironment()
+        let window = BrowserWindowController(location: tree.root, services: env.services)
+        defer { window.close(); withExtendedLifetime(env) {} }
+        // A tab in the background has no window to ask in: its view isn't in one.
+        let hidden = Pane(env.services), shown = Pane(env.services, window: window.window)
+        hidden.isOnShow = { false }
+        let archive = tree.url("file.tar"), folder = tree.url("cache/contents")
+        var asked: [Pane] = [], hiddenEndedBeforeAnswer = true
+        let opening = ArchiveOpening.open(archive, copy: (folder, false), from: hidden, inspect: largeArchive) { _, _, sheet, reply in
+            asked.append(sheet === window.window ? shown : hidden)
+            hiddenEndedBeforeAnswer = hidden.ended
+            reply(.alertThirdButtonReturn)
+        }
+        #expect(ArchiveOpening.open(archive, copy: (folder, false), from: shown) == nil)
+        await opening?.value
+        #expect(asked.map(ObjectIdentifier.init) == [ObjectIdentifier(shown)])
+        #expect(!hiddenEndedBeforeAnswer)
+        #expect(hidden.ended && shown.ended && hidden.extracted.isEmpty && shown.extracted.isEmpty)
+        #expect(env.services.transfers.jobs.isEmpty)
+        #expect(tree.snapshot() == ["file.tar"])
     }
 
     @Test func inspectingAnArchiveDoesNotKeepItsPaneAlive() async throws {

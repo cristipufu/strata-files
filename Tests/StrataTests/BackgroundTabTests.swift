@@ -457,6 +457,7 @@ import Testing
         init(_ tab: Pane) { self.tab = tab }
         var archiveOpenRevision: Int { tab.browser.archiveOpenRevision }
         var commandWindow: NSWindow? { tab.browser.commandWindow }
+        var isOnShow: () -> Bool { tab.browser.isOnShow }
         var archiveQueue: TransferQueue { tab.browser.archiveQueue }
         func browseArchive(_ archive: URL) {}
         func showArchiveCopy(_ folder: URL) { shownCopies.append(folder) }
