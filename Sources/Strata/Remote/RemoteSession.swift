@@ -719,20 +719,20 @@ package nonisolated struct RemoteConnector: Sendable {
         case .googleStorage:
             guard let secret, server.validate() == nil, let bucket = server.bucket else { throw RemoteError.noSecret }
             let credentials = try GoogleStorageCredentials(json: secret)
-            guard credentials.email == server.accessKeyID else { throw RemoteError.unknownServer }
-            return try ObjectBucketBackend(client: GoogleStorageClient(credentials: credentials, bucket: bucket))
+            guard credentials.email == server.accessKeyID, server.googleProject == nil || credentials.project == server.googleProject else { throw RemoteError.unknownServer }
+            return try GoogleStorageService(credentials: credentials).backend(for: bucket)
         case .azure:
-            guard let secret, let container = server.bucket else { throw RemoteError.noSecret }
+            guard let secret, server.validate() == nil, let container = server.bucket else { throw RemoteError.noSecret }
             let credentials = try AzureBlobCredentials(connectionString: secret)
             guard credentials.account == server.accessKeyID, credentials.endpoint.host?.lowercased() == server.host.lowercased(),
                   credentials.endpoint.port == server.port else { throw RemoteError.unknownServer }
-            return try ObjectBucketBackend(client: AzureBlobClient(credentials: credentials, container: container))
+            return try AzureBlobService(credentials: credentials).backend(for: container)
         case .ftp: return try FTPBackend(server: server, password: secret)
         case .sftp: return try await SFTPBackend.connect(server, askpass: await askpassEnvironment(for: server))
         case .s3:
             guard let secret else { throw RemoteError.noSecret }
             let client = try S3Client(server: server, secret: secret)
-            if server.browsesBuckets { return S3AccountBackend(client: client) }
+            if server.browsesBuckets { return ObjectAccountBackend(client: client) }
             return ObjectBucketBackend(client: client)
         }
     }

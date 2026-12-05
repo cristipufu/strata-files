@@ -111,7 +111,8 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 | Object uploads, moves and version restore | `ObjectWriteCondition`, `ObjectBucketBackend`, `S3ObjectCopy`, `AzureBlobClient`, `GoogleStorageClient` | `S3Tests` checks occupied small uploads, generation and ETag conditions, and all byte ranges of a 20 GiB version restore. |
 | Preview and publish a local folder to SFTP | `Remote/SFTPPublish :: apply`, `Remote/SFTPPublish :: publish`, `SFTPEditTransaction.install` | `SFTPPublishTests` checks stale inputs, concurrent creations, cancellation and exact destinations. |
 | External SFTP editor saves | `SFTPEditDocument`, `SFTPEditTransaction` | `SFTPEditTests` covers conditional publication, retained remote revisions, interrupted saves, draft ownership and competing writers. Occupied staging names survive failure. Staged permissions follow the original open handle. |
-| Account-wide S3 connections protect bucket roots and reject cross-bucket moves before acting on a batch | `S3AccountPath`, `S3AccountBackend`, `RemoteFiles` | `S3Tests/protectedBucketsRefuseEntireOperationsBeforeConnecting` |
+| Account and single-bucket connections refuse to copy a folder into itself | `RemoteFiles.relay`, `RemoteServer.containsCopyDestination` | `ObjectAccountBrowserTests/mixedScopeRelayRefusesToCopyIntoItsOwnSource` |
+| S3, Azure and Google account connections protect bucket and container roots and reject cross-bucket moves before acting on a batch | `ObjectAccountPath`, `ObjectAccountBackend`, `RemoteFiles` | `S3Tests/protectedBucketsRefuseEntireOperationsBeforeConnecting` |
 | Restore an object version to its inspected key with a conditional copy | `S3Client.restore`, `RemoteFiles.restore` | `S3Tests/restoringAnObjectVersionOnlyCopiesTheChosenRevisionOverTheInspectedObject` |
 | Multipart upload publishes only the chosen object, with the original destination condition | `S3Client.uploadMultipart` | `S3Tests/multipartRefusesUnapprovedDestinationAndDoesNotFollowSourceLinks`, `multipartRetryUsesOnlyItsAcceptedPartsAndPublishesConditionally` |
 | Google Cloud Storage resumable upload and generation-bound copy/restore | `GoogleStorageClient.stage`, `publish`, `rewrite` | `S3Tests/googleLinksAndRestoreStayOnTheSelectedGeneration`, `googleResumesAtServerOffsetAndLeavesAnExistingObjectOnCancel` |
@@ -197,7 +198,7 @@ on any function that is in neither this table nor a mutation.
 | `Remote/FTPWrite :: (top level)`, `argument`, `init` | The enum and its formatter describe the target for the tested FTP transport. |
 | `Remote/FTPPublishing :: scratch`, `requireExclusiveRename`, `makeFolder` | Delegate to the FTP transport. The scratch directory and both test names are private to the operation. The FTP tests exercise collisions and server behavior. |
 | `Remote/SFTPEditDocument :: checkout` | The checkout creates a private draft exclusively. Tests verify the permissions, contents and refusal of links. |
-| `Remote/S3Account :: parser`, `reject`, `rename` | The XML delegate aborts an invalid listing in memory. An account rename checks bucket scope and delegates the file change to the tested single-bucket backend. |
+| `Remote/BucketListXML :: parser`, `reject`; `Remote/ObjectAccountBackend :: rename` | The XML delegate aborts an invalid listing in memory. An account rename checks bucket scope and delegates the file change to the tested single-bucket backend. |
 | `AI/PlanGenerator :: (top level)`, `renameAction`, `init`, `expand`; `AI/PlanModel :: init`, `exif`; `AI/PlanValidator :: validate`, `add`, `needFolder`; `AI/RenameRules :: plan` | `rename` here is a plan step's name, not a file call, and `add` hands each step to the check for its kind (mutated). The steps are carried out by `PlanExecutor` (mutated). |
 | `App/StrataCommand :: init`; `App/MainMenu :: fileMenu`, `menuNeedsUpdate`, `rename`; `Window/Workspaces :: rename`, `askToRename` | A workspace's name in saved settings, and the menu items for it. No files. |
 | `Browser/BrowserViewController+Actions :: renameItem`; `Views/ClickToRename :: clicked`; `Browser/ServerCommands :: rename` | Hand the typed name to `FileOps.rename` or `RemoteFiles.rename` (both mutated), which hold every check. |
@@ -301,14 +302,14 @@ belong to.
 | `Model/Trash :: removeTree` | `DeleteTests/emptyingATrashDeletesWhatsInItAndNothingElse`, `aTrashThatIsALinkIsNeverFollowed`, `aLockedItemInTheTrashIsReportedAndTheRestGo`, `aFolderThatCantBeListedWholeKeepsWhatsInItAndIsReported`, `anItemThatWentMeanwhileIsntAFailureAndHidesNoOther` |
 | `Remote/LazyCopies :: newFolder` (stages a clipboard copy) | `RemoteFilesTests/theClipboardGetsAFinishedCopy` |
 | `Remote/RemoteCopyStore :: setAsideForRemoval` | `RemoteFilesTests/listsIntoTheCopy`; `CacheRemovalTests/settingCopiesAsideRemovesOnlyThemAtQuit` |
-| `Remote/RemoteCopyStore :: prepare`, `remove` | `RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks`, `removingCopiesNeverFollowsAReplacedRootOrAChildLink` |
+| `Remote/RemoteCopyStore :: withServerDirectory`, `openDirectory`, `remove` | `RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks`, `removingCopiesNeverFollowsAReplacedRootOrAChildLink` |
 | `Remote/RemoteFiles :: list`, `makeFile`, `rename`, `move`, `fetch`, `place` | `RemoteFilesTests/*`; `ServerSafetyTests/*` |
 | `Remote/RemoteSession :: rename`, `upload` (S3) | `S3Tests` rows above (in `DeleteScopeTests`) |
 | `Model/ChosenFile :: removeCreatedEntry`, `Remote/FTPBackend :: download`, `rename` | `FTPTests/replacedPartialAndLinkTargetsSurviveAFailedDownload`, `transportChoiceAndPasswordStayOutOfFilePaths` |
 | `Remote/FTPPublishing :: scratch`, `requireExclusiveRename`, `makeFolder`, `rename`, `publish`, `remove`; `Remote/FTPWrite :: (top level)`, `argument`, `init` | `FTPPublishingTests/*` |
 | `Remote/SFTPPublish :: install` | `SFTPPublishTests/*`, `RemoteRelayTests/*` |
 | `Remote/SFTPEditDocument :: checkout`, `discardUnopened`, `install` | `SFTPEditTests/*` |
-| `Remote/S3Account :: parser`, `reject`, `rename` | `S3Tests/accountRejectsInvalidOrIncompleteListings`, `protectedBucketsRefuseEntireOperationsBeforeConnecting` |
+| `Remote/BucketListXML :: parser`, `reject`; `Remote/ObjectAccountBackend :: rename` | `S3Tests/accountRejectsInvalidOrIncompleteListings`, `protectedBucketsRefuseEntireOperationsBeforeConnecting` |
 | `Queue/UploadTickets :: remove`; `Remote/UploadJournal :: clear`, `retire` | Internal completed upload and cancellation cleanup (see exemptions). |
 | `Remote/S3Client :: writeDownload`, `Connections/SFTPClient :: init`, `rename`, `setTimes`, `download`, `upload` | `S3Tests/downloadsStopAtTheListedSize`; `SFTPClientTests/*` |
 | `Settings/SettingsWindowController :: install` | `DeleteScopeTests/theCommandReplacesOnlyItsOwnLink` |

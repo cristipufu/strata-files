@@ -122,6 +122,7 @@ extension BrowserViewController {
     }
 
     private func enterResults() {
+        closeAccountBrowser()
         if !isShowingResults {
             watching.stop()
             expandedNodes.removeAllObjects()

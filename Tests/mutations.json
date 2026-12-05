@@ -1,5 +1,26 @@
 [
   {
+    "file": "Strata/Remote/RemoteCopyStore.swift",
+    "find": "guard exactName else { close(child); throw CocoaError(.fileWriteNoPermission) }",
+    "replace": "guard true else { close(child); throw CocoaError(.fileWriteNoPermission) }",
+    "rule": "Account browsing refuses a differently spelled cache directory",
+    "tests": "RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks"
+  },
+  {
+    "file": "Strata/Remote/ObjectAccountBackend.swift",
+    "find": "guard client.isOpen, entry.account == identity else",
+    "replace": "guard client.isOpen else",
+    "rule": "Account browsing accepts only selections issued by the current connection",
+    "tests": "ObjectAccountBrowserTests/aPageFromAnotherSessionCannotOpenABucketAndTurningThePagePreservesOtherPanes"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "if input.server.containsCopyDestination(source: input.path, destination: targetPath, on: expected) {",
+    "replace": "if false {",
+    "rule": "Account browsing prevents copying a folder into itself across two connection scopes",
+    "tests": "ObjectAccountBrowserTests/mixedScopeRelayRefusesToCopyIntoItsOwnSource"
+  },
+  {
     "file": "Strata/Remote/UploadJournal.swift",
     "find": "flock(handle, LOCK_EX | LOCK_NB) == 0",
     "replace": "true",
@@ -817,7 +838,7 @@
   },
   {
     "rule": "Server workflow safety blocks retired S3 bucket clients before starting object requests",
-    "file": "Strata/Remote/S3Account.swift",
+    "file": "Strata/Remote/ObjectAccountBackend.swift",
     "find": "nonisolated func close() { client.close() }",
     "replace": "nonisolated func close() {}",
     "tests": "S3UploadResponseTests/closingAnAccountStopsItsActiveBucketUploadAndRefusesNewRequests"
@@ -3018,14 +3039,14 @@
     "find": "        guard RemoteServer.isValidID(server.id) else { throw RemoteError.unknownServer }",
     "replace": "        // Accept an invalid cache child.",
     "rule": "Remote copy ownership preparation accepts IDs that escape the cache",
-    "tests": "RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks"
+    "tests": "RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks|ObjectAccountBrowserTests/openingABucketRefusesAReplacedCacheDirectory"
   },
   {
     "file": "Strata/Remote/RemoteCopyStore.swift",
-    "find": "fstatat(parent, server.id, &info, AT_SYMLINK_NOFOLLOW)",
-    "replace": "fstatat(parent, server.id, &info, 0)",
+    "find": "openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)",
+    "replace": "openat(parent, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC)",
     "rule": "Remote copy ownership preparation follows a replacement child link",
-    "tests": "RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks"
+    "tests": "RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks|ObjectAccountBrowserTests/openingABucketRefusesAReplacedCacheDirectory"
   },
   {
     "file": "Strata/Remote/RemoteCopyStore.swift",

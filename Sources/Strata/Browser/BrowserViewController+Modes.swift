@@ -5,16 +5,16 @@ import Quartz
 extension BrowserViewController {
     @objc func showViewOptions(_ sender: Any?) { services.viewOptions.show(for: self) }
 
-    var effectiveMode: BrowserViewMode { isShowingResults ? results.mode : mode }
+    var effectiveMode: BrowserViewMode { accountBrowser != nil ? .list : (isShowingResults ? results.mode : mode) }
 
-    func supportsMode(_ mode: BrowserViewMode) -> Bool { !isShowingResults || PaneResults.supports(mode) }
+    func supportsMode(_ mode: BrowserViewMode) -> Bool { accountBrowser == nil && (!isShowingResults || PaneResults.supports(mode)) }
 
     var activeView: FileCollectionController? {
         presentations.controller(for: effectiveMode, in: self)
     }
 
     /// The view that should have keyboard focus.
-    var focusView: NSView { activeView?.focusView ?? outlineView }
+    var focusView: NSView { accountBrowser?.table ?? activeView?.focusView ?? outlineView }
 
     /// Where new folders and pastes go: the focused column in column view, otherwise the current folder.
     var targetDirectory: URL? {

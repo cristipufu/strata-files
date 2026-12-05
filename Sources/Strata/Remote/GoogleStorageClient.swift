@@ -27,53 +27,27 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     }
 
     private let bucket: String
-    private let auth: GoogleStorageAuth
-    private let token: GoogleStorageToken
-    private let http: ObjectHTTP
-    var isOpen: Bool { http.isOpen }
-    func close() { http.close() }
-    var uploadScope: [String] { ["gcs", auth.identity.project, auth.identity.email, bucket] }
+    private let service: GoogleStorageService
+    var isOpen: Bool { service.isOpen }
+    func close() { service.close() }
+    var uploadScope: [String] { ["gcs", service.auth.identity.project, service.auth.identity.email, bucket] }
 
-    init(credentials: GoogleStorageCredentials, bucket: String, configuration: URLSessionConfiguration = .ephemeral) throws {
+    init(service: GoogleStorageService, bucket: String) throws {
         guard GoogleStorageCredentials.validBucket(bucket) else { throw RemoteServer.Problem.bucket }
         self.bucket = bucket
-        auth = try GoogleStorageAuth(credentials)
-        http = ObjectHTTP(configuration: configuration)
-        token = GoogleStorageToken(auth: auth, http: http)
+        self.service = service
     }
 
     func downloadLink(for key: String, expires: Int, date: Date) throws -> URL {
         guard isOpen else { throw CancellationError() }
-        return try auth.downloadLink(bucket: bucket, key: key, expires: expires, date: date)
+        return try service.auth.downloadLink(bucket: bucket, key: key, expires: expires, date: date)
     }
 
     private var collection: String { "/storage/v1/b/" + bucket + "/o" }
     private func objectPath(_ key: String) -> String { collection + "/" + S3Signer.encode(key, keepSlash: false) }
 
-    private func request(_ method: String, path: String, query: [(String,String)] = [], headers: [String:String] = [:]) async throws -> URLRequest {
-        let suffix = query.isEmpty ? "" : "?" + S3Signer.canonicalQuery(query)
-        guard let url = URL(string: "https://storage.googleapis.com" + path + suffix) else { throw S3Error.badResponse }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("Bearer " + (try await token.get()), forHTTPHeaderField: "Authorization")
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        return request
-    }
-
-    private func requireSuccess(_ reply: HTTPURLResponse) throws {
-        guard (200..<300).contains(reply.statusCode) else { throw S3Error.service(status: reply.statusCode, code: "HTTP\(reply.statusCode)", message: "") }
-    }
-
-    private func call(_ method: String, path: String, query: [(String,String)] = [], headers: [String:String] = [:], data: Data? = nil,
-                      progress: @escaping @Sendable (Int64) -> Void = { _ in }) async throws -> (Data,HTTPURLResponse) {
-        let request = try await request(method, path: path, query: query, headers: headers)
-        let (body, response) = try await http.response(request, uploading: data, progress: progress)
-        try requireSuccess(response)
-        return (body, response)
-    }
-
     private func info(_ key: String) async throws -> ObjectInfo {
-        let (body, _) = try await call("GET", path: objectPath(key))
+        let (body, _) = try await service.call("GET", path: objectPath(key))
         let object = try JSONDecoder().decode(ObjectInfo.self, from: body)
         guard object.name == key else { throw S3Error.badResponse }
         return object
@@ -107,7 +81,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
         var objects: [ObjectInfo] = [], directories: [String] = [], next: String?, seen = Set<String>()
         repeat {
             let parameters = query + (next.map { [("pageToken",$0)] } ?? [])
-            let (body, _) = try await call("GET", path: collection, query: parameters)
+            let (body, _) = try await service.call("GET", path: collection, query: parameters)
             let page = try JSONDecoder().decode(Page.self, from: body)
             objects += (page.items ?? []).filter { versions ? $0.name == prefix : $0.name.hasPrefix(prefix) }
             directories += (page.prefixes ?? []).filter { $0.hasPrefix(prefix) }
@@ -154,7 +128,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
 
     func removeCopied(_ source: ObjectMetadata) async throws {
         guard source.object == location(source.object.key), let generation = source.version else { throw S3Error.changed }
-        _ = try await call("DELETE", path: objectPath(source.object.key), query: [("ifGenerationMatch",generation)])
+        _ = try await service.call("DELETE", path: objectPath(source.object.key), query: [("ifGenerationMatch",generation)])
     }
 
     @discardableResult func copyForMove(_ key: String, to newKey: String) async throws -> ObjectMetadata {
@@ -169,7 +143,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
         var next: String?, seen = Set<String>()
         repeat {
             let query = [("sourceGeneration",generation),("ifGenerationMatch",expected)] + (next.map { [("rewriteToken",$0)] } ?? [])
-            let (body, _) = try await call("POST", path: path, query: query)
+            let (body, _) = try await service.call("POST", path: path, query: query)
             let result = try JSONDecoder().decode(Rewrite.self, from: body)
             if result.done {
                 guard result.resource?.name == destination else { throw S3Error.badResponse }
@@ -181,22 +155,22 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     }
 
     func download(_ key: String, to destination: URL, limit: Int64, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
-        let request = try await request("GET", path: objectPath(key), query: [("alt","media")])
-        try await http.perform { session in
+        let request = try await service.request("GET", path: objectPath(key), query: [("alt","media")])
+        try await service.http.perform { session in
             let (bytes, reply) = try await session.bytes(for: request)
             try await S3Client.writeDownload(bytes, response: reply, to: destination, limit: limit, progress: progress, stop: stop)
         }
     }
 
     func stream(_ key: String, limit: Int64, stop: StopFlag, consume: @escaping @Sendable (Data) async throws -> Void) async throws {
-        let request = try await request("GET", path: objectPath(key), query: [("alt","media")])
-        try await http.perform { session in
+        let request = try await service.request("GET", path: objectPath(key), query: [("alt","media")])
+        try await service.http.perform { session in
             let (bytes, reply) = try await session.bytes(for: request)
             try await S3Client.consumeDownload(bytes, response: reply, limit: limit, progress: { _ in }, stop: stop, consume: consume)
         }
     }
 
-    func delete(_ key: String) async throws { _ = try await call("DELETE", path: objectPath(key)) }
+    func delete(_ key: String) async throws { _ = try await service.call("DELETE", path: objectPath(key)) }
     func makeFolder(_ prefix: String) async throws { try await uploadMedia(Data(), key: prefix, extra: [("ifGenerationMatch","0")], progress: { _ in }) }
 
     func smallUpload(_ data: Data, key: String, condition: ObjectWriteCondition, progress: @escaping @Sendable (Int64) -> Void) async throws {
@@ -204,13 +178,13 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     }
 
     private func uploadMedia(_ data: Data, key: String, extra: [(String,String)], progress: @escaping @Sendable (Int64) -> Void) async throws {
-        _ = try await call("POST", path: "/upload" + collection, query: [("uploadType","media"),("name",key)] + extra,
+        _ = try await service.call("POST", path: "/upload" + collection, query: [("uploadType","media"),("name",key)] + extra,
                            headers: ["Content-Type":"application/octet-stream"], data: data, progress: progress)
     }
 
     func begin(for key: String, size: Int64, publication: UUID, replacing version: String?) async throws -> String {
         let metadata = ["name":key, "metadata":["strata-upload-id":publication.uuidString]] as [String: Any]
-        let (_, reply) = try await call("POST", path: "/upload" + collection, query: [("uploadType","resumable"),("ifGenerationMatch",version ?? "0")],
+        let (_, reply) = try await service.call("POST", path: "/upload" + collection, query: [("uploadType","resumable"),("ifGenerationMatch",version ?? "0")],
                                         headers: ["Content-Type":"application/json","X-Upload-Content-Length":String(size)],
                                         data: JSONSerialization.data(withJSONObject: metadata))
         guard let location = reply.value(forHTTPHeaderField: "Location") else { throw S3Error.badResponse }
@@ -231,7 +205,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
         request.httpMethod = method
         request.setValue(range, forHTTPHeaderField: "Content-Range")
         request.setValue(String(data?.count ?? 0), forHTTPHeaderField: "Content-Length")
-        return try await http.response(request, uploading: data, maximum: 1 << 20, progress: progress)
+        return try await service.http.response(request, uploading: data, maximum: 1 << 20, progress: progress)
     }
 
     private func offset(_ reply: HTTPURLResponse, limit: Int64) throws -> Int64 {
@@ -248,7 +222,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
             try await publish(key: key, receipt: receipt)
             return size
         }
-        try requireSuccess(reply)
+        try service.requireSuccess(reply)
         throw S3Error.badResponse
     }
 
@@ -259,7 +233,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
         if response.statusCode == 308 {
             guard try offset(response, limit: receipt.size) == end else { throw S3Error.changed }
         } else {
-            try requireSuccess(response)
+            try service.requireSuccess(response)
             guard end == receipt.size else { throw S3Error.badResponse }
         }
     }
@@ -272,6 +246,6 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     func abandon(key: String, receipt: UploadReceipt) async throws {
         let (_, response) = try await session("DELETE", receipt: receipt)
         if [404, 410, 499].contains(response.statusCode) { return }
-        try requireSuccess(response)
+        try service.requireSuccess(response)
     }
 }

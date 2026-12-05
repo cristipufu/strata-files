@@ -16,8 +16,7 @@ extension BrowserViewController: BrowserCommandContext {
     }
 
     var isAtBucketDirectory: Bool {
-        guard let target = targetDirectory, let (server, top) = services.remote.copies.server(containing: target) else { return false }
-        return server.browsesBuckets && target.lexicallyStandardized == top
+        targetDirectory.flatMap { services.remote.copies.account(at: $0) } != nil
     }
 
     var commandWindow: NSWindow? { viewIfLoaded?.window }

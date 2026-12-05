@@ -100,12 +100,45 @@ package actor RemoteFiles {
         listings.invalidate(under: key)
     }
 
+    package func accountPage(_ server: RemoteServer, prefix: String, after token: String?) async throws -> ObjectBucketPage {
+        let top = copies.top(of: server.id)
+        try ensureCurrent(server, top: top)
+        guard server.browsesBuckets, let account = try await serverBackends(server) as? ObjectAccountBackend else { throw RemoteError.unknownServer }
+        let page = try await account.page(prefix: prefix, after: token)
+        try ensureCurrent(server, top: top)
+        return page
+    }
+
+    package func openBucket(_ bucket: ObjectBucket, on server: RemoteServer) async throws -> URL {
+        let top = copies.top(of: server.id)
+        try ensureCurrent(server, top: top)
+        guard server.browsesBuckets, let account = try await serverBackends(server) as? ObjectAccountBackend else { throw RemoteError.unknownServer }
+        try await account.visit(bucket)
+        try ensureCurrent(server, top: top)
+        return try copies.prepareBucket(bucket.name, on: server)
+    }
+
+    package func openBucket(_ name: String, on server: RemoteServer) async throws -> URL {
+        let top = copies.top(of: server.id)
+        try ensureCurrent(server, top: top)
+        guard server.browsesBuckets, server.kind.acceptsBucket(name) else { throw RemoteError.unknownServer }
+        let backend = try await serverBackends(server)
+        guard try await backend.kind(of: "/" + name) == .folder else { throw CocoaError(.fileReadNoSuchFile) }
+        try ensureCurrent(server, top: top)
+        return try copies.prepareBucket(name, on: server)
+    }
+
     /// Makes `url`, a path in a server's copy, exist by listing the folders on the way to it from the top. False when
     /// it isn't on the server.
     package func reveal(_ url: URL) async -> Bool {
-        guard let (_, top) = copies.server(containing: url), let path = RemoteCopies.remotePath(of: url, top: top) else { return false }
+        guard let (server, top) = copies.server(containing: url), let path = RemoteCopies.remotePath(of: url, top: top) else { return false }
         var current = top
-        for part in ContainerCopies.normalized(path) {
+        var parts = ContainerCopies.normalized(path)[...]
+        if server.browsesBuckets, let bucket = parts.popFirst() {
+            guard let opened = try? await openBucket(bucket, on: server) else { return false }
+            current = opened
+        }
+        for part in parts {
             await refresh(current)
             current = current.appending(path: part)
             var info = stat()
@@ -118,6 +151,7 @@ package actor RemoteFiles {
         var acquired: (any RemoteBackend)?
         do {
             try ensureCurrent(server, top: top)
+            if server.browsesBuckets, path == "/" { return Self.freshFor }
             let backend = try await serverBackends(server)
             acquired = backend
             let entries = try await backend.list(path)
@@ -250,6 +284,7 @@ package actor RemoteFiles {
     /// Makes everything at `urls` complete before it's copied out: placeholders fetched, and folders with all they
     /// hold (listed afresh, not just what's been browsed). Throws the first problem.
     package func prepareForCopying(_ urls: [URL]) async throws {
+        guard !urls.contains(where: { copies.account(at: $0) != nil }) else { throw ObjectAccountPath.protected }
         try await CopyFetches.prepare(urls, holds: copies.contains, file: fetch, folder: { try await self.fetchTree($0) })
     }
 
@@ -460,7 +495,7 @@ package actor RemoteFiles {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
         let newPath = RemotePath.join(path, name)
-        if server.browsesBuckets { _ = try S3AccountPath(newPath, requiresObject: true) }
+        if server.browsesBuckets { _ = try ObjectAccountPath(newPath, provider: server.kind, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
         if try await backend.exists(newPath) { throw RemoteError.exists(name) }
@@ -473,7 +508,7 @@ package actor RemoteFiles {
         guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: "That name can’t be used.")) }
         let (server, top, path) = try target(url)
         guard path != "/" else { throw RemoteError.refused(String(localized: "The server’s top folder can’t be renamed.")) }
-        if server.browsesBuckets { _ = try S3AccountPath(path, requiresObject: true) }
+        if server.browsesBuckets { _ = try ObjectAccountPath(path, provider: server.kind, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
         try await backend.rename(path, to: RemotePath.join(RemotePath.parent(path), name))
@@ -490,7 +525,7 @@ package actor RemoteFiles {
         }
         guard removals.allSatisfy({ $0.1.server.kind != .ftp || $0.1.path != "/" }) else { throw POSIXError(.EPERM) }
         for (_, target) in removals where target.server.browsesBuckets {
-            _ = try S3AccountPath(target.path, requiresObject: true)
+            _ = try ObjectAccountPath(target.path, provider: target.server.kind, requiresObject: true)
         }
         var parents: [(url: URL, server: RemoteServer, top: URL)] = []
         let normalized = Self.outermostTargets(removals)
@@ -527,9 +562,9 @@ package actor RemoteFiles {
         }
         guard sources.allSatisfy({ $0.1.server == server }) else { throw CancellationError() }
         if server.browsesBuckets {
-            let folder = try S3AccountPath(destination, requiresObject: false)
+            let folder = try ObjectAccountPath(destination, provider: server.kind, requiresObject: false)
             for (_, target) in sources {
-                try S3AccountPath(target.path, requiresObject: true).requireSameBucket(as: folder)
+                try ObjectAccountPath(target.path, provider: target.server.kind, requiresObject: true).requireSameBucket(as: folder)
             }
         }
         let backend = try await serverBackends(server)
@@ -567,10 +602,10 @@ package actor RemoteFiles {
         guard input.server == expectedSource, output.server == expected else { throw CancellationError() }
         let name = RemotePath.name(input.path)
         guard input.path != "/", ContainerCopies.isSafeName(name) else { throw POSIXError(.EINVAL) }
-        if input.server.browsesBuckets { _ = try S3AccountPath(input.path, requiresObject: true) }
+        if input.server.browsesBuckets { _ = try ObjectAccountPath(input.path, provider: input.server.kind, requiresObject: true) }
         let targetPath = RemotePath.join(output.path, name)
-        if expected.browsesBuckets { _ = try S3AccountPath(targetPath, requiresObject: true) }
-        if !input.server.reachesSomewhereElse(than: expected), targetPath == input.path || targetPath.hasPrefix(input.path + "/") {
+        if expected.browsesBuckets { _ = try ObjectAccountPath(targetPath, provider: expected.kind, requiresObject: true) }
+        if input.server.containsCopyDestination(source: input.path, destination: targetPath, on: expected) {
             throw POSIXError(.EINVAL)
         }
         guard let source = try await serverBackends(input.server) as? any RemoteRelaySource,
@@ -596,7 +631,7 @@ package actor RemoteFiles {
                 progress: @escaping @Sendable (Int64) -> Void) async throws -> [URL] {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
-        if server.browsesBuckets { _ = try S3AccountPath(path, requiresObject: false) }
+        if server.browsesBuckets { _ = try ObjectAccountPath(path, provider: server.kind, requiresObject: false) }
         let backend = try await serverBackends(server)
         let sent = Counter()
         var placed: [URL] = []
@@ -760,6 +795,7 @@ extension RemoteFiles {
         if real == copies.root.lexicallyStandardized { return }
         guard let (server, top) = copies.server(containing: real), let path = RemoteCopies.remotePath(of: real, top: top),
               !closing.contains(server.id) else { throw CancellationError() }
+        if server.browsesBuckets, path == "/" { throw ObjectAccountPath.protected }
         let chosen = try await ChosenFile.choose(real)
         let key = real.path
         let request = previews.request(key) {

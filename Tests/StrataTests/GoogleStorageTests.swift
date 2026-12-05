@@ -30,7 +30,7 @@ extension S3Tests {
     private func google(_ identity: GoogleStorageCredentials) throws -> GoogleStorageClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FakeS3.self]
-        return try GoogleStorageClient(credentials: identity, bucket: "backups", configuration: config)
+        return try GoogleStorageClient(service: GoogleStorageService(credentials: identity, configuration: config), bucket: "backups")
     }
 
     @Test func googleLinksAndRestoreStayOnTheSelectedGeneration() async throws {
@@ -136,5 +136,42 @@ extension S3Tests {
             try await bucket.upload(files.url("selected"), to: "selected", mayReplace: false, journal: nil, stop: StopFlag(), progress: { _ in })
         }
         #expect(requested.withLock { $0 })
+    }
+}
+
+extension S3Tests {
+    @Test func googleListsTheCredentialProjectAndOpensNamedBucketsDirectly() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FakeS3.self]
+        let service = try GoogleStorageService(credentials: googleIdentity(), configuration: config)
+        let account = ObjectAccountBackend(client: service), calls = Mutex<[String]>([])
+        FakeS3.answer = { request in
+            guard let url = request.url else { return (400, [:], Data()) }
+            if url.host == "oauth2.googleapis.com" { return (200, [:], Data(#"{"access_token":"fake","expires_in":3600}"#.utf8)) }
+            calls.withLock { $0.append(url.path) }
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fake")
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if url.path == "/storage/v1/b" {
+                #expect(query.contains(URLQueryItem(name: "project", value: "test")))
+                if query.contains(URLQueryItem(name: "prefix", value: "denied")) { return (403, [:], Data()) }
+                #expect(query.contains(URLQueryItem(name: "prefix", value: "team_")))
+                let more = !query.contains(URLQueryItem(name: "pageToken", value: "+/="))
+                let json = more ? #"{"kind":"storage#buckets","nextPageToken":"+/="}"# : #"{"kind":"storage#buckets","items":[{"name":"team_assets"}]}"#
+                return (200, [:], Data(json.utf8))
+            }
+            return (200, [:], Data("{}".utf8))
+        }
+        let first = try await account.page(prefix: "team_", after: nil)
+        #expect(first.buckets.isEmpty && calls.withLock { $0.count } == 1)
+        let next = try await account.page(prefix: "team_", after: first.next)
+        #expect(next.buckets.map(\.name) == ["team_assets"] && next.next == nil)
+        #expect(try await account.list("/team_assets").isEmpty)
+        #expect(try await account.downloadLink(for: "/team_assets/asset", expires: 60).path == "/team_assets/asset")
+        await #expect(throws: (any Error).self) { _ = try await account.page(prefix: "denied", after: nil) }
+        let direct = try service.backend(for: "limited")
+        #expect(try await direct.list("/").isEmpty)
+        #expect(calls.withLock { $0 } == ["/storage/v1/b", "/storage/v1/b", "/storage/v1/b/team_assets/o", "/storage/v1/b", "/storage/v1/b/limited/o"])
+        account.close()
+        await #expect(throws: CancellationError.self) { _ = try await direct.list("/") }
     }
 }

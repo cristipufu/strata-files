@@ -249,29 +249,6 @@ package nonisolated final class S3Client: ObjectBucketClient {
 
     // MARK: - Operations
 
-    /// The account's general-purpose buckets. Service pages use ContinuationToken, distinct from ListObjectsV2.
-    @concurrent func listBuckets() async throws -> [S3Bucket] {
-        guard bucket.isEmpty else { throw S3Error.badResponse }
-        var buckets: [S3Bucket] = []
-        var tokens: Set<String> = [], names: Set<String> = []
-        var next: String?
-        repeat {
-            try Task.checkCancellation()
-            var query = [("max-buckets", "1000")]
-            if let next { query.append(("continuation-token", next)) }
-            let (body, response) = try await send(request("GET", query: query))
-            try Self.check(response, body)
-            let page = try S3BucketPage.parse(body)
-            for item in page.buckets {
-                guard names.insert(item.name).inserted, names.count <= 1_000_000 else { throw S3Error.badResponse }
-                buckets.append(item)
-            }
-            next = page.token
-            if let next, (!tokens.insert(next).inserted || tokens.count >= Self.maxPages) { throw S3Error.badResponse }
-        } while next != nil
-        return buckets
-    }
-
     /// What's directly inside `prefix` ("" for the top, else ending in "/"): its folders and objects.
     @concurrent package func list(_ prefix: String) async throws -> [S3Item] {
         // The folder's own marker object ("photos/" inside "photos/") isn't an item of it.
@@ -558,5 +535,22 @@ package nonisolated final class S3ErrorParser: NSObject, XMLParserDelegate {
     package func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
         if name == "Code" { code = text }
         if name == "Message" { message = text }
+    }
+}
+
+nonisolated extension S3Client: ObjectAccountClient {
+    var provider: RemoteServer.Kind { .s3 }
+
+    func openBucket(_ bucket: ObjectBucket) throws -> any ObjectBucketClient {
+        try scoped(to: bucket.name, region: bucket.region)
+    }
+
+    func bucketPage(prefix: String, after token: String?) async throws -> ObjectBucketPage {
+        guard bucket.isEmpty else { throw S3Error.badResponse }
+        var query = [("max-buckets", String(ObjectBucketPage.limit))]
+        if !prefix.isEmpty { query.append(("prefix", prefix)) }
+        if let token { query.append(("continuation-token", token)) }
+        let (body, _) = try await checkedRequest("GET", key: "", query: query)
+        return try BucketListXML.parse(body, format: .s3)
     }
 }

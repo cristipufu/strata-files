@@ -1,61 +1,29 @@
 import Foundation
 
 nonisolated final class AzureBlobClient: StagedObjectWriter {
-    private let auth: AzureBlobSigning
+    private let service: AzureBlobService
     private let container: String
-    private let http: ObjectHTTP
-    var isOpen: Bool { http.isOpen }
-    func close() { http.close() }
-    var uploadScope: [String] { ["azure", auth.credentials.endpoint.absoluteString, auth.credentials.account, container] }
+    var isOpen: Bool { service.isOpen }
+    func close() { service.close() }
+    var uploadScope: [String] { ["azure", service.auth.credentials.endpoint.absoluteString, service.auth.credentials.account, container] }
 
-    init(credentials: AzureBlobCredentials, container: String, configuration: URLSessionConfiguration = .ephemeral) throws {
+    init(service: AzureBlobService, container: String) throws {
         guard AzureBlobCredentials.validContainer(container) else { throw RemoteServer.Problem.bucket }
-        auth = AzureBlobSigning(credentials: credentials)
+        self.service = service
         self.container = container
-        http = ObjectHTTP(configuration: configuration)
-    }
-
-    private func address(_ key: String, query: [(String, String)] = []) throws -> URL {
-        guard var parts = URLComponents(url: auth.credentials.endpoint, resolvingAgainstBaseURL: false) else { throw S3Error.badResponse }
-        parts.percentEncodedPath = "/" + container + (key.isEmpty ? "" : "/" + S3Signer.encode(key, keepSlash: true))
-        parts.percentEncodedQuery = query.isEmpty ? nil : S3Signer.canonicalQuery(query)
-        guard let url = parts.url else { throw S3Error.badResponse }
-        return url
     }
 
     func downloadLink(for key: String, expires: Int, date: Date) throws -> URL {
         guard isOpen else { throw CancellationError() }
-        return try address(key, query: auth.downloadQuery(container: container, key: key, expires: expires, date: date))
-    }
-
-    private func request(_ method: String, _ key: String, query: [(String, String)] = [], headers: [String: String] = [:],
-                         length: Int? = nil) throws -> URLRequest {
-        var request = URLRequest(url: try address(key, query: query))
-        request.httpMethod = method
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        if let length { request.setValue(String(length), forHTTPHeaderField: "Content-Length") }
-        try auth.sign(&request)
-        return request
-    }
-
-    @discardableResult
-    private func call(_ method: String, _ key: String, query: [(String, String)] = [], headers: [String: String] = [:], data: Data? = nil,
-                      progress: @escaping @Sendable (Int64) -> Void = { _ in }) async throws -> (Data, HTTPURLResponse) {
-        let request = try request(method, key, query: query, headers: headers, length: data?.count)
-        let (body, response) = try await http.response(request, uploading: data, progress: progress)
-        guard (200..<300).contains(response.statusCode) else {
-            let code = response.value(forHTTPHeaderField: "x-ms-error-code") ?? "HTTP\(response.statusCode)"
-            throw S3Error.service(status: response.statusCode, code: code, message: "")
-        }
-        return (body, response)
+        return try service.address(container: container, key: key, query: service.auth.downloadQuery(container: container, key: key, expires: expires, date: date))
     }
 
     private func location(_ key: String) -> ObjectLocation {
-        ObjectLocation(host: auth.credentials.endpoint.host ?? "", port: auth.credentials.endpoint.port, bucket: container, key: key)
+        ObjectLocation(host: service.auth.credentials.endpoint.host ?? "", port: service.auth.credentials.endpoint.port, bucket: container, key: key)
     }
 
     func metadata(for key: String) async throws -> ObjectMetadata {
-        let (_, reply) = try await call("HEAD", key)
+        let (_, reply) = try await service.call("HEAD", container: container, key: key)
         return metadata(key: key, reply: reply)
     }
 
@@ -91,7 +59,7 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
         var result: [AzureBlobPage.Blob] = [], seen = Set<String>(), marker: String?
         repeat {
             let query = base + (marker.map { [("marker", $0)] } ?? [])
-            let (body, _) = try await call("GET", "", query: query)
+            let (body, _) = try await service.call("GET", container: container, key: "", query: query)
             let page = try AzureBlobPage.parse(body)
             result += page.blobs.filter { versions ? $0.name == prefix : $0.name.hasPrefix(prefix) }
             guard result.count <= 300_000 else { throw S3Error.tooLarge }
@@ -116,30 +84,30 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
     }
 
     func download(_ key: String, to destination: URL, limit: Int64, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
-        let request = try request("GET", key)
-        try await http.perform { session in
+        let request = try service.request("GET", container: container, key: key)
+        try await service.http.perform { session in
             let (bytes, response) = try await session.bytes(for: request)
             try await S3Client.writeDownload(bytes, response: response, to: destination, limit: limit, progress: progress, stop: stop)
         }
     }
 
     func stream(_ key: String, limit: Int64, stop: StopFlag, consume: @escaping @Sendable (Data) async throws -> Void) async throws {
-        let request = try request("GET", key)
-        try await http.perform { session in
+        let request = try service.request("GET", container: container, key: key)
+        try await service.http.perform { session in
             let (bytes, response) = try await session.bytes(for: request)
             try await S3Client.consumeDownload(bytes, response: response, limit: limit, progress: { _ in }, stop: stop, consume: consume)
         }
     }
 
     func smallUpload(_ data: Data, key: String, condition: ObjectWriteCondition, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        try await call("PUT", key, headers: condition.headers.merging(["x-ms-blob-type": "BlockBlob", "Content-Type": "application/octet-stream"]) { old, _ in old }, data: data, progress: progress)
+        try await service.call("PUT", container: container, key: key, headers: condition.headers.merging(["x-ms-blob-type": "BlockBlob", "Content-Type": "application/octet-stream"]) { old, _ in old }, data: data, progress: progress)
     }
 
     func makeFolder(_ prefix: String) async throws {
-        try await call("PUT", prefix, headers: ["x-ms-blob-type": "BlockBlob", "If-None-Match": "*"], data: Data())
+        try await service.call("PUT", container: container, key: prefix, headers: ["x-ms-blob-type": "BlockBlob", "If-None-Match": "*"], data: Data())
     }
 
-    func delete(_ key: String) async throws { try await call("DELETE", key) }
+    func delete(_ key: String) async throws { try await service.call("DELETE", container: container, key: key) }
 
     func begin(for key: String, size: Int64, publication: UUID, replacing version: String?) async throws -> String {
         guard size <= Int64(50_000) * (8 << 20) else { throw S3Error.tooLarge }
@@ -152,14 +120,14 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
 
     func stage(_ data: Data, offset: Int64, key: String, receipt: UploadReceipt, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let id = block(receipt.uploadID, number: Int(offset / Int64(receipt.partSize)))
-        try await call("PUT", key, query: [("comp","block"), ("blockid",id)], data: data, progress: progress)
+        try await service.call("PUT", container: container, key: key, query: [("comp","block"), ("blockid",id)], data: data, progress: progress)
     }
 
     func accepted(for key: String, receipt: UploadReceipt) async throws -> Int64 {
         // A crash after Put Block List may leave only the publication marker, and no uncommitted blocks.
         if try await published(key, receipt) { return receipt.size }
         let body: Data
-        do { (body, _) = try await call("GET", key, query: [("comp","blocklist"), ("blocklisttype","uncommitted")]) }
+        do { (body, _) = try await service.call("GET", container: container, key: key, query: [("comp","blocklist"), ("blocklisttype","uncommitted")]) }
         catch S3Error.service(status: 404, code: _, message: _) { return 0 }
         let list = try S3Records.parse(body, root: "BlockList", records: ["Block"], inside: ["UncommittedBlocks"], maximumRecords: 100_000)
         var blocks: [String: Int64] = [:]
@@ -195,7 +163,7 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
     private func commit(_ key: String, upload: String, count: Int, headers: [String: String]) async throws {
         guard (0...50_000).contains(count) else { throw S3Error.tooLarge }
         let blocks = (0..<count).map { "<Uncommitted>" + block(upload, number: $0) + "</Uncommitted>" }.joined()
-        try await call("PUT", key, query: [("comp","blocklist")], headers: headers, data: Data(("<BlockList>" + blocks + "</BlockList>").utf8))
+        try await service.call("PUT", container: container, key: key, query: [("comp","blocklist")], headers: headers, data: Data(("<BlockList>" + blocks + "</BlockList>").utf8))
     }
 
     /// Azure expires uncommitted blocks. Deleting the blob would also delete the user's previously published object.
@@ -203,7 +171,7 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
 
     func removeCopied(_ source: ObjectMetadata) async throws {
         guard source.object == location(source.object.key), let etag = source.etag else { throw S3Error.changed }
-        try await call("DELETE", source.object.key, headers: ["If-Match": etag])
+        try await service.call("DELETE", container: container, key: source.object.key, headers: ["If-Match": etag])
     }
 
     @discardableResult func copyForMove(_ key: String, to newKey: String) async throws -> ObjectMetadata {
@@ -216,7 +184,7 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
         guard revision.object == location(key), expected.object == revision.object, !revision.isLatest, let tag = expected.etag else { throw S3Error.changed }
         let current = try await metadata(for: key)
         guard current.etag == tag, current.version == expected.version else { throw S3Error.changed }
-        let (_, response) = try await call("HEAD", key, query: [("versionid", revision.id)])
+        let (_, response) = try await service.call("HEAD", container: container, key: key, query: [("versionid", revision.id)])
         let meta = metadata(key: key, reply: response)
         guard meta.version == revision.id else { throw S3Error.changed }
         try await copy(key, version: revision.id, metadata: meta, to: key, condition: ["If-Match": tag])
@@ -224,10 +192,10 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
 
     private func copy(_ key: String, version: String?, metadata: ObjectMetadata, to destination: String, condition: [String: String]) async throws {
         guard let size = metadata.headers["content-length"].flatMap(Int64.init), size >= 0, let etag = metadata.etag else { throw S3Error.badResponse }
-        let signed = try address(key, query: auth.downloadQuery(container: container, key: key, expires: 3600, date: Date(), versionID: version))
+        let signed = try service.address(container: container, key: key, query: service.auth.downloadQuery(container: container, key: key, expires: 3600, date: Date(), versionID: version))
         let sourceHeaders = ["x-ms-copy-source": signed.absoluteString, "x-ms-source-if-match": etag]
         if size <= 256 << 20 {
-            try await call("PUT", destination, headers: condition.merging(sourceHeaders) { old, _ in old }.merging(["x-ms-blob-type": "BlockBlob", "x-ms-copy-source-blob-properties": "true"]) { old, _ in old }, data: Data())
+            try await service.call("PUT", container: container, key: destination, headers: condition.merging(sourceHeaders) { old, _ in old }.merging(["x-ms-blob-type": "BlockBlob", "x-ms-copy-source-blob-properties": "true"]) { old, _ in old }, data: Data())
             return
         }
         let chunk: Int64 = 64 << 20
@@ -237,7 +205,7 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
         for part in 0..<Int(count) {
             let start = Int64(part) * chunk
             let range = "bytes=\(start)-\(min(size, start + chunk) - 1)"
-            try await call("PUT", destination, query: [("comp","block"), ("blockid",block(upload, number: part))],
+            try await service.call("PUT", container: container, key: destination, query: [("comp","block"), ("blockid",block(upload, number: part))],
                            headers: sourceHeaders.merging(["x-ms-source-range": range]) { old, _ in old }, data: Data())
         }
         var headers = condition

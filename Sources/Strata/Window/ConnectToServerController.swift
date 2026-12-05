@@ -88,6 +88,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         buildSFTPForm()
         buildS3Form()
         for field in [cloudName, cloudBucket, cloudSecret] { field.delegate = self }
+        cloudName.placeholderString = String(localized: "Optional")
         cloudForm.addRow(with: [label(String(localized: "Name")), cloudName])
         cloudForm.addRow(with: [cloudBucketLabel, cloudBucket])
         cloudForm.addRow(with: [cloudSecretLabel, cloudSecret])
@@ -306,11 +307,13 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             if editing == nil { address.stringValue = "" }
             clearRecents.isHidden = true
         case .googleStorage:
+            cloudBucket.placeholderString = String(localized: "All buckets")
             cloudBucketLabel.stringValue = String(localized: "Bucket")
             cloudSecretLabel.stringValue = String(localized: "Service Account JSON")
             hint.stringValue = "Google Cloud Storage"
             clearRecents.isHidden = true
         case .azure:
+            cloudBucket.placeholderString = String(localized: "All containers")
             cloudBucketLabel.stringValue = String(localized: "Container")
             cloudSecretLabel.stringValue = String(localized: "Connection String")
             hint.stringValue = "DefaultEndpointsProtocol=https;AccountName=…;AccountKey=…;EndpointSuffix=core.windows.net"
@@ -428,6 +431,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
                 let credentials = try GoogleStorageCredentials(json: secret)
                 profile = RemoteServer(id: editing?.id ?? UUID().uuidString, kind: provider, name: name,
                                        host: "storage.googleapis.com", accessKeyID: credentials.email)
+                profile.googleProject = credentials.project
             } catch { return show(RemoteServer.Problem.accessKey.message) }
         } else {
             do {
@@ -437,7 +441,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
                                        port: credentials.endpoint.port, accessKeyID: credentials.account)
             } catch { return show(RemoteServer.Problem.accessKey.message) }
         }
-        profile.name = name.isEmpty ? bucket : name
+        let accountName = profile.googleProject ?? profile.accessKeyID ?? profile.host
+        profile.name = name.isEmpty ? (bucket.isEmpty ? accountName : bucket) : name
         profile.bucket = bucket
         if let problem = profile.validate() { return show(problem.message) }
         tryConnecting(profile, secret: secret.isEmpty ? nil : secret)
@@ -498,7 +503,11 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
                 dismiss(nil)
                 onServer?(saved)
             case .failure(let error):
-                if !(error is CancellationError) { show(RemoteFiles.message(for: error)) }
+                if server.browsesBuckets, case S3Error.service(status: 403, code: let code, message: _) = error, code != "Google OAuth" {
+                    show(String(localized: "Listing was denied. Enter a bucket or container name to connect directly."))
+                } else if !(error is CancellationError) {
+                    show(RemoteFiles.message(for: error))
+                }
             }
         }
     }

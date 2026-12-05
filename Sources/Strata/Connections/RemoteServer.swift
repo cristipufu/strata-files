@@ -2,9 +2,18 @@ import Foundation
 import StrataModel
 import StrataSupport
 
-/// A saved SFTP, S3 or FTP connection. Keychain credentials are stored separately from this definition.
+/// A saved remote connection. Keychain credentials are stored separately from this definition.
 package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable, Identifiable {
     package enum Kind: String, Codable, Sendable { case sftp, s3, ftp, azure, googleStorage
+        package func acceptsBucket(_ name: String) -> Bool {
+            switch self {
+            case .s3: RemoteServer.isValidBucket(name)
+            case .azure: AzureBlobCredentials.validContainer(name)
+            case .googleStorage: GoogleStorageCredentials.validBucket(name)
+            case .sftp, .ftp: false
+            }
+        }
+
         package var isObjectStorage: Bool { self == .s3 || self == .azure || self == .googleStorage }
     }
 
@@ -22,6 +31,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     package var path: String?
     /// S3: the bucket, its region and the access key's ID (the secret is in the keychain).
     package var bucket: String?
+    package var googleProject: String?
     package enum FTPProtection: String, Codable, Sendable, CaseIterable {
         case explicit, implicit, plain
         package var scheme: String {
@@ -74,7 +84,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         }
     }
 
-    package var browsesBuckets: Bool { kind == .s3 && bucket == "" }
+    package var browsesBuckets: Bool { kind.isObjectStorage && bucket == "" }
 
     // MARK: - Checking what's typed
 
@@ -140,18 +150,18 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
             guard ftpProtection != nil else { return .host }
             if let path, !path.hasPrefix("/") || path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) { return .path }
         }
+        if kind.isObjectStorage {
+            guard let bucket, bucket.isEmpty || kind.acceptsBucket(bucket) else { return .bucket }
+        }
         if kind == .googleStorage {
             guard host == "storage.googleapis.com", port == nil else { return .host }
-            guard let bucket, GoogleStorageCredentials.validBucket(bucket) else { return .bucket }
             guard let accessKeyID, !accessKeyID.isEmpty, accessKeyID.utf8.count <= 254,
                   accessKeyID.contains("@"), accessKeyID.utf8.allSatisfy({ (33...126).contains($0) }) else { return .accessKey }
         }
         if kind == .azure {
-            guard let bucket, AzureBlobCredentials.validContainer(bucket) else { return .bucket }
             guard let account = accessKeyID, AzureBlobCredentials.validAccount(account) else { return .accessKey }
         }
         if kind == .s3 {
-            guard let bucket, bucket.isEmpty || Self.isValidBucket(bucket) else { return .bucket }
             guard let region, Self.isValidRegion(region) else { return .region }
             guard let accessKeyID, Self.isValidAccessKey(accessKeyID) else { return .accessKey }
         }
@@ -220,7 +230,21 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     /// Whether `other` (the same server, edited) reaches a different place: another host, login, port, bucket or region.
     package func reachesSomewhereElse(than other: RemoteServer) -> Bool {
         kind != other.kind || ftpProtection != other.ftpProtection || host.lowercased() != other.host.lowercased() || user != other.user || port != other.port || bucket != other.bucket
-            || region != other.region || (pathStyle ?? false) != (other.pathStyle ?? false)
+            || (browsesBuckets && googleProject != other.googleProject) || region != other.region || (pathStyle ?? false) != (other.pathStyle ?? false)
+    }
+
+    /// Account and single-bucket connections can name the same object with different pane-relative paths.
+    package func containsCopyDestination(source: String, destination: String, on other: RemoteServer) -> Bool {
+        if kind == other.kind, kind.isObjectStorage {
+            guard host.lowercased() == other.host.lowercased(), (port ?? 443) == (other.port ?? 443) else { return false }
+            func fullPath(_ path: String, on server: RemoteServer) -> String {
+                guard let bucket = server.bucket, !bucket.isEmpty else { return path }
+                return "/" + bucket + path
+            }
+            let from = fullPath(source, on: self), to = fullPath(destination, on: other)
+            return to == from || to.hasPrefix(from + "/")
+        }
+        return !reachesSomewhereElse(than: other) && (destination == source || destination.hasPrefix(source + "/"))
     }
 
     // MARK: - SSH

@@ -128,6 +128,7 @@ extension BrowserViewController {
     func stopBackgroundWork() {
         folderOptions?.detach(self)
         cancelPendingActions()
+        closeAccountBrowser(restorePresentation: false)
         requestedDiskUsage = false
         treemapController?.onCalculateSizes = nil
         filtering.cancel()

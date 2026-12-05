@@ -62,7 +62,7 @@ struct S3UploadResponseTests {
         config.protocolClasses = [UploadReplyProtocol.self]
         let client = S3Client(host: "upload.strata.invalid", bucket: "", region: "us-east-1", pathStyle: true,
                               credentials: .init(accessKeyID: "test-key", secretAccessKey: "test-secret"), configuration: config)
-        let account = S3AccountBackend(client: client)
+        let account = ObjectAccountBackend(client: client)
         let bucket = try client.scoped(to: "bucket", region: nil)
         let folder = UUID().uuidString
         let url = try #require(URL(string: "https://upload.strata.invalid/bucket/" + folder))

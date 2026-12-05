@@ -33,8 +33,10 @@ package nonisolated struct AzureBlobCredentials: Sendable {
     }
 
     package static func validContainer(_ name: String) -> Bool {
-        (3...63).contains(name.utf8.count) && name.first != "-" && name.last != "-" && !name.contains("--") &&
-        name.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
+        // Storage reserves the leading dollar sign for its own containers (for example $web and $logs).
+        let label = name.hasPrefix("$") ? name.dropFirst() : name[...]
+        return !label.isEmpty && (3...63).contains(name.utf8.count) && label.first != "-" && name.last != "-" && !name.contains("--") &&
+        label.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
     }
 
     package static func validAccount(_ name: String) -> Bool {

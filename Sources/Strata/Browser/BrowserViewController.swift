@@ -123,6 +123,9 @@ final class BrowserViewController: NSViewController {
     private(set) lazy var fetches = PaneFetches(services: services, revision: { [weak self] in self?.navigationRevision },
                                                 window: { [weak self] in self?.viewIfLoaded?.window })
     /// Bumped whenever this pane changes folder, column location or results context.
+    private(set) var accountBrowser: ObjectAccountBrowser?
+    private var accountProfile: RemoteServer?
+    private var lastAccountPage: (server: RemoteServer, position: BucketPagePosition)?
     var objectActions: ObjectActions?
     var cancelEditorPreparation: (() -> Void)?
     private(set) var navigationRevision = 0
@@ -374,10 +377,12 @@ final class BrowserViewController: NSViewController {
         services.tags.invalidate(url)
         let isNewDirectory = url != directory || isShowingResults
         let restorePresentation = url != directory || loadError != nil
+        let account = services.remote.copies.account(at: url)
+        if account == nil { closeAccountBrowser() }
         if isShowingResults { leaveResults() }
         loading.navigate(to: url, newFolder: isNewDirectory)
         folderOptions?.refresh()
-        if restorePresentation { restoreFolderPresentation(at: url, showing: false) }
+        if restorePresentation, account == nil { restoreFolderPresentation(at: url, showing: false) }
         var watched: Task<Void, Never>?
         if isNewDirectory {
             cancelPendingActions()
@@ -388,8 +393,12 @@ final class BrowserViewController: NSViewController {
             // Watched before it's read, so no change made while it's read is missed.
             expandedNodes.removeAllObjects()
             expandedWatches.removeAll()
-            watched = watch(url)
+            if account == nil { watched = watch(url) }
             pending.selection = select.map { [$0] } ?? []
+        }
+        if let account {
+            showAccountBrowser(account, at: url, select: select)
+            return
         }
         // Revealing an item in the folder already showing selects it too.
         if !isNewDirectory, let select { pending.selection = [select] }
@@ -402,6 +411,57 @@ final class BrowserViewController: NSViewController {
                 showLoading()
             }
         }
+    }
+
+    private func showAccountBrowser(_ server: RemoteServer, at folder: URL, select: URL?) {
+        let selection = select.flatMap { $0.deletingLastPathComponent().lexicallyStandardized == folder.lexicallyStandardized ? $0.lastPathComponent : nil }
+        if let accountBrowser, accountProfile == server {
+            if let selection { accountBrowser.reveal(name: selection) } else { accountBrowser.reload() }
+            return
+        }
+        closeAccountBrowser(restorePresentation: false)
+        accountProfile = server
+        watching.stop()
+        loading.showResults()
+        listing.clear()
+        reloadList()
+        let files = services.remote.files
+        let browser = ObjectAccountBrowser(read: { try await files.accountPage(server, prefix: $0, after: $1) },
+                                          open: { try await files.openBucket($0, on: server) },
+                                          navigate: { [weak self] url in
+            guard let self, directory == folder, services.remote.copies.server(containing: folder)?.server == server else { return }
+            delegate?.browser(self, navigateTo: url)
+        })
+        accountBrowser = browser
+        installActiveView()
+        outlineScrollView.isHidden = true
+        emptyState.isHidden = true
+        addChild(browser)
+        let content = browser.view
+        content.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: view.leadingAnchor), content.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            content.topAnchor.constraint(equalTo: view.topAnchor), content.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        if let selection { browser.reveal(name: selection) }
+        else if let lastAccountPage, lastAccountPage.server == server { browser.restore(lastAccountPage.position) }
+        else { browser.reload() }
+        delegate?.browser(self, landedAt: folder, asked: folder)
+        delegate?.browserSelectionDidChange(self)
+        delegate?.browserContentDidChange(self)
+    }
+
+    func closeAccountBrowser(restorePresentation: Bool = true) {
+        guard let browser = accountBrowser else { return }
+        if let accountProfile { lastAccountPage = (accountProfile, browser.position) }
+        accountProfile = nil
+        accountBrowser = nil
+        browser.cancel()
+        browser.view.removeFromSuperview()
+        browser.removeFromParent()
+        outlineScrollView.isHidden = false
+        if restorePresentation { installActiveView() }
     }
 
     private func showLoading() {
@@ -418,6 +478,7 @@ final class BrowserViewController: NSViewController {
 
     func refresh(invalidateCopy: Bool) {
         guard directory != nil, !isShowingResults else { return }
+        if let accountBrowser { accountBrowser.reload(); return }
         services.tags.invalidate(directory)
         // FSEvents normally keeps git status current; without it, entries changing is our cue.
         if let observation = watching.git, !observation.isWatching {
@@ -922,6 +983,9 @@ final class BrowserViewController: NSViewController {
     }
 
     var footer: BrowserFooter {
+        if accountBrowser != nil, let directory, let (server, _) = services.remote.copies.server(containing: directory) {
+            return BrowserFooter(details: server.name)
+        }
         guard isLoaded, loadError == nil || loading.hasPartialListing else { return BrowserFooter() }
         var parts: [String]
         if isShowingResults {

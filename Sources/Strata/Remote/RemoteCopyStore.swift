@@ -30,23 +30,57 @@ package nonisolated struct RemoteCopyStore: Sendable {
         return (server, top(of: id))
     }
 
+    package func account(at url: URL) -> RemoteServer? {
+        guard let (server, top) = server(containing: url), server.browsesBuckets,
+              url.lexicallyStandardized.path == top.path else { return nil }
+        return server
+    }
+
     package func top(of id: String) -> URL { root.appending(path: id, directoryHint: .isDirectory) }
 
     /// A server's copy, made if needed (0700, like the rest of Strata's caches).
     package func prepare(_ server: RemoteServer) throws -> URL {
+        try withServerDirectory(server) { _ in }
+        return top(of: server.id)
+    }
+
+    /// The account and bucket directories are opened relative to their parents without following links.
+    /// Only visiting a bucket creates its cache directory.
+    func prepareBucket(_ name: String, on server: RemoteServer) throws -> URL {
+        guard server.browsesBuckets, server.kind.acceptsBucket(name) else { throw RemoteError.unknownServer }
+        try withServerDirectory(server) { parent in
+            let bucket = try Self.openDirectory(name, in: parent)
+            close(bucket)
+        }
+        return top(of: server.id).appending(path: name, directoryHint: .isDirectory)
+    }
+
+    private func withServerDirectory(_ server: RemoteServer, perform: (Int32) throws -> Void) throws {
         guard RemoteServer.isValidID(server.id) else { throw RemoteError.unknownServer }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let parent = open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard parent >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(parent) }
-        if mkdirat(parent, server.id, 0o700) != 0 {
-            guard errno == EEXIST, Archiver.hasEntry(server.id, in: parent) else { throw CocoaError(.fileWriteUnknown) }
+        let directory = try Self.openDirectory(server.id, in: parent)
+        defer { close(directory) }
+        try perform(directory)
+    }
+
+    private static func openDirectory(_ name: String, in parent: Int32) throws -> Int32 {
+        guard mkdirat(parent, name, 0o700) == 0 || errno == EEXIST else { throw CocoaError(.fileWriteUnknown) }
+        let child = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard child >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        // On a case-insensitive disk openat can return a differently spelled sibling. Check the opened descriptor
+        // without enumerating every cached bucket on the normal path.
+        var bytes = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+        let found = bytes.withUnsafeMutableBytes { buffer in
+            guard let start = buffer.baseAddress else { return false }
+            return fcntl(child, F_GETPATH, start) == 0
         }
-        var info = stat()
-        guard fstatat(parent, server.id, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR else {
-            throw CocoaError(.fileWriteNoPermission)
-        }
-        return top(of: server.id)
+        let exactName = found ? bytes.prefix(while: { $0 != 0 }).split(separator: UInt8(ascii: "/")).last?.elementsEqual(name.utf8) == true
+                              : Archiver.hasEntry(name, in: parent)
+        guard exactName else { close(child); throw CocoaError(.fileWriteNoPermission) }
+        return child
     }
 
     package func displayPath(_ url: URL) -> String? {
@@ -58,7 +92,9 @@ package nonisolated struct RemoteCopyStore: Sendable {
             return endpoint.address
         case .sftp: return "\(server.user.map { $0 + "@" } ?? "")\(server.host):\(path)"
         case .azure, .googleStorage:
-            return server.address + (path == "/" ? "" : "/" + S3Signer.encode(String(path.dropFirst()), keepSlash: true))
+            guard path != "/" else { return server.address }
+            let separator = server.browsesBuckets ? "" : "/"
+            return server.address + separator + S3Signer.encode(String(path.dropFirst()), keepSlash: true)
         case .s3:
             if server.browsesBuckets { return path == "/" ? server.address : "s3://" + path.dropFirst() }
             return "s3://\(server.bucket ?? "")\(path == "/" ? "" : path)"

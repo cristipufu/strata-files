@@ -15,7 +15,7 @@ extension S3Tests {
     private func azure() throws -> AzureBlobClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FakeS3.self]
-        return try AzureBlobClient(credentials: azureCredentials(), container: "backups", configuration: config)
+        return try AzureBlobClient(service: AzureBlobService(credentials: azureCredentials(), configuration: config), container: "backups")
     }
 
     @Test func azureConnectionStringsAndBlobSASPreserveScope() throws {
@@ -122,5 +122,42 @@ extension S3Tests {
             try await bucket.upload(files.url("selected"), to: "selected", mayReplace: false, journal: nil, stop: StopFlag(), progress: { _ in })
         }
         #expect(requested.withLock { $0 })
+    }
+}
+
+extension S3Tests {
+    @Test func azurePagesAndDirectConnectionsUseTheCorrectContainerScope() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FakeS3.self]
+        let service = try AzureBlobService(credentials: azureCredentials(), configuration: config)
+        let account = ObjectAccountBackend(client: service)
+        let calls = Mutex<[String]>([])
+        FakeS3.answer = { request in
+            guard let url = request.url, request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("SharedKey strata:") == true
+            else { return (401, [:], Data()) }
+            calls.withLock { $0.append(url.path) }
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if url.path == "/" {
+                #expect(query.contains(URLQueryItem(name: "maxresults", value: "1000")))
+                if query.contains(URLQueryItem(name: "prefix", value: "denied")) { return (403, [:], Data()) }
+                let more = !query.contains(URLQueryItem(name: "marker", value: "a+/="))
+                let name = more ? "backup" : "$web"
+                let xml = "<EnumerationResults><Containers><Container><Name>\(name)</Name></Container></Containers><NextMarker>\(more ? "a+/=" : "")</NextMarker></EnumerationResults>"
+                return (200, [:], Data(xml.utf8))
+            }
+            return (200, [:], Data("<EnumerationResults><Blobs/></EnumerationResults>".utf8))
+        }
+        let first = try await account.page(prefix: "", after: nil)
+        #expect(first.buckets.map(\.name) == ["backup"] && calls.withLock { $0.count } == 1)
+        let next = try await account.page(prefix: "", after: first.next)
+        #expect(next.buckets.map(\.name) == ["$web"] && next.next == nil)
+        #expect(try await account.list("/$web").isEmpty)
+        #expect(try await account.downloadLink(for: "/$web/asset", expires: 60).path == "/$web/asset")
+        await #expect(throws: (any Error).self) { _ = try await account.page(prefix: "denied", after: nil) }
+        let direct = try service.backend(for: "limited")
+        #expect(try await direct.list("/").isEmpty)
+        #expect(calls.withLock { $0 } == ["/", "/", "/$web", "/", "/limited"])
+        account.close()
+        await #expect(throws: CancellationError.self) { _ = try await direct.list("/") }
     }
 }
