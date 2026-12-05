@@ -69,6 +69,24 @@ struct PaneTabStripTests {
         #expect(visible.insetBy(dx: -0.5, dy: 0).contains(first))
     }
 
+    @Test func refreshingTabsPreservesManualScrollUntilAnotherTabIsSelected() throws {
+        let f = fixture(width: 360, count: 18)
+        let scroll = try #require(f.strip.subviews.compactMap { $0 as? NSScrollView }.first)
+        scroll.contentView.scroll(to: NSPoint(x: 740, y: 0))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let origin = scroll.contentView.bounds.origin
+        try #require(origin.x > 0)
+
+        var items = f.strip.items
+        f.strip.show(items, shown: f.ids[0], focused: true)
+        #expect(scroll.contentView.bounds.origin == origin)
+        items[2].title = "Renamed"
+        f.strip.show(items, shown: f.ids[0], focused: false)
+        #expect(scroll.contentView.bounds.origin == origin)
+        f.strip.show(items, shown: f.ids[1], focused: true)
+        #expect(scroll.contentView.bounds.minX < origin.x)
+    }
+
     @Test func aSingleTabHasNoCloseButtonAndEachOfTwoHasOne() throws {
         let single = fixture(count: 1)
         #expect(single.strip.closeButtonFrame(single.ids[0]) == nil)

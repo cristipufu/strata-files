@@ -59,7 +59,7 @@ extension BrowserWindowController {
             let alert = NSAlert()
             alert.messageText = String(localized: "Couldn’t connect to “\(server.name)”", comment: "A server's name")
             alert.informativeText = RemoteFiles.message(for: error)
-            alert.beginSheetModal(for: window, completionHandler: nil)
+            services.windows.sheet(alert, window) { _ in }
         }
     }
 

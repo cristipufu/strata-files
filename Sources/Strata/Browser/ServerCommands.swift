@@ -116,20 +116,19 @@ final class ServerCommands {
         alert.addButton(withTitle: String(localized: "Delete", comment: "Alert button: delete for good"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.buttons[0].hasDestructiveAction = true
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
-            MainActor.assumeIsolated {
-                guard let self, let context = self.context else { return }
-                let currentCopies = context.services.remote.copies
-                guard urls.allSatisfy({ url in
-                    guard let (server, _) = currentCopies.server(containing: url) else { return false }
-                    return expected[server.id] == server
-                }) else { return }
-                let files = context.services.remote.files
-                self.run(in: urls[0].deletingLastPathComponent()) { [weak self] in
-                    try await files.delete(urls, expected: expected)
-                    self?.context?.refresh()
-                }
+        let canDelete = context.currentSelectionDecision().isCurrent
+        context.services.windows.sheet(alert, window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, canDelete() else { return }
+            guard let self, let context = self.context else { return }
+            let currentCopies = context.services.remote.copies
+            guard urls.allSatisfy({ url in
+                guard let (server, _) = currentCopies.server(containing: url) else { return false }
+                return expected[server.id] == server
+            }) else { return }
+            let files = context.services.remote.files
+            self.run(in: urls[0].deletingLastPathComponent()) { [weak self] in
+                try await files.delete(urls, expected: expected)
+                self?.context?.refresh()
             }
         }
     }
@@ -236,6 +235,7 @@ final class ServerCommands {
         let target = folder ?? context.targetDirectory
         let expected = target.flatMap { context.services.remote.copies.server(containing: $0)?.server }
         let serverName = expected?.name ?? ""
+        let canPresent = context.currentPresentation()
         context.commandWork = Task { [weak context] in
             do {
                 if let target, let expected, context?.services.remote.copies.server(containing: target)?.server != expected {
@@ -246,7 +246,7 @@ final class ServerCommands {
                 return
             } catch {
                 guard let context else { return }
-                if let window = context.transferWindow, window.isVisible, window.attachedSheet == nil {
+                if canPresent(), let window = context.commandWindow, window.isVisible, window.attachedSheet == nil {
                     let alert = NSAlert()
                     alert.messageText = String(localized: "“\(serverName)” couldn’t make that change", comment: "A server's name")
                     alert.informativeText = RemoteFiles.message(for: error)

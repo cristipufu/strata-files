@@ -5,7 +5,7 @@ import AppKit
 enum Deletion {
     /// Asks, then deletes `urls` for good (see `plan`): everything it may delete is tried, and whatever couldn't
     /// be deleted is listed. `noTrash`: they were headed for the Trash, but their disk has none. `canAsk` says, once
-    /// the plan is read, whether the pane that asked may still ask (a tab in the background may not).
+    /// the plan is read, whether the original tab and selection still own the decision. It is checked again on approval.
     @discardableResult
     static func confirm(_ urls: [URL], in window: NSWindow?, noTrash: Bool = false, files: FileCommands,
                         canAsk: @escaping () -> Bool, present: @escaping BrowserWindows.Alert,
@@ -16,12 +16,12 @@ enum Deletion {
             guard canAsk() else { return }
             // The window to ask in closed while the plan was read: nothing changes.
             guard !asked || FileAlerts.canStillAsk(in: window) else { return }
-            ask(decided, in: window, noTrash: noTrash, files: files, present: present, then: done)
+            ask(decided, in: window, noTrash: noTrash, files: files, canAsk: canAsk, present: present, then: done)
         }
     }
 
     private static func ask(_ plan: Plan, in window: NSWindow?, noTrash: Bool, files: FileCommands,
-                            present: BrowserWindows.Alert, then done: @escaping () -> Void) {
+                            canAsk: @escaping () -> Bool, present: BrowserWindows.Alert, then done: @escaping () -> Void) {
         let (candidates, refused) = (plan.candidates, plan.refused)
         guard let first = candidates.first else {
             if let item = refused.first {
@@ -60,14 +60,17 @@ enum Deletion {
         alert.buttons[0].hasDestructiveAction = true
         alert.buttons[0].keyEquivalent = ""
         alert.buttons[1].keyEquivalent = "\r"
-        present(alert, window) { response in
-            guard response == .alertFirstButtonReturn else { return }
-            Task {
+        let hadWindow = window != nil
+        present(alert, window) { [weak window] response in
+            guard response == .alertFirstButtonReturn, canAsk() else { return }
+            Task { [weak window] in
                 let failures = await deleteAll(chosen)
                 files.deletionFinished(at: candidates)
                 if candidates.contains(where: Trash.isInTrash) { NotificationCenter.default.post(name: .trashChanged, object: nil) }
                 done()
-                if !failures.isEmpty { FileAlerts.report(failures, .delete, in: window) }
+                if !failures.isEmpty, !hadWindow || FileAlerts.canStillAsk(in: window) {
+                    FileAlerts.report(failures, .delete, in: window)
+                }
             }
         }
     }

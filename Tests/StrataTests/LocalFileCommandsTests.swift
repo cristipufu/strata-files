@@ -7,6 +7,8 @@ import Testing
 struct LocalFileCommandsTests {
     private final class Context: LocalFileCommandContext {
         var navigationRevision = 0
+        var visibilityRevision = 0
+        var selectionRevision = 0
         var targetDirectory: URL?
         var selectedURLs: [URL] = []
         var rowURLs: [URL] = []

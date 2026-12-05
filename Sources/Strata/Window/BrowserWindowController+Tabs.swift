@@ -240,6 +240,7 @@ extension BrowserWindowController {
     private func putOnShow(_ tab: Pane, inSide side: Int) {
         let leaving = sides[side].pane
         guard leaving !== tab, let index = sides[side].tabs.firstIndex(where: { $0 === tab }) else { return }
+        leaving.browser.tabWillHide()
         sides[side].shown = index
         if leaving === pane { activate(tab) }
         leaving.browser.inspectorShows([])

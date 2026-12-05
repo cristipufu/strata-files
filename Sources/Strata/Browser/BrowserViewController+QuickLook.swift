@@ -32,8 +32,8 @@ extension BrowserViewController {
         let selectedKeys = Set(entries.map { Self.key($0.url) })
         let source = viewIfLoaded?.window
         let hadWindow = source != nil
-        fetches.afterFetching(Self.quickLookItems(entries)) { [weak self, weak source] in
-            guard let self, isOnShow(), !hadWindow || canPresentSystemPreview(from: source) else { return }
+        fetches.afterFetching(Self.quickLookItems(entries), whileCurrent: currentPresentation()) { [weak self, weak source] in
+            guard let self, !hadWindow || canPresentSystemPreview(from: source) else { return }
             let current = selectedEntries
             guard Set(current.map { Self.key($0.url) }) == selectedKeys,
                   explicitlyRequested || preferences.useSystemQuickLook,

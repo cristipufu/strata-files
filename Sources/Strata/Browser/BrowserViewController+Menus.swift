@@ -3,7 +3,7 @@ import AppKit
 extension BrowserViewController {
     struct SelectionTarget {
         private(set) weak var browser: BrowserViewController?
-        private let revision: Int
+        private let current: () -> Bool
         private let folder: URL?
         private let results: Bool
         private let mode: BrowserViewMode
@@ -11,7 +11,7 @@ extension BrowserViewController {
 
         init(browser: BrowserViewController, urls: [URL]) {
             self.browser = browser
-            revision = browser.navigationRevision
+            current = browser.currentPresentation()
             folder = browser.targetDirectory
             results = browser.isShowingResults
             mode = browser.effectiveMode
@@ -19,7 +19,7 @@ extension BrowserViewController {
         }
 
         func matches(_ browser: BrowserViewController) -> Bool {
-            self.browser === browser && revision == browser.navigationRevision && mode == browser.effectiveMode
+            self.browser === browser && current() && mode == browser.effectiveMode
                 && folder == browser.targetDirectory && results == browser.isShowingResults && urls == browser.selectedURLs
         }
     }

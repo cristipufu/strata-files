@@ -206,7 +206,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         pane.browser.delegate = self
         pane.browser.isOnShow = { [weak self, weak pane] in
             guard let self, let pane else { return false }
-            return isOnShow(pane)
+            return !isClosed && isOnShow(pane)
         }
         pane.browser.owningWindow = { [weak self, weak pane] in
             guard let self, let pane, !isClosed, side(of: pane) != nil else { return nil }
@@ -487,13 +487,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if let originPane, !allPanes.contains(where: { $0 === originPane }) { return Task {} }
         navigationGestures.cancel()
         let origin = originPane ?? pane
+        let canPresent = origin.browser.currentPresentation()
         let work = origin.opening.open(notice: notice, operation: operation) { [weak self, weak origin] result in
             guard let self, !isClosed, let origin, allPanes.contains(where: { $0 === origin }) else { return }
             switch result {
             case .success(let folder): go(.folder(folder.lexicallyStandardized), in: origin)
             case .failure(let error):
                 if pane === origin { refreshOpeningNotice() }
-                failed(error)
+                if canPresent() { failed(error) }
             }
         }
         if pane === origin { refreshOpeningNotice() }

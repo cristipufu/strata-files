@@ -491,6 +491,8 @@ import Testing
 
     private final class TrashContext: LocalFileCommandContext {
         var navigationRevision = 0
+        var visibilityRevision = 0
+        var selectionRevision = 0
         var targetDirectory: URL?
         var selectedURLs: [URL] = []
         var rowURLs: [URL] = []
@@ -541,13 +543,14 @@ import Testing
         // Delete Immediately, offered after a Trash that failed, only while the pane is on show: hidden before the
         // failure arrives, or while the deletion plan is read.
         var offered: [String] = []
-        for hiding in ["before the failure", "while the plan is read", "never"] {
+        for hiding in ["before the failure", "away and back", "while the plan is read", "never"] {
             let context = TrashContext { alert, _, _ in offered.append(alert.messageText) }
             let commands = LocalFileCommands(context: context, files: fixture.services.files)
             let trash = FailingTrash()
             let work = try #require(commands.trash([fixture.url("a/one.txt")], moving: trash.move))
             try await until { trash.isWaiting }
             if hiding == "before the failure" { context.shown = false }
+            if hiding == "away and back" { context.visibilityRevision += 1 }
             if hiding == "while the plan is read" { context.hideOnRefresh = true }
             trash.fail()
             await work.value
@@ -563,15 +566,78 @@ import Testing
         tab.browser.deleteImmediately(nil)
         let asking = tab.browser.commandWork
         #expect(controller.showTab(other))
+        #expect(controller.showTab(tab))
         await asking?.value
         #expect(fixture.windows.alerts.isEmpty)
-        #expect(controller.showTab(tab))
         await tab.browser.directoryReads.task?.value
         tab.browser.select([fixture.url("a/one.txt")])
         tab.browser.deleteImmediately(nil)
         await tab.browser.commandWork?.value
         #expect(fixture.windows.alerts.count == 1)
         #expect(fixture.tree.snapshot() == before)
+    }
+
+    @Test(arguments: [false, true])
+    func partiallyTrashedSelectionStillOffersItsRemainingItem(userChangedSelection: Bool) async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        var offers: [String] = []
+        let context = TrashContext { alert, _, _ in offers.append(alert.messageText) }
+        let commands = LocalFileCommands(context: context, files: fixture.services.files)
+        let moved = fixture.url("a/one.txt"), remaining = fixture.url("b/two.txt")
+        context.selectedURLs = [moved, remaining]
+        let work = try #require(commands.trash(context.selectedURLs) { _, _ in
+            context.selectedURLs = [remaining]
+            if userChangedSelection { context.selectionRevision += 1 }
+            throw FileOps.NoTrash(urls: [remaining])
+        })
+        await work.value
+        #expect(offers.count == (userChangedSelection ? 0 : 1))
+        if !userChangedSelection { #expect(offers.first?.contains(remaining.lastPathComponent) == true) }
+        #expect(fixture.tree.snapshot() == Self.files)
+    }
+
+    @Test(arguments: [true, false])
+    func deletionApprovalExpiresAfterLeavingTheTabOrSelection(changeTab: Bool) async throws {
+        let fixture = try Fixture(Self.files + ["a/one.txt.bak", "b/one.txt"])
+        defer { fixture.close() }
+        let controller = fixture.controller, tab = controller.pane
+        let other = try #require(controller.openPaneTab(at: fixture.url("b")))
+        await fixture.loaded()
+        try #require(controller.showTab(tab))
+        let file = fixture.url("a/one.txt"), neighbour = fixture.url("a/one.txt.bak")
+        let before = fixture.tree.snapshot()
+        tab.browser.select([file])
+        try #require(tab.browser.selectedURLs == [file])
+        let ownsDecision = tab.browser.currentSelectionDecision().isCurrent
+        var checks = 0, finished = false
+        await Deletion.confirm([file], in: controller.window, files: fixture.services.files, canAsk: {
+            checks += 1
+            return ownsDecision()
+        }, present: fixture.windows.boundary.alert) { finished = true }.value
+        let stale = try #require(fixture.windows.alerts.first)
+        fixture.windows.alerts.removeAll()
+        if changeTab {
+            try #require(controller.showTab(other))
+            try #require(controller.showTab(tab))
+        } else {
+            tab.browser.select([neighbour])
+            tab.browser.select([file])
+        }
+        try #require(tab.browser.selectedURLs == [file])
+        stale.answer(.alertFirstButtonReturn)
+        #expect(checks == 2 && !ownsDecision() && !finished)
+        #expect(fixture.tree.snapshot() == before)
+
+        await Deletion.confirm([file], in: controller.window, files: fixture.services.files,
+                               canAsk: tab.browser.currentSelectionDecision().isCurrent, present: fixture.windows.boundary.alert) {
+            finished = true
+        }.value
+        let fresh = try #require(fixture.windows.alerts.first)
+        fixture.windows.alerts.removeAll()
+        fresh.answer(.alertFirstButtonReturn)
+        try await until { finished }
+        #expect(fixture.tree.snapshot() == before.filter { $0 != "a/one.txt" })
     }
 
     /// A big archive whose opening tab went to the background is asked about for a pane on show that waits for it too;
@@ -736,6 +802,42 @@ import Testing
         #expect(windows.systemPreviews == 1 && windows.alerts.isEmpty)
         #expect(tree.snapshot().filter { !$0.hasPrefix("environment/") }
             == (Self.files + ["provider/", "provider/hidden.txt", "provider/shown.txt"]).sorted())
+    }
+
+    @Test(arguments: [false, true])
+    func openingAFetchedFileBelongsToTheOriginalTabPresentation(openWith: Bool) async throws {
+        let tree = try TestTree("provider/", "provider/held.txt", "other/")
+        let gate = PreviewReadGate<Void>(), windows = RecordingWindows()
+        let provider = PreviewTestProvider(root: tree.url("provider"), files: ["held.txt": Data([1])], gates: ["held.txt": gate])
+        let environment = try PreviewEnvironment(tree, windows: windows.boundary, providers: [provider])
+        defer { windows.detach() }
+        let controller = try windows.open(tree.url("provider"), services: environment.services)
+        let tab = controller.pane
+        let other = try #require(controller.openPaneTab(at: tree.url("other")))
+        await tab.browser.directoryReads.task?.value
+        await other.browser.directoryReads.task?.value
+        try #require(controller.showTab(tab))
+        let file = try await entry(tree.url("provider/held.txt"))
+        var opened: [URL] = []
+        func open() {
+            if openWith {
+                tab.browser.open([file.url], withApplicationAt: tree.url("Editor.app")) { urls, _, _ in opened += urls }
+            } else {
+                tab.browser.open([file], applicationForFile: { _ in nil }, batchOpener: { urls, _ in opened += urls },
+                                 fileOpener: { opened.append($0) })
+            }
+        }
+        open()
+        let waiting = try #require(tab.browser.fetches.action)
+        await gate.waitUntilStarted()
+        try #require(controller.showTab(other))
+        try #require(controller.showTab(tab))
+        gate.finish(.success(()))
+        await waiting.value
+        #expect(opened.isEmpty && windows.alerts.isEmpty)
+        open()
+        await tab.browser.fetches.action?.value
+        #expect(opened == [file.url])
     }
 
     // MARK: - Catching up

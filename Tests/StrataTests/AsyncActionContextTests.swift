@@ -469,7 +469,7 @@ struct AsyncActionContextTests {
         try handle.truncate(atOffset: UInt64(8 << 20) + 1)
         try handle.close()
         _ = state1.placeholders.withLock { $0.insert(big.standardizedFileURL.path) }
-        browser1.open([try #require(FileEntry(url: big))], fileOpener: { openedFiles.append($0) })
+        browser1.fetches.afterFetching([big]) { openedFiles.append(big) }
         await browser1.fetches.action?.value
         let bigFetch = try #require(env1.transfers.jobs.compactMap { $0 as? CopyFetchJob }.first)
         await gate1.started(2)

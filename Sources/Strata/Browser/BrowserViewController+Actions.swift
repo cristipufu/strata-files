@@ -19,22 +19,22 @@ extension BrowserViewController {
         guard !entries.isEmpty else { return }
         let files = entries.filter { !$0.isFolder }
         let folder = entries.first(where: \.isFolder)?.url
+        let canPresent = currentPresentation()
         let launch: (FileOpenPlan) -> Void = { [weak self] plan in
             guard let self else { return }
-            let revision = navigationRevision
             for request in plan.requests {
-                guard navigationRevision == revision else { return }
+                guard canPresent() else { return }
                 if let app = request.application {
                     batchOpener(request.urls, app)
                 } else if let url = request.urls.first {
                     fileOpener(url)
                 }
             }
-            if navigationRevision == revision, let folder = plan.folder {
+            if canPresent(), let folder = plan.folder {
                 delegate?.browser(self, navigateTo: folder)
             }
         }
-        fetches.afterFetching(files.map(\.url)) { [weak self] in
+        fetches.afterFetching(files.map(\.url), whileCurrent: canPresent) { [weak self] in
             guard let self else { return }
             // Only an archive opened on its own is browsed as a folder.
             if entries.count == 1, let file = files.first, opensAsFolder(file) { return browseArchive(file.url) }
@@ -48,12 +48,12 @@ extension BrowserViewController {
     func open(_ urls: [URL], withApplicationAt app: URL,
               opener: @escaping FileApplications.Opener = FileApplications.openReportingFailure) {
         guard !urls.isEmpty else { return }
-        let revision = navigationRevision
-        fetches.afterFetching(urls) { [weak self] in
+        let canPresent = currentPresentation()
+        fetches.afterFetching(urls, whileCurrent: canPresent) { [weak self] in
             guard let self else { return }
             let request = fetches.actionRevision
             opener(urls, app) { [weak self] error in
-                guard let self, navigationRevision == revision, fetches.actionRevision == request,
+                guard let self, canPresent(), fetches.actionRevision == request,
                       let window = viewIfLoaded?.window, window.isVisible, window.attachedSheet == nil else { return }
                 FileAlerts.reportOpenFailure(error, for: urls, in: window)
             }

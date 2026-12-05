@@ -65,16 +65,16 @@ import AppKit
     /// It replaces the action waiting before it, and going elsewhere meanwhile drops it: a small read stops, a big one
     /// (in Transfers, with a Stop button) goes on, but its action doesn't run. Small reads return their task.
     @discardableResult
-    func afterFetching(_ urls: [URL], _ action: @escaping () -> Void) -> Task<Void, Never>? {
+    func afterFetching(_ urls: [URL], whileCurrent: @escaping () -> Bool = { true }, _ action: @escaping () -> Void) -> Task<Void, Never>? {
         let copies = services.copies
+        guard whileCurrent(), let started = revision() else { return nil }
         cancelAction()
-        guard let started = revision() else { return nil }
         let pending = urls.filter(copies.isPlaceholder)
         guard !pending.isEmpty else { action(); return nil }
         // A queued fetch outlives this task, but must not start an action that has since been replaced.
         let request = actionRevision
         let act = { [weak self] in
-            guard let self, actionRevision == request, revision() == started else { return }
+            guard let self, actionRevision == request, revision() == started, whileCurrent() else { return }
             action()
         }
         let transfers = services.transfers
@@ -94,7 +94,7 @@ import AppKit
                 // Cancelled reads do not open files or present an error.
             } catch {
                 // A closed pane must not be retained by I/O or produce a late application-modal alert.
-                guard !Task.isCancelled, let self, let window = window(), window.isVisible else { return }
+                guard !Task.isCancelled, whileCurrent(), let self, let window = window(), window.isVisible else { return }
                 let alert = NSAlert()
                 if services.remote.copies.contains(pending[0]) {
                     alert.messageText = String(localized: "“\(pending[0].lastPathComponent)” couldn’t be read from the server.",

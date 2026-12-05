@@ -205,9 +205,7 @@ extension BrowserViewController: FileCollectionViewDelegate {
         guard view === activeView else { return }
         if !isApplyingListing, loading.hasPartialListing || filtering.matching != nil,
            Set(urls.map(\.fileViewKey)) != appliedSelection { pending.cancel() }
-        delegate?.browserSelectionDidChange(self)
-        prefetchSelection()
-        controlledSystemPreview?.reloadData()
+        selectionDidChange()
     }
 
     func fileView(_ view: NSViewController, menuFor entries: [FileEntry]) -> NSMenu? {

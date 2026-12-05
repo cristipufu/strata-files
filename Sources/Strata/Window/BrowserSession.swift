@@ -138,7 +138,7 @@ extension BrowserWindowController {
     /// For each side, in `snapshot`'s order, the tabs left and right of the one on show, saved by the rules for panes.
     func snapshotPaneTabs(includingNavigation: Bool) -> [SavedPaneTabs] {
         sides.map { side in
-            func saved(_ tabs: ArraySlice<Pane>) -> [SavedPaneTab] {
+            @MainActor func saved(_ tabs: ArraySlice<Pane>) -> [SavedPaneTab] {
                 tabs.map { tab in
                     SavedPaneTab(path: savedPath(of: tab, inSession: includingNavigation), mode: savedMode(of: tab),
                                  navigation: includingNavigation ? savedNavigation(of: tab) : nil)
@@ -188,7 +188,7 @@ extension BrowserWindowController {
         sides[side].tabs.insert(contentsOf: restoring[..<planned.before.count].map(\.0), at: shown)
         sides[side].shown = shown + planned.before.count
         for (tab, saved) in restoring {
-            go(.folder(tab.location), in: tab, recordHistory: false)
+            go(.folder(tab.location), in: tab, recordHistory: false, countVisit: false)
             tab.waiting = saved.waiting
             tab.deferred = restoreHistory(saved.navigation, of: tab)
         }

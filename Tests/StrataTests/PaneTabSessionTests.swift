@@ -340,6 +340,125 @@ import Testing
         #expect(fixture.tree.snapshot() == files.sorted())
     }
 
+    @Test func restoringHiddenTabsDoesNotInventVisits() async throws {
+        let fixture = try Fixture(["shown/", "before/", "after/", "home/"])
+        defer { fixture.close() }
+        let saved = Workspace(name: "", tabs: [[fixture.path("shown")]], paneTabs: [[
+            SavedPaneTabs(before: [SavedPaneTab(path: fixture.path("before"))], after: [SavedPaneTab(path: fixture.path("after"))])
+        ]])
+        let plan = WorkspacePlan(saved, exists: { _ in true })
+        let owner = try #require(fixture.services.workspaces.openWindows(plan, name: "").first)
+        await fixture.loaded()
+        try #require(owner.allPanes.count == 3)
+        let visits = fixture.services.visits.ranked().map(PathSpelling.short)
+        #expect(!visits.contains(PathSpelling.short(fixture.url("before"))))
+        #expect(!visits.contains(PathSpelling.short(fixture.url("after"))))
+    }
+
+    enum SavedConnection: CaseIterable { case connected, disconnected, replaced }
+
+    @Test(arguments: SavedConnection.allCases)
+    func restoringASideResumesOnlyItsLiveServerConnection(state: SavedConnection) async throws {
+        let logins = Mutex(0)
+        let fixture = try Fixture(["local/", "home/"], connector: RemoteConnector { _, _ in
+            logins.withLock { $0 += 1 }
+            return RecordingBackend()
+        })
+        defer { fixture.close() }
+        let remote = fixture.services.remote
+        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Site", host: "site.invalid")
+        try remote.servers.save(server)
+        _ = try await remote.sessions.backend(for: server)
+        let top = try remote.copies.prepare(server)
+        let project = top.appending(path: "project", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let owner = try fixture.windows.open(fixture.url("local"), services: fixture.services, second: top)
+        let left = owner.pane
+        try #require(owner.openPaneTab(at: project, inSide: 1) != nil)
+        await fixture.loaded()
+        try #require(owner.focusTab(left))
+        owner.toggleDualPane(nil)
+        switch state {
+        case .connected: break
+        case .disconnected: await remote.sessions.disconnect(server.id)
+        case .replaced:
+            var replacement = server
+            replacement.host = "replacement.invalid"
+            try remote.servers.save(replacement)
+        }
+        owner.toggleDualPane(nil)
+        await owner.hiddenSideRestore?.value
+        await fixture.loaded()
+        try #require(owner.isDualPane && owner.sides[1].tabs.count == 2)
+        for (tab, folder) in zip(owner.sides[1].tabs, [top, project]) {
+            switch state {
+            case .connected: #expect(tab.waiting == nil && shows(tab, folder))
+            case .replaced: #expect(tab.waiting == nil && shows(tab, Places.home))
+            case .disconnected:
+                #expect(tab.waiting?.server == server.id && tab.waiting?.path == folder.path)
+                #expect(shows(tab, Places.home))
+            }
+        }
+        #expect(logins.withLock { $0 } == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func aFailedServerConnectionOnlyPresentsInItsOriginalTab(changeTab: Bool) async throws {
+        let gate = PreviewReadGate<Void>()
+        let fixture = try Fixture(["a/", "b/", "home/"], connector: RemoteConnector { _, _ in
+            try await gate.read()
+            throw RemoteError.unknownServer
+        })
+        defer { fixture.close() }
+        let owner = try fixture.open("a"), tab = owner.pane
+        let other = try #require(owner.openPaneTab(at: fixture.url("b")))
+        await fixture.loaded()
+        try #require(owner.showTab(tab))
+        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Site", host: "site.invalid")
+        try fixture.services.remote.servers.save(server)
+        let work = owner.openServer(server)
+        await gate.waitUntilStarted()
+        if changeTab {
+            try #require(owner.showTab(other))
+            try #require(owner.showTab(tab))
+        }
+        gate.finish(.success(()))
+        await work.value
+        #expect(fixture.windows.alerts.count == (changeTab ? 0 : 1))
+        if !changeTab { #expect(fixture.windows.alerts.first?.window === owner.window) }
+    }
+
+    @Test func serverDeletionApprovalExpiresWhenItsTabIsHidden() async throws {
+        let backend = RecordingBackend()
+        let fixture = try Fixture(["a/", "home/"], connector: RemoteConnector { _, _ in backend })
+        defer { fixture.close() }
+        let remote = fixture.services.remote
+        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Site", host: "site.invalid")
+        try remote.servers.save(server)
+        let top = try remote.copies.prepare(server)
+        let owner = try fixture.windows.open(top, services: fixture.services), tab = owner.pane
+        let other = try #require(owner.openPaneTab(at: fixture.url("a")))
+        await fixture.loaded()
+        try #require(owner.showTab(tab))
+        let file = top.appending(path: "one.txt"), neighbour = top.appending(path: "one.txt.bak")
+        tab.browser.showResults([file, neighbour].map { FileEntry(url: $0, values: URLResourceValues()) }, total: 2)
+        tab.browser.select([file])
+        try #require(tab.browser.selectedURLs == [file])
+        tab.browser.serverCommands.delete(tab.browser.selectedURLs)
+        let stale = try #require(fixture.windows.alerts.first)
+        fixture.windows.alerts.removeAll()
+        try #require(owner.showTab(other))
+        try #require(owner.showTab(tab))
+        stale.answer(.alertFirstButtonReturn)
+        #expect(tab.browser.commandWork == nil && backend.changes.isEmpty)
+        tab.browser.serverCommands.delete(tab.browser.selectedURLs)
+        let fresh = try #require(fixture.windows.alerts.first)
+        fixture.windows.alerts.removeAll()
+        fresh.answer(.alertFirstButtonReturn)
+        await tab.browser.commandWork?.value
+        #expect(backend.changes == ["remove /one.txt"])
+    }
+
     @Test func reopeningStartsNoServerLogin() async throws {
         let logins = Mutex(0)
         let fixture = try Fixture(["local/", "other/", "home/"], reads: nil, connector: RemoteConnector { _, _ in

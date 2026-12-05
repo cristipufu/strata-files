@@ -129,6 +129,17 @@ final class BrowserViewController: NSViewController {
     var objectActions: ObjectActions?
     var cancelEditorPreparation: (() -> Void)?
     private(set) var navigationRevision = 0
+    private(set) var visibilityRevision = 0
+    private(set) var selectionRevision = 0
+
+    func tabWillHide() { visibilityRevision += 1 }
+
+    func selectionDidChange() {
+        if !isApplyingListing { selectionRevision += 1 }
+        delegate?.browserSelectionDidChange(self)
+        prefetchSelection()
+        controlledSystemPreview?.reloadData()
+    }
     /// The latest asynchronous file or server command started by this pane.
     var commandWork: Task<Void, Never>?
     private(set) lazy var serverCommands = ServerCommands(context: self)

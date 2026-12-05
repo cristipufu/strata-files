@@ -208,9 +208,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         if !isApplyingListing, loading.hasPartialListing || filtering.matching != nil { pending.cancel() }
-        delegate?.browserSelectionDidChange(self)
-        prefetchSelection()
-        controlledSystemPreview?.reloadData()
+        selectionDidChange()
     }
 
     func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {

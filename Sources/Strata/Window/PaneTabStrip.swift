@@ -69,6 +69,8 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: Self.height) }
 
     func show(_ items: [PaneTabItem], shown: ObjectIdentifier, focused: Bool) {
+        let revealSelection = self.shown != shown
+        guard revealSelection || self.focused != focused || self.items != items else { return }
         self.items = items
         self.shown = shown
         self.focused = focused
@@ -92,7 +94,7 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
         }
         needsLayout = true
         layoutSubtreeIfNeeded()
-        if let tab = tabs[shown] { row.scrollToVisible(tab.frame) }
+        if revealSelection, let tab = tabs[shown] { row.scrollToVisible(tab.frame) }
     }
 
     func tabFrame(_ id: ObjectIdentifier) -> NSRect? {

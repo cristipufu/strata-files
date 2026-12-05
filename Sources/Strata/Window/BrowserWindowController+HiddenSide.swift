@@ -7,6 +7,29 @@ struct HiddenSide {
     /// One window tab with that side alone: its tab on show, the tabs around it, their views and histories, and the
     /// shares they are on.
     var workspace: Workspace
+    let serverFolders: [String: RemoteServer]
+
+    /// A live side may resume its existing connections. A session restored after quitting always waits.
+    func resume(_ pane: WorkspacePlan.Pane, using remote: RemoteServices, connected: Set<RemoteServer>) -> WorkspacePlan.Pane {
+        func resolve(_ tab: WorkspacePlan.Pane) -> WorkspacePlan.Pane {
+            guard let server = serverFolders[tab.path] else { return tab }
+            var restored = tab
+            let folder = URL(filePath: tab.path, directoryHint: .isDirectory)
+            guard remote.copies.server(containing: folder)?.server == server else {
+                restored.path = Places.home.path
+                restored.navigation = nil
+                restored.waiting = nil
+                return restored
+            }
+            restored.waiting = connected.contains(server) && remote.status.connected.contains(server.id) ? nil
+                : WaitingFolder(path: tab.path, mode: tab.mode, server: server.id)
+            return restored
+        }
+        var shown = resolve(pane)
+        shown.before = pane.before.map(resolve)
+        shown.after = pane.after.map(resolve)
+        return shown
+    }
 }
 
 /// Dual Pane on and off. Turning it off keeps what the hidden side was when pane tabs are in use; turning it on again
@@ -64,22 +87,31 @@ extension BrowserWindowController {
             shares[mountPoint] = address
         }
         workspace.shares = shares.isEmpty ? nil : shares
-        return HiddenSide(edge: side, workspace: workspace)
+        var serverFolders: [String: RemoteServer] = [:]
+        for tab in sides[side].tabs where tab.waiting == nil {
+            if let server = services.remote.copies.server(containing: tab.location)?.server { serverFolders[tab.location.path] = server }
+        }
+        return HiddenSide(edge: side, workspace: workspace, serverFolders: serverFolders)
     }
 
     /// Brings `record`'s side back once its folders are looked at, away from the main thread. Only the latest request
     /// lands: another toggle or closing the window replaces it.
     private func restore(_ record: HiddenSide) {
-        let request = UUID(), workspaces = services.workspaces
+        let request = UUID(), workspaces = services.workspaces, remote = services.remote
         hiddenSideRequest = request
         hiddenSideRestore = Task { [weak self] in
             let plan = await workspaces.plan(record.workspace)
+            var connected = Set<RemoteServer>()
+            for server in Set(record.serverFolders.values) {
+                guard !Task.isCancelled else { return }
+                if await remote.sessions.connectedBackend(for: server) != nil { connected.insert(server) }
+            }
             guard let self, hiddenSideRequest == request, !isClosed, !isDualPane else { return }
             hiddenSideRequest = nil
             hiddenSideRestore = nil
             hiddenSide = nil
             if let planned = plan.tabs.first?.first {
-                bringBack(planned, at: min(record.edge, sides.count))
+                bringBack(record.resume(planned, using: remote, connected: connected), at: min(record.edge, sides.count))
             } else {
                 let second = Pane(location: pane.location, services: services)
                 configure(second)
@@ -97,7 +129,7 @@ extension BrowserWindowController {
         let shown = Pane(location: folder, services: services)
         configure(shown)
         if planned.waiting == nil, let mode = planned.mode.flatMap(BrowserViewMode.init(rawValue:)) { shown.browser.restoreMode(mode) }
-        addSide(shown, at: edge)
+        addSide(shown, at: edge, countVisit: false)
         if let waiting = planned.waiting { wait(shown, for: waiting) }
         if let current = restoreHistory(planned.navigation, of: shown) {
             go(current, in: shown, recordHistory: false, countVisit: false)
@@ -105,11 +137,11 @@ extension BrowserWindowController {
         restoreBackgroundTabs(planned, inSide: edge)
     }
 
-    private func addSide(_ tab: Pane, at index: Int) {
+    private func addSide(_ tab: Pane, at index: Int, countVisit: Bool = true) {
         sides.insert(PaneSide(tab), at: index)
         wireStrip(of: sides[index].container)
         split.panes.add(sides[index].container, at: index)
-        go(.folder(tab.location), in: tab, recordHistory: false)
+        go(.folder(tab.location), in: tab, recordHistory: false, countVisit: countVisit)
     }
 
     private func dualPaneChanged() {

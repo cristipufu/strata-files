@@ -66,6 +66,7 @@ final class PaneSideViewController: NSViewController {
 
     func setStrip(visible: Bool) {
         loadViewIfNeeded()
+        guard visible != showsStrip else { return }
         showsStrip = visible
         strip.isHidden = !visible
         hold(visible ? hostBelowStrip : hostAtTop, over: visible ? hostAtTop : hostBelowStrip)

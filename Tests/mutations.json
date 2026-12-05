@@ -1,5 +1,26 @@
 [
   {
+    "file": "Strata/Browser/BrowserCommandContext.swift",
+    "find": "return selected == urls.filter(remaining.contains)",
+    "replace": "return false",
+    "rule": "Pane tab approval loses the remaining selection after a partial Trash",
+    "tests": "BackgroundTabTests/partiallyTrashedSelectionStillOffersItsRemainingItem"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "guard response == .alertFirstButtonReturn, canAsk() else { return }",
+    "replace": "guard response == .alertFirstButtonReturn else { return }",
+    "rule": "Pane tab approval can delete a local file after leaving its tab or selection",
+    "tests": "BackgroundTabTests/deletionApprovalExpiresAfterLeavingTheTabOrSelection"
+  },
+  {
+    "file": "Strata/Browser/ServerCommands.swift",
+    "find": "guard response == .alertFirstButtonReturn, canDelete() else { return }",
+    "replace": "guard response == .alertFirstButtonReturn else { return }",
+    "rule": "Pane tab approval can delete a remote file after leaving its tab",
+    "tests": "PaneTabSessionTests/serverDeletionApprovalExpiresWhenItsTabIsHidden"
+  },
+  {
     "file": "Strata/Transfers/ReplacementRecovery.swift",
     "find": "receipt.committed = true",
     "replace": "receipt.committed = false",
@@ -3640,8 +3661,8 @@
   },
   {
     "file": "Strata/Browser/PaneFetches.swift",
-    "find": "func afterFetching(_ urls: [URL], _ action: @escaping () -> Void) -> Task<Void, Never>? {\n        let copies = services.copies",
-    "replace": "func afterFetching(_ urls: [URL], _ action: @escaping () -> Void) -> Task<Void, Never>? {\n        let copies = CopyProviders.live",
+    "find": "func afterFetching(_ urls: [URL], whileCurrent: @escaping () -> Bool = { true }, _ action: @escaping () -> Void) -> Task<Void, Never>? {\n        let copies = services.copies",
+    "replace": "func afterFetching(_ urls: [URL], whileCurrent: @escaping () -> Bool = { true }, _ action: @escaping () -> Void) -> Task<Void, Never>? {\n        let copies = CopyProviders.live",
     "rule": "Provider fetch ownership small reads ignore their provider",
     "tests": "ProviderFetchTests/openingAPlaceholderUsesTheBrowsersProviderBeforeItsAction"
   },
@@ -8390,15 +8411,15 @@
   },
   {
     "file": "Strata/Browser/PaneFetches.swift",
-    "find": "            guard let self, actionRevision == request, revision() == started else { return }\n",
-    "replace": "",
+    "find": "            guard let self, actionRevision == request, revision() == started, whileCurrent() else { return }\n",
+    "replace": "            guard whileCurrent() else { return }\n",
     "rule": "A big fetch finished after the pane went elsewhere still opens what it fetched",
     "tests": "AsyncActionContextTests/deferredOpenAndQuickLookActionsStopWhenNavigationOrSelectionChanges"
   },
   {
     "file": "Strata/Browser/PaneFetches.swift",
-    "find": "            guard let self, actionRevision == request, revision() == started else { return }\n",
-    "replace": "            guard let self, revision() == started else { return }\n",
+    "find": "            guard let self, actionRevision == request, revision() == started, whileCurrent() else { return }\n",
+    "replace": "            guard let self, revision() == started, whileCurrent() else { return }\n",
     "rule": "A queued fetch opens after a newer open in the same folder",
     "tests": "AsyncActionContextTests/batchOpeningWaitsForFetchAndAQueuedFetchCannotReplaceANewerOpen"
   },

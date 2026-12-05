@@ -1,8 +1,6 @@
 import AppKit
 
 @MainActor protocol LocalFileCommandContext: PaneCommandContext {
-    var navigationRevision: Int { get }
-    var selectedURLs: [URL] { get }
     var rowURLs: [URL] { get }
     var undoManager: UndoManager? { get }
     func presentFileError(_ error: Error)
@@ -81,7 +79,7 @@ final class LocalFileCommands {
         let next = TrashedSelection.next(after: removed, in: context.rowURLs)
         let undo = context.undoManager, revision = context.navigationRevision
         let window = context.commandWindow, asked = window != nil
-        let present = context.presentAlert
+        let present = context.presentAlert, selection = context.currentSelectionDecision()
         let files = files
         let move = moving ?? { try await files.trash($0, undo: $1) }
         let work = Task { [weak context, weak window] in
@@ -98,8 +96,9 @@ final class LocalFileCommands {
                     guard let context, context.navigationRevision == revision,
                           !asked || FileAlerts.canStillAsk(in: window) else { return nil }
                     defer { context.refresh() }
+                    let remaining = Set(noTrash.urls)
                     return Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files,
-                                            canAsk: { [weak context] in context?.isOnShow() == true },
+                                            canAsk: { selection.matches(remaining: remaining) },
                                             present: present) { [weak context] in
                         guard let context, context.navigationRevision == revision else { return }
                         context.refresh()

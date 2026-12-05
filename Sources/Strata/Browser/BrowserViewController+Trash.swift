@@ -35,6 +35,6 @@ extension BrowserViewController {
         guard !isLoadingFolder else { return }
         if isOnServer { return serverCommands.delete(selectedURLs) }
         commandWork = Deletion.confirm(selectedURLs, in: view.window, files: services.files,
-                                       canAsk: { [weak self] in self?.isOnShow() == true }, present: presentAlert) { [weak self] in self?.refresh() }
+                                       canAsk: currentSelectionDecision().isCurrent, present: presentAlert) { [weak self] in self?.refresh() }
     }
 }

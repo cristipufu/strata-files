@@ -14,11 +14,12 @@ optional `paneTabs` field, shaped like `tabs` (per window tab, per side), holds 
 each with its path and view and, in the automatic session, its history. It is absent when no side has other tabs, so
 such data is saved exactly as before, and an older app version opens the same window with the tabs that were on show.
 A side that lost its shown folder gives its place to the right neighbor, else the left one, as closing a tab does; a
-side with no tab left is dropped like a missing pane. Reopening builds the other tabs without showing them. A tab
+side with no tab left is dropped like a missing pane. Restoring background tabs leaves their folders’ Frequent visit counts unchanged. A tab
 waiting for a share, disk or server keeps its place and history like a waiting pane, and a saved search, Recents or
 Duplicates view runs when its tab is first shown. Named workspaces keep these tabs, without history. Removing saved
 folders removes the matching tabs too and keeps `paneTabs` aligned with `tabs`; shares used only by other tabs keep
-their address. The side Dual Pane hides is remembered only in memory, with its window, and is not saved.
+their address. The window remembers the side hidden by Dual Pane in memory. Showing that side again resumes a server
+folder while the same saved connection is still active. A disconnected folder waits for an explicit connection.
 
 `SavedDestination` stores server IDs and remote paths, never their physical cache paths. Restoration resolves them
 through the owning `RemoteServices`. Reopening does not start a remote search or a server login. Waiting panes keep
