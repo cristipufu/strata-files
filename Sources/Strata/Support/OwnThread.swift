@@ -14,6 +14,11 @@ package nonisolated enum OwnThread {
     /// The same, but nil as soon as the task waiting for it is cancelled: a read can't be interrupted, so it's left to
     /// finish on its own thread, and what it finds is dropped.
     package static func runUnlessCancelled<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T? {
+        await runUnlessCancelled(checking: { _ in work() })
+    }
+
+    /// The worker can stop between blocking reads even when cancellation arrived during a read.
+    package static func runUnlessCancelled<T: Sendable>(checking work: @escaping @Sendable (_ isCancelled: @Sendable () -> Bool) -> T) async -> T? {
         let waiting = Mutex<CheckedContinuation<T?, Never>?>(nil)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -23,7 +28,7 @@ package nonisolated enum OwnThread {
                     return
                 }
                 start {
-                    let value = work()
+                    let value = work { waiting.withLock { $0 == nil } }
                     waiting.withLock { $0.take() }?.resume(returning: value)
                 }
             }

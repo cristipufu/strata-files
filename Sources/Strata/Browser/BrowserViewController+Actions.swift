@@ -45,15 +45,19 @@ extension BrowserViewController {
         }
     }
 
-    @objc func openWithApplication(_ sender: NSMenuItem) {
-        guard let app = sender.representedObject as? URL else { return }
-        open(selectedURLs, withApplicationAt: app)
-    }
-
     func open(_ urls: [URL], withApplicationAt app: URL,
-              opener: @escaping @MainActor ([URL], URL) -> Void = FileApplications.open) {
+              opener: @escaping FileApplications.Opener = FileApplications.openReportingFailure) {
         guard !urls.isEmpty else { return }
-        fetches.afterFetching(urls) { opener(urls, app) }
+        let revision = navigationRevision
+        fetches.afterFetching(urls) { [weak self] in
+            guard let self else { return }
+            let request = fetches.actionRevision
+            opener(urls, app) { [weak self] error in
+                guard let self, navigationRevision == revision, fetches.actionRevision == request,
+                      let window = viewIfLoaded?.window, window.isVisible, window.attachedSheet == nil else { return }
+                FileAlerts.reportOpenFailure(error, for: urls, in: window)
+            }
+        }
     }
 
     @objc func moveToTrash(_ sender: Any?) {

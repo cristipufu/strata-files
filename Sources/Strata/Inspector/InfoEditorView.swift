@@ -294,7 +294,7 @@ import AppKit
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === openWith.menu, !appsComplete, appsTask == nil, let url else { return }
         appsTask = Task { [weak self] in
-            let found = await OpenWithApp.all(opening: url, limit: 40)
+            let found = await OpenWithApp.all(opening: [url], limit: 40)
             guard !Task.isCancelled, let self, self.url == url else { return }
             self.appsTask = nil
             self.appsComplete = true

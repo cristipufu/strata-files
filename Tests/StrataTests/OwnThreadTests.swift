@@ -20,4 +20,24 @@ struct OwnThreadTests {
         #expect(await task.value == nil)
         #expect(await OwnThread.runUnlessCancelled { "read" } == "read")
     }
+
+    @Test func aCancelledCallerReturnsBeforeTheReadAndTheWorkerStopsAtItsNextCheck() async {
+        let (started, didStart) = AsyncStream<Void>.makeStream()
+        let (checked, didCheck) = AsyncStream<Bool>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let task = Task {
+            await OwnThread.runUnlessCancelled(checking: { isCancelled in
+                didStart.yield(())
+                _ = release.wait(timeout: .now() + 10)
+                didCheck.yield(isCancelled())
+                return "read"
+            })
+        }
+        var starts = started.makeAsyncIterator(), checks = checked.makeAsyncIterator()
+        _ = await starts.next()
+        task.cancel()
+        #expect(await task.value == nil)
+        release.signal()
+        #expect(await checks.next() == true)
+    }
 }

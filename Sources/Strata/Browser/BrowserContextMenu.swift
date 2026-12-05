@@ -3,6 +3,8 @@ import AppKit
 /// What a pane's context menu offers, decided from what's true of the pane and its selection (`Facts`, which the
 /// browser reads), with the browser's commands as its items' target.
 struct BrowserContextMenu {
+    enum OpenWithSource { case selection, stackProjects }
+
     struct Facts {
         var selection: [FileEntry]
         var showsHiddenFiles: Bool
@@ -13,6 +15,7 @@ struct BrowserContextMenu {
         var isInContainerCopy: Bool
         var isShowingTrash: Bool
         var clipboardHasFiles: Bool
+        var canOpenWith: Bool
         var canTag: Bool
         var renameTitle: String
         var compressTitle: String
@@ -38,6 +41,7 @@ struct BrowserContextMenu {
 
     let facts: Facts
     let target: AnyObject
+    let openWithItem: (OpenWithSource) -> NSMenuItem
     let toggleTag: (FinderTag) -> Void
 
     func make(in menu: NSMenu = NSMenu()) -> NSMenu {
@@ -107,9 +111,7 @@ struct BrowserContextMenu {
     private func addStackOpenItems(to menu: NSMenu) {
         guard facts.hasStackProjects else { return }
         add(.openInTerminal, to: menu)
-        menu.addItem(OpenWithMenu(target: target, action: #selector(BrowserViewController.openStackWithApplication(_:))) {
-            await ProjectEditors.installed()
-        }.item)
+        menu.addItem(openWithItem(.stackProjects))
     }
 
     private func addBackgroundItems(to menu: NSMenu) {
@@ -172,13 +174,7 @@ struct BrowserContextMenu {
         if let contents = BrowsableContents(selected, isProviderCopy: isProviderCopy) {
             add(contents.command, to: menu)
         }
-        // A folder on a server or in a container is a placeholder here: handing it to an app would fetch all of it.
-        if let first = selected.first, !(first.isFolder && isProviderCopy) {
-            let file = first.url
-            menu.addItem(OpenWithMenu(target: target, action: #selector(BrowserViewController.openWithApplication(_:))) {
-                await OpenWithApp.all(opening: file, limit: 24)
-            }.item)
-        }
+        if facts.canOpenWith { menu.addItem(openWithItem(.selection)) }
         if facts.hasApps { add(.checkAppsForUpdates, title: facts.appUpdatesTitle, to: menu) }
         // iCloud Drive and File Provider folders: bring items here, or free their space.
         if !inTrash, facts.canDownload { addTitled(String(localized: "Download Now"), #selector(BrowserViewController.downloadNow(_:)), "icloud.and.arrow.down", to: menu) }

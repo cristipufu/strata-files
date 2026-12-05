@@ -41,7 +41,7 @@ extension BrowserViewController {
 
     // MARK: - Context menu
 
-    func makeContextMenu() -> NSMenu {
+    func makeContextMenu(applications: FileApplications = FileApplications()) -> NSMenu {
         let calculation = contextSizeCalculation
         var facts = contextMenuFacts
         facts.offersDownloadLink = PaneCommandAvailability.answer(for: StrataCommand.copyDownloadLink.action, represented: nil, in: self).isEnabled
@@ -49,7 +49,9 @@ extension BrowserViewController {
         let urls = facts.selection.map(\.url)
         let selection = SelectionTarget(browser: self, urls: urls)
         let contextMenu = services.fileServiceMenus.menu(for: selection)
-        let menu = BrowserContextMenu(facts: facts, target: self) { [weak self] tag in
+        let menu = BrowserContextMenu(facts: facts, target: self, openWithItem: { source in
+            self.openWithMenu(for: selection, source: source, applications: applications).item
+        }) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make(in: contextMenu)
         let boundCommands: [StrataCommand] = [.getInfo, .editRemoteFile, .copyDownloadLink, .objectDetails, .showPackageContents, .openArchiveAsFolder]
@@ -87,6 +89,7 @@ extension BrowserViewController {
             isInContainerCopy: isInContainerCopy,
             isShowingTrash: isShowingTrash,
             clipboardHasFiles: services.clipboard.hasFiles,
+            canOpenWith: canOpenWith(selected),
             canTag: canTag,
             renameTitle: renameTitle,
             compressTitle: compressTitle,
@@ -154,10 +157,29 @@ extension BrowserViewController {
         return true
     }
 
-    @objc func openStackWithApplication(_ sender: NSMenuItem) {
-        guard let app = sender.representedObject as? URL else { return }
-        StackProjects.open(stackProjectDirectories()) { folders in
-            for folder in folders { ProjectEditors.open(folder, with: app) }
+    /// A managed directory can be a partially populated cache, including when a package looks like a file.
+    func canOpenWith(_ entries: [FileEntry]) -> Bool {
+        !entries.isEmpty && !entries.contains { $0.isDirectory && isReadOnlyCopy($0.url) }
+    }
+
+    private func openWithMenu(for selection: SelectionTarget, source: BrowserContextMenu.OpenWithSource,
+                              applications: FileApplications) -> OpenWithMenu {
+        switch source {
+        case .selection:
+            return OpenWithMenu(load: { await applications.candidates(selection.urls) }) { application in
+                guard let browser = selection.browser, selection.matches(browser), browser.canOpenWith(browser.selectedEntries) else { return }
+                browser.open(selection.urls, withApplicationAt: application, opener: applications.launch)
+            }
+        case .stackProjects:
+            let directories = stackProjectDirectories()
+            return OpenWithMenu(load: ProjectEditors.installed) { application in
+                guard let browser = selection.browser, selection.matches(browser), browser.stackProjectDirectories() == directories else { return }
+                browser.fetches.afterReading({ StackProjects.existingDirectories(in: directories) }) { folders in
+                    guard let browser = selection.browser, selection.matches(browser), browser.stackProjectDirectories() == directories else { return }
+                    guard !folders.isEmpty else { return Sounds.beep() }
+                    browser.open(folders, withApplicationAt: application, opener: applications.launch)
+                }
+            }
         }
     }
 

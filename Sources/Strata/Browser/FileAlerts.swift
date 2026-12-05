@@ -43,6 +43,15 @@ enum FileAlerts {
         present(alert, in: window) { _ in }
     }
 
+    /// LaunchServices returns one error for the whole request.
+    static func reportOpenFailure(_ error: Error, for urls: [URL], in window: NSWindow) {
+        guard let first = urls.first else { return }
+        let alert = NSAlert()
+        alert.messageText = urls.count == 1 ? FailedAction.open.message(name: first.lastPathComponent) : FailedAction.open.message(count: urls.count)
+        alert.informativeText = error.localizedDescription
+        alert.beginSheetModal(for: window)
+    }
+
     /// As a sheet when the window can take one, else as a dialog.
     static func present(_ alert: NSAlert, in window: NSWindow?, then handler: @escaping (NSApplication.ModalResponse) -> Void) {
         if let window, window.isVisible, window.attachedSheet == nil {

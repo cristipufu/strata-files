@@ -134,9 +134,11 @@ enum StackProjects {
     /// set, so each is checked to be a plain folder before Terminal or an editor is asked to open it: Terminal *runs*
     /// a script it's given, and an app would launch.
     nonisolated static func existing(_ folders: [URL]) async -> [URL] {
-        await OwnThread.run {
-            folders.filter(FileEntry.isNavigableFolder)
-        }
+        await OwnThread.run { existingDirectories(in: folders) }
+    }
+
+    nonisolated static func existingDirectories(in folders: [URL]) -> [URL] {
+        folders.filter(FileEntry.isNavigableFolder)
     }
 
     /// Hands `open` those of `directories` that are folders on this Mac when asked, or beeps when none is.

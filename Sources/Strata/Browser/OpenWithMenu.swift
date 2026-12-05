@@ -86,14 +86,31 @@ nonisolated struct OpenWithApp: Sendable, Equatable {
         a.url == b.url && a.name == b.name && a.isDefault == b.isDefault
     }
 
-    /// The apps that open `file`, at most `limit`, read away from the main thread.
-    @concurrent static func all(opening file: URL, limit: Int) async -> [OpenWithApp] {
-        let current = NSWorkspace.shared.urlForApplication(toOpen: file)
-        return NSWorkspace.shared.urlsForApplications(toOpen: file).prefix(limit).map { url in
-            var app = OpenWithApp(url)
-            app.isDefault = url == current
-            return app
-        }
+    /// Intersect before limiting so an app farther down the first item's list can still be offered.
+    static func all(opening urls: [URL], limit: Int,
+                    applications: @escaping @Sendable (URL) -> [URL] = { NSWorkspace.shared.urlsForApplications(toOpen: $0) },
+                    defaultApplication: @escaping @Sendable (URL) -> URL? = FileApplications.defaultApplication) async -> [OpenWithApp] {
+        guard let first = urls.first, limit > 0 else { return [] }
+        return await OwnThread.runUnlessCancelled(checking: { isCancelled in
+            var common = applications(first)
+            guard !common.isEmpty, !isCancelled() else { return [] }
+            var preferred = defaultApplication(first)
+            for url in urls.dropFirst() {
+                guard !isCancelled() else { return [] }
+                let handlers = Set(applications(url))
+                common.removeAll { !handlers.contains($0) }
+                guard !common.isEmpty, !isCancelled() else { return [] }
+                if let prior = preferred, !common.contains(prior) || defaultApplication(url) != prior { preferred = nil }
+            }
+            var apps: [OpenWithApp] = []
+            for url in common.prefix(limit) {
+                guard !isCancelled() else { return [] }
+                var app = OpenWithApp(url)
+                app.isDefault = url == preferred
+                apps.append(app)
+            }
+            return apps
+        }) ?? []
     }
 
     var image: NSImage? { look.image }
@@ -104,18 +121,19 @@ nonisolated struct OpenWithApp: Sendable, Equatable {
 final class OpenWithMenu: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     private let load: () async -> [OpenWithApp]
-    private weak var target: AnyObject?
-    private let action: Selector
+    private let open: (URL) -> Void
+    private var loaded = false
     private(set) var loading: Task<Void, Never>?
 
-    init(target: AnyObject, action: Selector, load: @escaping () async -> [OpenWithApp]) {
-        self.target = target
-        self.action = action
+    init(load: @escaping () async -> [OpenWithApp], open: @escaping (URL) -> Void) {
         self.load = load
+        self.open = open
         super.init()
         menu.delegate = self
         menu.addItem(withTitle: String(localized: "Loading…"), action: nil, keyEquivalent: "")
     }
+
+    isolated deinit { loading?.cancel() }
 
     /// The menu item that opens it, which keeps it as long as the menu it's in.
     var item: NSMenuItem {
@@ -129,12 +147,26 @@ final class OpenWithMenu: NSObject, NSMenuDelegate {
     var items: [NSMenuItem] { menu.items }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        guard loading == nil else { return }
+        guard !loaded, loading == nil else { return }
         let load = load
         loading = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let apps = await load()
-            self?.show(apps)
+            guard !Task.isCancelled, let self else { return }
+            loaded = true
+            loading = nil
+            show(apps)
         }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        loading?.cancel()
+        loading = nil
+    }
+
+    @objc private func chooseApplication(_ sender: NSMenuItem) {
+        guard sender.menu === menu, let url = sender.representedObject as? URL else { return }
+        open(url)
     }
 
     private func show(_ apps: [OpenWithApp]) {
@@ -148,8 +180,8 @@ final class OpenWithMenu: NSObject, NSMenuDelegate {
             let title = app.isDefault
                 ? String(localized: "\(app.name) (default)", comment: "Open With submenu: the app that opens the file by default")
                 : app.name
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.target = target
+            let item = NSMenuItem(title: title, action: #selector(chooseApplication(_:)), keyEquivalent: "")
+            item.target = self
             item.representedObject = app.url
             item.image = app.image
             menu.addItem(item)

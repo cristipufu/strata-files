@@ -489,7 +489,7 @@ struct AsyncActionContextTests {
         await browser2.directoryReads.task?.value
         var openedWithApp: [([URL], URL)] = []
         let appURL = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
-        browser2.open([itemA], withApplicationAt: appURL) { urls, app in openedWithApp.append((urls, app)) }
+        browser2.open([itemA], withApplicationAt: appURL) { urls, app, _ in openedWithApp.append((urls, app)) }
         let fetchTask2 = try #require(browser2.fetches.action)
         await gate2.started(1)
         browser2.showMessage(symbol: "magnifyingglass", title: "Searching…")
