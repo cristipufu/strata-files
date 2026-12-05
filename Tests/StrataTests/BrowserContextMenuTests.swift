@@ -62,6 +62,24 @@ struct BrowserContextMenuTests {
         #expect(!actions(server).contains(show))
     }
 
+    @Test func aFolderOnThisMacOffersOpenWithButOneOnAServerOrInAContainerDoesNot() {
+        let folder = FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/dir"), name: "dir", isDirectory: true, isPackage: false, isHidden: false,
+                               isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+        #expect(offersOpenWith(facts([folder])))
+        #expect(offersOpenWith(facts([entry(here)])))
+        var server = facts([folder])
+        server.isOnServer = true
+        var copy = facts([folder])
+        copy.isInContainerCopy = true
+        #expect(!offersOpenWith(server) && !offersOpenWith(copy))
+        server.selection = [entry(here)]
+        #expect(offersOpenWith(server))
+    }
+
+    private func offersOpenWith(_ facts: BrowserContextMenu.Facts) -> Bool {
+        BrowserContextMenu(facts: facts, target: NSObject()) { _ in }.make().items.contains { $0.submenu != nil && $0.representedObject is OpenWithMenu }
+    }
+
     private func package(_ name: String) -> FileEntry {
         FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/\(name)"), name: name, isDirectory: true, isPackage: true, isHidden: false,
                   isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)

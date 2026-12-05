@@ -168,10 +168,12 @@ struct BrowserContextMenu {
             add(.openInTerminal, to: menu)
             menu.addItem(.separator())
         }
-        if let contents = BrowsableContents(selected, isProviderCopy: facts.isOnServer || facts.isInContainerCopy) {
+        let isProviderCopy = facts.isOnServer || facts.isInContainerCopy
+        if let contents = BrowsableContents(selected, isProviderCopy: isProviderCopy) {
             add(contents.command, to: menu)
         }
-        if let first = selected.first, !first.isFolder {
+        // A folder on a server or in a container is a placeholder here: handing it to an app would fetch all of it.
+        if let first = selected.first, !(first.isFolder && isProviderCopy) {
             let file = first.url
             menu.addItem(OpenWithMenu(target: target, action: #selector(BrowserViewController.openWithApplication(_:))) {
                 await OpenWithApp.all(opening: file, limit: 24)
