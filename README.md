@@ -148,18 +148,29 @@ Settings. To contribute it, add the file and its translated name, then rebuild; 
 ### Repositories
 
 - **Git at a glance.** File status appears beside each file, and the current branch stays in the path bar.
+- **Review Git diffs.** Select a changed file and choose **View → Show Git Changes…** to see staged or unstaged changes line by line.
 - **Project tools in the inspector.** Strata recognizes Node, Rust, Swift, .NET, Python, Go and more. Run a project's
   scripts or reclaim space from build folders such as `node_modules`; cleanup sends them to the Trash.
 - **Previews alongside your files.** Read code, Markdown, HTML, JSON, CSV, SQLite databases and archives in the inspector.
 
 ### Servers
 
-**Connect to Server (⌥⌘K)** adds connections under **Servers** in the sidebar.
+Choose **Go → Connect to Server… (⌥⌘K)** to add a connection. Saved servers appear under **Servers** in the sidebar.
 
-- **SFTP** uses your SSH setup: `~/.ssh/config`, keys, the agent and ProxyJump. Open in Terminal starts a shell on the server.
-- **S3** supports Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO and compatible services. Secret keys stay in your keychain.
-- **Familiar file commands** work across every view, including Quick Look, copying files in and out, renaming and deleting.
-  Moves within a server stay on that server.
+- **SFTP** uses your SSH config, keys, agent and ProxyJump. Open a file in your local editor and save changes back to
+  the server, or choose **Open in Terminal** for a remote shell.
+- **FTP and FTPS** support browsing and downloads. Uploads and renames are available on servers that protect existing
+  files from accidental replacement. Choose explicit or implicit FTPS, or enable plain FTP for a server that requires it.
+- **Amazon S3** works with AWS and S3-compatible services including Cloudflare R2, Backblaze B2, Wasabi and MinIO.
+- **Azure Blob Storage** connects with a storage account connection string containing an account key.
+- **Google Cloud Storage** connects with a service account JSON key and browses the buckets in its project.
+
+For cloud storage, enter a bucket or container name to open it directly, or leave it blank to browse and search by name
+prefix. You can resume interrupted uploads, copy expiring download links and restore earlier versions when versioning
+is enabled. Credentials stay in your Mac’s Keychain.
+
+Choose **Local Network Servers** to discover nearby SMB, SFTP, FTP and FTPS servers through Bonjour. You can also enter
+an SMB, AFP, NFS or WebDAV address to mount a network share through macOS.
 
 ### Containers
 
