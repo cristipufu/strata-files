@@ -1842,6 +1842,7 @@
     "Transfers": "传输",
     "Transfers — some items failed": "传输——部分项目失败",
     "Translations are made by people who use Strata. Yours is welcome: see Localization/README.md in the source.": "翻译由Strata的用户完成。欢迎你参与：请参阅源代码中的Localization/README.md。",
+    "This volume can’t safely replace this file. Keep both files or skip this item.": "此宗卷无法安全地替换该文件。请保留两个文件或跳过此项目。",
     "Trash": "废纸篓",
     "Trash on the left": "将左侧项目移到废纸篓",
     "Trash on the right": "将右侧项目移到废纸篓",

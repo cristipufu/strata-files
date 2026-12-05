@@ -318,7 +318,9 @@ package nonisolated enum TransferEngine {
                 result.recoveryDeadline = kept.expires
                 return .installed
             } catch let error as ReplacementRecovery.Unavailable {
-                result.needsPermanentDecision = previous
+                let volume = try? item.destination.resourceValues(forKeys: [.volumeSupportsSwapRenamingKey])
+                let choices: ReplacementChoices = volume?.volumeSupportsSwapRenaming == true ? .replaceWithoutUndo : .keepBothOrSkip
+                result.replacementFallback = (previous, choices)
                 _ = fail(error.underlying.localizedDescription)
             } catch {
                 _ = fail(error.localizedDescription)

@@ -14,6 +14,13 @@
     "tests": "ReplacementRecoveryTests/undoNeverTakesAnOccupiedRecoverySlot"
   },
   {
+    "file": "Strata/Queue/TransferJob.swift",
+    "find": "if choices != .replaceWithoutUndo, answer.decision == .replaceWithoutUndo",
+    "replace": "if choices == .standard, answer.decision == .replaceWithoutUndo",
+    "rule": "Trashless replacement refuses a permanent decision the volume cannot honor",
+    "tests": "ReplacementRecoveryTests/aVolumeWithoutAtomicExchangeOffersOnlyChoicesItCanHonor"
+  },
+  {
     "file": "Strata/Transfers/ReplacementRecovery.swift",
     "find": "guard now() >= receipt.expires else { continue }",
     "replace": "guard false else { continue }",
@@ -36,7 +43,7 @@
   },
   {
     "file": "Strata/Queue/TransferJob.swift",
-    "find": "if !permanent, let rememberedDecision",
+    "find": "if standard, let rememberedDecision",
     "replace": "if let rememberedDecision",
     "rule": "Trashless replacement asks again before each irreversible overwrite",
     "tests": "ReplacementRecoveryTests/replaceAllNeverAuthorizesAPermanentOverwrite"

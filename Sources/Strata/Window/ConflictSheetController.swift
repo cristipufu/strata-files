@@ -12,7 +12,7 @@ extension ConflictResolver {
             guard let facts = await ConflictSheetController.Facts.read(conflict, icons: IconCache.shared), !Task.isCancelled else {
                 return ConflictResolution(decision: .stop)
             }
-            if conflict.requiresPermanentDecision, window?.isVisible != true { return ConflictResolution(decision: .stop) }
+            if conflict.requiresFallbackDecision, window?.isVisible != true { return ConflictResolution(decision: .stop) }
             let controller = ConflictSheetController(conflict: conflict, facts: facts)
             return await controller.run(on: window)
         }
@@ -96,7 +96,7 @@ package final class ConflictSheetController: NSWindowController {
                     NotificationCenter.default.addObserver(self, selector: #selector(parentClosed),
                                                            name: NSWindow.willCloseNotification, object: parent)
                     parent.beginSheet(window) { [weak self] _ in self?.finish(.stop) }
-                } else if conflict.requiresPermanentDecision {
+                } else if conflict.requiresFallbackDecision {
                     finish(.stop)
                 } else {
                     window.center()
@@ -122,7 +122,7 @@ package final class ConflictSheetController: NSWindowController {
         continuation.resume(returning: answer)
     }
 
-    @objc private func replace(_ sender: Any?) { finish(conflict.requiresPermanentDecision ? .replaceWithoutUndo : .replace) }
+    @objc private func replace(_ sender: Any?) { finish(conflict.requiresFallbackDecision ? .replaceWithoutUndo : .replace) }
     @objc private func keepBoth(_ sender: Any?) { finish(.keepBoth) }
     @objc private func merge(_ sender: Any?) { finish(.merge) }
     @objc private func skip(_ sender: Any?) { finish(.skip) }
@@ -136,9 +136,11 @@ package final class ConflictSheetController: NSWindowController {
         let title = NSTextField(wrappingLabelWithString: String(localized: "An item named “\(name)” already exists in “\(folder)”."))
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.preferredMaxLayoutWidth = Self.width - 48
-        let detail = conflict.requiresPermanentDecision
-            ? String(localized: "Strata can’t keep a recovery copy here. Replacing this file can’t be undone.")
-            : String(localized: "Replace the existing item with the incoming one?")
+        let detail = switch conflict.replacementChoices {
+        case .standard: String(localized: "Replace the existing item with the incoming one?")
+        case .replaceWithoutUndo: String(localized: "Strata can’t keep a recovery copy here. Replacing this file can’t be undone.")
+        case .keepBothOrSkip: String(localized: "This volume can’t safely replace this file. Keep both files or skip this item.")
+        }
         let subtitle = NSTextField(wrappingLabelWithString: detail)
         subtitle.font = .systemFont(ofSize: 12)
         subtitle.textColor = .secondaryLabelColor
@@ -196,9 +198,10 @@ package final class ConflictSheetController: NSWindowController {
         let skip = button("Skip", #selector(skip(_:)))
         let keepBoth = button("Keep Both", #selector(keepBoth(_:)))
         let replace = button("Replace", #selector(replace(_:)))
-        if conflict.requiresPermanentDecision {
+        if conflict.requiresFallbackDecision {
             replace.title = String(localized: "Replace Without Undo")
             replace.hasDestructiveAction = true
+            replace.isHidden = conflict.replacementChoices == .keepBothOrSkip
             skip.keyEquivalent = "\r"
         } else { replace.keyEquivalent = "\r" }
         let merge = button("Merge", #selector(merge(_:)))

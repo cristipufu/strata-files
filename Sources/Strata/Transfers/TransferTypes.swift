@@ -43,18 +43,23 @@ package nonisolated struct ConflictResolution: Sendable {
     }
 }
 
+package nonisolated enum ReplacementChoices: Sendable {
+    case standard, replaceWithoutUndo, keepBothOrSkip
+}
+
 package nonisolated struct TransferConflict: Sendable {
     package let mode: TransferMode
     /// The item being copied or moved.
     package let source: URL
     /// The item already at the destination.
     package let existing: URL
-    package let requiresPermanentDecision: Bool
+    package let replacementChoices: ReplacementChoices
+    package var requiresFallbackDecision: Bool { replacementChoices != .standard }
     /// Conflicts still to be decided in this job, this one included.
     package let remaining: Int
 
-    package init(mode: TransferMode, source: URL, existing: URL, remaining: Int, requiresPermanentDecision: Bool = false) {
-        self.requiresPermanentDecision = requiresPermanentDecision
+    package init(mode: TransferMode, source: URL, existing: URL, remaining: Int, replacementChoices: ReplacementChoices = .standard) {
+        self.replacementChoices = replacementChoices
         self.mode = mode
         self.source = source
         self.existing = existing

@@ -2264,6 +2264,7 @@
     "Transfers": "Передачи",
     "Transfers — some items failed": "Передачи — некоторые объекты передать не удалось",
     "Translations are made by people who use Strata. Yours is welcome: see Localization/README.md in the source.": "Переводы делают люди, которые пользуются Strata. Ваш тоже приветствуется: см. Localization/README.md в исходном коде.",
+    "This volume can’t safely replace this file. Keep both files or skip this item.": "На этом томе нельзя безопасно заменить файл. Сохраните оба файла или пропустите этот объект.",
     "Trash": "Корзина",
     "Trash on the left": "В Корзину слева",
     "Trash on the right": "В Корзину справа",

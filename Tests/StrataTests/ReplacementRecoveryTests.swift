@@ -97,7 +97,7 @@ struct ReplacementRecoveryTests {
         let queue = TransferQueue(preferences: env.preferences, history: history, copies: env.services.copies)
         var permanent: [String] = []
         let resolver = ConflictResolver { conflict in
-            guard conflict.requiresPermanentDecision else { return .init(decision: .replace, applyToAll: true) }
+            guard conflict.requiresFallbackDecision else { return .init(decision: .replace, applyToAll: true) }
             permanent.append(conflict.existing.lastPathComponent)
             return .init(decision: conflict.existing.lastPathComponent == "file" ? .replaceWithoutUndo : .skip, applyToAll: true)
         }
@@ -241,7 +241,7 @@ extension ReplacementRecoveryTests {
         let history = OperationLog(storage: storage, copies: env.services.copies)
         let queue = TransferQueue(preferences: env.preferences, history: history, copies: env.services.copies)
         let resolver = ConflictResolver { conflict in
-            guard conflict.requiresPermanentDecision else { return .init(decision: .replace) }
+            guard conflict.requiresFallbackDecision else { return .init(decision: .replace) }
             if choice == .replaceWithoutUndo {
                 do { try Data("a newer version".utf8).write(to: conflict.existing) }
                 catch { Issue.record(error) }
@@ -303,5 +303,54 @@ extension ReplacementRecoveryTests {
             #expect(attention.isEmpty && tree.text("to/file") == "to/file")
         }
         #expect(try String(contentsOf: installed, encoding: .utf8) == "from/file")
+    }
+}
+
+extension ReplacementRecoveryTests {
+    @Test func aVolumeWithoutAtomicExchangeOffersOnlyChoicesItCanHonor() async throws {
+        let volume = try await ScratchVolume.make(fileSystem: "ExFAT")
+        let folder = volume.root.appending(path: UUID().uuidString)
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: folder) }
+        let capabilities = try folder.resourceValues(forKeys: [.volumeSupportsSwapRenamingKey])
+        try #require(capabilities.volumeSupportsSwapRenaming != true)
+        let tree = try TestTree("from/report"), env = try IndependentEnvironment()
+        let storage = SecureStorage.Context(directory: tree.url("locked"), caches: tree.url("cache"), key: nil)
+        let history = OperationLog(storage: storage, copies: env.services.copies)
+        let queue = TransferQueue(preferences: env.preferences, history: history, copies: env.services.copies)
+        // Also exercise a healthy receipt store when the actual filesystem rejects exclusive rename.
+        let probe = folder.appending(path: "probe")
+        try Data().write(to: probe, options: .withoutOverwriting)
+        var queues = [queue]
+        if renamex_np(probe.path, folder.appending(path: "moved-probe").path, UInt32(RENAME_EXCL)) != 0 {
+            try #require(errno == ENOTSUP || errno == EINVAL)
+            queues.append(env.services.transfers)
+        }
+        let original = folder.appending(path: "report")
+        try Data("previous".utf8).write(to: original)
+        for queue in queues {
+            for choice in [ConflictDecision.replaceWithoutUndo, .keepBoth] {
+                var fallbacks: [ReplacementChoices] = []
+                let resolver = ConflictResolver { conflict in
+                    guard conflict.requiresFallbackDecision else { return .init(decision: .replace) }
+                    fallbacks.append(conflict.replacementChoices)
+                    return .init(decision: choice)
+                }
+                let job = queue.enqueue([tree.url("from/report")], to: folder, mode: .copy,
+                                        options: withoutTrash(), undo: nil, conflicts: resolver)
+                await job.finished()
+                #expect(fallbacks == [.keepBothOrSkip] && job.failures.isEmpty)
+                #expect(try String(contentsOf: original, encoding: .utf8) == "previous")
+                #expect(tree.text("from/report") == "from/report")
+                if choice == .keepBoth {
+                    let other = try #require(job.createdItems.first)
+                    #expect(other.path != original.path)
+                    #expect(try String(contentsOf: other, encoding: .utf8) == "from/report")
+                } else {
+                    #expect(job.createdItems.isEmpty)
+                }
+            }
+        }
     }
 }

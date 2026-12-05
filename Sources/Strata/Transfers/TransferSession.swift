@@ -137,7 +137,7 @@ package nonisolated struct TransferItemResult: Sendable {
     package var destination: URL
     package var failures: [TransferFailure] = []
     package var recoveryDeadline: Date?
-    package var needsPermanentDecision: ReplacementRevision?
+    package var replacementFallback: (previous: ReplacementRevision, choices: ReplacementChoices)?
     /// The displaced item in Trash or its private recovery directory.
     package var replaced: TransferMove?
     /// Captured before moving the replaced item into the Trash, never inferred at the later worker handoff.

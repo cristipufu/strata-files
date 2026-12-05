@@ -1842,6 +1842,7 @@
     "Transfers": "傳輸",
     "Transfers — some items failed": "傳輸——部分項目失敗",
     "Translations are made by people who use Strata. Yours is welcome: see Localization/README.md in the source.": "翻譯由Strata的使用者完成。歡迎你參與：請參閱原始碼中的Localization/README.md。",
+    "This volume can’t safely replace this file. Keep both files or skip this item.": "此卷宗無法安全地取代該檔案。請保留兩個檔案或略過此項目。",
     "Trash": "垃圾桶",
     "Trash on the left": "將左側項目丟到垃圾桶",
     "Trash on the right": "將右側項目丟到垃圾桶",

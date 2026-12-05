@@ -372,17 +372,17 @@ package final class TransferJob {
         let result = await worker.run { [options] in
             TransferEngine.perform(current, item, options: options, control: control, progress: progress)
         }
-        if let revision = result.needsPermanentDecision, !control.isCancelled {
+        if let fallback = result.replacementFallback, !control.isCancelled {
             let source = item.source
             let expectedSource = await worker.run { ReplacementRevision.read(source) }
-            let choice = await decide(index, remaining: 1, permanent: true)
+            let choice = await decide(index, remaining: 1, choices: fallback.choices)
             guard !control.isCancelled else { return }
             if choice == .replaceWithoutUndo || choice == .keepBoth {
                 guard let expectedSource, await worker.run({ ReplacementRevision.read(source) == expectedSource }) else {
                     fail(index, TransferEngine.changedSince)
                     return
                 }
-                items[index].replacementRevision = revision
+                items[index].replacementRevision = fallback.previous
                 items[index].decision = choice
                 if await prepare(index) { await performPrepared(index) }
                 return
@@ -517,18 +517,19 @@ package final class TransferJob {
         changed()
     }
 
-    private func decide(_ index: Int, remaining: Int, permanent: Bool = false) async -> ConflictDecision {
+    private func decide(_ index: Int, remaining: Int, choices: ReplacementChoices = .standard) async -> ConflictDecision {
         let target = items[index].destination
-        if !permanent {
+        let standard = choices == .standard
+        if standard {
             let (revision, parent) = await worker.run {
                 (ReplacementRevision.read(target), FileIdentity.read(target.deletingLastPathComponent().path))
             }
             items[index].replacementRevision = revision
             items[index].replacementParent = parent
         }
-        if !permanent, let rememberedDecision { return rememberedDecision }
+        if standard, let rememberedDecision { return rememberedDecision }
         let conflict = TransferConflict(mode: mode, source: items[index].source, existing: items[index].destination,
-                                        remaining: remaining, requiresPermanentDecision: permanent)
+                                        remaining: remaining, replacementChoices: choices)
         let resolver = resolver
         let task = Task {
             guard !Task.isCancelled else { return ConflictResolution(decision: .stop) }
@@ -539,8 +540,8 @@ package final class TransferJob {
         let answer = await task.value
         decisionTask = nil
         if control.isCancelled { return .stop }
-        if !permanent, answer.decision == .replaceWithoutUndo { return .skip }
-        if !permanent, answer.applyToAll, answer.decision != .stop { rememberedDecision = answer.decision }
+        if choices != .replaceWithoutUndo, answer.decision == .replaceWithoutUndo { return .skip }
+        if standard, answer.applyToAll, answer.decision != .stop { rememberedDecision = answer.decision }
         return answer.decision
     }
 

@@ -1842,6 +1842,7 @@
     "Transfers": "転送",
     "Transfers — some items failed": "転送 — 一部の項目が失敗しました",
     "Translations are made by people who use Strata. Yours is welcome: see Localization/README.md in the source.": "翻訳はStrataのユーザによって作成されています。ぜひご協力ください。詳しくはソースのLocalization/README.mdをご覧ください。",
+    "This volume can’t safely replace this file. Keep both files or skip this item.": "このボリュームではファイルを安全に置き換えられません。両方のファイルを残すか、この項目をスキップしてください。",
     "Trash": "ゴミ箱",
     "Trash on the left": "左側をゴミ箱へ",
     "Trash on the right": "右側をゴミ箱へ",
