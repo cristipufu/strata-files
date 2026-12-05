@@ -16,11 +16,34 @@ TRANSIENT_DOWNLOAD = re.compile(
 )
 
 
-def retryable_downloads(output):
-    # SwiftPM resolve appends a generic footer after the actual diagnostics.
-    errors = [line for line in output.splitlines() if line.startswith("error:") and line != "error: fatalError"]
-    matches = [TRANSIENT_DOWNLOAD.fullmatch(error) for error in errors]
-    return [match.groups() for match in matches] if all(matches) else []
+# These two public dependencies require no credentials. Some hosted runners briefly receive
+# an authentication challenge while Git is reading their advertised refs.
+PUBLIC_PACKAGE_CLONE = re.compile(
+    r"error: '[^']+': Failed to clone repository "
+    r"https://github\.com/(?:sparkle-project/Sparkle|sqlcipher/SQLCipher\.swift):"
+)
+GIT_CHALLENGE = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+
+
+def retryable_downloads(output, hosted):
+    # Inspect each top-level diagnostic, including its Git stderr. A permanent error ends resolution.
+    errors = re.split(r"(?m)^error: ", output)[1:]
+    downloads = []
+    retry = False
+    for block in errors:
+        header, _, details = block.partition("\n")
+        if header == "fatalError":
+            continue
+        error = "error: " + header
+        if match := TRANSIENT_DOWNLOAD.fullmatch(error):
+            downloads.append(match.groups())
+        else:
+            git_errors = {line.strip() for line in details.splitlines()}
+            if not (hosted and PUBLIC_PACKAGE_CLONE.fullmatch(error) and GIT_CHALLENGE in git_errors
+                    and "fatal: expected flush after ref listing" in git_errors):
+                return None
+        retry = True
+    return downloads if retry else None
 
 
 def refresh_expired_links(downloads, run):
@@ -43,8 +66,8 @@ def resolve(scratch_path, run=subprocess.run, sleep=time.sleep, hosted=False):
         print(result.stdout, end="", flush=True)
         if result.returncode == 0 or attempt == len(RETRY_DELAYS):
             return result.returncode
-        downloads = retryable_downloads(result.stdout)
-        if not downloads:
+        downloads = retryable_downloads(result.stdout, hosted)
+        if downloads is None:
             return result.returncode
         if hosted:
             refresh_expired_links(downloads, run)

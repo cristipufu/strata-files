@@ -18,11 +18,11 @@ def download_error(status, url="https://example.test/asset.zip"):
 
 
 class PackageResolutionTests(unittest.TestCase):
-    def resolve(self, *outputs):
+    def resolve(self, *outputs, hosted=False):
         run = Mock(side_effect=[subprocess.CompletedProcess([], 1 if output else 0, output) for output in outputs])
         sleep = Mock()
         with contextlib.redirect_stdout(io.StringIO()):
-            status = resolver.resolve("build folder", run, sleep)
+            status = resolver.resolve("build folder", run, sleep, hosted=hosted)
         for invocation in run.call_args_list:
             self.assertEqual(invocation.args[0], ["swift", "package", "--scratch-path", "build folder",
                                                   "--force-resolved-versions", "resolve"])
@@ -55,6 +55,18 @@ class PackageResolutionTests(unittest.TestCase):
         for url in mirrors:
             self.assertEqual(url.split("?")[0], original)
             self.assertRegex(url.split("?")[1], r"^strata_retry=[0-9a-f]{32}$")
+
+    def test_hosted_public_clone_challenge_is_retried_without_credentials(self):
+        def failure(repository):
+            return (f"error: 'package': Failed to clone repository https://github.com/{repository}:\n"
+                    "    fatal: could not read Username for 'https://github.com': terminal prompts disabled\n"
+                    "    fatal: expected flush after ref listing\n")
+        challenged = failure("sqlcipher/SQLCipher.swift") + failure("sparkle-project/Sparkle") + "error: fatalError\n"
+        self.assertEqual(self.resolve(challenged, "", hosted=True), (0, [call(5)]))
+        self.assertEqual(self.resolve(challenged, challenged, challenged, hosted=True), (1, [call(5), call(20)]))
+        self.assertEqual(self.resolve(challenged), (1, []))
+        for permanent in (failure("owner/private"), "error: invalid revision\n", download_error(404)):
+            self.assertEqual(self.resolve(challenged + permanent, hosted=True), (1, []))
 
     def test_persistent_download_failure_stops_after_the_last_attempt(self):
         self.assertEqual(self.resolve(download_error(503), download_error(429), download_error(618)),
