@@ -360,24 +360,35 @@ package enum TransferUndo {
             receipt.historyEntry = queue.history.recordTransfer(actionName, created: receipt.created,
                 moved: receipt.moved.map { (from: $0.from, to: $0.to) },
                 replaced: receipt.replaced.map { (from: $0.from, to: $0.to) }, containers: containers.urls,
-                containerIdentities: containers.historyIdentities, fileIdentities: historyKeys, updating: receipt.historyEntry)
+                containerIdentities: containers.historyIdentities, fileIdentities: historyKeys, recoveryDeadline: receipt.recoveryDeadline, updating: receipt.historyEntry)
         }
         guard let undo, !receipt.isEmpty, !receipt.undoRegistered else { return }
         receipt.undoRegistered = true
         undo.registerUndo(withTarget: undo) { undo in
             MainActor.assumeIsolated {
+                if let deadline = receipt.recoveryDeadline, Date() >= deadline { return }
                 receipt.wasUndone = true
                 let removal: Containers = containers.urls.isEmpty ? .none : .remove(containers)
                 // Redo runs these last first: it moves the items again, then puts the copies back.
+                let replacements = receipt.recoveryDeadline == nil ? [] : receipt.replaced.map { HistoryMove(from: $0.from, to: $0.to) }
                 let trashed = Step()
                 registerInverse(of: trashed, actionName: actionName, undo: undo, containers: .none, queue: queue,
-                                historyEntry: nil)
+                                historyEntry: nil, guarding: replacements)
                 let owns = receipt.landed.owns, recorded = receipt.landed.recorded, created = receipt.created
                 let moved = receipt.moved, replaced = receipt.replaced
                 perform(actionName: actionName, undo: undo, containers: removal, queue: queue,
-                        historyEntry: receipt.historyEntry) {
+                        historyEntry: receipt.historyEntry, guarding: replacements, refused: {
+                            trashed.settle(.nothing)
+                            if let entry = receipt.historyEntry { queue.history.setUndone(entry, false) }
+                        }) {
                     // Each copy only while it's still the one the copy made, checked as it goes.
-                    let (gone, identities, _) = await FileOps.trashForUndo(created, owns: owns, copies: queue.copies)
+                    if receipt.recoveryDeadline != nil, !(await queue.history.recovery.allowsUndo(replacements)) {
+                        trashed.settle(.nothing)
+                        if let entry = receipt.historyEntry { queue.history.setUndone(entry, false) }
+                        return ([], [:])
+                    }
+                    let (gone, identities, _) = await FileOps.trashForUndo(created, owns: owns, copies: queue.copies,
+                                                                         recovery: queue.history.recovery, replacements: replacements)
                     let inTrash = LandedFiles()
                     for (move, identity) in zip(gone, identities) { inTrash.set(identity, at: move.to) }
                     trashed.settle(.renamed(gone.map { TransferMove(from: $0.from, to: $0.to) }, inTrash))
@@ -398,17 +409,24 @@ package enum TransferUndo {
     /// registered right away, so it lands on the right stack, and moves back what the step moved once that's known.
     /// `moves()` also says what each item must be, by its path, checked just before each one moves.
     package static func perform(actionName: String, undo: UndoManager?, containers: Containers = .none, queue: TransferQueue,
-                        historyEntry: UUID? = nil,
+                        historyEntry: UUID? = nil, guarding: [HistoryMove] = [], refused: @escaping () -> Void = {},
                         moves: @escaping () async -> ([TransferMove], [String: FileIdentity])) {
         let step = Step()
         if let undo {
             registerInverse(of: step, actionName: actionName, undo: undo, containers: containers.inverse, queue: queue,
-                            historyEntry: historyEntry)
+                            historyEntry: historyEntry, guarding: guarding)
         }
         FileOps.afterUndoWork {
+            guard let access = try? await queue.history.recovery.access(for: guarding) else {
+                refused()
+                step.settle(.nothing)
+                return
+            }
+            defer { withExtendedLifetime(access) {} }
             let (moving, expected) = await moves()
-            step.settle(await start(moving, expected: expected, containers: containers, queue: queue,
-                                    historyEntry: historyEntry))
+            let outcome = await start(moving, expected: expected, containers: containers, queue: queue, historyEntry: historyEntry)
+            step.settle(outcome)
+            if !guarding.isEmpty, case .moving(let job) = outcome { await job.finished() }
         }
     }
 
@@ -462,16 +480,19 @@ package enum TransferUndo {
     /// Registers undoing `step` (moving back what it moved, once that's known), with `containers` for those moves. The
     /// undo's own inverse is registered while it runs, so it lands on the right stack.
     private static func registerInverse(of step: Step, actionName: String, undo: UndoManager, containers: Containers,
-                                        queue: TransferQueue, historyEntry: UUID?) {
+                                        queue: TransferQueue, historyEntry: UUID?, guarding: [HistoryMove] = []) {
         undo.registerUndo(withTarget: undo) { undo in
             MainActor.assumeIsolated {
                 let next = Step()
-                registerInverse(of: next, actionName: actionName, undo: undo, containers: containers.inverse, queue: queue, historyEntry: historyEntry)
+                registerInverse(of: next, actionName: actionName, undo: undo, containers: containers.inverse, queue: queue, historyEntry: historyEntry, guarding: guarding)
                 FileOps.afterUndoWork {
                     let (landed, expected) = await step.landed()
+                    guard let access = try? await queue.history.recovery.access(for: guarding) else { next.settle(.nothing); return }
+                    defer { withExtendedLifetime(access) {} }
                     let back = landed.reversed().map(\.reversed)
-                    next.settle(await start(back, expected: expected, containers: containers, queue: queue,
-                                            historyEntry: historyEntry))
+                    let outcome = await start(back, expected: expected, containers: containers, queue: queue, historyEntry: historyEntry)
+                    next.settle(outcome)
+                    if !guarding.isEmpty, case .moving(let job) = outcome { await job.finished() }
                 }
             }
         }

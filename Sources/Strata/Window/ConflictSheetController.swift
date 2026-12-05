@@ -12,6 +12,7 @@ extension ConflictResolver {
             guard let facts = await ConflictSheetController.Facts.read(conflict, icons: IconCache.shared), !Task.isCancelled else {
                 return ConflictResolution(decision: .stop)
             }
+            if conflict.requiresPermanentDecision, window?.isVisible != true { return ConflictResolution(decision: .stop) }
             let controller = ConflictSheetController(conflict: conflict, facts: facts)
             return await controller.run(on: window)
         }
@@ -90,9 +91,13 @@ package final class ConflictSheetController: NSWindowController {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 self.continuation = continuation
-                guard let window else { return finish(.stop) }
+                guard !Task.isCancelled, let window else { return finish(.stop) }
                 if let parent, parent.isVisible {
-                    parent.beginSheet(window)
+                    NotificationCenter.default.addObserver(self, selector: #selector(parentClosed),
+                                                           name: NSWindow.willCloseNotification, object: parent)
+                    parent.beginSheet(window) { [weak self] _ in self?.finish(.stop) }
+                } else if conflict.requiresPermanentDecision {
+                    finish(.stop)
                 } else {
                     window.center()
                     window.makeKeyAndOrderFront(nil)
@@ -103,17 +108,21 @@ package final class ConflictSheetController: NSWindowController {
         }
     }
 
+    @objc private func parentClosed() { finish(.stop) }
+
     private func finish(_ decision: ConflictDecision) {
+        guard let continuation else { return }
+        self.continuation = nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
         loadTasks.forEach { $0.cancel() }
         if let window {
             if let parent = window.sheetParent { parent.endSheet(window) } else { window.orderOut(nil) }
         }
         let answer = ConflictResolution(decision: decision, applyToAll: applyToAll.state == .on && conflict.remaining > 1)
-        continuation?.resume(returning: answer)
-        continuation = nil
+        continuation.resume(returning: answer)
     }
 
-    @objc private func replace(_ sender: Any?) { finish(.replace) }
+    @objc private func replace(_ sender: Any?) { finish(conflict.requiresPermanentDecision ? .replaceWithoutUndo : .replace) }
     @objc private func keepBoth(_ sender: Any?) { finish(.keepBoth) }
     @objc private func merge(_ sender: Any?) { finish(.merge) }
     @objc private func skip(_ sender: Any?) { finish(.skip) }
@@ -127,12 +136,9 @@ package final class ConflictSheetController: NSWindowController {
         let title = NSTextField(wrappingLabelWithString: String(localized: "An item named “\(name)” already exists in “\(folder)”."))
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.preferredMaxLayoutWidth = Self.width - 48
-        let detail = switch (conflict.mode, facts.existingIsFolder) {
-        case (.copy, true): String(localized: "Replace it with the one you’re copying? The existing folder will be moved to the Trash.")
-        case (.copy, false): String(localized: "Replace it with the one you’re copying? The existing item will be moved to the Trash.")
-        case (.move, true): String(localized: "Replace it with the one you’re moving? The existing folder will be moved to the Trash.")
-        case (.move, false): String(localized: "Replace it with the one you’re moving? The existing item will be moved to the Trash.")
-        }
+        let detail = conflict.requiresPermanentDecision
+            ? String(localized: "Strata can’t keep a recovery copy here. Replacing this file can’t be undone.")
+            : String(localized: "Replace the existing item with the incoming one?")
         let subtitle = NSTextField(wrappingLabelWithString: detail)
         subtitle.font = .systemFont(ofSize: 12)
         subtitle.textColor = .secondaryLabelColor
@@ -190,7 +196,11 @@ package final class ConflictSheetController: NSWindowController {
         let skip = button("Skip", #selector(skip(_:)))
         let keepBoth = button("Keep Both", #selector(keepBoth(_:)))
         let replace = button("Replace", #selector(replace(_:)))
-        replace.keyEquivalent = "\r"
+        if conflict.requiresPermanentDecision {
+            replace.title = String(localized: "Replace Without Undo")
+            replace.hasDestructiveAction = true
+            skip.keyEquivalent = "\r"
+        } else { replace.keyEquivalent = "\r" }
         let merge = button("Merge", #selector(merge(_:)))
         merge.toolTip = String(localized: "Add what’s missing and merge the folders; where both have the same item, the newer one is kept")
         merge.isHidden = !facts.canMerge

@@ -40,6 +40,7 @@ package final class OperationLog {
 
     package private(set) var entries: [Entry] = []
     private let file: URL
+    package let recovery: ReplacementRecovery
     package let storage: SecureStorage.Context
     private let limit = 500
     private var undoing: Set<UUID> = []
@@ -79,6 +80,7 @@ package final class OperationLog {
     private let copies: CopyProviders
 
     package init(storage: SecureStorage.Context, copies: CopyProviders, moveItems: Mover? = nil) {
+        recovery = ReplacementRecovery(storage: storage)
         self.storage = storage
         self.copies = copies
         self.moveItems = moveItems ?? { pairs, name in
@@ -122,12 +124,13 @@ package final class OperationLog {
     package func recordTransfer(_ name: String, created: [URL], moved: [(from: URL, to: URL)],
                         replaced: [(from: URL, to: URL)], containers: [URL] = [],
                         containerIdentities: [String: String], fileIdentities: [String: String],
-                        updating id: UUID? = nil) -> UUID? {
+                        recoveryDeadline: Date? = nil, updating id: UUID? = nil) -> UUID? {
         guard !(created.isEmpty && moved.isEmpty) else { return nil }
         var entry = Entry(name: name, kind: created.isEmpty ? .move : .create, moves: Self.moves(moved),
                           created: created.map(\.path), replacements: Self.moves(replaced), containers: containers.map(\.path),
                           containerIdentities: containerIdentities,
                           fileIdentities: fileIdentities)
+        entry.recoveryDeadline = recoveryDeadline
         guard let id else { return append(entry) }
         // A retry updates its original operation, never an entry that has been undone or cleared meanwhile.
         guard canUpdateTransfer(id), let index = entries.firstIndex(where: { $0.id == id }) else { return nil }
@@ -214,7 +217,7 @@ package final class OperationLog {
     /// Its items are read away from the main thread.
     package func canUndo(_ entry: Entry) async -> Bool {
         guard mayUndo(entry) else { return false }
-        return await Self.itemsAllowUndo([entry])[entry.id] == true && mayUndo(entry)
+        return await Self.itemsAllowUndo([entry], recovery: recovery)[entry.id] == true && mayUndo(entry)
     }
 
     /// What goes back: each moved or replaced item still the one the operation left, to a place that's free (nothing
@@ -240,11 +243,13 @@ package final class OperationLog {
 
     /// `canUndo`'s look at the items, for each of `entries`, away from the main thread; a check that's been replaced
     /// stops between entries.
-    @concurrent package static func itemsAllowUndo(_ entries: [Entry]) async -> [UUID: Bool] {
+    @concurrent package static func itemsAllowUndo(_ entries: [Entry], recovery: ReplacementRecovery? = nil) async -> [UUID: Bool] {
         var found: [UUID: Bool] = [:]
         for entry in entries {
             if Task.isCancelled { break }
-            found[entry.id] = itemsAllowUndo(entry)
+            if let recovery, entry.recoveryDeadline != nil, !(await recovery.allowsUndo(entry.replacements)) {
+                found[entry.id] = false
+            } else { found[entry.id] = itemsAllowUndo(entry) }
         }
         return found
     }
@@ -281,13 +286,16 @@ package final class OperationLog {
         undoing.insert(entry.id)
         retiredTransfers.insert(entry.id)
         defer { undoing.remove(entry.id) }
+        let access = try await recovery.access(for: entry.replacements)
+        defer { withExtendedLifetime(access) {} }
         let containers = await CreatedFolders.recorded(paths: entry.containers, recorded: entry.identityKeys)
         // Everything happens without registering undo piecemeal; one ⌘Z afterwards puts it all back (below).
         var done: [FileOps.Move] = []
         // Each copy only while it's still the one the copy made, checked as it goes.
         if !entry.created.isEmpty {
             let (moved, _, failure) = await FileOps.trashForUndo(entry.created.map { URL(fileURLWithPath: $0) },
-                                                              owns: { Self.holdsOriginal(entry, $0.path) }, copies: copies)
+                                                              owns: { Self.holdsOriginal(entry, $0.path) }, copies: copies,
+                                                              recovery: recovery, replacements: entry.replacements)
             done += moved
             if let failure {
                 registerRedo(entry, done, undoManager, containers: containers)
@@ -317,7 +325,7 @@ package final class OperationLog {
     /// and marks the entry live again once that has worked.
     private func registerRedo(_ entry: Entry, _ done: [FileOps.Move], _ undoManager: UndoManager?, containers: CreatedFolders) {
         FileOps.registerMoveUndo(done, entry.name, undoManager, entry: entry.id, copies: copies, marksUndone: false,
-                                 containers: .make(containers), history: self)
+                                 containers: .make(containers), history: self, replacements: entry.replacements)
     }
 
     package func clear() {

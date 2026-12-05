@@ -81,8 +81,8 @@ final class HistoryWindowController: NSWindowController {
         empty.isHidden = !entries.isEmpty
         checking?.cancel()
         let entries = entries
-        checking = Task { [weak self] in
-            let found = await OperationLog.itemsAllowUndo(entries)
+        checking = Task { [weak self, recovery = history.recovery] in
+            let found = await OperationLog.itemsAllowUndo(entries, recovery: recovery)
             guard !Task.isCancelled, let self else { return }
             self.undoable = found
             self.table.reloadData()
@@ -164,7 +164,11 @@ extension HistoryWindowController: NSTableViewDataSource, NSTableViewDelegate {
         }()
         let entry = entries[row]
         let canUndo = history.mayUndo(entry) && undoable[entry.id] == true
-        cell.configure(entry, summary: summary(entry), when: when(entry.date), canUndo: canUndo) { [weak self] in
+        var detail = summary(entry)
+        if let deadline = entry.recoveryDeadline {
+            detail += " · " + String(localized: "Recovery copy expires \(deadline.formatted(date: .abbreviated, time: .shortened))")
+        }
+        cell.configure(entry, summary: detail, when: when(entry.date), canUndo: canUndo) { [weak self] in
             self?.undo(entry)
         }
         return cell

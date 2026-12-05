@@ -36,7 +36,8 @@ nonisolated extension TransferEngine {
     package static func trash(_ url: URL) throws -> URL {
         var result: NSURL?
         try FileManager.default.trashItem(at: url, resultingItemURL: &result)
-        return (result as URL?) ?? url
+        guard let trashed = result as URL?, trashed.path != url.path else { throw CocoaError(.fileWriteUnknown) }
+        return trashed
     }
 
     /// Removes `url` while it's what the operation made (`created`, by path): in a folder, only what the operation made,
@@ -302,6 +303,6 @@ nonisolated extension TransferEngine {
     }
 
     static func trashMessage(_ url: URL, _ error: Error) -> String {
-        String(localized: "“\(url.lastPathComponent)” couldn’t be moved to the Trash, so it wasn’t replaced")
+        String(localized: "“\(url.lastPathComponent)” couldn’t be moved to the Trash, so it wasn’t replaced") + ". " + error.localizedDescription
     }
 }

@@ -1,5 +1,97 @@
 [
   {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "receipt.committed = true",
+    "replace": "receipt.committed = false",
+    "rule": "Trashless replacement keeps the existing version available to reopened History",
+    "tests": "ReplacementRecoveryTests/previousFileReturnsFromHistoryAfterRestart|ReplacementRecoveryTests/aWritableMountedVolumeWithoutTrashSupportsCopyMoveAndUndo|ReplacementRecoveryTests/nativeUndoAndRedoRestoreBothVersions"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "other.fd, target, UInt32(RENAME_EXCL)",
+    "replace": "other.fd, target, 0",
+    "rule": "Trashless replacement uses an exclusive rename into its Undo slot",
+    "tests": "ReplacementRecoveryTests/undoNeverTakesAnOccupiedRecoverySlot"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "guard now() >= receipt.expires else { continue }",
+    "replace": "guard false else { continue }",
+    "rule": "Trashless replacement expires only at its retention deadline",
+    "tests": "ReplacementRecoveryTests/expiryOnlyRemovesOwnedBackupAndUndoCannotRemoveInstalledFile"
+  },
+  {
+    "file": "Strata/Queue/TransferJob.swift",
+    "find": "items[index].decision = choice",
+    "replace": "items[index].decision = .replaceWithoutUndo",
+    "rule": "Trashless replacement respects Keep Both at the permanent prompt",
+    "tests": "ReplacementRecoveryTests/permanentPromptHonorsCancellationKeepBothAndInterveningEdits"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "receipt.tracksUndo = true",
+    "replace": "receipt.tracksUndo = false",
+    "rule": "Trashless replacement recovers a copy interrupted during Undo",
+    "tests": "ReplacementRecoveryTests/restartDuringUndoKeepsBothVersions"
+  },
+  {
+    "file": "Strata/Queue/TransferJob.swift",
+    "find": "if !permanent, let rememberedDecision",
+    "replace": "if let rememberedDecision",
+    "rule": "Trashless replacement asks again before each irreversible overwrite",
+    "tests": "ReplacementRecoveryTests/replaceAllNeverAuthorizesAPermanentOverwrite"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "edits": [
+      {
+        "find": "guard revision.matches(try info(name))",
+        "replace": "guard true"
+      },
+      {
+        "find": "guard revision.matches(try info(disposable))",
+        "replace": "guard true"
+      }
+    ],
+    "rule": "Trashless replacement checks an edited backup before disposal",
+    "tests": "ReplacementRecoveryTests/changedOrRedirectedRecoveryIsNeverRemoved"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "guard revision.matches(quarantined), try itemIfPresent(name) == nil",
+    "replace": "guard try itemIfPresent(name) == nil",
+    "rule": "Trashless replacement checks a quarantined backup after a restart",
+    "tests": "ReplacementRecoveryTests/restartFinishesOnlyAnOwnedDisposal"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "flock(opened, (shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0",
+    "replace": "true",
+    "rule": "Trashless replacement waits for the Undo lease before expiration",
+    "tests": "ReplacementRecoveryTests/expirationWaitsForAnUndoInProgress"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "if let previous {",
+    "replace": "if let previous, installed != nil {",
+    "rule": "Trashless replacement restores an interrupted transfer into a vacant name",
+    "tests": "ReplacementRecoveryTests/restartRestoresAnInterruptedPublicationOnlyWhenTheNameIsFree"
+  },
+  {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "return rename(backup, to: item.destination) == 0",
+    "replace": "return true",
+    "rule": "Trashless replacement reports an original that could not be returned from Trash",
+    "tests": "ReplacementRecoveryTests/failedTrashRollbackReportsItsLocationAndPreservesConcurrentFiles"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "guard renameatx_np(parent.fd, new, parent.fd, old, UInt32(RENAME_SWAP)) == 0 else {",
+    "replace": "guard renameatx_np(parent.fd, new, parent.fd, old, UInt32(RENAME_EXCL)) == 0 else {",
+    "rule": "Trashless replacement publishes the approved permanent copy by exchanging it with the original",
+    "tests": "ReplacementRecoveryTests/replaceAllNeverAuthorizesAPermanentOverwrite"
+  },
+  {
     "file": "Strata/Remote/RemoteCopyStore.swift",
     "find": "guard exactName else { close(child); throw CocoaError(.fileWriteNoPermission) }",
     "replace": "guard true else { close(child); throw CocoaError(.fileWriteNoPermission) }",
@@ -358,8 +450,8 @@
   },
   {
     "file": "Strata/Queue/TransferQueue.swift",
-    "find": "                    let (gone, identities, _) = await FileOps.trashForUndo(created, owns: owns, copies: queue.copies)",
-    "replace": "                    let (gone, identities, _) = await FileOps.trashForUndo(created, owns: { TransferEngine.exists($0) }, copies: queue.copies)",
+    "find": "                    let (gone, identities, _) = await FileOps.trashForUndo(created, owns: owns, copies: queue.copies,",
+    "replace": "                    let (gone, identities, _) = await FileOps.trashForUndo(created, owns: { TransferEngine.exists($0) }, copies: queue.copies,",
     "rule": "Undo of a copy trashes a file swapped in since",
     "tests": "TrashUndoTests/undoingACopyTrashesOnlyItsOwnCopies"
   },
@@ -1339,15 +1431,15 @@
   },
   {
     "file": "Strata/Model/OperationLog.swift",
-    "find": "containers: .make(containers), history: self)",
-    "replace": "containers: .make(containers), history: .shared)",
+    "find": "containers: .make(containers), history: self, replacements: entry.replacements)",
+    "replace": "containers: .make(containers), history: .shared, replacements: entry.replacements)",
     "rule": "Storage isolation sends History redo to the global journal",
     "tests": "StorageContextTests/historyUndo"
   },
   {
     "file": "Strata/Model/FileOps.swift",
-    "find": "marksUndone: !marksUndone, containers: containers.inverse, landed: returned, history: history)",
-    "replace": "marksUndone: !marksUndone, containers: containers.inverse, landed: returned, history: .shared)",
+    "find": "marksUndone: !marksUndone, containers: containers.inverse, landed: returned, history: history, replacements: replacements)",
+    "replace": "marksUndone: !marksUndone, containers: containers.inverse, landed: returned, history: .shared, replacements: replacements)",
     "rule": "Storage isolation loses the History owner on the next Undo cycle",
     "tests": "StorageContextTests/historyUndo"
   },
@@ -1430,8 +1522,8 @@
   },
   {
     "file": "Strata/Queue/TransferQueue.swift",
-    "find": "            registerInverse(of: step, actionName: actionName, undo: undo, containers: containers.inverse, queue: queue,\n                            historyEntry: historyEntry)",
-    "replace": "            registerInverse(of: step, actionName: actionName, undo: undo, containers: containers.inverse, queue: .shared,\n                            historyEntry: historyEntry)",
+    "find": "            registerInverse(of: step, actionName: actionName, undo: undo, containers: containers.inverse, queue: queue,\n                            historyEntry: historyEntry, guarding: guarding)",
+    "replace": "            registerInverse(of: step, actionName: actionName, undo: undo, containers: containers.inverse, queue: .shared,\n                            historyEntry: historyEntry, guarding: guarding)",
     "rule": "Transfer ownership repeated Redo loses its queue",
     "tests": "TransferContextTests/crossDiskUndoAndRedoUseTheOriginalQueue"
   },
@@ -2161,8 +2253,8 @@
   },
   {
     "file": "Strata/Queue/TransferQueue.swift",
-    "find": "containerIdentities: containers.historyIdentities, fileIdentities: historyKeys, updating: receipt.historyEntry)",
-    "replace": "containerIdentities: containers.historyIdentities, fileIdentities: Dictionary((receipt.created + receipt.moved.map(\\.to) + receipt.replaced.map(\\.to)).map { ($0.path, FileIdentity.historyKey(at: $0.path) ?? \"\") }) { a, _ in a }, updating: receipt.historyEntry)",
+    "find": "containerIdentities: containers.historyIdentities, fileIdentities: historyKeys, recoveryDeadline:",
+    "replace": "containerIdentities: containers.historyIdentities, fileIdentities: Dictionary((receipt.created + receipt.moved.map(\\.to) + receipt.replaced.map(\\.to)).map { ($0.path, FileIdentity.historyKey(at: $0.path) ?? \"\") }) { a, _ in a }, recoveryDeadline:",
     "rule": "Transfer History ownership survives callbacks before registration",
     "tests": "TransferTests/historyRejectsItemsReplacedBeforeTransferRegistration"
   },

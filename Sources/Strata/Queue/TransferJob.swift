@@ -111,6 +111,8 @@ package final class TransferJob {
         self.sources = moves.map(\.from)
         self.destination = destination
         destinationName = destination.lastPathComponent
+        var options = options
+        options.recovery = queue.history.recovery
         self.options = options
         self.resolver = conflicts
         self.undoManager = undo
@@ -357,16 +359,37 @@ package final class TransferJob {
             guard items[index].outcome == .pending else { continue }
             if control.isCancelled { break }
             guard await prepare(index) else { continue }
-            let item = items[index], current = index
-            var options = options
-            options.sanitizeCopy = copies.contains(item.source)
-            options.sanitizationBoundary = sanitizationBoundary(for: item)
-            let control = control, progress = progress
-            let result = await worker.run { [options] in
-                TransferEngine.perform(current, item, options: options, control: control, progress: progress)
-            }
-            apply(result, to: current, isRetry: false)
+            await performPrepared(index)
         }
+    }
+
+    private func performPrepared(_ index: Int) async {
+        let item = items[index], current = index
+        var options = options
+        options.sanitizeCopy = copies.contains(item.source)
+        options.sanitizationBoundary = sanitizationBoundary(for: item)
+        let control = control, progress = progress
+        let result = await worker.run { [options] in
+            TransferEngine.perform(current, item, options: options, control: control, progress: progress)
+        }
+        if let revision = result.needsPermanentDecision, !control.isCancelled {
+            let source = item.source
+            let expectedSource = await worker.run { ReplacementRevision.read(source) }
+            let choice = await decide(index, remaining: 1, permanent: true)
+            guard !control.isCancelled else { return }
+            if choice == .replaceWithoutUndo || choice == .keepBoth {
+                guard let expectedSource, await worker.run({ ReplacementRevision.read(source) == expectedSource }) else {
+                    fail(index, TransferEngine.changedSince)
+                    return
+                }
+                items[index].replacementRevision = revision
+                items[index].decision = choice
+                if await prepare(index) { await performPrepared(index) }
+                return
+            }
+            if choice == .skip || choice == .stop { apply(choice, to: index); return }
+        }
+        apply(result, to: current, isRetry: false)
     }
 
     private func sanitizationBoundary(for item: TransferItem) -> URL {
@@ -494,10 +517,18 @@ package final class TransferJob {
         changed()
     }
 
-    private func decide(_ index: Int, remaining: Int) async -> ConflictDecision {
-        if let rememberedDecision { return rememberedDecision }
+    private func decide(_ index: Int, remaining: Int, permanent: Bool = false) async -> ConflictDecision {
+        let target = items[index].destination
+        if !permanent {
+            let (revision, parent) = await worker.run {
+                (ReplacementRevision.read(target), FileIdentity.read(target.deletingLastPathComponent().path))
+            }
+            items[index].replacementRevision = revision
+            items[index].replacementParent = parent
+        }
+        if !permanent, let rememberedDecision { return rememberedDecision }
         let conflict = TransferConflict(mode: mode, source: items[index].source, existing: items[index].destination,
-                                        remaining: remaining)
+                                        remaining: remaining, requiresPermanentDecision: permanent)
         let resolver = resolver
         let task = Task {
             guard !Task.isCancelled else { return ConflictResolution(decision: .stop) }
@@ -508,19 +539,20 @@ package final class TransferJob {
         let answer = await task.value
         decisionTask = nil
         if control.isCancelled { return .stop }
-        if answer.applyToAll, answer.decision != .stop { rememberedDecision = answer.decision }
+        if !permanent, answer.decision == .replaceWithoutUndo { return .skip }
+        if !permanent, answer.applyToAll, answer.decision != .stop { rememberedDecision = answer.decision }
         return answer.decision
     }
 
     private func apply(_ decision: ConflictDecision, to index: Int) {
         let item = items[index]
         switch decision {
-        case .replace:
+        case .replace, .replaceWithoutUndo:
             let existing = item.destination.lexicallyStandardized.path
             if Self.isInside(item.source.path, existing) {
                 fail(index, String(localized: "“\(item.destination.lastPathComponent)” can’t be replaced by an item inside it"))
             } else {
-                items[index].decision = .replace
+                items[index].decision = decision
             }
         case .keepBoth:
             items[index].decision = .keepBoth
@@ -554,6 +586,8 @@ package final class TransferJob {
         } else if item.decision == .keepBoth || placedByThisJob {
             items[index].decision = .keepBoth
             items[index].destination = await available(false)
+        } else if item.decision == .replaceWithoutUndo {
+            return !control.isCancelled
         } else if item.decision == .replace {
             if !(await worker.run { TransferEngine.exists(destination) }) { items[index].decision = nil }
         } else if await worker.run({ TransferEngine.exists(destination) }) {
@@ -643,7 +677,9 @@ package final class TransferJob {
                 completedItems += 1
                 createdItems.append(result.destination)
             }
-            journal.append(result, source: items[index].source, originalKept: originalKept)
+            if items[index].decision != .replaceWithoutUndo {
+                journal.append(result, source: items[index].source, originalKept: originalKept)
+            }
         case .cancelled:
             items[index].outcome = .pending
         case .pending, .failed, .skipped:

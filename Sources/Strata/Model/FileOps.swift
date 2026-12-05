@@ -364,15 +364,17 @@ package enum FileOps {
     /// without a Trash included, and returns what went, what each is in the Trash (read as it lands) and that failure;
     /// nothing is recorded or registered.
     package static func trashForUndo(_ urls: [URL], owns: @escaping @Sendable (URL) -> Bool, copies: CopyProviders,
+                                    recovery: ReplacementRecovery? = nil, replacements: [HistoryMove] = [],
                                     volume: @escaping RemovalVolume.Reader = RemovalVolume.read) async
         -> (moved: [Move], identities: [FileIdentity?], failure: Error?) {
-        let result = await trashOwned(urls, owns: owns, copies: copies, volume: volume)
+        let result = await trashOwned(urls, owns: owns, copies: copies, recovery: recovery, replacements: replacements, volume: volume)
         if !result.moved.isEmpty { Sounds.movedToTrash() }
         return result
     }
 
     @concurrent
     private static func trashOwned(_ urls: [URL], owns: @Sendable (URL) -> Bool, copies: CopyProviders,
+                                   recovery: ReplacementRecovery?, replacements: [HistoryMove],
                                    volume: RemovalVolume.Reader) async
         -> (moved: [Move], identities: [FileIdentity?], failure: Error?) {
         var moved: [Move] = []
@@ -380,9 +382,21 @@ package enum FileOps {
         // Owned first: a copy inside a folder put in another's place is still the operation's own.
         let chosen = outermost(urls.filter(owns)).filter { canTrash($0, copies: copies) && owns($0) }
         if let refusal = RemovalVolume.refusal(in: chosen, read: volume) { return ([], [], refusal) }
+        var backups: [String: URL] = [:]
+        for pair in replacements {
+            let backup = URL(fileURLWithPath: pair.to)
+            if ReplacementRecovery.id(for: backup) != nil { backups[pair.from] = backup }
+        }
         for url in chosen where owns(url) {
             var result: NSURL?
             do {
+                if let backup = backups[url.path], let recovery {
+                    let identity = FileIdentity.read(url.path)
+                    let saved = try recovery.parkForUndo(url, backup: backup)
+                    moved.append((from: url, to: saved))
+                    identities.append(identity)
+                    continue
+                }
                 try FileManager.default.trashItem(at: url, resultingItemURL: &result)
                 if let result {
                     moved.append((from: url, to: result as URL))
@@ -583,12 +597,14 @@ package enum FileOps {
     /// and removed after Undo only while their recorded identities still match and they are empty.
     package static func registerMoveUndo(_ moves: [Move], _ actionName: String, _ undo: UndoManager?, entry: UUID? = nil,
                                  copies: CopyProviders, marksUndone: Bool = true, containers: CreatedFolders.Change = .none,
-                                 landed: LandedFiles? = nil, history: OperationLog) {
+                                 landed: LandedFiles? = nil, history: OperationLog, replacements: [HistoryMove] = []) {
         guard !moves.isEmpty else { return }
         let landed = landed ?? LandedFiles(moves.map(\.to))
         register(actionName, undo) { undo in
             let returned = LandedFiles()
             afterUndoWork {
+                guard let access = try? await history.recovery.access(for: replacements) else { return }
+                defer { withExtendedLifetime(access) {} }
                 let held = Set(await landed.holding(moves.map(\.to)).map(\.path))
                 let back = moves.filter { held.contains($0.to.path) }.reversed().map { (from: $0.to, to: $0.from) }
                 guard !back.isEmpty else { return }
@@ -608,7 +624,7 @@ package enum FileOps {
                 }
             }
             registerMoveUndo(moves.reversed().map { (from: $0.to, to: $0.from) }, actionName, undo, entry: entry, copies: copies,
-                             marksUndone: !marksUndone, containers: containers.inverse, landed: returned, history: history)
+                             marksUndone: !marksUndone, containers: containers.inverse, landed: returned, history: history, replacements: replacements)
         }
     }
 

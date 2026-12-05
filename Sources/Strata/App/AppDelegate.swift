@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    private lazy var recoveryMaintenance = RecoveryMaintenance(recovery: browserServices.transfers.history.recovery)
     let undoManager = UndoManager()
     private lazy var historyWindow = HistoryWindowController(history: browserServices.transfers.history,
                                                             undoManager: undoManager, frameAutosaveName: "StrataHistory")
@@ -85,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do { try await services.transfers.restoreUploads(files: services.remote.files) }
             catch { NSLog("Could not read the interrupted upload queue (error %ld).", (error as NSError).code) }
         }
+        recoveryMaintenance.start()
         browserServices.index.start()
         ContainerStore.shared.start()
         ProjectEditors.warm()
@@ -346,6 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        recoveryMaintenance.stop()
         browserServices.windowSession.save()
         browserServices.index.saveNow()
         OperationLog.waitForWrites()

@@ -26,6 +26,7 @@ let appOnlySources = [
     "AppDelegate.swift",
     "MainMenu.swift",
     "MainThreadWatchdog.swift",
+    "RecoveryMaintenance.swift",
     "ShortcutStore.swift",
     "StrataCommand.swift",
     "Updates.swift",

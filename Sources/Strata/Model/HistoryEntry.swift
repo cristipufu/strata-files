@@ -54,6 +54,7 @@ extension OperationLog {
         package var containers: [String]
         package var ownership: [String: HistoryIdentity]
         package var undone = false
+        package var recoveryDeadline: Date?
         package var changed: Date?
 
         package init(name: String, kind: Kind, moves: [HistoryMove], created: [String] = [],
@@ -89,7 +90,7 @@ extension OperationLog {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case id, date, name, kind, moves, created, replacements, containers, ownership, undone, changed
+            case id, date, name, kind, moves, created, replacements, containers, ownership, undone, changed, recoveryDeadline
         }
 
         package init(from decoder: Decoder) throws {
@@ -104,6 +105,7 @@ extension OperationLog {
             containers = try c.decode([String].self, forKey: .containers)
             ownership = try c.decode([String: HistoryIdentity].self, forKey: .ownership)
             undone = try c.decode(Bool.self, forKey: .undone)
+            recoveryDeadline = try c.decodeIfPresent(Date.self, forKey: .recoveryDeadline)
             changed = try c.decodeIfPresent(Date.self, forKey: .changed)
             for (key, paths) in [(CodingKeys.created, created), (.containers, containers)] {
                 guard paths.allSatisfy({ !$0.isEmpty }) else {

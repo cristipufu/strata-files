@@ -4,6 +4,8 @@ import Foundation
 /// The blocking work behind transfers. Everything here runs on a job's worker queue.
 package nonisolated enum TransferEngine {
     package struct Options: Sendable {
+        package var moveToTrash: @Sendable (URL) throws -> URL = TransferEngine.trash
+        package var recovery: ReplacementRecovery?
         package var verify = false
         /// APFS clones when source and destination share a volume. Tests turn it off to get real byte copies.
         package var clone = true
@@ -73,6 +75,7 @@ package nonisolated enum TransferEngine {
         let control: TransferControl
         let progress: TransferProgress
         let replacing: Bool
+        let destinationRevision: ReplacementRevision?
         var result: TransferItemResult
 
         init(index: Int, item: TransferItem, options: Options, control: TransferControl, progress: TransferProgress) {
@@ -81,7 +84,8 @@ package nonisolated enum TransferEngine {
             self.options = options
             self.control = control
             self.progress = progress
-            replacing = item.decision == .replace
+            replacing = item.decision == .replace || item.decision == .replaceWithoutUndo
+            destinationRevision = replacing ? (item.replacementRevision ?? ReplacementRevision.read(item.destination)) : nil
             result = TransferItemResult(outcome: .failed, destination: item.destination)
         }
 
@@ -93,6 +97,8 @@ package nonisolated enum TransferEngine {
             let identity = item.expected != nil || item.operation == .rename ? FileIdentity.read(item.source.path) : nil
             guard item.means(identity) else { return fail(changedSince) }
             var operation = item.operation
+            if operation == .rename, item.decision == .replaceWithoutUndo { operation = .copyThenDelete }
+            if replacing, !stillMeansDestination { return fail(changedSince) }
             if operation == .rename {
                 if let renamed = renameInPlace(keeping: identity) { return renamed }
                 operation = .copyThenDelete
@@ -132,7 +138,18 @@ package nonisolated enum TransferEngine {
             var trashed: URL?
             if replacing {
                 result.replacedIdentity = FileIdentity.read(item.destination.path)
-                do { trashed = try trash(item.destination) } catch { return fail(trashMessage(item.destination, error)) }
+                do { trashed = try options.moveToTrash(item.destination) } catch {
+                    switch recover(item.source, identity: identity) {
+                    case .installed:
+                        result.landed = identity
+                        result.sourceRemoved = true
+                        hooks.afterLanding?(item.destination)
+                        progress.update { $0.files += item.files; $0.bytes += item.bytes }
+                        return finish(.done)
+                    case .failed: return result
+                    case .ineligible: return fail(trashMessage(item.destination, error))
+                    }
+                }
             }
             let code = rename(item.source, to: item.destination)
             if code == 0 {
@@ -146,7 +163,9 @@ package nonisolated enum TransferEngine {
                 result.sourceRemoved = true
                 return finish(.done)
             }
-            if let trashed { _ = rename(trashed, to: item.destination) }
+            if let trashed, !restoreAfterFailure(trashed) {
+                return fail(ReplacementRecovery.Uncertain(backup: trashed).localizedDescription)
+            }
             guard code == EXDEV, !replacing else { return fail(describe(code)) }
             return nil
         }
@@ -234,21 +253,77 @@ package nonisolated enum TransferEngine {
             }
             let trashed: URL
             result.replacedIdentity = FileIdentity.read(item.destination.path)
-            do { trashed = try trash(item.destination) } catch {
+            if !stillMeansDestination {
                 removeIfPresent(target, in: target, created: copy.created)
-                return fail(trashMessage(item.destination, error))
+                return fail(changedSince)
+            }
+            if item.decision == .replaceWithoutUndo {
+                do {
+                    try ReplacementRecovery.installPermanently(target, at: item.destination, expected: destinationRevision, incoming: result.landed)
+                } catch {
+                    removeIfPresent(target, in: target, created: copy.created)
+                    return fail(error.localizedDescription)
+                }
+                recordInstalledCopy(copy, at: target)
+                return nil
+            }
+            do { trashed = try options.moveToTrash(item.destination) } catch {
+                let outcome = recover(target, identity: result.landed)
+                switch outcome {
+                case .installed:
+                    recordInstalledCopy(copy, at: target)
+                    return nil
+                case .failed, .ineligible:
+                    removeIfPresent(target, in: target, created: copy.created)
+                    return outcome == .failed ? result : fail(trashMessage(item.destination, error))
+                }
             }
             let code = rename(target, to: item.destination)
             guard code == 0 else {
-                _ = rename(trashed, to: item.destination)
+                let restored = restoreAfterFailure(trashed)
                 removeIfPresent(target, in: target, created: copy.created)
-                return fail(describe(code))
+                return fail(restored ? describe(code) : ReplacementRecovery.Uncertain(backup: trashed).localizedDescription)
             }
             result.replaced = TransferMove(from: item.destination, to: trashed)
+            recordInstalledCopy(copy, at: target)
+            return nil
+        }
+
+        private func restoreAfterFailure(_ backup: URL) -> Bool {
+            guard let identity = result.replacedIdentity, FileIdentity.read(backup.path) == identity else { return false }
+            return rename(backup, to: item.destination) == 0
+        }
+
+        private var stillMeansDestination: Bool {
+            if let parent = item.replacementParent, FileIdentity.read(item.destination.deletingLastPathComponent().path) != parent { return false }
+            return destinationRevision.map { ReplacementRevision.read(item.destination) == $0 } ?? true
+        }
+
+        private mutating func recordInstalledCopy(_ copy: CopyOutcome, at target: URL) {
             result.created = Dictionary(uniqueKeysWithValues: copy.created.map { path, identity in
                 (item.destination.path + path.dropFirst(target.path.count), identity)
             })
-            return nil
+        }
+
+        private enum RecoveryOutcome { case ineligible, installed, failed }
+
+        /// Only regular files can enter this fallback. Permission failures still have to pass the
+        /// filesystem's own rename checks; an ambiguous transfer never requests a destructive retry.
+        private mutating func recover(_ incoming: URL, identity: FileIdentity?) -> RecoveryOutcome {
+            guard let store = options.recovery, let previous = destinationRevision, let identity,
+                  FileIdentity.read(incoming.path) == identity, let revision = ReplacementRevision.read(incoming) else { return .ineligible }
+            do {
+                let kept = try store.install(incoming, at: item.destination, previous: previous, incoming: revision)
+                result.replaced = TransferMove(from: item.destination, to: kept.backup)
+                result.recoveryDeadline = kept.expires
+                return .installed
+            } catch let error as ReplacementRecovery.Unavailable {
+                result.needsPermanentDecision = previous
+                _ = fail(error.underlying.localizedDescription)
+            } catch {
+                _ = fail(error.localizedDescription)
+            }
+            return .failed
         }
 
         /// A move across disks: the original goes once its copy is complete, unless it changed while being copied.

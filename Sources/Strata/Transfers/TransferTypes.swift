@@ -18,8 +18,9 @@ package nonisolated enum TransferState: Sendable {
 
 /// What to do with an item whose name is already taken at the destination.
 package nonisolated enum ConflictDecision: Sendable {
-    /// Move the existing item to the Trash, then write the incoming one in its place.
+    /// Preserve the existing item for Undo and put the incoming one in its place.
     case replace
+    case replaceWithoutUndo
     /// Write the incoming item next to the existing one as `name 2.ext`.
     case keepBoth
     /// Leave the existing item alone and don't transfer this one.
@@ -48,10 +49,12 @@ package nonisolated struct TransferConflict: Sendable {
     package let source: URL
     /// The item already at the destination.
     package let existing: URL
+    package let requiresPermanentDecision: Bool
     /// Conflicts still to be decided in this job, this one included.
     package let remaining: Int
 
-    package init(mode: TransferMode, source: URL, existing: URL, remaining: Int) {
+    package init(mode: TransferMode, source: URL, existing: URL, remaining: Int, requiresPermanentDecision: Bool = false) {
+        self.requiresPermanentDecision = requiresPermanentDecision
         self.mode = mode
         self.source = source
         self.existing = existing

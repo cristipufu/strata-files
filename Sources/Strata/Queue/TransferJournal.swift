@@ -54,6 +54,7 @@ package final class TransferJournal {
         private var placements: [String: Placement] = [:]
         package private(set) var replaced: [TransferMove] = []
         package let landed: LandedFiles
+        package private(set) var recoveryDeadline: Date?
         package var historyEntry: UUID?
         package var undoRegistered = false
         package var wasUndone = false
@@ -90,6 +91,7 @@ package final class TransferJournal {
             } else if !originalKept {
                 place(.created(result.destination), at: result.destination)
             }
+            if let deadline = result.recoveryDeadline { recoveryDeadline = min(recoveryDeadline ?? deadline, deadline) }
             if let replaced = result.replaced {
                 landed.set(result.replacedIdentity, at: replaced.to)
                 self.replaced.append(replaced)
