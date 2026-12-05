@@ -233,6 +233,11 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         previewed = nil
     }
 
+    /// The preview of the item in front, which leaving the window stopped.
+    func reattached() {
+        schedulePreview(now: true)
+    }
+
     // MARK: - Content
 
     func apply(_ content: FileCollectionContent, metadata: FileCollectionMetadata, animated: Bool) {

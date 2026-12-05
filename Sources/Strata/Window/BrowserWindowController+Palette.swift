@@ -28,7 +28,7 @@ extension BrowserWindowController {
         let typedIn = pane, revision = pane.browser.navigationRevision
         return Task { [weak self, weak typedIn] in
             let (opening, located) = await FileEntry.locate(url)
-            guard let self, let typedIn, panes.contains(where: { $0 === typedIn }),
+            guard let self, let typedIn, allPanes.contains(where: { $0 === typedIn }),
                   typedIn.browser.navigationRevision == revision else { return }
             if opening == .folder {
                 go(.folder(located), in: typedIn)
@@ -215,6 +215,10 @@ extension BrowserWindowController {
         commands.add(.newFolder)
         commands.add(.newFile, keywords: ["Text", "Empty", "Document"])
         commands.add(.newWindowForTab)
+        commands.add(.showNextTab)
+        commands.add(.showPreviousTab)
+        commands.add(.moveTabToOtherPane)
+        commands.add(.closeWindow)
         commands.add(.newWindow)
         commands.add(.openInTerminal)
         commands.add(.copyPath)

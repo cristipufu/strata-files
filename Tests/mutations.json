@@ -1612,8 +1612,8 @@
         "replace": "job.onFinish = { [weak self] job in"
       },
       {
-        "find": "let self, !isClosed, let other, panes.contains(where: { $0 === other }),",
-        "replace": "let self, !isClosed, panes.contains(where: { $0 === other }),"
+        "find": "let self, !isClosed, let other, allPanes.contains(where: { $0 === other }),",
+        "replace": "let self, !isClosed, allPanes.contains(where: { $0 === other }),"
       }
     ],
     "rule": "Browser service ownership completed transfers retain closed panes",
@@ -1684,7 +1684,7 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "                  panes.contains(where: { $0 === origin }) else { return }",
+    "find": "                  allPanes.contains(where: { $0 === origin }) else { return }",
     "replace": "                  true else { return }",
     "rule": "Applied browser actions completion reloads a removed pane",
     "tests": "DirectoryReadSessionTests/operationCompletionRejectsLeavingAndReturningAndRemovedPanes"
@@ -4223,14 +4223,14 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController+Servers.swift",
-    "find": "        controller.onConnected = { [weak self, weak origin] mounted in\n            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, panes.contains(where: { $0 === origin }) else { return }\n            go(.folder(mounted.lexicallyStandardized), in: origin)\n        }\n        controller.onServer = { [weak self, weak origin] server in\n            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, panes.contains(where: { $0 === origin }) else { return }\n            openServer(server, in: origin)\n        }",
+    "find": "        controller.onConnected = { [weak self, weak origin] mounted in\n            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, allPanes.contains(where: { $0 === origin }) else { return }\n            go(.folder(mounted.lexicallyStandardized), in: origin)\n        }\n        controller.onServer = { [weak self, weak origin] server in\n            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, allPanes.contains(where: { $0 === origin }) else { return }\n            openServer(server, in: origin)\n        }",
     "replace": "        controller.onConnected = { [weak self] mounted in\n            self?.navigate(to: mounted)\n        }\n        controller.onServer = { [weak self] server in\n            self?.openServer(server)\n        }",
     "rule": "Async action context ownership Connect to Server sheet navigates the currently focused pane instead of its originating pane",
     "tests": "AsyncActionContextTests/connectToServerKeepsItsOriginatingPaneAcrossFocusChangesAndIgnoresClosedPanes"
   },
   {
     "file": "Strata/Window/BrowserWindowController+BrowserDelegate.swift",
-    "find": "    func browser(_ browser: BrowserViewController, showArchiveCopy folder: URL) {\n        // An archive opens in the pane that asked for it, even if the other pane was focused meanwhile.\n        guard !isClosed, let owner = panes.first(where: { $0.browser === browser }) else { return }\n        go(.folder(folder.lexicallyStandardized), in: owner)\n    }",
+    "find": "    func browser(_ browser: BrowserViewController, showArchiveCopy folder: URL) {\n        // An archive opens in the pane that asked for it, even if the other pane was focused meanwhile.\n        guard !isClosed, let owner = tab(of: browser) else { return }\n        go(.folder(folder.lexicallyStandardized), in: owner)\n    }",
     "replace": "    func browser(_ browser: BrowserViewController, showArchiveCopy folder: URL) {\n        navigate(to: folder)\n    }",
     "rule": "Async action context ownership archive browsing opens in the currently focused pane instead of its originating pane",
     "tests": "AsyncActionContextTests/archiveBrowsingOpensInItsOriginatingPaneAndStopsWhenNavigationContextChanges"
@@ -6092,10 +6092,10 @@
   },
   {
     "file": "Strata/Window/BrowserSession.swift",
-    "find": "pane.history.back = navigation.back.compactMap { $0.destination(services: services) }",
-    "replace": "pane.history.back = []",
+    "find": "tab.history.back = navigation.back.compactMap { $0.destination(services: services) }",
+    "replace": "tab.history.back = []",
     "rule": "Session navigation restores each panes own Back history",
-    "tests": "SessionNavigationTests/realSessionWriterReopensEachPanesHistoryAndActiveSide"
+    "tests": "SessionNavigationTests/realSessionWriterReopensEachPanesHistoryAndActiveSide|PaneTabSessionTests/aSessionBringsBackEachPanesTabs"
   },
   {
     "file": "Strata/Model/SavedNavigation.swift",
@@ -7969,8 +7969,8 @@
   },
   {
     "file": "Strata/Window/Workspaces.swift",
-    "find": "            guard let there, let controller = pane.controller, isWaiting(controller, pane.index, for: pane.folder) else { continue }\n",
-    "replace": "            guard let there, let controller = pane.controller else { continue }\n",
+    "find": "                  isWaiting(pane, in: controller, for: waiting.folder) else { continue }\n",
+    "replace": "                  true else { continue }\n",
     "rule": "Bringing a workspace forward pulls back a pane that went elsewhere while its folder was read",
     "tests": "WorkspaceOwnershipTests/bringingAWorkspaceForwardShowsAFolderThatAppearedButNotInAPaneThatMovedOn"
   },
@@ -11638,7 +11638,7 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "        for pane in panes { pane.browser.inspectorShows(pane.browser === browser ? shown : []) }\n",
+    "find": "        for pane in allPanes { pane.browser.inspectorShows(pane.browser === browser ? shown : []) }\n",
     "replace": "",
     "rule": "Folder sizes you ask for: the Inspector asks no longer about what it shows no more",
     "tests": "FolderSizerAskedTests/theInspectorAsksForTheSizeOfWhatItShowsAndNoLongerOfWhatItShowsNoMore"
@@ -12961,5 +12961,75 @@
     "replace": "// Skip the read-only batch preflight.",
     "rule": "FTPS ownership checks an entire removal before changing anything",
     "tests": "FTPTests/mixedDeletionRefusesServerRootBeforeChangingAnEarlierItem"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+BrowserDelegate.swift",
+    "find": "for controller in controllers {\n            for pane in controller.allPanes {",
+    "replace": "for controller in controllers {\n            for pane in controller.panes {",
+    "rule": "A background tab's archive copy is pruned",
+    "tests": "CacheRemovalTests/aCopyShownOnlyByABackgroundTabIsKept"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "        guard isOnShow() else { return }\n        guard let identity = FileIdentity.read(url.path) else { return }",
+    "replace": "        guard let identity = FileIdentity.read(url.path) else { return }",
+    "rule": "A rename runs from a tab that is not on show",
+    "tests": "BackgroundTabTests/aRenameIsRefusedFromAViewThatIsNotOnShow"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Tabs.swift",
+    "find": "            guard window.makeFirstResponder(nil) else { return false }\n",
+    "replace": "",
+    "rule": "A tab is hidden before its rename ends",
+    "tests": "BackgroundTabTests/anInlineRenameCommitsBeforeItsTabIsHidden"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "            guard canAsk() else { return }",
+    "replace": "            guard true else { return }",
+    "rule": "Delete Immediately is offered for a tab that is not on show",
+    "tests": "BackgroundTabTests/aPanesOwnDecisionIsNotMadeForAHiddenTab"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController.swift",
+    "find": "guard !isClosed, let other = panes.first(where: { $0 !== pane }), case .folder = other.destination,",
+    "replace": "guard !isClosed, let other = allPanes.first(where: { $0 !== pane }), case .folder = other.destination,",
+    "rule": "A command takes a hidden tab's selection",
+    "tests": "BackgroundTabTests/commandsGetExactlyTheShownTabsSelection"
+  },
+  {
+    "file": "Strata/Model/Workspace.swift",
+    "find": "              paneTabs[tab].count == tabs[tab].count, paneTabs[tab].indices.contains(pane) else { return nil }",
+    "replace": "              paneTabs[tab].indices.contains(pane) else { return nil }",
+    "rule": "Saved pane tabs with another number of sides than their window tab has panes open on the wrong side",
+    "tests": "WorkspaceTests/anEntryWithAnotherNumberOfSidesThanItsTabHasPanesEmptiesOnlyItself|SessionNavigationTests/invalidBackgroundTabsAreDroppedAndTheShapeFollowsTheTabs"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController.swift",
+    "find": "            guard let self, let pane, !isClosed, side(of: pane) != nil else { return nil }",
+    "replace": "            guard let self, let pane, side(of: pane) != nil else { return nil }",
+    "rule": "A tab in the background asks its question on a window that has closed",
+    "tests": "BackgroundTabTests/aBackgroundTabOfAClosedWindowHasNoWindowToAskIn"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "node(for: $0) != nil }), isOnShow() else { return }",
+    "replace": "node(for: $0) != nil }) else { return }",
+    "rule": "A new item's rename begins in a tab that is not on show",
+    "tests": "BackgroundTabTests/aNewFoldersRenameIsCancelledWhenItsListingLandsHidden"
+  },
+  {
+    "file": "Strata/Views/ColumnBrowserViewController.swift",
+    "find": "if isOnShow() { _ = beginRename(url) }",
+    "replace": "_ = beginRename(url)",
+    "rule": "A deeper column's rename begins in a tab that is not on show",
+    "tests": "BackgroundTabTests/aColumnsRenameIsCancelledWhenItsListingLandsHidden"
+  },
+  {
+    "file": "Strata/Browser/ArchiveOpening.swift",
+    "find": "while let waiter = waiters.first(where: { $0.current?.isOnShow() == true }) {",
+    "replace": "while let waiter = activeWaiter {",
+    "rule": "A tab in the background is dropped from a big archive's opening while a pane on show is asked",
+    "tests": "ArchiveOpeningOwnershipTests/aTabInTheBackgroundKeepsWaitingWhileAPaneOnShowIsAsked"
   }
 ]

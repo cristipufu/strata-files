@@ -204,6 +204,23 @@ import Testing
         menu.delegate?.menuDidClose?(menu)
     }
 
+    @Test func aRequestFromBeforeItsTabWentToTheBackgroundHandsOverNothing() async throws {
+        let env = try IndependentEnvironment()
+        let tree = try TestTree("a/one.txt", "b/two.txt")
+        let controller = BrowserWindowController(location: tree.url("a"), services: env.services)
+        defer { controller.close() }
+        let hidden = controller.browser
+        try await loaded(hidden, items: 1)
+        try #require(controller.window?.makeFirstResponder(hidden.focusView) == true)
+        hidden.select([tree.url("a/one.txt")])
+        let earlier = try #require(request(from: hidden.focusView))
+        let shown = try #require(controller.openPaneTab(at: tree.url("b"), inSide: 0)).browser
+        try await loaded(shown, items: 1)
+        try #require(hidden.selectedURLs == [tree.url("a/one.txt")])
+        #expect(sent(by: earlier) == nil)
+        #expect(tree.snapshot() == ["a/", "a/one.txt", "b/", "b/two.txt"])
+    }
+
     @Test func windowsSharingServicesCannotTakeOverAnotherWindowsMenu() async throws {
         let env = try IndependentEnvironment()
         let tree = try TestTree("first/a.txt", "second/b.txt")

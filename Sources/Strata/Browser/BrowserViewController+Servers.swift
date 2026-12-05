@@ -21,6 +21,12 @@ extension BrowserViewController: BrowserCommandContext {
 
     var commandWindow: NSWindow? { viewIfLoaded?.window }
 
+    /// Where a transfer the user started asks and reports, whichever tab is on show: its job's questions belong to it,
+    /// not to the tab.
+    var transferWindow: NSWindow? { viewIfLoaded?.window ?? owningWindow() }
+
+    var presentAlert: BrowserWindows.Alert { services.windows.alert }
+
     /// Open in Terminal on an SFTP server, in the folder selected or the one shown.
     func openTerminalOnServer() -> Bool {
         let selected = selectedEntries

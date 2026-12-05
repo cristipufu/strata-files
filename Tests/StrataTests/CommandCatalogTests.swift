@@ -241,4 +241,121 @@ struct CommandCatalogTests {
         #expect(shortcuts.combo(for: "biggerIcons:").display == "⌘B")
         #expect(shortcuts.display(for: "biggerIcons:~1", fallback: .cleared) == "")
     }
+
+    /// Builds the main menu and hands it to `body`, putting back the application's own menus afterwards.
+    private func withMainMenu(_ body: (NSMenu) throws -> Void) rethrows {
+        let app = NSApplication.shared
+        let saved = (app.windowsMenu, app.helpMenu, app.servicesMenu)
+        defer {
+            app.windowsMenu = saved.0
+            app.helpMenu = saved.1
+            app.servicesMenu = saved.2
+        }
+        try body(MainMenu.build())
+    }
+
+    private func items(in menu: NSMenu) -> [NSMenuItem] {
+        menu.items.flatMap { item in item.submenu.map { items(in: $0) } ?? [item] }
+    }
+
+    private func item(_ id: String, in menu: NSMenu) -> NSMenuItem? {
+        items(in: menu).first { $0.identifier?.rawValue == id }
+    }
+
+    /// The keys on the menu item named `id`; nil when there's no such item.
+    private func keys(_ id: String, in menu: NSMenu) -> String? {
+        item(id, in: menu).map(keys)
+    }
+
+    private func keys(_ item: NSMenuItem) -> String {
+        ShortcutStore.Combo(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask.rawValue).display
+    }
+
+    @Test func tabCommandsHaveTheirOwnIdentitiesAndShortcuts() throws {
+        let preferences = try Prefs.isolated()
+        try withMainMenu { menu in
+            let shortcuts = ShortcutStore(preferences: preferences.defaults)
+            shortcuts.install(menu)
+            let ids = shortcuts.commands.map(\.id)
+            for id in ["closeBrowserWindow:", "showNextPaneTab:", "showPreviousPaneTab:", "moveTabToOtherPane:", "performClose:"] {
+                #expect(ids.contains(id), "\(id)")
+            }
+            #expect(!ids.contains("showNextPaneTab:~1") && !ids.contains("showPreviousPaneTab:~1"), "Aliases aren't listed.")
+            #expect(keys("performClose:", in: menu) == "⌘W")
+            #expect(keys("closeBrowserWindow:", in: menu) == "⇧⌘W")
+            #expect(keys("showNextPaneTab:", in: menu) == "⇧⌘]")
+            #expect(keys("showPreviousPaneTab:", in: menu) == "⇧⌘[")
+            #expect(keys("showNextPaneTab:~1", in: menu) == "⌃⇥")
+            #expect(keys("showPreviousPaneTab:~1", in: menu) == "⌃⇧⇥")
+            #expect(keys("moveTabToOtherPane:", in: menu) == "")
+            #expect(item("showNextPaneTab:~1", in: menu)?.isHidden == true && item("closeBrowserWindow:", in: menu)?.isHidden == false)
+
+            // The hidden aliases follow their command: quiet once it has keys of your choosing.
+            shortcuts.overrides = ["showNextPaneTab:": .init(key: "n", modifiers: NSEvent.ModifierFlags([.command, .control]).rawValue)]
+            #expect(keys("showNextPaneTab:", in: menu) == "⌃⌘N")
+            #expect(keys("showNextPaneTab:~1", in: menu) == "")
+            #expect(keys("showPreviousPaneTab:~1", in: menu) == "⌃⇧⇥")
+            shortcuts.resetAll()
+            #expect(keys("showNextPaneTab:~1", in: menu) == "⌃⇥")
+        }
+    }
+
+    @Test func aSavedShortcutWinsOverANewDefault() throws {
+        let preferences = try Prefs.isolated()
+        let shiftCommand = NSEvent.ModifierFlags([.command, .shift]).rawValue
+        let overridesKey = "shortcutOverrides"
+        func install(_ overrides: [String: ShortcutStore.Combo], check: (NSMenu, ShortcutStore) throws -> Void) throws {
+            let saved = try JSONEncoder().encode(overrides)
+            preferences.defaults.set(saved, forKey: overridesKey)
+            try withMainMenu { menu in
+                let shortcuts = ShortcutStore(preferences: preferences.defaults)
+                shortcuts.install(menu)
+                try check(menu, shortcuts)
+                #expect(preferences.defaults.data(forKey: overridesKey) == saved, "Your choices stay exactly as saved.")
+                // Installing again changes nothing.
+                let before = items(in: menu).map(keys)
+                shortcuts.install(menu)
+                #expect(items(in: menu).map(keys) == before)
+                try check(menu, shortcuts)
+                #expect(preferences.defaults.data(forKey: overridesKey) == saved)
+            }
+        }
+
+        // Close already on ⇧⌘W: Close Window starts without a shortcut, in the menu, Settings and the shortcut list.
+        try install(["performClose:": .init(key: "w", modifiers: shiftCommand)]) { menu, shortcuts in
+            #expect(keys("performClose:", in: menu) == "⇧⌘W")
+            #expect(keys("closeBrowserWindow:", in: menu) == "")
+            #expect(shortcuts.combo(for: "closeBrowserWindow:") == .cleared)
+            #expect(shortcuts.live("⇧⌘W") == "" && shortcuts.live("⌘W") == "⇧⌘W")
+        }
+        // Close without a shortcut: Close Window has its own.
+        try install(["performClose:": .cleared]) { menu, shortcuts in
+            #expect(keys("performClose:", in: menu) == "")
+            #expect(keys("closeBrowserWindow:", in: menu) == "⇧⌘W")
+            #expect(shortcuts.combo(for: "closeBrowserWindow:").display == "⇧⌘W")
+        }
+        // Close Window's own choice stands.
+        try install(["performClose:": .init(key: "w", modifiers: shiftCommand),
+                     "closeBrowserWindow:": .init(key: "w", modifiers: NSEvent.ModifierFlags([.command, .option]).rawValue)]) { menu, shortcuts in
+            #expect(keys("closeBrowserWindow:", in: menu) == "⌥⌘W")
+            #expect(shortcuts.combo(for: "closeBrowserWindow:").display == "⌥⌘W")
+        }
+        // Forward on ⇧⌘]: Show Next Tab is quiet, and its ⌃⇥ alias stays, as its command has no keys of your choosing.
+        try install(["goForward:": .init(key: "]", modifiers: shiftCommand)]) { menu, shortcuts in
+            #expect(keys("goForward:", in: menu) == "⇧⌘]")
+            #expect(keys("showNextPaneTab:", in: menu) == "")
+            #expect(shortcuts.combo(for: "showNextPaneTab:") == .cleared)
+            #expect(keys("showNextPaneTab:~1", in: menu) == "⌃⇥")
+            #expect(keys("showPreviousPaneTab:", in: menu) == "⇧⌘[")
+        }
+        // Without choices every command has its built-in shortcut.
+        try withMainMenu { menu in
+            let builtIn = items(in: menu).map { ($0, keys($0)) }
+            preferences.defaults.removeObject(forKey: overridesKey)
+            ShortcutStore(preferences: preferences.defaults).install(menu)
+            for (item, keys) in builtIn {
+                #expect(self.keys(item) == keys, "\(item.identifier?.rawValue ?? item.title)")
+            }
+        }
+    }
 }

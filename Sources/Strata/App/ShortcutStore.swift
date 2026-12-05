@@ -156,15 +156,25 @@ final class ShortcutStore {
             }
             // An alternate is its partner's shortcut with ⌥.
             if let partner = alternateOf[id] {
-                let base = chosen[partner] ?? defaults[partner] ?? .cleared
+                let base = effective(partner, chosen: chosen)
                 item.keyEquivalent = base.key
                 item.keyEquivalentModifierMask = base.key.isEmpty ? [] : base.flags.union(.option)
                 continue
             }
-            let combo = chosen[id] ?? defaults[id] ?? .cleared
+            let combo = effective(id, chosen: chosen)
             item.keyEquivalent = combo.key
             item.keyEquivalentModifierMask = combo.flags
         }
+    }
+
+    /// A command's keys: your choice for it, else its built-in shortcut, unless you already gave those keys to another
+    /// command. A shortcut you saved wins over a command's default, also one that came with a later version; nothing
+    /// is written, so your choices stay exactly as saved.
+    private func effective(_ id: String, chosen: [String: Combo]) -> Combo {
+        if let own = chosen[id] { return own }
+        let builtIn = defaults[id] ?? .cleared
+        let taken = chosen.contains { $0.key != id && !$0.value.key.isEmpty && $0.value.key == builtIn.key && $0.value.flags == builtIn.flags }
+        return taken ? .cleared : builtIn
     }
 
     /// The actual menu keys include aliases and Option-alternates, which follow their partner's customized keys.
@@ -174,7 +184,7 @@ final class ShortcutStore {
     }
 
     func combo(for id: String) -> Combo {
-        overrides[id] ?? defaults[id] ?? .cleared
+        effective(id, chosen: overrides)
     }
 
     func isCustomized(_ id: String) -> Bool {

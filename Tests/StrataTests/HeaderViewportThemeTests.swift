@@ -18,7 +18,7 @@ extension ColorThemeTests {
         try tree.add(names)
         let first = PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services))
         let second = PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services))
-        let split = MainSplitViewController(firstPane: first)
+        let split = MainSplitViewController(firstPane: first, services: first.browser.services)
         split.loadViewIfNeeded()
         split.splitView.autosaveName = nil
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 600),
@@ -86,17 +86,4 @@ extension ColorThemeTests {
         #expect(!window.isVisible)
         #expect(tree.snapshot() == names.sorted())
     }
-}
-
-private func expectFilesBelowToolbar(_ host: PaneHostViewController) throws {
-    let root = host.view
-    let safe = root.safeAreaRect
-    let files = host.browser.view.convert(host.browser.view.bounds, to: root)
-    let height = root.isFlipped ? safe.minY - root.bounds.minY : root.bounds.maxY - safe.maxY
-    try #require(height > 0, "The fixture must reserve a real toolbar area.")
-    let toolbar = NSRect(x: root.bounds.minX, y: root.isFlipped ? root.bounds.minY : safe.maxY,
-                         width: root.bounds.width, height: height)
-    let overlaps = files.intersects(toolbar)
-    #expect(!overlaps, "Scrolled filenames must never occupy the toolbar, including gaps between its controls.")
-    #expect(host.browser.view.clipsToBounds, "Nested scroll views must not draw outside the file viewport.")
 }

@@ -18,7 +18,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
 
 nonisolated enum SettingID: String, CaseIterable, Sendable {
     case tags
-    case language, hiddenFiles, foldersFirst, addressBars, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
+    case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
     case newFileExtension, updates, verifyCopies, gitIntegration, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
     case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts
@@ -41,6 +41,7 @@ enum SettingsCatalog {
         entry(.hiddenFiles, .general, "Show hidden files", "hidden files dotfiles invisible"),
         entry(.foldersFirst, .general, "Keep folders on top", "folders first sorting directories"),
         entry(.addressBars, .general, "Address bar in each pane", "dual pane address path bars"),
+        entry(.tabsInPanes, .general, "Open new tabs in each pane", "tabs pane dual split forklift"),
         entry(.reopenWindows, .general, "Reopen windows from last time", "restore reopen windows tabs session startup"),
         entry(.archives, .general, "Open archives like folders", "archives zip tar browse extract"),
         entry(.quickLook, .general, "Use macOS Quick Look", "quick look quicklook system finder preview space extensions live text ocr"),

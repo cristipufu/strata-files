@@ -33,6 +33,12 @@ final class Pane {
     /// Going anywhere else lets it go.
     var waiting: WaitingFolder?
     let host: PaneHostViewController
+    /// Index changes that arrived while this tab showed results in the background: caught up once it is shown.
+    var missedIndexChanges: IndexChanges?
+    /// The index was turned on or off while this tab was in the background.
+    var missedIndexSwitch = false
+    /// Where this tab goes when it is first shown (a restored search, Recents or Duplicates); going anywhere drops it.
+    var deferred: Destination?
 
     init(location: URL, services: BrowserServices) {
         browser = BrowserViewController(services: services)
@@ -56,6 +62,12 @@ final class Pane {
     func settle(at folder: URL) {
         destination = .folder(folder)
         location = folder
+    }
+
+    func missIndexChanges(_ changes: IndexChanges) {
+        var missed = missedIndexChanges ?? IndexChanges()
+        missed.formUnion(changes)
+        missedIndexChanges = missed
     }
 
     /// Stops what the pane is doing in the background (duplicate hashing, a folder scan): its window or the pane is
@@ -83,13 +95,14 @@ final class Pane {
 
     /// Short description for the pane header.
     var title: (text: String, symbol: String) {
-        switch destination {
+        let described = deferred ?? destination
+        switch described {
         case .folder(let url):
             let shown = (browser.mode == .columns ? columnLocation : nil) ?? url
             let name = Places.displayName(shown, copies: browser.services.copies, names: browser.services.folderNames)
             return (name, Trash.isTrash(shown) ? "trash" : "folder")
         case .search, .recents, .duplicates:
-            let title = ResultsTitle(destination)
+            let title = ResultsTitle(described)
             return (title?.window ?? "", title?.symbol ?? "")
         }
     }
@@ -292,9 +305,9 @@ private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
     }
 }
 
-/// Holds one or two panes side by side.
+/// Holds one or two sides of panes side by side.
 final class PaneContainerViewController: NSSplitViewController {
-    init(first: PaneHostViewController) {
+    init(first: NSViewController) {
         super.init(nibName: nil, bundle: nil)
         splitView = PaneSplitView()
         splitView.isVertical = true
@@ -305,10 +318,10 @@ final class PaneContainerViewController: NSSplitViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func add(_ host: PaneHostViewController) {
+    func add(_ host: NSViewController, at index: Int? = nil) {
         let item = NSSplitViewItem(viewController: host)
         item.minimumThickness = 300
-        addSplitViewItem(item)
+        insertSplitViewItem(item, at: index ?? splitViewItems.count)
         // A new second pane starts as an even split, not squeezed to its minimum width.
         guard splitViewItems.count == 2 else { return }
         DispatchQueue.main.async { [weak self] in
@@ -319,7 +332,7 @@ final class PaneContainerViewController: NSSplitViewController {
         }
     }
 
-    func remove(_ host: PaneHostViewController) {
+    func remove(_ host: NSViewController) {
         guard let item = splitViewItems.first(where: { $0.viewController === host }) else { return }
         removeSplitViewItem(item)
     }

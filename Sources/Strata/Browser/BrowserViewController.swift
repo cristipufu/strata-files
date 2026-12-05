@@ -159,6 +159,15 @@ final class BrowserViewController: NSViewController {
         springLoad(folder, drag: drag)
     })
     let inlineRename = BrowserRenaming()
+    /// How a name typed in place is confirmed before it's used.
+    var confirmRename: BrowserRename.Confirmation = BrowserRename.confirm
+    /// Renames waiting for their confirmation (`RenameConfirmationWait` counts them).
+    var renameConfirmationsWaiting = 0
+    /// Whether this pane is on show in its window: a tab in the background keeps working but decides and presents
+    /// nothing. Its window sets it; a browser without one is always on show.
+    var isOnShow: () -> Bool = { true }
+    /// The window this pane belongs to, also while it is a tab in the background.
+    var owningWindow: () -> NSWindow? = { nil }
     private(set) lazy var resorting = BrowserResorting { [weak self] in self?.resortAfterMetadata() }
     /// The folders whose sizes arrived since the window last heard of any, and the one telling that is under way.
     private var sizesArrived: Set<String> = []
@@ -663,9 +672,11 @@ final class BrowserViewController: NSViewController {
         }
     }
 
-    /// The new item waiting to be renamed, once its row is shown.
+    /// The new item waiting to be renamed, once its row is shown. In a tab in the background it stays selected and
+    /// no editing starts.
     private func beginPendingRename() {
-        if let rename = pending.takeRename(ifShown: { node(for: $0) != nil }) { beginRename(rename) }
+        guard let rename = pending.takeRename(ifShown: { node(for: $0) != nil }), isOnShow() else { return }
+        beginRename(rename)
     }
 
     static func key(_ url: URL) -> String { BrowserListing.key(url) }

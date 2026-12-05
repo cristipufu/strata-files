@@ -37,11 +37,11 @@ extension BrowserWindowController {
                                                    mounts: ServerMountSession(mounter: .live),
                                                    connections: services.remote.connections)
         controller.onConnected = { [weak self, weak origin] mounted in
-            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, panes.contains(where: { $0 === origin }) else { return }
+            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, allPanes.contains(where: { $0 === origin }) else { return }
             go(.folder(mounted.lexicallyStandardized), in: origin)
         }
         controller.onServer = { [weak self, weak origin] server in
-            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, panes.contains(where: { $0 === origin }) else { return }
+            guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, allPanes.contains(where: { $0 === origin }) else { return }
             openServer(server, in: origin)
         }
         return controller

@@ -34,7 +34,7 @@ enum MainMenu {
     }
 
     private static func fileMenu() -> NSMenuItem {
-        submenu("File", [
+        let file = submenu("File", [
             StrataCommand.newWindow.menuItem(),
             StrataCommand.newWindowForTab.menuItem(),
             StrataCommand.newFolder.menuItem(),
@@ -67,7 +67,10 @@ enum MainMenu {
             StrataCommand.ejectVolume.menuItem(),
             .separator(),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
+            whileHidden(StrataCommand.closeWindow.menuItem()),
         ])
+        file.submenu?.delegate = CloseMenu.shared
+        return file
     }
 
     private static func editMenu() -> NSMenuItem {
@@ -155,6 +158,11 @@ enum MainMenu {
             .separator(),
             StrataCommand.showTransfers.menuItem(),
             StrataCommand.toggleShelf.menuItem(),
+            StrataCommand.showNextTab.menuItem(),
+            hidden(StrataCommand.showNextTabAlias.menuItem()),
+            StrataCommand.showPreviousTab.menuItem(),
+            hidden(StrataCommand.showPreviousTabAlias.menuItem()),
+            StrataCommand.moveTabToOtherPane.menuItem(),
             workspaces,
             .separator(),
             item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
@@ -219,6 +227,13 @@ enum MainMenu {
         return item
     }
 
+    /// A menu item its validation may hide, whose shortcut works all the same (Close Window, offered while Close
+    /// closes a tab): a key press is validated before it's taken, a hidden item's would never be.
+    private static func whileHidden(_ item: NSMenuItem) -> NSMenuItem {
+        item.allowsKeyEquivalentWhenHidden = true
+        return item
+    }
+
     /// Shown in place of the item above it while Option is held (Move to Trash → Delete Immediately…).
     private static func alternate(_ item: NSMenuItem) -> NSMenuItem {
         item.isAlternate = true
@@ -241,6 +256,27 @@ enum MenuImages {
         // macOS 26 SDK also work; 1 is NSMenuItem.ImageVisibility.visible. Older systems keep their usual icons.
         if item.responds(to: NSSelectorFromString("setPreferredImageVisibility:")) {
             item.setValue(1, forKey: "preferredImageVisibility")
+        }
+    }
+}
+
+/// File ▸ Close reads "Close Tab", and Close Window is offered, only while the current browser window's focused side
+/// has several tabs: in any other window the menu shows what Close does there.
+final class CloseMenu: NSObject, NSMenuDelegate {
+    static let shared = CloseMenu()
+
+    private let currentWindow: () -> NSWindow?
+
+    init(currentWindow: @escaping () -> NSWindow? = { NSApp.keyWindow ?? NSApp.mainWindow }) {
+        self.currentWindow = currentWindow
+        super.init()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let closesTab = (currentWindow()?.windowController as? BrowserWindowController)?.focusedSideHasSeveralTabs == true
+        for item in menu.items {
+            if item.action == #selector(NSWindow.performClose(_:)) { item.title = BrowserWindow.closeTitle(closesTab: closesTab) }
+            if item.action == StrataCommand.closeWindow.action { item.isHidden = !closesTab }
         }
     }
 }

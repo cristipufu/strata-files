@@ -120,6 +120,109 @@ struct SessionNavigationTests {
         #expect(decoded.count <= 20 && decoded.reduce(0) { $0 + $1.tabs.count } <= 80)
     }
 
+    private func backgroundTabs(_ prefix: String, before: Int, after: Int) -> SavedPaneTabs {
+        SavedPaneTabs(before: (0..<before).map { SavedPaneTab(path: "/\(prefix)-b\($0)") },
+                      after: (0..<after).map { SavedPaneTab(path: "/\(prefix)-a\($0)") })
+    }
+
+    @Test func aSideKeepsTheTwentyBackgroundTabsNearestTheOneOnShow() throws {
+        let saved = Workspace(name: "", tabs: [["/left", "/right"]],
+                              paneTabs: [[backgroundTabs("l", before: 15, after: 15), backgroundTabs("r", before: 27, after: 3)]])
+        let window = try #require(SessionStorage.bounded([saved]).first)
+        let left = try #require(window.backgroundTabs(tab: 0, pane: 0))
+        #expect(left.before.map(\.path) == (5..<15).map { "/l-b\($0)" })
+        #expect(left.after.map(\.path) == (0..<10).map { "/l-a\($0)" })
+        let right = try #require(window.backgroundTabs(tab: 0, pane: 1))
+        #expect(right.before.map(\.path) == (10..<27).map { "/r-b\($0)" })
+        #expect(right.after.map(\.path) == (0..<3).map { "/r-a\($0)" })
+        #expect(SessionStorage.backgroundTabLimit == 20)
+    }
+
+    @Test func backgroundTabsTakeWhatTheLayoutLeavesInWindowOrder() throws {
+        let windows = (0..<3).map { index in
+            Workspace(name: "\(index)", tabs: [["/w\(index)-left", "/w\(index)-right"]],
+                      paneTabs: [[backgroundTabs("w\(index)l", before: 10, after: 10), backgroundTabs("w\(index)r", before: 10, after: 10)]])
+        }
+        let bounded = SessionStorage.bounded(windows)
+        #expect(bounded.map(\.tabs) == windows.map(\.tabs))
+        let kept = bounded.map { window in
+            (window.paneTabs ?? []).joined().reduce(0) { $0 + $1.before.count + $1.after.count }
+        }
+        #expect(kept == [40, 37, 0])
+        #expect(bounded[2].paneTabs == nil)
+        let second = try #require(bounded[1].backgroundTabs(tab: 0, pane: 1))
+        #expect(second.before.count + second.after.count == 17)
+        #expect(second.before.last?.path == "/w1r-b9" && second.after.first?.path == "/w1r-a0")
+    }
+
+    @Test func invalidBackgroundTabsAreDroppedAndTheShapeFollowsTheTabs() throws {
+        let long = "/" + String(repeating: "x", count: 4096)
+        let saved = Workspace(name: "", tabs: [["/a"]],
+                              paneTabs: [[SavedPaneTabs(before: [SavedPaneTab(path: "relative"), SavedPaneTab(path: "/ok")],
+                                                        after: [SavedPaneTab(path: "/nul\0"), SavedPaneTab(path: long), SavedPaneTab(path: "")])],
+                                         [backgroundTabs("extra-tab", before: 1, after: 0)]])
+        let window = try #require(SessionStorage.bounded([saved]).first)
+        #expect(window.paneTabs == [[SavedPaneTabs(before: [SavedPaneTab(path: "/ok")])]])
+        // A side more than the window tab has panes can't say which side is whose: the entry is left out, not cut.
+        let extraSide = Workspace(name: "", tabs: [["/a"]], paneTabs: [[SavedPaneTabs(before: [SavedPaneTab(path: "/ok")]),
+                                                                       backgroundTabs("extra-side", before: 1, after: 0)]])
+        #expect(try #require(SessionStorage.bounded([extraSide]).first).paneTabs == nil)
+        let empty = Workspace(name: "", tabs: [["/a"]], paneTabs: [[SavedPaneTabs(before: [SavedPaneTab(path: "relative")])]])
+        let bytes = try #require(SessionStorage.encode([empty]))
+        // Key order differs between two encodings: compare what was saved, and that the field is absent.
+        let plain = try #require(SessionStorage.encode([Workspace(name: "", tabs: [["/a"]])]))
+        #expect(try JSONDecoder().decode([Workspace].self, from: bytes) == JSONDecoder().decode([Workspace].self, from: plain))
+        #expect(!String(decoding: bytes, as: UTF8.self).contains("paneTabs"))
+    }
+
+    @Test func backgroundTabHistoriesComeAfterTheLayoutsInTheMetadataBudget() throws {
+        let long = SavedDestination(kind: "search", query: String(repeating: "\u{1}", count: 8192))
+        let background = [[SavedPaneTabs(after: [SavedPaneTab(path: "/b", navigation: SavedNavigation(back: [long]))])]]
+        let full = Workspace(name: "", tabs: [["/a"]], navigation: [[SavedNavigation(back: Array(repeating: long, count: 100))]],
+                             paneTabs: background)
+        let spent = try #require(SessionStorage.bounded([full]).first)
+        #expect(spent.history(tab: 0, pane: 0)?.back.isEmpty == false)
+        #expect(spent.backgroundTabs(tab: 0, pane: 0)?.after.map(\.path) == ["/b"])
+        #expect(spent.backgroundTabs(tab: 0, pane: 0)?.after.first?.navigation == SavedNavigation())
+        let alone = try #require(SessionStorage.bounded([Workspace(name: "", tabs: [["/a"]], paneTabs: background)]).first)
+        #expect(alone.backgroundTabs(tab: 0, pane: 0)?.after.first?.navigation?.back == [long])
+        let room = Workspace(name: "", tabs: [["/a"]],
+                             paneTabs: [[SavedPaneTabs(after: [SavedPaneTab(path: "/b", mode: 2, navigation: SavedNavigation(
+                                 back: Array(repeating: SavedDestination(kind: "recents"), count: SavedNavigation.limit + 5)))])]])
+        let kept = try #require(SessionStorage.bounded([room]).first?.backgroundTabs(tab: 0, pane: 0)?.after.first)
+        #expect(kept.mode == 2 && kept.navigation?.back.count == SavedNavigation.limit)
+    }
+
+    @Test func anOversizedSessionKeepsItsBackgroundTabsWithoutHistory() throws {
+        // 79 window tabs of two long paths and one background tab: the layout alone fits, with histories it doesn't.
+        let path = "/" + String(repeating: "\u{1}", count: 4095)
+        let long = SavedDestination(kind: "search", query: String(repeating: "\u{1}", count: 8192))
+        let tabs = Array(repeating: [path, path], count: 20)
+        var windows = (0..<3).map { _ in Workspace(name: "", tabs: tabs) }
+        windows.append(Workspace(name: "", tabs: Array(tabs.prefix(19)), paneTabs: Array(repeating: [SavedPaneTabs(), SavedPaneTabs()], count: 18)
+            + [[SavedPaneTabs(), SavedPaneTabs(after: [SavedPaneTab(path: "/background", navigation: SavedNavigation(back: Array(repeating: long, count: 100)))])]]))
+        let withHistory = try JSONEncoder().encode(SessionStorage.bounded(windows))
+        #expect(withHistory.count > SessionStorage.byteLimit)
+        let bytes = try #require(SessionStorage.encode(windows))
+        #expect(bytes.count <= SessionStorage.byteLimit)
+        let decoded = try #require(SessionStorage.decode(bytes))
+        #expect(decoded.map(\.tabs.count) == [20, 20, 20, 19])
+        #expect(decoded[3].backgroundTabs(tab: 18, pane: 1) == SavedPaneTabs(after: [SavedPaneTab(path: "/background")]))
+        #expect(decoded.allSatisfy { $0.navigation == nil })
+    }
+
+    @Test func decodingSessionsWithPaneTabsLeavesTheStoredBytesAlone() throws {
+        let json = #"[{"name":"","tabs":[["/a","/b"]],"paneTabs":[[{"after":[{"path":"/a1"},{"path":17}]},5]]},"#
+            + #"{"name":"Second","tabs":[["/c"]],"paneTabs":"x"}]"#
+        let data = Data(json.utf8)
+        let decoded = try #require(SessionStorage.decode(data))
+        #expect(decoded.map(\.name) == ["", "Second"])
+        #expect(decoded[0].backgroundTabs(tab: 0, pane: 0) == SavedPaneTabs(after: [SavedPaneTab(path: "/a1")]))
+        #expect(decoded[0].backgroundTabs(tab: 0, pane: 1) == SavedPaneTabs())
+        #expect(decoded[1].paneTabs == nil)
+        #expect(data == Data(json.utf8))
+    }
+
     @Test func serverHistoryUsesItsOwnersCacheAndReopeningNeverStartsALogin() async throws {
         let tree = try TestTree("local/"), state = try TestTree(), peerState = try TestTree(), windows = Windows()
         let connects = Mutex(0)

@@ -14,7 +14,7 @@ extension ColorThemeTests {
         let saved = ThemeStyle.options, contrast = ThemeStyle.highContrast
         defer { ThemeStyle.apply(saved, windows: [], highContrast: contrast) }
         let first = PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services))
-        let split = MainSplitViewController(firstPane: first)
+        let split = MainSplitViewController(firstPane: first, services: first.browser.services)
         split.loadViewIfNeeded()
         split.splitView.autosaveName = nil
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 780),

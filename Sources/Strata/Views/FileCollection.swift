@@ -157,12 +157,15 @@ protocol FileCollectionController: NSViewController {
     /// Starts inline rename of `url`; false when the item isn't shown or the view can't rename.
     @discardableResult func beginRename(_ url: URL) -> Bool
     func cancelRename()
+    /// The view is back in the window: restores what leaving it cleared.
+    func reattached()
 }
 
 extension FileCollectionController {
     var insetsContentToSafeArea: Bool { false }
     var selectedURLs: [URL] { selectedEntries.map(\.url) }
     func cancelRename() {}
+    func reattached() {}
 }
 
 extension URL {

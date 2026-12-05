@@ -11,6 +11,9 @@ struct LocalFileCommandsTests {
         var selectedURLs: [URL] = []
         var rowURLs: [URL] = []
         var commandWindow: NSWindow? { nil }
+        var transferWindow: NSWindow? { nil }
+        var isOnShow: () -> Bool = { true }
+        var presentAlert: BrowserWindows.Alert = { _, _, _ in }
         var undoManager: UndoManager? = {
             let undo = UndoManager()
             undo.groupsByEvent = false

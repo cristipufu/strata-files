@@ -76,16 +76,19 @@ extension BrowserWindowController {
         split.sidebar.highlight(.search(saved))
     }
 
+    /// Searches on show follow the index; one in a tab in the background notes what it missed and catches up once,
+    /// when it is shown.
     @objc func indexChanged(_ notification: Notification? = nil) {
         let incoming = notification?.userInfo?[FileIndex.changesKey] as? IndexChanges ?? .all
+        for p in allPanes where !isOnShow(p) && p.search.affects(incoming) { p.missIndexChanges(incoming) }
         guard panes.contains(where: { $0.search.affects(incoming) }) else { return }
         pendingSearchChanges.formUnion(incoming)
         indexRefresh.request { [weak self] in
             guard let self else { return }
             let changes = self.pendingSearchChanges
             self.pendingSearchChanges = IndexChanges()
-            for p in self.panes where p.search.affects(changes) {
-                p.search.refresh()
+            for p in allPanes where p.search.affects(changes) {
+                if isOnShow(p) { p.search.refresh() } else { p.missIndexChanges(changes) }
             }
         }
     }
@@ -95,7 +98,9 @@ extension BrowserWindowController {
     }
 
     @objc func indexSwitched() {
-        panes.forEach { $0.search.indexSwitched() }
+        for p in allPanes {
+            if isOnShow(p) { p.search.indexSwitched() } else { p.missedIndexSwitch = true }
+        }
     }
 }
 

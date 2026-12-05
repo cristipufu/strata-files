@@ -264,7 +264,7 @@ extension BrowserViewController: NSTextFieldDelegate {
         view.window?.makeFirstResponder(outlineView)
         resorting.editingEnded()
         guard !newName.isEmpty, newName != node.entry.name else { return }
-        renameItem(node.url, to: newName)
+        renameItem(node.url, to: newName, confirm: confirmRename)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

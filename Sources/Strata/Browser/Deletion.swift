@@ -4,19 +4,24 @@ import AppKit
 /// that has none. What may go is decided first (`plan`), then asked about, then deleted.
 enum Deletion {
     /// Asks, then deletes `urls` for good (see `plan`): everything it may delete is tried, and whatever couldn't
-    /// be deleted is listed. `noTrash`: they were headed for the Trash, but their disk has none.
-    static func confirm(_ urls: [URL], in window: NSWindow?, noTrash: Bool = false,
-                              files: FileCommands, then done: @escaping () -> Void) {
+    /// be deleted is listed. `noTrash`: they were headed for the Trash, but their disk has none. `canAsk` says, once
+    /// the plan is read, whether the pane that asked may still ask (a tab in the background may not).
+    @discardableResult
+    static func confirm(_ urls: [URL], in window: NSWindow?, noTrash: Bool = false, files: FileCommands,
+                        canAsk: @escaping () -> Bool, present: @escaping BrowserWindows.Alert,
+                        then done: @escaping () -> Void) -> Task<Void, Never> {
         let asked = window != nil
-        Task { [weak window] in
+        return Task { [weak window] in
             let decided = await plan(urls, copies: files.copies)
+            guard canAsk() else { return }
             // The window to ask in closed while the plan was read: nothing changes.
             guard !asked || FileAlerts.canStillAsk(in: window) else { return }
-            ask(decided, in: window, noTrash: noTrash, files: files, then: done)
+            ask(decided, in: window, noTrash: noTrash, files: files, present: present, then: done)
         }
     }
 
-    private static func ask(_ plan: Plan, in window: NSWindow?, noTrash: Bool, files: FileCommands, then done: @escaping () -> Void) {
+    private static func ask(_ plan: Plan, in window: NSWindow?, noTrash: Bool, files: FileCommands,
+                            present: BrowserWindows.Alert, then done: @escaping () -> Void) {
         let (candidates, refused) = (plan.candidates, plan.refused)
         guard let first = candidates.first else {
             if let item = refused.first {
@@ -24,13 +29,13 @@ enum Deletion {
                 if refused.count == 1, let refusal = plan.readOnlyRefusal {
                     alert.messageText = refusal.localizedDescription
                     alert.informativeText = refusal.recoverySuggestion ?? ""
-                    FileAlerts.present(alert, in: window) { _ in }
+                    present(alert, window) { _ in }
                     return
                 }
                 alert.messageText = refused.count == 1 ? String(localized: "“\(item.lastPathComponent)” can’t be deleted.")
                                                        : String(localized: "These \(refused.count) items can’t be deleted.", comment: "plural")
                 alert.informativeText = String(localized: "Disks, and items in folders you don’t have permission to change, can’t be deleted here.")
-                FileAlerts.present(alert, in: window) { _ in }
+                present(alert, window) { _ in }
             }
             return
         }
@@ -55,7 +60,7 @@ enum Deletion {
         alert.buttons[0].hasDestructiveAction = true
         alert.buttons[0].keyEquivalent = ""
         alert.buttons[1].keyEquivalent = "\r"
-        FileAlerts.present(alert, in: window) { response in
+        present(alert, window) { response in
             guard response == .alertFirstButtonReturn else { return }
             Task {
                 let failures = await deleteAll(chosen)

@@ -6,64 +6,6 @@ import Testing
 @testable import StrataSupport
 
 @MainActor struct WindowSessionTests {
-    private static let availableFrame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-
-    private final class Windows {
-        var opened: [BrowserWindowController] = []
-        var shown: [NSWindow] = []
-        var framesAtOpening: [NSRect] = []
-        var closeBeforeReturning = false
-        private var groups: [ObjectIdentifier: [BrowserWindowController]] = [:]
-        private var selected: [ObjectIdentifier: NSWindow] = [:]
-
-        var boundary: BrowserWindows {
-            BrowserWindows(controllers: { [weak self] in self?.opened ?? [] }, present: { [weak self] folder, second, placement, frame in
-                guard let self else { return nil }
-                let owner = BrowserWindowController(location: folder, secondPane: second, services: placement.services, frame: frame)
-                owner.split.splitView.autosaveName = nil
-                if let window = owner.window {
-                    window.isReleasedWhenClosed = false
-                    let group: [BrowserWindowController] = switch placement {
-                    case .separateWindow: []
-                    case .tab(let parent): parent.window.flatMap { groups[ObjectIdentifier($0)] } ?? []
-                    }
-                    for member in group + [owner] {
-                        if let window = member.window { groups[ObjectIdentifier(window)] = group + [owner] }
-                    }
-                    framesAtOpening.append(window.frame)
-                }
-                opened.append(owner)
-                if closeBeforeReturning { owner.window?.close() }
-                return owner
-            }, show: { [weak self] window in self?.shown.append(window) },
-            tabs: { [weak self] window in self?.groups[ObjectIdentifier(window)] ?? [] },
-            selectedTab: { [weak self] window in self?.selected[ObjectIdentifier(window)] ?? window },
-            selectTab: { [weak self] window in
-                guard let self else { return }
-                for owner in groups[ObjectIdentifier(window)] ?? [] {
-                    if let member = owner.window { selected[ObjectIdentifier(member)] = window }
-                }
-            }, frameBounds: { [WindowSessionTests.availableFrame] })
-        }
-
-        func open(_ folder: URL, services: BrowserServices, second: URL? = nil) throws -> BrowserWindowController {
-            try #require(boundary.openWindow(at: folder, secondPane: second, services: services))
-        }
-
-        func detach() {
-            for owner in opened {
-                owner.window?.delegate = nil
-                owner.panes.forEach { $0.stopBackgroundWork() }
-                owner.window?.contentViewController = nil
-                owner.window?.close()
-            }
-            opened.removeAll()
-            shown.removeAll()
-            groups.removeAll()
-            selected.removeAll()
-        }
-    }
-
     private final class HeldPlan {
         private var continuation: CheckedContinuation<WorkspacePlan, Never>?
         private var notification: CheckedContinuation<Void, Never>?
@@ -101,7 +43,7 @@ import Testing
     }
 
     private func frame(_ inset: CGFloat = 40) -> NSRect {
-        let screen = Self.availableFrame
+        let screen = RecordingWindows.availableFrame
         return NSRect(x: screen.minX + inset, y: screen.minY + inset,
                       width: min(1240, screen.width - 2 * inset), height: min(650, screen.height - 2 * inset))
     }
@@ -115,7 +57,7 @@ import Testing
     }
 
     @Test func dockReopenShowsAnExistingHiddenBrowserAndKeepsItsPanes() throws {
-        let tree = try TestTree("left/", "right/"), windows = Windows()
+        let tree = try TestTree("left/", "right/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let owner = try windows.open(tree.url("left"), services: environment.services, second: tree.url("right"))
@@ -128,7 +70,7 @@ import Testing
     }
 
     @Test func dockReopenPrefersTheMostRecentlyActiveHiddenWindowAndIgnoresClosedOnes() throws {
-        let tree = try TestTree("first/", "recent/"), windows = Windows()
+        let tree = try TestTree("first/", "recent/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let first = try windows.open(tree.url("first"), services: environment.services)
@@ -143,7 +85,7 @@ import Testing
     }
 
     @Test func closingATabGroupRestoresItsFrameViewsHistoryAndActivePaneWhileOldWindowsAreRetained() async throws {
-        let tree = try TestTree("left/", "right/", "tab/"), windows = Windows()
+        let tree = try TestTree("left/", "right/", "tab/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let first = try windows.open(tree.url("left"), services: environment.services, second: tree.url("right"))
@@ -179,7 +121,7 @@ import Testing
     }
 
     @Test func newWindowRestoresOnlyWhenNoBrowserRemainsAndThePreferenceIsOn() async throws {
-        let tree = try TestTree("saved/", "fallback/"), windows = Windows()
+        let tree = try TestTree("saved/", "fallback/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let owner = try windows.open(tree.url("saved"), services: environment.services, second: tree.url("saved"))
@@ -196,7 +138,7 @@ import Testing
     }
 
     @Test func reopeningTwoTabGroupsPreservesTheirMembershipOrderAndSelectedTabs() async throws {
-        let tree = try TestTree("a/", "b/", "c/", "d/"), windows = Windows()
+        let tree = try TestTree("a/", "b/", "c/", "d/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let left = try windows.open(tree.url("a"), services: environment.services)
@@ -219,7 +161,7 @@ import Testing
     }
 
     @Test func windowsAndSavedFramesStayWithTheirEnvironment() throws {
-        let tree = try TestTree("a/", "b/"), other = try TestTree(), windows = Windows()
+        let tree = try TestTree("a/", "b/"), other = try TestTree(), windows = RecordingWindows()
         let a = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         let b = try PreviewEnvironment(other, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime((tree, other)) { windows.detach() } }
@@ -239,7 +181,7 @@ import Testing
     }
 
     @Test(arguments: [false, true]) func quitSessionRestoresEachWindowsOwnFrameBeforeOpening(_ previouslyClosed: Bool) async throws {
-        let tree = try TestTree("old/", "first/", "second/"), windows = Windows()
+        let tree = try TestTree("old/", "first/", "second/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         if previouslyClosed {
@@ -263,7 +205,7 @@ import Testing
     }
 
     @Test(arguments: [false, true]) func choosingAWorkspaceCancelsAutomaticRestorationBeforeItsFoldersAnswer(_ automaticFinishesFirst: Bool) async throws {
-        let tree = try TestTree("automatic/", "chosen/"), windows = Windows(), held = HeldPlan()
+        let tree = try TestTree("automatic/", "chosen/"), windows = RecordingWindows(), held = HeldPlan()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let release = DispatchSemaphore(value: 0)
@@ -305,7 +247,7 @@ import Testing
     }
 
     @Test func aLateRestorationCannotReopenAfterANewerWindowOpenedAndClosed() async throws {
-        let tree = try TestTree("saved/", "new/"), windows = Windows(), held = HeldPlan()
+        let tree = try TestTree("saved/", "new/"), windows = RecordingWindows(), held = HeldPlan()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let saved = Workspace(name: "", tabs: [[tree.url("saved").path]])
@@ -323,7 +265,7 @@ import Testing
     }
 
     @Test func repeatedReopenRequestsShareOnePlanAndTurningRestorationOffWins() async throws {
-        let tree = try TestTree("saved/", "fallback/"), windows = Windows(), held = HeldPlan()
+        let tree = try TestTree("saved/", "fallback/"), windows = RecordingWindows(), held = HeldPlan()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let saved = Workspace(name: "", tabs: [[tree.url("saved").path]])
@@ -342,7 +284,7 @@ import Testing
     }
 
     @Test func aCancellationCallbackCanStartAReplacementWithoutLosingItsOwnership() async throws {
-        let tree = try TestTree("saved/"), windows = Windows(), held = HeldPlan()
+        let tree = try TestTree("saved/"), windows = RecordingWindows(), held = HeldPlan()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let saved = Workspace(name: "", tabs: [[tree.url("saved").path]])
@@ -367,7 +309,7 @@ import Testing
     }
 
     @Test func pendingRestorationDoesNotKeepItsEnvironmentAlive() async throws {
-        let tree = try TestTree("saved/"), windows = Windows(), held = HeldPlan()
+        let tree = try TestTree("saved/"), windows = RecordingWindows(), held = HeldPlan()
         var environment: PreviewEnvironment? = try PreviewEnvironment(tree, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let saved = Workspace(name: "", tabs: [[tree.url("saved").path]])
@@ -385,7 +327,7 @@ import Testing
     }
 
     @Test func quittingCancelsARestorationWhoseFolderHasNotAnswered() async throws {
-        let tree = try TestTree("saved/"), windows = Windows(), held = HeldPlan()
+        let tree = try TestTree("saved/"), windows = RecordingWindows(), held = HeldPlan()
         let environment = try PreviewEnvironment(tree, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let saved = Workspace(name: "", tabs: [[tree.url("saved").path]])
@@ -403,7 +345,7 @@ import Testing
     }
 
     @Test func anImmediateReopenKeepsTheSameTabLimitAsTheSavedSession() async throws {
-        let tree = try TestTree("folder/"), windows = Windows()
+        let tree = try TestTree("folder/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let first = try windows.open(tree.url("folder"), services: environment.services)
@@ -420,7 +362,7 @@ import Testing
     }
 
     @Test func aPendingCloseSaveCannotOverwriteTheSessionSavedAtQuit() async throws {
-        let tree = try TestTree("old/", "current/"), windows = Windows()
+        let tree = try TestTree("old/", "current/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let old = try windows.open(tree.url("old"), services: environment.services)
@@ -437,7 +379,7 @@ import Testing
     }
 
     @Test func aWindowClosedByTheFactoryIsNeverConfiguredOrSelectedAsARestoredTab() throws {
-        let tree = try TestTree("folder/"), windows = Windows()
+        let tree = try TestTree("folder/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         windows.closeBeforeReturning = true
@@ -448,7 +390,7 @@ import Testing
     }
 
     @Test func invalidDisplayBoundsNeverReachNativeWindowGeometryOrRewriteTheSavedFrame() throws {
-        let tree = try TestTree("folder/"), windows = Windows()
+        let tree = try TestTree("folder/"), windows = RecordingWindows()
         var boundary = windows.boundary
         boundary.frameBounds = { [.zero, CGRect(x: 0, y: 0, width: CGFloat.nan, height: 100)] }
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: boundary)

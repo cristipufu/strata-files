@@ -32,8 +32,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let imageComparison = ImageComparisonPanel()
     let services: BrowserServices
     private(set) lazy var navigationGestures = BrowserNavigation(owner: self)
-    private(set) var panes: [Pane]
-    /// The pane with focus; navigation, search and the inspector act on it.
+    /// The window's sides, left then right, each with its tabs. Changed only by toggling Dual Pane and the tab steps.
+    var sides: [PaneSide]
+    var tabDrag: PaneTabDrag?
+    /// The panes on show, left then right.
+    var panes: [Pane] { sides.map(\.pane) }
+    /// Every tab of every side, on show or not.
+    var allPanes: [Pane] { sides.flatMap(\.tabs) }
+    /// What Dual Pane hid, until it is turned on again; see `toggleDualPane(at:)`.
+    var hiddenSide: HiddenSide?
+    var hiddenSideRestore: Task<Void, Never>?
+    var hiddenSideRequest: UUID?
+    /// The pane with focus, always one of `panes`; navigation, search and the inspector act on it.
     private(set) var pane: Pane
     var onClose: (() -> Void)?
 
@@ -53,7 +63,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// In dual pane, the pane that isn't focused (Copy and Move to Other Pane send there).
     var otherBrowser: BrowserViewController? { panes.first { $0 !== pane }?.browser }
     var splitController: NSSplitViewController { split }
-    var isDualPane: Bool { panes.count > 1 }
+    var isDualPane: Bool { sides.count > 1 }
 
     var destination: Destination {
         get { pane.destination }
@@ -67,9 +77,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         pathBar = PathBar(preferences: services.preferences, places: services.places, index: services.index, copies: services.copies,
                           names: services.folderNames, clipboard: services.clipboard)
         let first = Pane(location: location, services: services)
-        panes = [first]
+        sides = [PaneSide(first)]
         pane = first
-        split = MainSplitViewController(firstPane: first.host)
+        split = MainSplitViewController(firstPane: sides[0].container, services: services)
         let window = Self.makeWindow(tabbingIdentifier: services.windowTabbingIdentifier)
         super.init(window: window)
         services.windowSession.cancelRestoration()
@@ -81,6 +91,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         services.windowSession.place(window, frame: frame)
 
         configure(first)
+        wireStrip(of: sides[0].container)
         wireBars()
         observeChanges()
         observeFocus(in: window)
@@ -191,8 +202,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             .forEach { $0.finishFullScreenTransition() }
     }
 
-    private func configure(_ pane: Pane) {
+    func configure(_ pane: Pane) {
         pane.browser.delegate = self
+        pane.browser.isOnShow = { [weak self, weak pane] in
+            guard let self, let pane else { return false }
+            return isOnShow(pane)
+        }
+        pane.browser.owningWindow = { [weak self, weak pane] in
+            guard let self, let pane, !isClosed, side(of: pane) != nil else { return nil }
+            return window
+        }
         // Each pane keeps its search's line; the active pane's shows (the other's when you switch).
         pane.search.onSummary = { [weak self, weak pane] summary in
             guard let self, pane === self.pane else { return }
@@ -236,28 +255,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     @objc func toggleFolderTree(_ sender: Any?) {
         services.preferences.sidebarShowsTree.toggle()
         if split.splitViewItems.first?.isCollapsed == true { split.toggleSidebar(nil) }
-    }
-
-    /// Adds a second pane (at `url`, or where the current one is), or closes the pane without focus.
-    func toggleDualPane(at url: URL?) {
-        if isDualPane {
-            guard let closing = panes.first(where: { $0 !== pane }) else { return }
-            closing.stopBackgroundWork()
-            split.panes.remove(closing.host)
-            panes.removeAll { $0 === closing }
-            invalidateComparisonsIfNeeded()
-        } else {
-            let second = Pane(location: url ?? pane.location, services: services)
-            configure(second)
-            panes.append(second)
-            split.panes.add(second.host)
-            go(.folder(second.location), in: second, recordHistory: false)
-        }
-        refreshPanels()
-        // Filled symbol while two panes are showing.
-        toolbarItems.dualPane?.image = NSImage(systemSymbolName: isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                                      accessibilityDescription: String(localized: "Dual Pane"))
-        updateHeaders()
     }
 
     @objc func focusOtherPane(_ sender: Any?) {
@@ -354,7 +351,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                                                undo: window?.undoManager, conflicts: .sheet(for: window))
         job.onFinish = { [weak self, weak other] job in
             guard job.state == .finished,
-                  let self, !isClosed, let other, panes.contains(where: { $0 === other }),
+                  let self, !isClosed, let other, allPanes.contains(where: { $0 === other }),
                   other.browser.navigationRevision == revision,
                   other.browser.displayedDirectory.map(PathSpelling.short) == PathSpelling.short(target) else { return }
             let created = job.createdItems
@@ -369,7 +366,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let origin = pane, revision = pane.navigationRevision, folder = pane.location.lexicallyStandardized.fileViewKey
         return { [weak self, weak origin] results in
             guard let self, let origin, origin.navigationRevision == revision,
-                  panes.contains(where: { $0 === origin }) else { return }
+                  allPanes.contains(where: { $0 === origin }) else { return }
             origin.browser.pending.selection = results.filter { $0.deletingLastPathComponent().lexicallyStandardized.fileViewKey == folder }
             switch origin.destination {
             case .folder: origin.browser.reloadFolder(nil)
@@ -392,12 +389,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         toolbarItems.pathBar?.isHidden = dualAddressBars
         for p in panes { syncPathBar(p.host.pathBar, for: p) }
         showHeaderTitles()
+        updateTabStrips()
     }
 
+    /// While the tab strips show, they carry the titles: a header stays only for its address bar.
     private func showHeaderTitles() {
+        let visible = isDualPane && (!showsTabStrips || services.preferences.dualPaneAddressBars)
         for p in panes {
             let title = p.title
-            p.host.setHeader(visible: isDualPane, title: title.text, symbol: title.symbol, active: p === pane,
+            p.host.setHeader(visible: visible, title: title.text, symbol: title.symbol, active: p === pane,
                              showsPathBar: services.preferences.dualPaneAddressBars)
         }
     }
@@ -409,6 +409,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             window?.title = Places.displayName(shown, copies: services.copies, names: services.folderNames)
         }
         showHeaderTitles()
+        updateTabStrips()
     }
 
     private func syncPathBar(_ bar: PathBar, for p: Pane) {
@@ -483,11 +484,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
                     operation: @escaping @Sendable () async throws -> URL,
                     failed: @escaping (Error) -> Void) -> Task<Void, Never> {
         guard !isClosed else { return Task {} }
-        if let originPane, !panes.contains(where: { $0 === originPane }) { return Task {} }
+        if let originPane, !allPanes.contains(where: { $0 === originPane }) { return Task {} }
         navigationGestures.cancel()
         let origin = originPane ?? pane
         let work = origin.opening.open(notice: notice, operation: operation) { [weak self, weak origin] result in
-            guard let self, !isClosed, let origin, panes.contains(where: { $0 === origin }) else { return }
+            guard let self, !isClosed, let origin, allPanes.contains(where: { $0 === origin }) else { return }
             switch result {
             case .success(let folder): go(.folder(folder.lexicallyStandardized), in: origin)
             case .failure(let error):
@@ -517,10 +518,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
 
-    /// `countVisit: false` for folders only passed through (spring loading): they don't become frequent places.
+    /// `countVisit: false` for folders only passed through (spring loading): they don't become frequent places. A tab
+    /// in the background goes there too, but changes no window chrome and takes no focus.
     func go(_ target: Destination, in targetPane: Pane? = nil, select: URL? = nil, recordHistory: Bool = true,
             countVisit: Bool = true) {
         let p = targetPane ?? pane
+        p.deferred = nil
         // A link or Finder alias to a folder shows that folder, by its own path, once its read has said where it led
         // (`browser(_:landedAt:asked:)`): nothing here asks the disk.
         p.columnLocation = nil
@@ -536,7 +539,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case .folder(let url):
             p.location = url
             p.countsVisitOnLanding = countVisit
-            p.readFolderEntry(url) { [weak self] in self?.refreshPanels() }
+            p.readFolderEntry(url) { [weak self, weak p] in self?.refreshPanelsIfFocused(p) }
             p.browser.load(url, select: select)
         case .search, .recents, .duplicates:
             p.search.run()
@@ -544,8 +547,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if p === pane {
             updateChrome()
             if !(window?.firstResponder is NSTextView) { focusList() }
-        } else {
+        } else if isOnShow(p) {
             updateHeaders()
+        } else {
+            updateTabStrips()
         }
     }
 
@@ -689,7 +694,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func panesShowing(_ volume: URL) -> [Pane] {
-        panes.filter { shown(on: volume, by: $0) != nil }
+        allPanes.filter { shown(on: volume, by: $0) != nil }
     }
 
     /// What `pane` shows on the disk at `volume`: its folder, a deeper column, or a search's scope. Recents,
@@ -732,7 +737,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func leave(_ volume: URL, keepingShares: Bool = false) {
         guard !isClosed else { return }
         let kept = keepingShares ? share(of: volume) : nil
-        for p in panes {
+        for p in allPanes {
             guard let place = shown(on: volume, by: p) else {
                 // Results stay; "this folder" and the session no longer name the disk they were opened from.
                 if VolumeEjector.isOnVolume(p.location, volume) { settleHome(p) }
@@ -761,8 +766,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     override func newWindowForTab(_ sender: Any?) { openTab(at: location) }
 
+    /// With "Open new tabs in each pane" a tab in the focused side, else a native window tab, as the setting is now.
     private func openTab(at location: URL) {
         guard !isClosed else { return }
+        if services.preferences.tabsInPanes {
+            openPaneTab(at: location)
+            return
+        }
         // A new tab joins the window's workspace and services: updating it saves this tab too.
         let name = groupWorkspaceName
         services.windows.openTab(at: location, in: self)?.workspaceName = name
@@ -777,7 +787,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// A server's files were let go: panes showing them go home.
     @objc private func serverDisconnected(_ notification: Notification) {
         guard let id = notification.userInfo?["serverID"] as? String else { return }
-        for p in panes where services.remote.copies.server(containing: p.location)?.server.id == id || p.location.lexicallyStandardized == services.remote.copies.top(of: id).lexicallyStandardized {
+        for p in allPanes where services.remote.copies.server(containing: p.location)?.server.id == id || p.location.lexicallyStandardized == services.remote.copies.top(of: id).lexicallyStandardized {
             let folder = WaitingFolder(path: p.location.path, mode: p.browser.mode.rawValue, server: id)
             go(.folder(Places.home), in: p)
             // Kept for its server folder, so updating a workspace (or the session) doesn't lose it.
@@ -834,11 +844,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard !isClosed else { return }
         services.windowSession.windowWillClose(self)
         navigationGestures.cancel()
+        cancelHiddenSideRestore()
         isClosed = true
         split.sidebar.stopDiskSpace()
         split.inspector.stopPreviewing()
         stopClipboardMonitoring()
-        panes.forEach { $0.stopBackgroundWork() }
+        allPanes.forEach { $0.stopBackgroundWork() }
         onClose?()
     }
 
@@ -909,7 +920,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func privacyChanged() {
-        panes.forEach { $0.browser.privacyChanged() }
+        allPanes.forEach { $0.browser.privacyChanged() }
         services.index.refreshConfig()
         services.startContentIndexing()
     }
@@ -975,7 +986,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         // What it shows no more, in this pane or the other, it asks nothing about any more.
         let shown = isShowing ? Set(split.inspector.shownURLs) : []
-        for pane in panes { pane.browser.inspectorShows(pane.browser === browser ? shown : []) }
+        for pane in allPanes { pane.browser.inspectorShows(pane.browser === browser ? shown : []) }
     }
 }
 
@@ -1012,6 +1023,9 @@ extension BrowserWindowController: NSMenuItemValidation {
                   let target = other.browser.displayedDirectory,
                   OtherPaneTransfer.route(into: target, copies: services.copies, servers: services.remote.copies) != .refused else { return false }
             return !browser.selectedURLs.isEmpty
+        case #selector(closeBrowserWindow(_:)), #selector(showNextPaneTab(_:)), #selector(showPreviousPaneTab(_:)),
+             #selector(moveTabToOtherPane(_:)):
+            return validateTabCommand(item) ?? false
         case #selector(goToEnclosingFolder(_:)):
             if case .folder = destination {
                 let current = (browser.mode == .columns ? pane.columnLocation : nil) ?? location

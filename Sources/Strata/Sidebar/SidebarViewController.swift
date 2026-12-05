@@ -973,11 +973,12 @@ extension SidebarViewController {
         guard !urls.isEmpty else { return }
         let window = view.window
         let files = services.files
+        let present = services.windows.alert
         Task { @MainActor in
             do {
                 try await files.trash(urls, undo: window?.undoManager)
             } catch let noTrash as FileOps.NoTrash {
-                Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files) {}
+                Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files, canAsk: { true }, present: present) {}
             } catch {
                 if let window { NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil) }
             }

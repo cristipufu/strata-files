@@ -88,7 +88,7 @@ extension ColorThemeTests {
         ThemeStyle.apply(ColorThemeOptions(), windows: [], highContrast: false)
         let tree = try TestTree("Photos/", "Projects/", "notes.zip", "report.zip")
         let first = PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services))
-        let controller = MainSplitViewController(firstPane: first)
+        let controller = MainSplitViewController(firstPane: first, services: first.browser.services)
         controller.loadViewIfNeeded()
         controller.splitView.autosaveName = nil
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 780),

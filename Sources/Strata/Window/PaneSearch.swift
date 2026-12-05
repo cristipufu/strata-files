@@ -73,8 +73,13 @@ import AppKit
         refreshTask = Task { [weak self] in
             guard !Task.isCancelled else { return }
             await wait()
-            guard !Task.isCancelled, let self, latest == generation, pane?.destination == target else { return }
+            guard !Task.isCancelled, let self, latest == generation, let pane, pane.destination == target else { return }
             refreshTask = nil
+            // Hidden meanwhile: the tab catches up when it is shown, not now.
+            guard pane.browser.isOnShow() else {
+                refreshPending = false
+                return pane.missIndexChanges(.all)
+            }
             runSearch()
         }
     }

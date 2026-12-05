@@ -72,16 +72,18 @@ final class Workspaces {
     /// Panes waiting for a share keep its address, so the folder still opens next time; so do folders on a share the
     /// disks haven't been read for yet, by the address saved with the workspace before.
     static func workspace(named name: String, of controllers: [BrowserWindowController], includingNavigation: Bool = false) -> Workspace {
-        let tabs = controllers.map(\.snapshot)
         let services = controllers.first?.services
-        let paths = tabs.flatMap { $0 }
+        let paneTabs = controllers.map { $0.snapshotPaneTabs(includingNavigation: includingNavigation) }
+        var workspace = Workspace(name: name, tabs: controllers.map(\.snapshot), modes: controllers.map(\.snapshotModes), saved: Date(),
+                                  paneTabs: paneTabs.joined().allSatisfy(\.isEmpty) ? nil : paneTabs)
+        // Every tab's folder counts, so a share used only by a tab in the background keeps its address.
+        let paths = workspace.allPaths
         let volumes = services?.places.snapshot.volumes ?? []
         var found = shares(for: paths, on: volumes) ?? [:]
         for controller in controllers { found.merge(controller.waitingShares) { current, _ in current } }
         let saved = (name.isEmpty ? nil : services?.workspaces.named(name)?.shares) ?? [:]
         found.merge(unread(saved, holding: paths, on: volumes)) { current, _ in current }
-        var workspace = Workspace(name: name, tabs: tabs, modes: controllers.map(\.snapshotModes), saved: Date(),
-                                  shares: found.isEmpty ? nil : found)
+        workspace.shares = found.isEmpty ? nil : found
         if includingNavigation {
             workspace.navigation = controllers.map(\.snapshotNavigation)
             workspace.activePanes = controllers.map { owner in owner.panes.firstIndex { $0 === owner.pane } ?? 0 }
@@ -89,13 +91,7 @@ final class Workspaces {
             let selected = controllers.first(where: { $0.window === shown })?.window ?? controllers.first?.window
             workspace.selectedTab = controllers.firstIndex { $0.window === selected } ?? 0
             workspace.frame = (selected ?? controllers.first?.window).flatMap { SavedWindowFrame($0.frame) }
-            for (t, owner) in controllers.enumerated() {
-                for (p, pane) in owner.panes.enumerated() where pane.waiting == nil {
-                    if SavedDestination.capture(.folder(pane.location), services: owner.services) == nil {
-                        workspace.tabs[t][p] = Places.home.path
-                    }
-                }
-            }
+            workspace.tabs = controllers.map { owner in owner.panes.map { owner.savedPath(of: $0, inSession: true) } }
         }
         return workspace
     }
@@ -303,7 +299,7 @@ final class Workspaces {
         // Panes still waiting: a disk plugged in since shows its folder; a share is connected again.
         let panes = tabs.compactMap(\.controller).flatMap { controller in
             controller.waitingPanes.filter { $0.folder.mountPoint == nil }.map {
-                WaitingPane(controller: controller, index: $0.index, folder: $0.folder, path: $0.folder.path)
+                WaitingPane(controller: controller, pane: $0.pane, folder: $0.folder, path: $0.folder.path)
             }
         }
         for tab in tabs { tab.controller.map(busy.add) }
@@ -324,10 +320,11 @@ final class Workspaces {
         weak var controller: BrowserWindowController?
     }
 
-    /// A pane waiting for `folder`, read now at `path` (a share's, where it's mounted now).
+    /// A tab waiting for `folder`, read now at `path` (a share's, where it's mounted now). The tab itself, not its
+    /// place: it may be moved or closed while its folder is read, and a closed one is let go.
     private struct WaitingPane {
         weak var controller: BrowserWindowController?
-        let index: Int
+        weak var pane: Pane?
         let folder: WaitingFolder
         let path: String
     }
@@ -335,20 +332,21 @@ final class Workspaces {
     /// Shows each of `panes` still waiting at `path` once it's there; gives those it isn't there for.
     private static func settle(_ panes: [WaitingPane], _ path: String, there: Bool?) -> [WaitingPane] {
         var gone: [WaitingPane] = []
-        for pane in panes where pane.path == path {
-            guard let there, let controller = pane.controller, isWaiting(controller, pane.index, for: pane.folder) else { continue }
+        for waiting in panes where waiting.path == path {
+            guard let there, let controller = waiting.controller, let pane = waiting.pane,
+                  isWaiting(pane, in: controller, for: waiting.folder) else { continue }
             if there {
-                controller.navigatePane(pane.index, to: URL(filePath: path, directoryHint: .isDirectory), mode: pane.folder.mode)
+                controller.navigatePane(pane, to: URL(filePath: path, directoryHint: .isDirectory), mode: waiting.folder.mode)
             } else {
-                gone.append(pane)
+                gone.append(waiting)
             }
         }
         return gone
     }
 
-    /// Whether `controller`'s pane `index` still waits for `folder`: not once it was closed, or went elsewhere.
-    private static func isWaiting(_ controller: BrowserWindowController, _ index: Int, for folder: WaitingFolder) -> Bool {
-        !controller.isClosed && controller.waitingPanes.contains { $0.index == index && $0.folder == folder }
+    /// Whether `pane` is still one of `controller`'s tabs and waits for `folder`: not once it was closed, or went elsewhere.
+    private static func isWaiting(_ pane: Pane, in controller: BrowserWindowController, for folder: WaitingFolder) -> Bool {
+        !controller.isClosed && controller.allPanes.contains { $0 === pane } && pane.waiting == folder
     }
 
     /// One window with a tab per planned tab, in order. Panes whose folder can't be shown yet start at Home and wait
@@ -372,11 +370,12 @@ final class Workspaces {
                 return []
             }
             controller.applyModes(tab.map { $0.waiting == nil ? $0.mode : nil })
-            for (index, pane) in tab.enumerated() {
-                if let waiting = pane.waiting { controller.wait(pane: index, for: waiting) }
+            for (pane, planned) in zip(controller.panes, tab) {
+                if let waiting = planned.waiting { controller.wait(pane, for: waiting) }
             }
             controller.workspaceName = name.isEmpty ? nil : name
             controller.restoreNavigation(tab)
+            for (side, planned) in tab.enumerated() { controller.restoreBackgroundTabs(planned, inSide: side) }
             controllers.append(controller)
         }
         let selected = plan.selectedTab.flatMap { controllers.indices.contains($0) ? controllers[$0].window : nil }
@@ -392,10 +391,11 @@ final class Workspaces {
     func plan(_ workspace: Workspace) async -> WorkspacePlan {
         let copies = remote.copies
         var servers: [String: String] = [:]
-        for path in workspace.tabs.joined() where !path.isEmpty {
+        let paths = workspace.allPaths
+        for path in paths where !path.isEmpty {
             servers[path] = copies.server(containing: URL(filePath: path, directoryHint: .isDirectory))?.server.id
         }
-        let folders = Set(workspace.tabs.joined().filter { !$0.isEmpty && servers[$0] == nil })
+        let folders = Set(paths.filter { !$0.isEmpty && servers[$0] == nil })
         var found: [String: Bool] = [:]
         await answers(folders, around: { WorkspacePlan.place(explaining: $0, in: workspace) }, arrived: { path, there in
             if let there { found[path] = there }
@@ -554,14 +554,18 @@ final class Workspaces {
                                    using browsing: RemoteBrowsing) async -> [String] {
         var problems: [String] = []
         for controller in controllers where !controller.isClosed {
-            for (index, folder) in controller.waitingPanes {
+            let waiting = controller.waitingPanes.map {
+                WaitingPane(controller: controller, pane: $0.pane, folder: $0.folder, path: $0.folder.path)
+            }
+            for record in waiting {
+                let folder = record.folder
                 guard let id = folder.server, connected.contains(id) else { continue }
                 let url = URL(filePath: folder.path, directoryHint: .isDirectory)
                 let found = await browsing.reveal(url)
                 // Moved elsewhere (or closed) while that was read: left where it is now.
-                guard !controller.isClosed, controller.waitingPanes.contains(where: { $0.index == index && $0.folder == folder }) else { continue }
+                guard let pane = record.pane, Self.isWaiting(pane, in: controller, for: folder) else { continue }
                 if found {
-                    controller.navigatePane(index, to: url, mode: folder.mode)
+                    controller.navigatePane(pane, to: url, mode: folder.mode)
                 } else {
                     problems.append(String(localized: "\(remote.servers.server(id: id)?.name ?? ""): “\(url.lastPathComponent)” isn’t there.",
                                            comment: "A server's name, then a folder that wasn't found on it"))
@@ -575,13 +579,13 @@ final class Workspaces {
     /// answers. Reads begun before a share was mounted now don't count; one already mounted is read as it is, so a
     /// share that stopped holds one read. One that doesn't answer in time keeps waiting. Returns the folders that
     /// weren't there.
-    private func showShareFolders(of controllers: [BrowserWindowController], mounted: [String: String],
-                                  mountedNow: Set<String>) async -> [String] {
+    func showShareFolders(of controllers: [BrowserWindowController], mounted: [String: String],
+                          mountedNow: Set<String>) async -> [String] {
         // Tabs closed meanwhile are left alone.
         let panes = controllers.filter { !$0.isClosed }.flatMap { controller in
-            controller.waitingPanes.compactMap { index, folder -> WaitingPane? in
+            controller.waitingPanes.compactMap { pane, folder -> WaitingPane? in
                 guard let mountPoint = folder.mountPoint, let at = mounted[mountPoint] else { return nil }
-                return WaitingPane(controller: controller, index: index, folder: folder,
+                return WaitingPane(controller: controller, pane: pane, folder: folder,
                                    path: WorkspacePlan.path(folder.path, from: mountPoint, to: at))
             }
         }
@@ -628,7 +632,7 @@ final class Workspaces {
                 all = others
                 // Panes still kept for those folders let them go too.
                 for controller in controllers where !controller.isClosed {
-                    for (index, folder) in controller.waitingPanes where gone.contains(folder.path) { controller.stopWaiting(pane: index) }
+                    for (pane, folder) in controller.waitingPanes where gone.contains(folder.path) { controller.stopWaiting(pane) }
                 }
             }
         }

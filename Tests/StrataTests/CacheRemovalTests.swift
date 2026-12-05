@@ -12,6 +12,7 @@ import Testing
 /// What Strata deletes of its own: archives' copies, servers' and containers' copies. Each removal stays inside the
 /// cache it's for, takes only what it's meant to, and never follows a link out of it, however the copy's insides were
 /// made (an archive or a container decides them). Tests have caches of their own (`SecureStorage.Context.shared.caches`).
+@Suite(.serialized)
 struct CacheRemovalTests {
     private let fm = FileManager.default
 
@@ -30,20 +31,9 @@ struct CacheRemovalTests {
 
     // MARK: - Archives opened as folders
 
-    /// A finished copy in the cache (`<entry>/contents`), holding a link out to `outside`, last opened `days` ago.
-    private func copy(of archive: URL?, linkingTo outside: URL, usedDaysAgo days: Double = 0) throws -> URL {
-        let entry = ArchiveCache.root.appending(path: "test-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let top = entry.appending(path: "contents", directoryHint: .isDirectory)
-        try fm.createDirectory(at: top, withIntermediateDirectories: true)
-        try fm.createSymbolicLink(at: top.appending(path: "out"), withDestinationURL: outside)
-        if let archive { try ArchiveCache.finish(top, from: archive) }
-        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -days * 86400)], ofItemAtPath: entry.path)
-        return entry
-    }
-
     @Test func aCopyIsRemovedOnlyAsAWholeEntryOfTheCache() throws {
         let tree = try TestTree("Trip.zip", "outside/", "outside/keep.txt")
-        let entry = try copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
+        let entry = try ArchiveCacheCopies.copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
         // Never the cache itself, a folder inside a copy, or anything outside the cache.
         for url in [ArchiveCache.root, entry.appending(path: "contents"), tree.url("outside"), tree.root] {
             ArchiveCache.remove(url)
@@ -58,7 +48,7 @@ struct CacheRemovalTests {
     /// cache is ever set aside.
     @Test func aCopySetAsideLeavesAtOnceAndGoesAfter() async throws {
         let tree = try TestTree("Trip.zip", "outside/", "outside/keep.txt")
-        let entry = try copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
+        let entry = try ArchiveCacheCopies.copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
         for url in [ArchiveCache.root, entry.appending(path: "contents"), tree.url("outside"), tree.root] {
             #expect(ArchiveCache.setAside(url) == nil, "\(url.path)")
             #expect(fm.fileExists(atPath: url.path), "\(url.path)")
@@ -75,7 +65,7 @@ struct CacheRemovalTests {
     /// copy set aside is forgotten.
     @Test func aCopysArchiveIsKeptAsItWasMadeAndForgottenOnceSetAside() async throws {
         let tree = try TestTree("Trip.zip", "outside/", "outside/keep.txt")
-        let entry = try copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
+        let entry = try ArchiveCacheCopies.copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
         let top = entry.appending(path: "contents", directoryHint: .isDirectory)
         try fm.removeItem(at: entry.appending(path: "source"))
         let archive = tree.url("Trip.zip").resolvingSymlinksInPath().standardizedFileURL
@@ -88,9 +78,9 @@ struct CacheRemovalTests {
 
     @Test func aNewCopyReplacesOnlyOlderCopiesOfTheSameArchive() throws {
         let tree = try TestTree("Trip.zip", "Trip 2.zip", "outside/", "outside/keep.txt")
-        let older = try copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
-        let other = try copy(of: tree.url("Trip 2.zip"), linkingTo: tree.url("outside"))
-        let newer = try copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
+        let older = try ArchiveCacheCopies.copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
+        let other = try ArchiveCacheCopies.copy(of: tree.url("Trip 2.zip"), linkingTo: tree.url("outside"))
+        let newer = try ArchiveCacheCopies.copy(of: tree.url("Trip.zip"), linkingTo: tree.url("outside"))
         defer { [other, newer].forEach(ArchiveCache.remove) }
         #expect(!fm.fileExists(atPath: older.path))
         #expect(fm.fileExists(atPath: other.path) && fm.fileExists(atPath: newer.path))
@@ -99,10 +89,10 @@ struct CacheRemovalTests {
 
     @Test func pruningTakesOnlyStaleCopies() throws {
         let tree = try TestTree("Fresh.zip", "Old.zip", "Gone.zip", "Shown.zip", "outside/", "outside/keep.txt")
-        let fresh = try copy(of: tree.url("Fresh.zip"), linkingTo: tree.url("outside"))
-        let old = try copy(of: tree.url("Old.zip"), linkingTo: tree.url("outside"), usedDaysAgo: 2)
-        let gone = try copy(of: tree.url("Gone.zip"), linkingTo: tree.url("outside"))
-        let shown = try copy(of: tree.url("Shown.zip"), linkingTo: tree.url("outside"), usedDaysAgo: 2)
+        let fresh = try ArchiveCacheCopies.copy(of: tree.url("Fresh.zip"), linkingTo: tree.url("outside"))
+        let old = try ArchiveCacheCopies.copy(of: tree.url("Old.zip"), linkingTo: tree.url("outside"), usedDaysAgo: 2)
+        let gone = try ArchiveCacheCopies.copy(of: tree.url("Gone.zip"), linkingTo: tree.url("outside"))
+        let shown = try ArchiveCacheCopies.copy(of: tree.url("Shown.zip"), linkingTo: tree.url("outside"), usedDaysAgo: 2)
         defer { [fresh, shown].forEach(ArchiveCache.remove) }
         try fm.removeItem(at: tree.url("Gone.zip"))
         ArchiveCache.prune(keeping: [shown.appending(path: "contents").standardizedFileURL.path])

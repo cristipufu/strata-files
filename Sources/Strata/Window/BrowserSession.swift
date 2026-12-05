@@ -52,40 +52,47 @@ extension SavedDestination {
 
 extension BrowserWindowController {
     /// Where each tab and pane is, for workspaces. A pane waiting for its share or disk counts as being there.
-    var snapshot: [String] {
-        // A container's files are gone after quitting: such a pane comes back at home.
-        // A server's folder is kept (opening the workspace connects to it again).
-        let containerCopies = services.copies.containerCopies
-        return panes.map { $0.waiting?.path ?? (containerCopies.contains($0.location) ? Places.home.path : $0.location.path) }
+    var snapshot: [String] { panes.map { savedPath(of: $0, inSession: false) } }
+
+    /// Where `tab` is saved: the folder it waits for, else its own. A container's files are gone after quitting, and
+    /// the session keeps no folder it can't capture (an archive's copy, clipboard staging): such a tab comes back at
+    /// home. A server's folder is kept (opening the workspace connects to it again).
+    func savedPath(of tab: Pane, inSession: Bool) -> String {
+        if let waiting = tab.waiting { return waiting.path }
+        if services.copies.containerCopies.contains(tab.location) { return Places.home.path }
+        if inSession, SavedDestination.capture(.folder(tab.location), services: services) == nil { return Places.home.path }
+        return tab.location.path
     }
 
     /// Each pane's view, for workspaces (`BrowserViewMode` raw values, in `snapshot`'s order).
-    var snapshotModes: [Int] { panes.map { $0.waiting?.mode ?? $0.browser.mode.rawValue } }
+    var snapshotModes: [Int] { panes.map(savedMode) }
 
-    /// Shares that panes are waiting for: where each was mounted → the address that mounts it again.
+    private func savedMode(of tab: Pane) -> Int { tab.waiting?.mode ?? tab.browser.mode.rawValue }
+
+    /// Shares that tabs are waiting for: where each was mounted → the address that mounts it again.
     var waitingShares: [String: String] {
         var shares: [String: String] = [:]
-        for case let waiting? in panes.map(\.waiting) {
+        for case let waiting? in allPanes.map(\.waiting) {
             if let mountPoint = waiting.mountPoint, let address = waiting.address { shares[mountPoint] = address }
         }
         return shares
     }
 
-    /// Panes kept for a folder they can't show yet, by position (0 is the left one).
-    var waitingPanes: [(index: Int, folder: WaitingFolder)] {
-        panes.enumerated().compactMap { index, pane in pane.waiting.map { (index, $0) } }
+    /// Tabs kept for a folder they can't show yet, on show or not. Held only for as long as it takes to read them.
+    var waitingPanes: [(pane: Pane, folder: WaitingFolder)] {
+        allPanes.compactMap { pane in pane.waiting.map { (pane, $0) } }
     }
 
-    /// Keeps the pane at `index` for `folder` until it can go there.
-    func wait(pane index: Int, for folder: WaitingFolder) {
-        guard panes.indices.contains(index) else { return }
-        panes[index].waiting = folder
+    /// Keeps `pane` for `folder` until it can go there.
+    func wait(_ pane: Pane, for folder: WaitingFolder) {
+        guard allPanes.contains(where: { $0 === pane }) else { return }
+        pane.waiting = folder
     }
 
-    /// The pane at `index` no longer waits (its folder is gone); it stays where it is.
-    func stopWaiting(pane index: Int) {
-        guard panes.indices.contains(index) else { return }
-        panes[index].waiting = nil
+    /// `pane` no longer waits (its folder is gone); it stays where it is.
+    func stopWaiting(_ pane: Pane) {
+        guard allPanes.contains(where: { $0 === pane }) else { return }
+        pane.waiting = nil
     }
 
     /// The workspace of this window's tabs (a tab added later with ⌘T belongs to it too).
@@ -106,41 +113,85 @@ extension BrowserWindowController {
         syncViewModeItem()
     }
 
-    /// Shows `url` in the pane at `index` (0 is the left one), in the view `mode` (raw value) if given, without adding to
-    /// its history.
-    func navigatePane(_ index: Int, to url: URL, mode: Int? = nil) {
-        guard !isClosed, panes.indices.contains(index) else { return }
-        let target = panes[index]
+    /// Shows `url` in `target`, in the view `mode` (raw value) if given, without adding to its history. A tab in the
+    /// background changes nothing else: focus and the window's controls stay as they are.
+    func navigatePane(_ target: Pane, to url: URL, mode: Int? = nil) {
+        guard !isClosed, allPanes.contains(where: { $0 === target }) else { return }
         go(.folder(url.lexicallyStandardized), in: target, recordHistory: false)
-        if let mode, let viewMode = BrowserViewMode(rawValue: mode) {
-            let focused = pane
-            target.browser.restoreMode(viewMode)
-            window?.makeFirstResponder(focused.browser.focusView)
-            syncViewModeItem()
-        }
+        guard let mode, let viewMode = BrowserViewMode(rawValue: mode) else { return }
+        guard isOnShow(target) else { return target.browser.restoreMode(viewMode) }
+        let focused = pane
+        target.browser.restoreMode(viewMode)
+        window?.makeFirstResponder(focused.browser.focusView)
+        syncViewModeItem()
     }
 
-    var snapshotNavigation: [SavedNavigation] {
-        panes.map { pane in
-            SavedNavigation(current: SavedDestination.capture(pane.destination, services: services),
-                back: pane.history.back.suffix(SavedNavigation.limit).compactMap { SavedDestination.capture($0, services: services) },
-                forward: pane.history.forward.suffix(SavedNavigation.limit).compactMap { SavedDestination.capture($0, services: services) })
+    var snapshotNavigation: [SavedNavigation] { panes.map(savedNavigation) }
+
+    /// A tab's history and place; one that is still to go to a search or Recents saves that place.
+    private func savedNavigation(of tab: Pane) -> SavedNavigation {
+        SavedNavigation(current: SavedDestination.capture(tab.deferred ?? tab.destination, services: services),
+            back: tab.history.back.suffix(SavedNavigation.limit).compactMap { SavedDestination.capture($0, services: services) },
+            forward: tab.history.forward.suffix(SavedNavigation.limit).compactMap { SavedDestination.capture($0, services: services) })
+    }
+
+    /// For each side, in `snapshot`'s order, the tabs left and right of the one on show, saved by the rules for panes.
+    func snapshotPaneTabs(includingNavigation: Bool) -> [SavedPaneTabs] {
+        sides.map { side in
+            func saved(_ tabs: ArraySlice<Pane>) -> [SavedPaneTab] {
+                tabs.map { tab in
+                    SavedPaneTab(path: savedPath(of: tab, inSession: includingNavigation), mode: savedMode(of: tab),
+                                 navigation: includingNavigation ? savedNavigation(of: tab) : nil)
+                }
+            }
+            return SavedPaneTabs(before: saved(side.tabs[..<side.shown]), after: saved(side.tabs[(side.shown + 1)...]))
         }
     }
 
     func restoreNavigation(_ planned: [WorkspacePlan.Pane]) {
         for (pane, saved) in zip(panes, planned) {
-            guard let navigation = saved.navigation else { continue }
-            pane.history.back = navigation.back.compactMap { $0.destination(services: services) }
-            pane.history.forward = navigation.forward.compactMap { $0.destination(services: services) }
-            // Reopening a session must not initiate a server login. Its waiting pane keeps the history until opened.
-            guard pane.waiting == nil, navigation.current?.server == nil, let current = navigation.current?.destination(services: services),
-                  current != pane.destination else { continue }
-            if case .folder = current { continue }
+            guard let current = restoreHistory(saved.navigation, of: pane) else { continue }
             go(current, in: pane, recordHistory: false, countVisit: false)
         }
         if let index = planned.firstIndex(where: \.active), panes.indices.contains(index) {
             window?.makeFirstResponder(panes[index].browser.focusView)
         }
+    }
+
+    /// Puts back `tab`'s Back and Forward history, and says where it was when that was a search, Recents or Duplicates
+    /// it isn't at yet.
+    func restoreHistory(_ navigation: SavedNavigation?, of tab: Pane) -> Destination? {
+        guard let navigation else { return nil }
+        tab.history.back = navigation.back.compactMap { $0.destination(services: services) }
+        tab.history.forward = navigation.forward.compactMap { $0.destination(services: services) }
+        // Reopening a session must not initiate a server login. Its waiting pane keeps the history until opened.
+        guard tab.waiting == nil, navigation.current?.server == nil, let current = navigation.current?.destination(services: services),
+              current != tab.destination else { return nil }
+        if case .folder = current { return nil }
+        return current
+    }
+
+    /// Builds the planned tabs around the pane on show of side `side`, without showing them: each at its folder (Home
+    /// while it waits for one) in its view, with its history. A search, Recents or Duplicates it was at runs once the
+    /// tab is first shown.
+    func restoreBackgroundTabs(_ planned: WorkspacePlan.Pane, inSide side: Int) {
+        guard !isClosed, sides.indices.contains(side), !planned.before.isEmpty || !planned.after.isEmpty else { return }
+        let restoring = (planned.before + planned.after).map { saved in
+            let folder = saved.waiting == nil && !saved.path.isEmpty ? URL(filePath: saved.path, directoryHint: .isDirectory) : Places.home
+            let tab = Pane(location: folder, services: services)
+            configure(tab)
+            if saved.waiting == nil, let mode = saved.mode.flatMap(BrowserViewMode.init(rawValue:)) { tab.browser.restoreMode(mode) }
+            return (tab, saved)
+        }
+        let shown = sides[side].shown
+        sides[side].tabs.insert(contentsOf: restoring[planned.before.count...].map(\.0), at: shown + 1)
+        sides[side].tabs.insert(contentsOf: restoring[..<planned.before.count].map(\.0), at: shown)
+        sides[side].shown = shown + planned.before.count
+        for (tab, saved) in restoring {
+            go(.folder(tab.location), in: tab, recordHistory: false)
+            tab.waiting = saved.waiting
+            tab.deferred = restoreHistory(saved.navigation, of: tab)
+        }
+        updateHeaders()
     }
 }
