@@ -58,7 +58,7 @@ jobs:
   build:
     runs-on: macos-26
     # The three serial test suites share this job's deadline with signing and notarization.
-    timeout-minutes: 240
+    timeout-minutes: 360
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       source_sha: ${{ steps.version.outputs.source_sha }}
