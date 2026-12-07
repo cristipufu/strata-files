@@ -45,12 +45,12 @@ class ReleaseVersionTests(unittest.TestCase):
     def write_bundle_version(self, version):
         (self.resources / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleShortVersionString': version}))
 
-    def plan(self, tag):
+    def plan(self, tag, test_tag=''):
         self.calls += 1
         output = self.root / f'output-{self.calls}'
         environment = self.root / f'environment-{self.calls}'
         result = subprocess.run(['bash', '-c', version_script()], cwd=self.root,
-                                env=dict(self.environment, RELEASE_TAG=tag, RUN_NUMBER='42',
+                                env=dict(self.environment, RELEASE_TAG=tag, TEST_TAG=test_tag, RUN_NUMBER='42',
                                          GITHUB_OUTPUT=str(output), GITHUB_ENV=str(environment)),
                                 capture_output=True, text=True, timeout=10)
 
@@ -81,6 +81,13 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertEqual(output, {'tag': '', 'source_sha': self.source_sha, 'version': '1.2.3',
                                   'prerelease': 'false', 'artifact': 'Strata-1.2.3-build42'})
         self.assertEqual(environment['STRATA_VERSION'], '1.2.3')
+
+    def test_a_toolchain_trial_stamps_the_test_tag_without_publishing(self):
+        result, output, environment = self.plan('', test_tag='v0.8.16')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output['tag'], '')
+        self.assertEqual(output['artifact'], 'Strata-0.8.16-build42')
+        self.assertEqual(environment['STRATA_VERSION'], '0.8.16')
 
     def test_invalid_tags_cannot_write_release_outputs_or_execute_input(self):
         for tag in ('main', 'v0.8.6/other', 'v0.8.6\nartifact=wrong', 'v0.8.6$(touch injected.txt)'):
