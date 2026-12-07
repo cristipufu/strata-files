@@ -167,6 +167,15 @@ import AppKit
         return restore(at: fallback)
     }
 
+    /// Whether the window last in front had two panes: a window opened from outside Strata keeps that layout.
+    func lastWindowHadTwoPanes() async -> Bool {
+        let remembered = rememberedSession
+        let data = preferences.defaults.data(forKey: Self.sessionKey)
+        guard let last = await Self.read(remembered, data: data)?.first else { return false }
+        let shown = last.selectedTab.flatMap { last.tabs.indices.contains($0) ? last.tabs[$0] : nil } ?? last.tabs.first
+        return (shown?.count ?? 0) > 1
+    }
+
     private func openFallback(at location: URL) {
         guard let services else { return }
         _ = windows.openWindow(at: location, services: services)
