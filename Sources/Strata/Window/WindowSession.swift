@@ -161,15 +161,15 @@ import AppKit
     }
 
     @discardableResult
-    func openNewWindow(at fallback: URL) -> Task<Void, Never>? {
+    func openNewWindow(at fallback: URL, secondPane: URL? = nil) -> Task<Void, Never>? {
         finishClosing()
-        guard controllers.isEmpty else { openFallback(at: fallback); return nil }
+        guard controllers.isEmpty else { openFallback(at: fallback, secondPane: secondPane); return nil }
         return restore(at: fallback)
     }
 
-    private func openFallback(at location: URL) {
+    private func openFallback(at location: URL, secondPane: URL? = nil) {
         guard let services else { return }
-        _ = windows.openWindow(at: location, services: services)
+        _ = windows.openWindow(at: location, secondPane: secondPane, services: services)
     }
 
     private func restore(at fallback: URL) -> Task<Void, Never>? {
