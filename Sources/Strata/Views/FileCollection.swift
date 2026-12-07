@@ -78,9 +78,12 @@ protocol FileCollectionViewDelegate: AnyObject {
     func fileView(_ view: NSViewController, springLoad folder: URL, drag: Int)
     /// Whether `folder` may spring open (readable, no privacy prompt) during the drag `info` belongs to.
     func fileView(_ view: NSViewController, canSpringLoad folder: URL, during info: NSDraggingInfo) -> Bool
+    /// ⌘-double-click on a folder. True when it opened in a new tab (tabs in panes); otherwise the click goes on as usual.
+    func fileView(_ view: NSViewController, openInNewTab folder: URL) -> Bool
 }
 
 extension FileCollectionViewDelegate {
+    func fileView(_ view: NSViewController, openInNewTab folder: URL) -> Bool { false }
     func fileView(_ view: NSViewController, handle key: FileViewKey) -> Bool { false }
     func fileView(_ view: NSViewController, rename entry: FileEntry, to name: String) {}
     func fileView(_ view: NSViewController, renameClicked url: URL) {}

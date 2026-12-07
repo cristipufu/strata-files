@@ -403,6 +403,12 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         return false
     }
 
+    /// ⌘-double-click on a folder: it opens in a new tab, if tabs are kept in panes.
+    func openFolderInNewTab(at point: NSPoint) -> Bool {
+        guard let index = itemIndex(at: point), entries[index].isFolder else { return false }
+        return fileDelegate?.fileView(self, openInNewTab: entries[index].url) == true
+    }
+
     func doubleClicked(at point: NSPoint) {
         guard itemIndex(at: point) != nil else {
             if !layout.isHeading(at: point) { fileDelegate?.fileViewDoubleClickedBackground(self) }
@@ -580,6 +586,7 @@ final class GridCollectionView: FileCollectionView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         lastMouseDownPoint = point
+        if event.clickCount == 2, event.modifierFlags.contains(.command), controller?.openFolderInNewTab(at: point) == true { return }
         let url = controller?.nameClicked(event)
         super.mouseDown(with: event)
         if event.clickCount == 2 { controller?.doubleClicked(at: point) }

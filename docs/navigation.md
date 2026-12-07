@@ -16,3 +16,8 @@ Headless tests send private synthetic mouse events directly to unshown browser w
 queue. They exercise both panes in all five views and control swipe completions to cover stale and cancelled work,
 right-to-left layout and teardown. Hardware gesture feel and native animation still need a manual check on a
 trackpad or Magic Mouse; these tests do not simulate physical touches.
+
+With "Tabs in each pane" on, ⌘-double-click on a folder (List, Icons, Columns, Gallery and Disk Usage) opens it in a new
+tab of the pane it was clicked in, next to the tab on show. Files, and folders with the setting off, open as with a plain
+double-click. The click never reaches the row's selection a second time. Headless tests send the synthetic click to the
+List and call the Icons and Gallery hooks directly, since a real mouse-down on those enters AppKit's tracking loop.

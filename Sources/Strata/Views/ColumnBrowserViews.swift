@@ -55,6 +55,8 @@ final class ColumnTableView: NSTableView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, event.modifierFlags.contains(.command),
+           pane?.openFolderInNewTab(at: row(at: convert(event.locationInWindow, from: nil))) == true { return }
         let url = ClickToRename.nameRow(in: self, column: 0, for: event).flatMap { row in
             pane?.entry(at: row)?.url
         }

@@ -18,6 +18,8 @@ final class FileOutlineView: NSOutlineView {
     /// A second, slower click on the name of the only selected row (Finder's click to rename).
     var onNameClick: ((Int) -> Void)?
     var onBackgroundDoubleClick: (() -> Bool)?
+    /// ⌘-double-click on a row: true when it was handled (a folder opened in a new tab), so the click goes no further.
+    var onCommandDoubleClick: ((Int) -> Bool)?
     let copies: CopyProviders
     private let clickToRename = ClickToRename()
 
@@ -46,6 +48,13 @@ final class FileOutlineView: NSOutlineView {
         if event.clickCount == 2, handleBackgroundDoubleClick(at: convert(event.locationInWindow, from: nil)) {
             clickToRename.cancel()
             return
+        }
+        if event.clickCount == 2, event.modifierFlags.contains(.command) {
+            let row = row(at: convert(event.locationInWindow, from: nil))
+            if row >= 0, onCommandDoubleClick?(row) == true {
+                clickToRename.cancel()
+                return
+            }
         }
         let item = nameColumn.flatMap { ClickToRename.nameRow(in: self, column: $0, for: event) }
             .flatMap { self.item(atRow: $0) as AnyObject? }

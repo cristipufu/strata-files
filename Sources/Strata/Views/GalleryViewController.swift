@@ -494,6 +494,12 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         fileDelegate?.fileView(self, open: selected)
     }
 
+    /// ⌘-double-click on a folder: it opens in a new tab, if tabs are kept in panes. `point` is in the strip's coordinates.
+    func openFolderInNewTab(at point: NSPoint) -> Bool {
+        guard let index = strip.indexPathForItem(at: point)?.item, entries.indices.contains(index), entries[index].isFolder else { return false }
+        return fileDelegate?.fileView(self, openInNewTab: entries[index].url) == true
+    }
+
     /// `point` is in the strip's coordinates.
     func doubleClicked(at point: NSPoint) {
         if strip.indexPathForItem(at: point) != nil { openSelection() }
@@ -667,6 +673,7 @@ final class GalleryStripView: FileCollectionView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if event.clickCount == 2, event.modifierFlags.contains(.command), controller?.openFolderInNewTab(at: point) == true { return }
         super.mouseDown(with: event)
         controller?.noteClick(at: point)
         if event.clickCount == 2 { controller?.doubleClicked(at: point) }

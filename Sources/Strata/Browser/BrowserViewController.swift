@@ -19,6 +19,12 @@ protocol BrowserViewControllerDelegate: AnyObject {
     func browser(_ browser: BrowserViewController, openingArchive archive: URL?, stop: (() -> Void)?)
     func browser(_ browser: BrowserViewController, reveal url: URL)
     func browserOpenEnclosingFolder(_ browser: BrowserViewController) -> Bool
+    /// ⌘-double-click on a folder, with tabs in panes: show it in a new tab of this browser's pane.
+    func browser(_ browser: BrowserViewController, openInNewTab folder: URL)
+}
+
+extension BrowserViewControllerDelegate {
+    func browser(_ browser: BrowserViewController, openInNewTab folder: URL) {}
 }
 
 extension NSUserInterfaceItemIdentifier {
@@ -347,6 +353,10 @@ final class BrowserViewController: NSViewController {
         ov.onEscape = { [weak self] in self?.handle(.escape) ?? false }
         ov.onReturn = { [weak self] in _ = self?.handle(.returnKey) }
         ov.onBackgroundDoubleClick = { [weak self] in self?.backgroundDoubleClicked() ?? false }
+        ov.onCommandDoubleClick = { [weak self] row in
+            guard let self, let node = outlineView.item(atRow: row) as? FileNode, FileNode.isFile(node), node.entry.isFolder else { return false }
+            return openInNewTab(node.entry.url)
+        }
         ov.onNameClick = { [weak self] row in
             guard let self, let node = outlineView.item(atRow: row) as? FileNode, node.groupTitle == nil else { return }
             renameClicked(node.url)
