@@ -29,7 +29,8 @@ extension TransferTests {
         action()
         await FileOps.undoWork?.value
         let newJobs = queue.jobs.compactMap { $0 as? TransferJob }.filter { !previous.contains(ObjectIdentifier($0)) }
-        let job = try #require(newJobs.first { $0.sources.contains(source) })
+        let sourcePath = PathSpelling.short(source)
+        let job = try #require(newJobs.first { job in job.sources.contains { PathSpelling.short($0) == sourcePath } })
         await job.finished()
     }
 
