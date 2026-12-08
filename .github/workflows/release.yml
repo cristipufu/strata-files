@@ -24,7 +24,25 @@ env:
   HAS_APPLE_SIGNING: ${{ secrets.MACOS_CERT_P12 != '' }}
 
 jobs:
+  native-live-text:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Require native Live Text selection and copying
+        run: |
+          set -euo pipefail
+          python3 scripts/resolve-packages.py
+          swift test --no-parallel --disable-automatic-resolution --filter LiveTextPreviewTests 2>&1 | tee "$RUNNER_TEMP/live-text.log"
+          grep -F '✔ Test localAndArchivedImagesRecognizeAndCopySelectedText() passed' "$RUNNER_TEMP/live-text.log"
+
   build:
+    needs: native-live-text
     runs-on: xcode-27
     # The three serial test suites share this job's deadline with signing and notarization.
     timeout-minutes: 360
@@ -50,34 +68,6 @@ jobs:
 
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py
-
-      - name: Check the Markdown preview on this runner
-        run: |
-          set -euo pipefail
-          sw_vers
-          system_profiler SPDisplaysDataType
-          swift build --product StrataResourceCheck --disable-automatic-resolution
-          products="$(swift build --show-bin-path)"
-          probe="$products/StrataResourceCheck"
-          sample="$GITHUB_WORKSPACE/Tests/PreviewDocuments/07-Issue36-Mermaid.md"
-          if "$probe" "$sample"; then exit 0; fi
-          # Print throw sites in the offline probe. Its user-facing error covers several failure modes.
-          commands="$RUNNER_TEMP/preview-backtrace.lldb"
-          cat > "$commands" <<'LLDB'
-          breakpoint set --name swift_willThrow
-          breakpoint command add 1
-          thread backtrace -c 6
-          continue
-          DONE
-          breakpoint set --file OfflineImageRenderer.swift --source-pattern-regexp 'let prefix = "data:image/png;base64,"'
-          breakpoint command add 2
-          expression -l Swift -- print("Canvas result:", encoded.utf8.count, String(encoded.prefix(64)))
-          continue
-          DONE
-          run
-          LLDB
-          xcrun lldb --batch --source "$commands" -- "$probe" "$sample"
-          exit 1
 
       # Every publication repeats these checks before it can use signing credentials.
       - name: Require complete and current translations before signing

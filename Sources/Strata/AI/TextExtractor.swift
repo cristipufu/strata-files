@@ -324,12 +324,17 @@ package nonisolated enum TextExtractor {
     }
 
     package static func ocr(_ image: CGImage) async -> String? {
-        guard !Task.isCancelled else { return nil }
-        var request = RecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        guard let observations = try? await request.perform(on: image), !Task.isCancelled else { return nil }
-        let lines = observations.compactMap { $0.topCandidates(1).first?.string }
-        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        // The accurate model can fail on a Mac where Vision's CPU text recognizer still works.
+        for level in [RecognizeTextRequest.RecognitionLevel.accurate, .fast] {
+            guard !Task.isCancelled else { return nil }
+            var request = RecognizeTextRequest()
+            request.recognitionLevel = level
+            guard let observations = try? await request.perform(on: image) else { continue }
+            guard !Task.isCancelled else { return nil }
+            let lines = observations.compactMap { $0.topCandidates(1).first?.string }
+            if !lines.isEmpty { return lines.joined(separator: "\n") }
+        }
+        return nil
     }
 
     // MARK: - HTML and Markdown

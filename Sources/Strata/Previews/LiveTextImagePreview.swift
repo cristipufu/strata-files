@@ -5,7 +5,7 @@ import VisionKit
 
 /// Displays a still image as soon as it decodes. Recognition is optional and belongs to this view.
 package final class LiveTextImagePreview: PreviewView, ImageAnalysisOverlayViewDelegate {
-    typealias Recognize = @MainActor (CGImage) async throws -> ImageAnalysis
+    typealias Recognize = @MainActor (CGImage) async throws -> ImageAnalysis?
     let viewport = ImageViewport()
     private var imageView: NSImageView { viewport.imageView }
     private var document: StillImageReader?
@@ -26,7 +26,8 @@ package final class LiveTextImagePreview: PreviewView, ImageAnalysisOverlayViewD
                              fallback: (() -> Void)? = nil) {
         self.init(url: url, prepare: prepare, fallback: fallback) { image in
             guard ImageAnalyzer.isSupported else { throw PreviewError.unsupported }
-            return try await analyzer.analyze(image, orientation: .up, configuration: .init(.text))
+            let analysis = try await analyzer.analyze(image, orientation: .up, configuration: .init(.text))
+            return analysis.hasResults(for: .text) ? analysis : nil
         }
     }
 
@@ -99,7 +100,7 @@ package final class LiveTextImagePreview: PreviewView, ImageAnalysisOverlayViewD
             let result = try? await recognize(bitmap)
             guard !Task.isCancelled, let self else { return }
             recognition = nil
-            if let result, result.hasResults(for: .text) { overlay.analysis = result }
+            overlay.analysis = result
         }
         viewport.show(bitmap, pixelSize: document.pixelSize)
         loadVisibleDetail()

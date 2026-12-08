@@ -1,4 +1,5 @@
 import AppKit
+import CoreML
 import CoreText
 import ImageIO
 import Testing
@@ -126,7 +127,11 @@ struct LiveTextPreviewTests {
         try imageData().write(to: url)
         let image = try await StillImageReader.read(url).overview
         let analysis = try await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init(.text))
-        try #require(analysis.hasResults(for: .text))
+        let active = LiveTextImagePreview(url: url, fallback: nil) { _ in analysis }
+        await active.loadingTask?.value
+        await active.recognition?.value
+        #expect(active.overlay.analysis === analysis)
+        active.stop()
         let gate = PreviewReadGate<Void>()
         let preview = LiveTextImagePreview(url: url, fallback: { Issue.record("Unexpected fallback") }) { _ in
             try await gate.read()
@@ -181,9 +186,25 @@ struct LiveTextPreviewTests {
         #expect(fallbacks == 1 && broken.recognition == nil)
     }
 
+    private func systemRecognizesReceipt(_ data: Data) async throws -> Bool {
+        // macOS 27's Live Text can return no text in a VM without a Neural Engine.
+        // Compare with VisionKit directly there. The macOS 26 CI job requires the full selection path.
+        if #available(macOS 27, *), !MLComputeDevice.allComputeDevices.contains(where: {
+            if case .neuralEngine = $0 { return true }
+            return false
+        }) {
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let analysis = try await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init(.text))
+            return analysis.hasResults(for: .text)
+        }
+        return true
+    }
+
     @Test(.enabled(if: ImageAnalyzer.isSupported)) func localAndArchivedImagesRecognizeAndCopySelectedText() async throws {
         let tree = try TestTree()
         let bytes = try imageData()
+        let systemRecognizesText = try await systemRecognizesReceipt(bytes)
         try bytes.write(to: tree.url("receipt.png"))
         try StoredZIP.make([("receipt.png", bytes)]).write(to: tree.url("receipts.zip"))
         let environment = try PreviewEnvironment(tree)
@@ -209,24 +230,29 @@ struct LiveTextPreviewTests {
             let overlay = photo.overlay
             #expect(overlay.frame == photo.viewport.bounds)
             #expect(overlay.contentsRect.width > 0)
-            let glyph = NSPoint(x: 56, y: 78)
-            let image = photo.viewport.imageView
-            #expect(overlay.analysisHasText(at: overlay.convert(glyph, from: image)))
-            photo.zoom(larger: true)
-            #expect(overlay.analysisHasText(at: overlay.convert(glyph, from: image)))
-            let range = try #require(overlay.text.range(of: "7421"))
-            overlay.selectedRanges = [range]
-            try #require(panel.makeFirstResponder(overlay))
-            try #require(photo.selectedText == "7421")
-            let arrow = String(try #require(UnicodeScalar(NSDownArrowFunctionKey)))
-            let down = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: panel.windowNumber, context: nil, characters: arrow, charactersIgnoringModifiers: arrow,
-                isARepeat: false, keyCode: KeyCode.downArrow))
-            #expect(!coordinator.handleNavigationKey(down))
-            content.copy(nil)
-            #expect(environment.pasteboard.string(forType: .string) == "7421")
-            #expect(!environment.services.clipboard.hasFiles)
-            panel.makeFirstResponder(nil)
+            if systemRecognizesText {
+                let glyph = NSPoint(x: 56, y: 78)
+                let image = photo.viewport.imageView
+                #expect(overlay.analysisHasText(at: overlay.convert(glyph, from: image)))
+                photo.zoom(larger: true)
+                #expect(overlay.analysisHasText(at: overlay.convert(glyph, from: image)))
+                let range = try #require(overlay.text.range(of: "7421"))
+                overlay.selectedRanges = [range]
+                try #require(panel.makeFirstResponder(overlay))
+                try #require(photo.selectedText == "7421")
+                let arrow = String(try #require(UnicodeScalar(NSDownArrowFunctionKey)))
+                let down = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, characters: arrow, charactersIgnoringModifiers: arrow,
+                    isARepeat: false, keyCode: KeyCode.downArrow))
+                #expect(!coordinator.handleNavigationKey(down))
+                content.copy(nil)
+                #expect(environment.pasteboard.string(forType: .string) == "7421")
+                #expect(!environment.services.clipboard.hasFiles)
+                panel.makeFirstResponder(nil)
+            } else {
+                #expect(photo.viewport.imageView.image != nil)
+                #expect(overlay.analysis == nil && photo.selectedText == nil)
+            }
             #expect(!content.fileView.hasSelectedImageText)
             content.copy(nil)
             await content.archiveContent.commandTask?.value
