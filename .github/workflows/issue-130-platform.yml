@@ -17,8 +17,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Test macOS 27 window layout, image previews, and text recognition
+      - name: Test macOS 27 window layout, previews, text recognition, and transfers
         run: |
           set -euo pipefail
           python3 scripts/resolve-packages.py
-          scripts/swift-macos.sh test --no-parallel --disable-automatic-resolution --filter 'PanelBackgroundThemeTests|ToolbarCustomizationTests|LiveTextPreviewTests|NativeImageReaderTests|ResourceBundleTests|MarkdownDrawingTests|MathPreviewTests'
+          scripts/swift-macos.sh test --no-parallel --disable-automatic-resolution --filter 'PanelBackgroundThemeTests|ToolbarCustomizationTests|LiveTextPreviewTests|NativeImageReaderTests|ResourceBundleTests|MarkdownDrawingTests|MathPreviewTests|TransferTests'

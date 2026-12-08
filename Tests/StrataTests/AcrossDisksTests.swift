@@ -22,9 +22,15 @@ extension TransferTests {
         return undo
     }
 
-    /// Moves across disks are jobs behind everything else a test run copies: up to half a minute.
-    private func settle(until condition: () -> Bool) async {
-        for _ in 0..<1000 where !condition() { try? await Task.sleep(for: .milliseconds(30)) }
+    /// Undo work enqueues the move. Its destination can appear before the job has removed the source.
+    private func finishQueuedMove(from source: URL, after action: () -> Void) async throws {
+        let queue = TransferQueue.shared
+        let previous = Set(queue.jobs.map(ObjectIdentifier.init))
+        action()
+        await FileOps.undoWork?.value
+        let newJobs = queue.jobs.compactMap { $0 as? TransferJob }.filter { !previous.contains(ObjectIdentifier($0)) }
+        let job = try #require(newJobs.first { $0.sources.contains(source) })
+        await job.finished()
     }
 
     private func swap(_ url: URL) throws {
@@ -43,18 +49,15 @@ extension TransferTests {
         }
         #expect(tree.snapshot() == ["stays.txt"] && TestTree.listing(of: to) == ["a.txt", "b.txt"])
         try swap(to.appending(path: "b.txt"))
-        undo.undo()
-        await settle { tree.snapshot().contains("a.txt") }
+        try await finishQueuedMove(from: to.appending(path: "a.txt"), after: undo.undo)
         #expect(tree.snapshot() == ["a.txt", "stays.txt"] && TestTree.listing(of: to) == ["b.txt"])
         #expect(try String(contentsOf: to.appending(path: "b.txt"), encoding: .utf8) == "someone else's")
         // Redo moves across again exactly what undo brought back.
-        undo.redo()
-        await settle { TestTree.listing(of: to).contains("a.txt") }
+        try await finishQueuedMove(from: tree.url("a.txt"), after: undo.redo)
         #expect(tree.snapshot() == ["stays.txt"] && TestTree.listing(of: to) == ["a.txt", "b.txt"])
         #expect(try String(contentsOf: to.appending(path: "a.txt"), encoding: .utf8) == "a.txt")
         // Undone again and swapped before the redo: redo leaves that file.
-        undo.undo()
-        await settle { tree.snapshot().contains("a.txt") }
+        try await finishQueuedMove(from: to.appending(path: "a.txt"), after: undo.undo)
         try swap(tree.url("a.txt"))
         undo.redo()
         await FileOps.undoWork?.value
@@ -84,11 +87,11 @@ extension TransferTests {
         // The copy no longer matches its original, so the move keeps the original rather than remove it: nothing is lost.
         #expect(tree.snapshot() == ["a.txt"] && tree.text("a.txt") == "a.txt")
         #expect(TestTree.listing(of: to) == ["a.txt", "b.txt"])
-        undo.undo()
-        await FileOps.undoWork?.value
-        await settle { tree.snapshot().contains("b.txt") }
+        try await finishQueuedMove(from: to.appending(path: "b.txt"), after: undo.undo)
         // Undo brings back only the job's own item; the swapped-in file stays across the disk.
-        #expect(tree.snapshot() == ["a.txt", "b.txt"] && TestTree.listing(of: to) == ["a.txt"])
+        #expect(tree.snapshot() == ["a.txt", "b.txt"])
+        #expect(TestTree.listing(of: to) == ["a.txt"])
+        #expect(tree.text("b.txt") == "b.txt")
         #expect(try String(contentsOf: to.appending(path: "a.txt"), encoding: .utf8) == "someone else's")
         #expect(tree.text("a.txt") == "a.txt")
         await volume.eject()
@@ -105,10 +108,10 @@ extension TransferTests {
         // Each way the item is a new file where it lands; undo and redo follow it there.
         for _ in 0..<2 {
             undo.undo()
-            await settle { tree.snapshot() == ["a.txt"] }
+            await FileOps.undoWork?.value
             #expect(tree.snapshot() == ["a.txt"] && !TestTree.listing(of: volume.root).contains("a.txt"))
             undo.redo()
-            await settle { TestTree.listing(of: volume.root).contains("a.txt") }
+            await FileOps.undoWork?.value
             #expect(tree.snapshot().isEmpty && TestTree.listing(of: volume.root).contains("a.txt"))
         }
         #expect(try String(contentsOf: there, encoding: .utf8) == "a.txt")
@@ -129,12 +132,9 @@ extension TransferTests {
         // now: that, not the listing alone, shows both steps happened (the listing looks the same before the undo
         // has done anything).
         let before = FileIdentity.read(to.appending(path: "a.txt").path)
-        undo.undo()
-        undo.redo()
-        await FileOps.undoWork?.value
-        await settle {
-            tree.snapshot().isEmpty && TestTree.listing(of: to) == ["a.txt", "b.txt"]
-                && FileIdentity.read(to.appending(path: "a.txt").path) != before
+        try await finishQueuedMove(from: tree.url("a.txt")) {
+            undo.undo()
+            undo.redo()
         }
         // Every item once, whole, and new there.
         #expect(tree.snapshot().isEmpty && TestTree.listing(of: to) == ["a.txt", "b.txt"])
@@ -180,11 +180,9 @@ extension TransferTests {
                      TransferMove(from: b, to: tree.url("back/b.txt"))]
         let expected = Self.identities(moves)
         try swap(b)
-        TransferUndo.perform(actionName: "Move", undo: nil, queue: .shared) { (moves, expected) }
-        await FileOps.undoWork?.value
-        let jobs = TransferQueue.shared.jobs.compactMap { $0 as? TransferJob }
-        let job = try #require(jobs.last { $0.sources.contains(a) })
-        await job.finished()
+        try await finishQueuedMove(from: a) {
+            TransferUndo.perform(actionName: "Move", undo: nil, queue: .shared) { (moves, expected) }
+        }
         #expect(tree.snapshot() == ["back/", "back/a.txt"])
         #expect(TestTree.listing(of: away) == ["b.txt"])
         #expect(try String(contentsOf: b, encoding: .utf8) == "someone else's")
