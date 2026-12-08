@@ -63,6 +63,25 @@ jobs:
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py
 
+      - name: Check the Markdown preview on this runner
+        run: |
+          set -euo pipefail
+          sw_vers
+          system_profiler SPDisplaysDataType
+          swift build --product StrataResourceCheck --disable-automatic-resolution
+          products="$(swift build --show-bin-path)"
+          probe="$products/StrataResourceCheck"
+          sample="$GITHUB_WORKSPACE/Tests/PreviewDocuments/07-Issue36-Mermaid.md"
+          if "$probe" "$sample"; then exit 0; fi
+          # Strata reports a generic preview error. Capture WebKit's original result on the hosted Mac.
+          xcrun lldb --batch \
+            -o 'settings set target.max-string-summary-length 512' \
+            -o 'breakpoint set --file OfflineImageRenderer.swift --source-pattern-regexp "finish.*failure.*PreviewError[.]unsupported"' \
+            -o run -o 'frame variable result' \
+            -o 'expression -l Swift -- if case .failure(let error) = result { print((error as NSError).userInfo) }' \
+            -o 'thread backtrace -c 8' -- "$probe" "$sample"
+          exit 1
+
       - name: Run all app regressions before signing
         run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- swift test --no-parallel
 
