@@ -57,7 +57,7 @@ private final class PreviewBundleMarker {}
             await new Promise((resolve, fail) => { image.onload = resolve; image.onerror = fail;
                 image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg)); });
             const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
-            const context = canvas.getContext('2d');
+            const context = canvas.getContext('2d', {willReadFrequently: true});
             context.fillStyle = dark ? '#1f2020' : '#ffffff'; context.fillRect(0, 0, width, height);
             context.drawImage(image, 0, 0, width, height);
             const png = canvas.toDataURL('image/png');
