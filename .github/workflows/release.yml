@@ -20,6 +20,7 @@ concurrency:
 env:
   TEST_TAG: v0.8.16
   XCODE_VERSION: "27.2"
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   # Secrets can't be read in an `if:`, so their presence is evaluated once here and tested as a string.
   HAS_APPLE_SIGNING: ${{ secrets.MACOS_CERT_P12 != '' }}
 
@@ -41,10 +42,8 @@ jobs:
           swift test --no-parallel --disable-automatic-resolution --filter LiveTextPreviewTests 2>&1 | tee "$RUNNER_TEMP/live-text.log"
           grep -F '✔ Test localAndArchivedImagesRecognizeAndCopySelectedText() passed' "$RUNNER_TEMP/live-text.log"
 
-  build:
-    needs: native-live-text
+  regressions:
     runs-on: xcode-27
-    # The three serial test suites share this job's deadline with signing and notarization.
     timeout-minutes: 360
     steps:
       - name: Checkout
@@ -53,23 +52,16 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
 
-      - name: Require signing for the test download
-        if: env.HAS_APPLE_SIGNING != 'true'
-        run: |
-          echo "::error::The signing secrets are required to distribute a signed and notarized app."
-          exit 1
-
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
+      - name: Verify the selected Xcode and macOS SDK
         run: |
           set -euo pipefail
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
           xcodebuild -version
           swift --version
+          test "$(xcrun --sdk macosx --show-sdk-version)" = "$XCODE_VERSION"
 
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py
 
-      # Every publication repeats these checks before it can use signing credentials.
       - name: Require complete and current translations before signing
         run: |
           set -euo pipefail
@@ -82,15 +74,7 @@ jobs:
           python3 scripts/localize.py check --all --complete
 
       - name: Run all app regressions before signing
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- swift test --no-parallel
-
-      - name: Run optimized app regressions before signing
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/release" -- swift test -c release --no-parallel --disable-automatic-resolution --jobs 4
-
-      - name: Require sustained and per-operation index writes within budget
-        run: |
-          products="$(swift build -c release --show-bin-path)"
-          python3 benchmarks/index-writes/run.py --binary "$products/StrataIndexWriteBench" --sustained-binary "$products/StrataIndexReplayCheck" --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- scripts/swift-macos.sh test --no-parallel
 
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py --scratch-path .build/sanitizers/address
@@ -98,16 +82,73 @@ jobs:
       - name: Run memory safety checks before signing
         env:
           ASAN_OPTIONS: handle_abort=1
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/address" -- swift test --no-parallel --sanitize address --scratch-path .build/sanitizers/address --disable-automatic-resolution --jobs 4
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/address" -- scripts/swift-macos.sh test --no-parallel --sanitize address --scratch-path .build/sanitizers/address --disable-automatic-resolution --jobs 4
 
       - name: Preserve test diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-test-diagnostics-${{ github.run_attempt }}
+          name: debug-and-address-test-diagnostics-${{ github.run_attempt }}
           path: ${{ runner.temp }}/strata-test-diagnostics/
           retention-days: 3
           if-no-files-found: ignore
+
+  optimized:
+    runs-on: xcode-27
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py
+
+      - name: Run optimized app regressions before signing
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/release" -- scripts/swift-macos.sh test -c release --no-parallel --disable-automatic-resolution --jobs 4
+
+      - name: Require sustained and per-operation index writes within budget
+        run: |
+          products="$(scripts/swift-macos.sh build -c release --show-bin-path)"
+          python3 benchmarks/index-writes/run.py --binary "$products/StrataIndexWriteBench" --sustained-binary "$products/StrataIndexReplayCheck" --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
+
+      - name: Preserve test diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: optimized-test-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/strata-test-diagnostics/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  build:
+    needs: [native-live-text, regressions, optimized]
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Verify the selected Xcode and macOS SDK
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swift --version
+          test "$(xcrun --sdk macosx --show-sdk-version)" = "$XCODE_VERSION"
+
+      - name: Require signing for the test download
+        if: env.HAS_APPLE_SIGNING != 'true'
+        run: |
+          echo "::error::The signing secrets are required to distribute a signed and notarized app."
+          exit 1
+
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py
 
       - name: Work out the version
         id: version

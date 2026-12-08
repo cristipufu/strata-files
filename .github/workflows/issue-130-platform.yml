@@ -2,7 +2,7 @@ name: Issue 130 compatibility checks
 on:
   push:
     branches: [ci/xcode-27-test-build]
-    paths: ['Sources/**', 'Tests/**', '.github/workflows/issue-130-platform.yml']
+    paths: ['Sources/**', 'Tests/**', 'scripts/swift-macos.sh', '.github/workflows/issue-130-platform.yml']
 
 permissions:
   contents: read
@@ -21,4 +21,4 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/resolve-packages.py
-          swift test --no-parallel --disable-automatic-resolution --filter 'PanelBackgroundThemeTests|ToolbarCustomizationTests|LiveTextPreviewTests|NativeImageReaderTests|ResourceBundleTests|MarkdownDrawingTests|MathPreviewTests'
+          scripts/swift-macos.sh test --no-parallel --disable-automatic-resolution --filter 'PanelBackgroundThemeTests|ToolbarCustomizationTests|LiveTextPreviewTests|NativeImageReaderTests|ResourceBundleTests|MarkdownDrawingTests|MathPreviewTests'
