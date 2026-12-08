@@ -1,0 +1,64 @@
+name: Issue 130 platform checks
+on:
+  push:
+    branches: [ci/xcode-27-test-build]
+    paths: [.github/workflows/issue-130-platform.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  vision:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record graphics and text recognition capabilities
+        run: |
+          set -euo pipefail
+          launchctl managername
+          cat > "$RUNNER_TEMP/VisionProbe.swift" <<'SWIFT'
+          import AppKit
+          import Metal
+          import Vision
+          import VisionKit
+
+          @main struct VisionProbe {
+              @MainActor static func main() async throws {
+                  print("Screens:", NSScreen.screens.map(\.frame), "Metal:", MTLCreateSystemDefaultDevice()?.name ?? "unavailable")
+                  let path = URL(fileURLWithPath: "docs/screenshots/shortcuts.png")
+                  let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(path as CFURL, nil)!, 0, nil)!
+                  print("Fixture:", image.width, image.height)
+                  let analyzer = ImageAnalyzer()
+                  var config = ImageAnalyzer.Configuration(.text)
+                  config.locales = ["en-US"]
+                  do { let result = try await analyzer.analyze(image, orientation: .up, configuration: config); print("Live Text characters:", result.transcript.count) }
+                  catch { print("Live Text error:", error as NSError) }
+                  for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+                      for cpu in [false, true] {
+                          let request = VNRecognizeTextRequest()
+                          request.recognitionLevel = level
+                          do {
+                              let devices = try request.supportedComputeStageDevices
+                              print("Devices for level", level.rawValue, devices)
+                              if cpu {
+                                  for (stage, choices) in devices {
+                                      if let device = choices.first(where: { if case .cpu = $0 { true } else { false } }) {
+                                          request.setComputeDevice(device, for: stage)
+                                      }
+                                  }
+                              }
+                              try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+                              print("OCR level:",level.rawValue,"CPU preference:",cpu,"observations:", request.results?.count ?? 0)
+                          } catch { print("OCR level:", level.rawValue, "CPU preference:", cpu, "error:", error as NSError) }
+                      }
+                  }
+              }
+          }
+          SWIFT
+          xcrun swiftc -parse-as-library "$RUNNER_TEMP/VisionProbe.swift" -o "$RUNNER_TEMP/VisionProbe"
+          "$RUNNER_TEMP/VisionProbe"
