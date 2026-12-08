@@ -104,7 +104,7 @@ extension ColorThemeTests {
                     ThemeStyle.apply(ColorThemeOptions(palette: palette), windows: [window], highContrast: false)
                     root.layoutSubtreeIfNeeded()
                     ToolbarThemeController.apply(to: window)
-                    let main = split.splitViewItems[1].viewController.view
+                    let main = split.view
                     let background = try #require(main.subviews.compactMap { $0 as? ThemeSurfaceView }.first)
                     #expect(header.effectiveAppearance.name == appearance.name,
                             "The opaque theme background must not be composited as vibrant foreground ink.")

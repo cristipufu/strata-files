@@ -118,7 +118,11 @@ extension BrowserWindowController {
     func revealToolbarItem(_ id: NSToolbarItem.Identifier) {
         guard !isClosed, let toolbar = window?.toolbar else { return }
         toolbar.isVisible = true
-        if !toolbar.itemIdentifiers.contains(id) { toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count) }
+        if !toolbar.itemIdentifiers.contains(id) {
+            toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count)
+            // AppKit can defer attaching the new item until layout. Editing needs its window immediately.
+            window?.contentView?.superview?.layoutSubtreeIfNeeded()
+        }
     }
 
     func toolbarDidRemoveItem(_ notification: Notification) {

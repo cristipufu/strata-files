@@ -29,7 +29,6 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
         // backing layer, which otherwise shows through the footer in Columns and Disk Usage.
         let content = NSViewController()
         content.view = NSView()
-        ThemeStyle.bind(content.view, to: .content)
         content.addChild(panes)
         panes.view.translatesAutoresizingMaskIntoConstraints = false
         panes.view.clipsToBounds = true
@@ -58,6 +57,18 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        super.loadView()
+        let panels = view
+        // AppKit may lay out the side panels beside the content or over it. Both use the same background.
+        let container = NSView(frame: panels.frame)
+        ThemeStyle.bind(container, to: .content)
+        panels.frame = container.bounds
+        panels.autoresizingMask = [.width, .height]
+        container.addSubview(panels)
+        view = container
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()

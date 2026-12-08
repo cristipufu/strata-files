@@ -30,7 +30,7 @@ extension ColorThemeTests {
         let root = try #require(window.contentView?.superview)
         root.layoutSubtreeIfNeeded()
         let mainItem = split.splitViewItems[1]
-        let main = mainItem.viewController.view
+        let main = split.view
         let canvas = try #require(main.subviews.compactMap { $0 as? ThemeSurfaceView }.first)
         let sides = [split.splitViewItems[0], split.inspectorItem]
         let glass = try sides.map { item in
@@ -57,7 +57,7 @@ extension ColorThemeTests {
                         root.layoutSubtreeIfNeeded()
                         ToolbarThemeController.apply(to: window)
                         #expect(mainItem.automaticallyAdjustsSafeAreaInsets)
-                        #expect(main.convert(main.bounds, to: split.view) == split.view.bounds,
+                        #expect(canvas.convert(canvas.bounds, to: split.splitView) == split.splitView.bounds,
                                 "The same file canvas must extend underneath both native panels, including their exposed corners.")
                         #expect(canvas.frame == main.bounds && !canvas.isHidden)
                         #expect(split.panes.view.convert(split.panes.view.bounds, to: root) == files)
