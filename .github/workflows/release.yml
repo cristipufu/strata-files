@@ -1,7 +1,7 @@
 name: Release
 run-name: Test v0.8.16 with Xcode 27.2
 
-# One-off workflow for the issue 130 test branch. Build the published tag with the new toolchain.
+# Build and validate the issue 130 test branch with the new toolchain.
 on:
   workflow_dispatch:
     inputs:
@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: refs/tags/${{ env.TEST_TAG }}
+          ref: ${{ github.sha }}
 
       - name: Require signing for the test download
         if: env.HAS_APPLE_SIGNING != 'true'
@@ -48,18 +48,6 @@ jobs:
           xcodebuild -version
           swift --version
 
-      # Every publication repeats these checks before it can use signing credentials.
-      - name: Require complete and current translations before signing
-        run: |
-          set -euo pipefail
-          python3 -m unittest discover -s Tests -p 'test_localization.py'
-          python3 scripts/localize.py extract
-          if ! git diff --exit-code -- Localization/en.json; then
-            echo "::error::Localization/en.json is out of date: run scripts/localize.py extract and translate every new string."
-            exit 1
-          fi
-          python3 scripts/localize.py check --all --complete
-
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py
 
@@ -73,14 +61,35 @@ jobs:
           probe="$products/StrataResourceCheck"
           sample="$GITHUB_WORKSPACE/Tests/PreviewDocuments/07-Issue36-Mermaid.md"
           if "$probe" "$sample"; then exit 0; fi
-          # Strata reports a generic preview error. Capture WebKit's original result on the hosted Mac.
-          xcrun lldb --batch \
-            -o 'settings set target.max-string-summary-length 512' \
-            -o 'breakpoint set --file OfflineImageRenderer.swift --source-pattern-regexp "finish.*failure.*PreviewError[.]unsupported"' \
-            -o run -o 'frame variable result' \
-            -o 'expression -l Swift -- if case .failure(let error) = result { print((error as NSError).userInfo) }' \
-            -o 'thread backtrace -c 8' -- "$probe" "$sample"
+          # Print throw sites in the offline probe. Its user-facing error covers several failure modes.
+          commands="$RUNNER_TEMP/preview-backtrace.lldb"
+          cat > "$commands" <<'LLDB'
+          breakpoint set --name swift_willThrow
+          breakpoint command add 1
+          thread backtrace -c 6
+          continue
+          DONE
+          breakpoint set --file OfflineImageRenderer.swift --source-pattern-regexp 'let prefix = "data:image/png;base64,"'
+          breakpoint command add 2
+          expression -l Swift -- print("Canvas result:", encoded.utf8.count, String(encoded.prefix(64)))
+          continue
+          DONE
+          run
+          LLDB
+          xcrun lldb --batch --source "$commands" -- "$probe" "$sample"
           exit 1
+
+      # Every publication repeats these checks before it can use signing credentials.
+      - name: Require complete and current translations before signing
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s Tests -p 'test_localization.py'
+          python3 scripts/localize.py extract
+          if ! git diff --exit-code -- Localization/en.json; then
+            echo "::error::Localization/en.json is out of date: run scripts/localize.py extract and translate every new string."
+            exit 1
+          fi
+          python3 scripts/localize.py check --all --complete
 
       - name: Run all app regressions before signing
         run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- swift test --no-parallel
