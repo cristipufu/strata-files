@@ -19,7 +19,8 @@ import Testing
         let queries: [(String, SettingID)] = [("zebra", .alternatingRows), ("settings zebra", .alternatingRows),
             ("verify copies", .verifyCopies), ("filename extensions", .nameExtensions), ("font size", .textSize), ("auto fit width", .fitColumnWidths),
             ("full disk access", .fullDiskAccess), ("settings terminal", .terminalApp), ("icon size", .iconSize),
-            ("autoplay", .autoplayVideoPreviews), ("quicklook", .quickLook), ("disks", .separateDevices), ("tabs in each pane", .tabsInPanes)]
+            ("autoplay", .autoplayVideoPreviews), ("quicklook", .quickLook), ("disks", .separateDevices), ("tabs in each pane", .tabsInPanes),
+            ("explorer layout", .explorerLayout), ("windows columns", .explorerLayout)]
         for (query, expected) in queries {
             ranker.rank(query)
             #expect(ranker.results.contains { $0.item.settingID == expected }, "\(query)")

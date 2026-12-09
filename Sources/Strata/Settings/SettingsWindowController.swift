@@ -163,11 +163,13 @@ private struct PrefToggle: View {
 private struct GeneralSettings: View {
     let preferences: Prefs
     @State private var returnOpens: Bool
+    @State private var windowsKeyboard: Bool
     @State private var isFileViewer = FileViewer.isStrata
 
     init(preferences: Prefs) {
         self.preferences = preferences
         _returnOpens = State(initialValue: preferences.returnOpens)
+        _windowsKeyboard = State(initialValue: preferences.windowsKeyboard)
     }
 
     var body: some View {
@@ -194,16 +196,22 @@ private struct GeneralSettings: View {
                            get: { preferences.useSystemQuickLook }, set: { preferences.useSystemQuickLook = $0 }).settingAnchor(.quickLook)
                 PrefToggle(title: "Autoplay videos in Strata Quick Look", caption: nil,
                            get: { preferences.autoplayVideoPreviews }, set: { preferences.autoplayVideoPreviews = $0 }).settingAnchor(.autoplayVideoPreviews)
-                Picker("Return key", selection: Binding(get: { returnOpens }, set: { returnOpens = $0; preferences.returnOpens = $0 })) {
+                Picker(selection: Binding(get: { returnOpens || windowsKeyboard }, set: { returnOpens = $0; preferences.returnOpens = $0 })) {
                     Text("Renames the selection (like Finder)").tag(false)
                     Text("Opens the selection").tag(true)
-                }.settingAnchor(.returnKey)
+                } label: {
+                    Text("Return key")
+                    if windowsKeyboard { Text("Opens the selection while “Windows keyboard” is on (Coming from Windows, below).") }
+                }
+                .disabled(windowsKeyboard)
+                .settingAnchor(.returnKey)
                 PrefToggle(title: "Double-click on the background opens the enclosing folder",
                            caption: "Like ⌘↑. A double-click beside the items in List, Icons and Gallery goes up one folder.",
                            get: { preferences.doubleClickBackgroundOpensParent },
                            set: { preferences.doubleClickBackgroundOpensParent = $0 }).settingAnchor(.doubleClickBackground)
                 NewWindowFolderSettings(preferences: preferences).settingAnchor(.newWindowFolder)
             }
+            ComingFromWindowsSettings(preferences: preferences, windowsKeyboard: $windowsKeyboard)
             Section("New Files") {
                 NewFileExtensionField().settingAnchor(.newFileExtension)
             }
@@ -245,6 +253,22 @@ private struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .modifier(ThemedFormBackground())
+    }
+}
+
+/// Opt-in File Explorer habits for people coming from Windows; each one is a setting of its own.
+private struct ComingFromWindowsSettings: View {
+    let preferences: Prefs
+    @Binding var windowsKeyboard: Bool
+
+    var body: some View {
+        Section("Coming from Windows") {
+            Toggle(isOn: Binding(get: { windowsKeyboard }, set: { windowsKeyboard = $0; preferences.windowsKeyboard = $0 })) {
+                Text("Windows keyboard")
+                Text("Return opens, F2 renames, ⌦ (fn-⌫) moves to the Trash and ⌫ goes back, as in File Explorer. While you type a filter, ⌫ still edits it; ⌘⌫ still moves to the Trash.")
+            }.settingAnchor(.windowsKeyboard)
+            ExplorerLayoutSettings(preferences: preferences).settingAnchor(.explorerLayout)
+        }
     }
 }
 

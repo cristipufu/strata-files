@@ -5397,13 +5397,6 @@
     "tests": "BrowserListingTests/aBigFolderIsFilteredAsTypedAwayFromTheMainThread"
   },
   {
-    "file": "Strata/Browser/BrowserViewController+Modes.swift",
-    "find": "        case .escape:\n            guard !typed.isEmpty else { return false }\n",
-    "replace": "        case .escape:\n",
-    "rule": "Type-to-filter: Esc with nothing typed is taken from the window",
-    "tests": "BrowserListingTests/everyViewTypesDeletesAndClearsTheFilterAlike"
-  },
-  {
     "file": "Strata/Browser/BrowserViewController.swift",
     "find": "        navigationRevision += 1\n        services.previews.invalidate(owner: self)",
     "replace": "        navigationRevision += 1\n        // Keep a preview after its pane navigates.",
@@ -13052,5 +13045,26 @@
     "replace": "while let waiter = activeWaiter {",
     "rule": "A tab in the background is dropped from a big archive's opening while a pane on show is asked",
     "tests": "ArchiveOpeningOwnershipTests/aTabInTheBackgroundKeepsWaitingWhileAPaneOnShowIsAsked"
+  },
+  {
+    "file": "Strata/Browser/PaneKeyAction.swift",
+    "find": "return typed.isEmpty ? .none : .filter(\"\")",
+    "replace": "return .filter(\"\")",
+    "rule": "Type-to-filter: Esc with nothing typed is taken from the window",
+    "tests": "BrowserListingTests/everyViewTypesDeletesAndClearsTheFilterAlike"
+  },
+  {
+    "file": "Strata/Browser/PaneKeyAction.swift",
+    "find": "return context.windowsKeyboard ? .command(StrataCommand.moveToTrash.action) : .none",
+    "replace": "return .command(StrataCommand.moveToTrash.action)",
+    "rule": "Windows keyboard: Forward Delete trashes with the setting off",
+    "tests": "WindowsKeyboardTests/offTheKeys|WindowsKeyboardTests/forwardDeleteTrashesOnlyTheFocusedPanesSelection"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Modes.swift",
+    "find": "guard validateMenuItem(item) else { return false }",
+    "replace": "guard true else { return false }",
+    "rule": "Windows keyboard: Forward Delete trashes when File ▸ Move to Trash is off",
+    "tests": "WindowsKeyboardTests/forwardDeleteTrashesNothingWhileAnotherFolderLoads"
   }
 ]
