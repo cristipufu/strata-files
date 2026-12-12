@@ -72,6 +72,20 @@ struct PreviewLayoutTests {
         panel.contentView?.layoutSubtreeIfNeeded()
     }
 
+    @Test func previewPanesHaveRoomForTheirContentBeforeTheFirstWindowResize() throws {
+        let environment = try IndependentEnvironment()
+        let services = environment.services
+        let content = PreviewBrowserController(session: PreviewSession(reader: services.directories),
+            preferences: services.preferences, thumbnails: services.thumbnails, copies: services.copies,
+            clipboard: services.clipboard)
+        defer { content.close() }
+        content.loadViewIfNeeded()
+        #expect(content.split.browserView.bounds.width >= PreviewLayout.browserMinimum)
+        #expect(content.split.detailView.bounds.width >= PreviewLayout.detailMinimum)
+        #expect(content.split.browserView.bounds.height > 0)
+        #expect(environment.preferences.previewWindowSize == nil)
+    }
+
     @Test func nativeWindowRemembersManualSizeWithoutSavingRestorationOrAnotherWindow() throws {
         let tree = try TestTree("folder/")
         let env = try PreviewEnvironment(tree), other = try PreviewEnvironment(tree), before = tree.snapshot()
@@ -144,6 +158,8 @@ struct PreviewLayoutTests {
         coordinator.show(try #require(FileEntry(url: tree.url("single.txt"))), from: browser, present: false)
         layout(panel)
         #expect(!content.split.browserVisible)
+        #expect(content.split.browserView.isHidden)
+        #expect(!content.split.browserView.bounds.isEmpty, "A hidden list keeps its last layout until it returns.")
         #expect(abs(content.fileView.frame.width - split.bounds.width) <= 1)
         #expect(env.preferences.previewBrowserFraction == fraction)
         coordinator.show(folder, from: browser, present: false)

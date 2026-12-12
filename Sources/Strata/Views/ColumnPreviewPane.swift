@@ -67,6 +67,8 @@ final class ColumnPreviewPane: NSView {
         addSubview(stack)
 
         imageSide = imageView.widthAnchor.constraint(equalToConstant: 200)
+        // The column can shrink before layout computes the next thumbnail size.
+        imageSide.priority = .defaultHigh
         imageHeight = imageView.heightAnchor.constraint(equalToConstant: 200)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 22),

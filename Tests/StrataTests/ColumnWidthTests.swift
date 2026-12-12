@@ -29,6 +29,23 @@ import Testing
                   created: nil, added: nil, kind: "", contentType: nil, displayName: shown)
     }
 
+    @Test func aWideThumbnailCanShrinkBeforeTheNextColumnLayout() {
+        let services = environment.services
+        let preview = ColumnPreviewPane(frame: NSRect(x: 0, y: 0, width: 520, height: 480),
+                                        thumbnails: services.thumbnails, itemInfo: services.itemInfo)
+        preview.layoutSubtreeIfNeeded()
+        #expect(preview.imageView.frame.width == 260)
+        // A resize proposes a narrower column before layout updates the thumbnail request.
+        let width = preview.widthAnchor.constraint(equalToConstant: 290)
+        width.priority = .init(rawValue: NSLayoutConstraint.Priority.required.rawValue - 1)
+        width.isActive = true
+        #expect(preview.fittingSize.width == width.constant)
+        width.isActive = false
+        preview.frame.size.width = width.constant
+        preview.layoutSubtreeIfNeeded()
+        #expect(preview.imageView.frame.width == 234)
+    }
+
     @Test func finalSnapshotFitsActualDisplayNamesBeyondTwoThousandAndTracksViewportAndFont() async throws {
         let tree = try TestTree("folder/")
         let folder = tree.url("folder")

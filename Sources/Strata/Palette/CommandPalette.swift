@@ -87,6 +87,7 @@ extension PaletteItem {
 final class CommandPalette: NSObject {
     let panel: PalettePanel
     private let field = NSTextField()
+    private let separator = NSBox()
     private let table = PressedRowTable()
     private let scroll = NSScrollView()
     private var heightConstraint: NSLayoutConstraint!
@@ -206,7 +207,6 @@ final class CommandPalette: NSObject {
         icon.contentTintColor = .secondaryLabelColor
         icon.translatesAutoresizingMaskIntoConstraints = false
         setUpField()
-        let separator = NSBox()
         separator.boxType = .separator
         separator.translatesAutoresizingMaskIntoConstraints = false
         ChoiceList.configure(table, rowHeight: Self.rowHeight, owner: self, action: #selector(rowClicked))
@@ -219,6 +219,9 @@ final class CommandPalette: NSObject {
         content.addSubview(separator)
         content.addSubview(scroll)
         heightConstraint = content.heightAnchor.constraint(equalToConstant: 400)
+        // With only the search field visible there is no room for the list's native insets.
+        let listBottom = scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor)
+        listBottom.priority = .defaultHigh
         NSLayoutConstraint.activate([
             heightConstraint,
             content.widthAnchor.constraint(equalToConstant: Self.width),
@@ -233,7 +236,7 @@ final class CommandPalette: NSObject {
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
             scroll.topAnchor.constraint(equalTo: separator.bottomAnchor),
-            scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            listBottom,
         ])
         glass.contentView = content
         panel.contentView = chrome
@@ -275,6 +278,8 @@ final class CommandPalette: NSObject {
         let typing = !field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
         let count = min(results.count, Self.maxVisibleRows)
         listRows = typing ? max(listRows, count) : count
+        separator.isHidden = listRows == 0
+        scroll.isHidden = listRows == 0
         let rows = CGFloat(listRows)
         let height = Self.fieldHeight + (rows > 0 ? rows * Self.rowHeight + 14 : 0)
         if heightConstraint.constant != height || panel.frame.height != height + ShadowedGlass.margin * 2 {

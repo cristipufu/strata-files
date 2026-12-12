@@ -2,7 +2,8 @@ import AppKit
 
 /// Remember an intentional divider change, and preserve its proportion when the window itself changes size.
 final class PreviewSplitViewController: NSViewController, NSSplitViewDelegate {
-    let splitView = NSSplitView()
+    // AppKit measures both children before the panel receives its saved frame.
+    let splitView = NSSplitView(frame: NSRect(origin: .zero, size: PreviewLayout.defaultSize))
     private let preferences: Prefs
     private var fraction: CGFloat
     private var applying = false
@@ -52,6 +53,7 @@ final class PreviewSplitViewController: NSViewController, NSSplitViewDelegate {
         applying = true
         defer { applying = wasApplying }
         let bounds = splitView.bounds
+        guard !bounds.isEmpty else { return }
         if browserVisible {
             let available = max(0, bounds.width - splitView.dividerThickness)
             let width = min(available, PreviewLayout.browserWidth(in: available, fraction: fraction))
@@ -59,7 +61,7 @@ final class PreviewSplitViewController: NSViewController, NSSplitViewDelegate {
             detailView.frame = NSRect(x: width + splitView.dividerThickness, y: 0,
                                       width: available - width, height: bounds.height)
         } else {
-            browserView.frame = .zero
+            // The hidden list keeps its last viewport, including the native table header.
             detailView.frame = bounds
         }
     }

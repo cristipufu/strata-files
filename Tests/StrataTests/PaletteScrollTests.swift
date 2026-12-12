@@ -41,6 +41,21 @@ import Testing
         try #require(table.numberOfRows == count)
     }
 
+    @Test func anEmptyPaletteHidesItsListAndRestoresItWhenItemsReturn() throws {
+        let palette = CommandPalette()
+        defer { palette.close() }
+        palette.prepare(items: [])
+        let (_, table, scroll) = try views(palette)
+        let emptyHeight = palette.panel.frame.height
+        #expect(scroll.isHidden && table.numberOfRows == 0)
+        palette.prepare(items: [item(0)])
+        #expect(!scroll.isHidden && table.numberOfRows == 1)
+        #expect(scroll.bounds.height >= table.rowHeight && palette.panel.frame.height > emptyHeight)
+        palette.prepare(items: [])
+        #expect(scroll.isHidden && table.numberOfRows == 0)
+        #expect(palette.panel.frame.height == emptyHeight && !palette.panel.isVisible)
+    }
+
     @Test func latePathMatchesStartAtTheTopAfterThePanelGrows() async throws {
         let palette = CommandPalette(), late = LateRows()
         defer { late.finish([]); palette.close() }
