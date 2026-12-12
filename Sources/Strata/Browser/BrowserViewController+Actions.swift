@@ -331,7 +331,7 @@ extension BrowserViewController {
         guard column >= 0 else { return }
         outlineView.enumerateAvailableRowViews { rowView, row in
             guard let node = self.outlineView.item(atRow: row) as? FileNode, node.groupTitle == nil,
-                  let cell = rowView.view(atColumn: column) as? NameCellView else { return }
+                  let cell = rowView.existingCell(at: column) as? NameCellView else { return }
             cell.updateName(node.entry.listName(showingExtension: self.preferences.showListNameExtensions))
         }
     }

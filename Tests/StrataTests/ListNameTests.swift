@@ -5,6 +5,16 @@ import Testing
 @testable import StrataModel
 
 @MainActor struct ListNameTests {
+    /// During a regroup, an available row can still have the single cell of a heading.
+    private final class RetainedHeading: NSObject, NSOutlineViewDelegate {
+        let row = ProbedRow()
+        func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool { true }
+        func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? { row }
+        func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+            NSTextField(labelWithString: "Heading")
+        }
+    }
+
     private final class ContentObserver: BrowserViewControllerDelegate {
         var onContent: ((BrowserViewController) -> Void)?
         func browserContentDidChange(_ browser: BrowserViewController) {
@@ -68,6 +78,27 @@ import Testing
             (table.item(atRow: $0) as? FileNode)?.url.lexicallyStandardized.fileViewKey == url.lexicallyStandardized.fileViewKey
         })
         return try #require(table.view(atColumn: table.column(withIdentifier: .name), row: row, makeIfNecessary: true) as? NameCellView)
+    }
+
+    @Test func changingExtensionsSkipsAnOldHeadingWhenTheNameColumnHasMoved() async throws {
+        let tree = try TestTree("report.txt")
+        let environment = try IndependentEnvironment()
+        let owner = await browser(environment.services, at: tree.root)
+        let table = owner.outlineView
+        let heading = RetainedHeading()
+        defer { table.delegate = nil; owner.stopBackgroundWork(); withExtendedLifetime(environment) {} }
+        table.moveColumn(table.column(withIdentifier: .name), toColumn: 1)
+        table.delegate = heading
+        table.reloadData()
+        try #require(table.rowView(atRow: 0, makeIfNecessary: true) === heading.row)
+        try #require(heading.row.numberOfColumns == 1 && table.column(withIdentifier: .name) == 1)
+        let before = heading.row.invalidColumns
+        environment.preferences.showListNameExtensions = false
+        #expect(heading.row.invalidColumns == before)
+        table.delegate = owner
+        table.reloadData()
+        #expect(try cell(owner, for: tree.url("report.txt")).textField?.stringValue == "report")
+        #expect(tree.snapshot() == ["report.txt"])
     }
 
     @Test func changesUpdateExistingCellsAcrossOwningPanesAndLeaveOtherEnvironmentsAlone() async throws {
