@@ -113,6 +113,7 @@ package final class Prefs: PreviewTextSettings {
         static let hiddenListColumns = "hiddenListColumns"
         static let toolbarItems = "toolbarItems"
         static let toolbarDisplayMode = "toolbarDisplayMode"
+        static let toolbarTransfersMovedBeforeSearch = "toolbarTransfersMovedBeforeSearch"
         static let knownListColumns = "knownListColumns"
         static let dockSearch = "dockSearch"
         static let collapsedSidebarSections = "collapsedSidebarSections"
@@ -540,6 +541,11 @@ package final class Prefs: PreviewTextSettings {
     package var toolbarItems: [String]? {
         get { defaults.stringArray(forKey: Key.toolbarItems) }
         set { defaults.set(newValue, forKey: Key.toolbarItems) }
+    }
+
+    package var toolbarTransfersMovedBeforeSearch: Bool {
+        get { defaults.bool(forKey: Key.toolbarTransfersMovedBeforeSearch) }
+        set { defaults.set(newValue, forKey: Key.toolbarTransfersMovedBeforeSearch) }
     }
 
     package var toolbarDisplayMode: Int {

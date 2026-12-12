@@ -63,21 +63,39 @@ final class BrowserToolbar {
     static func layout(_ stored: [String]?) -> [NSToolbarItem.Identifier]? {
         guard let stored, stored.count <= 64 else { return nil }
         var seen: Set<NSToolbarItem.Identifier> = []
-        var ids: [NSToolbarItem.Identifier] = stored.map { NSToolbarItem.Identifier(rawValue: $0) }.filter {
+        let ids: [NSToolbarItem.Identifier] = stored.map { NSToolbarItem.Identifier(rawValue: $0) }.filter {
             allowed.contains($0) && ($0 == .flexibleSpace || $0 == .space || seen.insert($0).inserted)
         }
-        // In the old layout, showing Transfers between Search and the inspector separator
-        // makes AppKit expand an idle search field. Keep Search next to the separator.
-        if let search = ids.firstIndex(of: .search),
-           ids[search...].starts(with: [.search, .transfers, .inspectorTrackingSeparator]) {
-            ids.swapAt(search, search + 1)
-        }
         return !stored.isEmpty && ids.isEmpty ? nil : ids
+    }
+
+    /// While an item waits in the overflow menu, as the sidebar switch does in a narrow sidebar, AppKit collapses a
+    /// Search that ends the toolbar or the part before the inspector, and opens it whenever Transfers appears after
+    /// it. Nil when `ids` doesn't end that way.
+    static func movingTransfersBeforeSearch(_ ids: [NSToolbarItem.Identifier]) -> [NSToolbarItem.Identifier]? {
+        guard let search = ids.firstIndex(of: .search), ids[search...].starts(with: [.search, .transfers]) else { return nil }
+        let next = search + 2
+        guard next == ids.count || ids[next] == .inspectorTrackingSeparator else { return nil }
+        var moved = ids
+        moved.swapAt(search, search + 1)
+        return moved
+    }
+
+    /// Layouts saved before Transfers went ahead of Search are moved once; the user may put Search back afterwards.
+    static func moveTransfersBeforeSearchOnce(in preferences: Prefs) {
+        guard !preferences.toolbarTransfersMovedBeforeSearch else { return }
+        // The saved list itself, so an identifier this version doesn't know survives for the one that does.
+        if let stored = preferences.toolbarItems, layout(stored) != nil,
+           let moved = movingTransfersBeforeSearch(stored.map(NSToolbarItem.Identifier.init(rawValue:))) {
+            preferences.toolbarItems = moved.map(\.rawValue)
+        }
+        preferences.toolbarTransfersMovedBeforeSearch = true
     }
 
     private var observations: [NSKeyValueObservation] = []
 
     init(_ toolbar: NSToolbar, preferences: Prefs, window: NSWindow) {
+        Self.moveTransfersBeforeSearchOnce(in: preferences)
         toolbar.allowsUserCustomization = true
         // Native autosaving writes UserDefaults.standard, outside an injected environment.
         toolbar.autosavesConfiguration = false
