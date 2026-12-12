@@ -5,6 +5,47 @@ import Testing
 @testable import StrataModel
 
 @MainActor struct NativeCollectionBoundsTests {
+    @Test func aGalleryOpeningIntoBatchesKeepsItsNativeCountsAndChosenThumbnails() throws {
+        let names = (0...256).map { String(format: "%03d.txt", $0) }
+        let tree = try TestTree(names)
+        let entries = try names.map { try #require(FileEntry(url: tree.url($0))) }
+        let environment = try IndependentEnvironment()
+        let services = environment.services
+        let gallery = GalleryViewController(thumbnails: services.thumbnails, copies: services.copies,
+            clipboard: services.clipboard, statuses: try .isolated(), makeStrip: GalleryUpdateProbe.init(copies:))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 440),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = gallery
+        window.setContentSize(NSSize(width: 760, height: 440))
+        defer {
+            gallery.stopBackgroundWork()
+            window.contentViewController = nil
+            window.close()
+            withExtendedLifetime(environment) {}
+        }
+        let strip = try #require(gallery.strip as? GalleryUpdateProbe)
+        let first = Array(entries.dropFirst())
+        gallery.setEntries(first, incremental: true)
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        #expect(strip.numberOfItems(inSection: 0) == first.count)
+        #expect(gallery.selectedEntries == [first[0]])
+        let chosen = [first[0], first[2]]
+        gallery.select(chosen.map(\.url), scroll: false)
+        strip.collectionViewLayout?.invalidateLayout()
+        gallery.setEntries(entries, incremental: true)
+        gallery.view.layoutSubtreeIfNeeded()
+        strip.layoutSubtreeIfNeeded()
+        #expect(strip.updates == [.init(before: 256, added: 1, after: 257)])
+        try #require(strip.numberOfItems(inSection: 0) == entries.count)
+        #expect(gallery.selectedEntries == chosen)
+        for index in [1, 3] {
+            let item = try #require(strip.item(at: IndexPath(item: index, section: 0)) as? GalleryThumbnailItem)
+            #expect(item.entry == entries[index])
+        }
+        #expect(tree.snapshot() == names)
+    }
+
     @Test func earlierFilesArrivingBeforeTheFirstLayoutKeepVisibleIconsAndSelectionInSync() throws {
         let tree = try TestTree("a", "b", "c", "d")
         let entries = try ["a", "b", "c", "d"].map { try #require(FileEntry(url: tree.url($0))) }
@@ -85,6 +126,32 @@ import Testing
         #expect(collection.requests.isEmpty)
         #expect(source.collectionView(collection, numberOfItemsInSection: 0) == 0)
         #expect(tree.snapshot() == ["one.txt", "two.txt"])
+    }
+}
+
+/// AppKit may ask for the old count for the first time when an insertion starts. Read it at that boundary
+/// and intercept invalid updates before AppKit can throw inside the directory-loading task.
+@MainActor private final class GalleryUpdateProbe: GalleryStripView {
+    struct Update: Equatable {
+        let before, added, after: Int
+    }
+
+    private(set) var updates: [Update] = []
+    private var batchCount: Int?
+    private var publishedCount: Int { dataSource?.collectionView(self, numberOfItemsInSection: 0) ?? 0 }
+
+    override func performBatchUpdates(_ updates: (() -> Void)?, completionHandler: ((Bool) -> Void)?) {
+        let previous = batchCount
+        batchCount = publishedCount
+        defer { batchCount = previous }
+        super.performBatchUpdates(updates, completionHandler: completionHandler)
+    }
+
+    override func insertItems(at indexPaths: Set<IndexPath>) {
+        let update = Update(before: batchCount ?? publishedCount, added: indexPaths.count, after: publishedCount)
+        updates.append(update)
+        guard update.before + update.added == update.after else { return reloadData() }
+        super.insertItems(at: indexPaths)
     }
 }
 

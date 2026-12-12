@@ -24,6 +24,22 @@ class FileCollectionView: NSCollectionView {
         setDraggingSourceOperationMask(FileDrop.sourceOperations(local: false), forLocal: false)
     }
 
+    /// AppKit can read the old count for the first time as an insertion begins. Reload the first snapshot,
+    /// then publish later files and their layout only inside the batch that inserts them.
+    func applySnapshot(from previous: [FileEntry], to next: [FileEntry], incremental: Bool, install: () -> Void) {
+        guard incremental, !previous.isEmpty,
+              let inserted = FileInsertions.plan(from: previous, to: next), !inserted.isEmpty else {
+            install()
+            reloadData()
+            return
+        }
+        let paths = Set(inserted.map { IndexPath(item: $0, section: 0) })
+        performBatchUpdates {
+            install()
+            insertItems(at: paths)
+        }
+    }
+
     override func draggingExited(_ sender: NSDraggingInfo?) {
         super.draggingExited(sender)
         host?.endDrop()

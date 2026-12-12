@@ -13,12 +13,13 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     /// The folder shown; background drops go into it.
     var directory: URL?
 
-    init(thumbnails: FileThumbnails, copies: CopyProviders, clipboard: Clipboard, statuses: FileStatuses) {
+    init(thumbnails: FileThumbnails, copies: CopyProviders, clipboard: Clipboard, statuses: FileStatuses,
+         makeStrip: @MainActor (CopyProviders) -> GalleryStripView = GalleryStripView.init(copies:)) {
         self.thumbnails = thumbnails
         self.statuses = statuses
         self.copies = copies
         self.clipboard = clipboard
-        strip = GalleryStripView(copies: copies)
+        strip = makeStrip(copies)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -259,13 +260,11 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         let selection = Set(selectedURLs)
         let viewport = CollectionViewport.capture(strip) { entryIndex(at: $0).map { self.entries[$0].url.fileViewKey } }
         let leadURL = lead.flatMap { $0 < self.entries.count ? self.entries[$0].url : nil }
-        let insertions = incremental ? FileInsertions.plan(from: self.entries, to: entries) : nil
-        self.entries = entries
-        indexByKey.removeAll(keepingCapacity: true)
-        for (i, entry) in entries.enumerated() { indexByKey[entry.url.fileViewKey] = i }
-        if let insertions {
-            strip.insertItems(at: Set(insertions.map { IndexPath(item: $0, section: 0) }))
-        } else { strip.reloadData() }
+        strip.applySnapshot(from: self.entries, to: entries, incremental: incremental) {
+            self.entries = entries
+            indexByKey.removeAll(keepingCapacity: true)
+            for (i, entry) in entries.enumerated() { indexByKey[entry.url.fileViewKey] = i }
+        }
         var kept = selection.compactMap { indexByKey[$0.fileViewKey] }
         if kept.isEmpty, !entries.isEmpty { kept = [0] }
         strip.selectionIndexPaths = Set(kept.map { IndexPath(item: $0, section: 0) })
@@ -655,7 +654,7 @@ final class GalleryRootView: NSView {
 }
 
 /// The thumbnail strip: keys go where the list sends them (typing filters, Space previews, Return renames or opens).
-final class GalleryStripView: FileCollectionView {
+class GalleryStripView: FileCollectionView {
     fileprivate var controller: GalleryViewController? { host as? GalleryViewController }
 
     override func move(for keyCode: UInt16, plain: Bool, extend: Bool) -> Bool {

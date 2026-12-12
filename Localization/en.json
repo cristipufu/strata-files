@@ -2855,7 +2855,7 @@
     "FTP without encryption": "ConnectToServerController.swift:98",
     "Full Disk Access": "SettingsCatalog.swift:63, SettingsWindowController.swift:304",
     "Full screen": "ShortcutsWindowController.swift:83",
-    "Gallery": "View mode: items in a gallery · FileCollection.swift:203, GalleryViewController.swift:116, ShortcutsWindowController.swift:74",
+    "Gallery": "View mode: items in a gallery · FileCollection.swift:203, GalleryViewController.swift:117, ShortcutsWindowController.swift:74",
     "GDScript source": "Kind of file · FileEntry.swift:104",
     "General": "Settings pane: general settings · SettingsCatalog.swift:8, SettingsWindowController.swift:54",
     "Get Info": "StrataCommand.swift:84",

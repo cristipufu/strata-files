@@ -148,7 +148,11 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         let selection = Set(selectedURLs)
         let viewport = opensAtTop ? nil : CollectionViewport.capture(collectionView) { entryIndex(at: $0).map { self.entries[$0].url.fileViewKey } }
         let leadURL = lead.flatMap { $0 < self.entries.count ? self.entries[$0].url : nil }
-        replaceContent(FileKindSections(entries, grouped: grouped), matches: matches, incremental: incremental)
+        let next = FileKindSections(entries, grouped: grouped)
+        let canInsert = incremental && !opensAtTop && !next.grouped && !sections.grouped
+        collectionView.applySnapshot(from: self.entries, to: next.entries, incremental: canInsert) {
+            install(next, matches: matches)
+        }
         if opensAtTop {
             opensAtTop = false
             let clip = scrollView.contentView
@@ -161,21 +165,6 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         anchor = lead
         viewport?.restore(in: collectionView) { indexByKey[$0].flatMap(sections.path) }
         reportSelection()
-    }
-
-    private func replaceContent(_ next: FileKindSections, matches: [URL: [Int]], incremental: Bool) {
-        guard incremental, !opensAtTop, !next.grouped, !sections.grouped,
-              let inserted = FileInsertions.plan(from: entries, to: next.entries), !inserted.isEmpty else {
-            install(next, matches: matches)
-            collectionView.reloadData()
-            return
-        }
-        let paths = Set(inserted.map { IndexPath(item: $0, section: 0) })
-        // AppKit measures the previous layout before running the batch.
-        collectionView.performBatchUpdates {
-            install(next, matches: matches)
-            collectionView.insertItems(at: paths)
-        }
     }
 
     private func install(_ next: FileKindSections, matches: [URL: [Int]]) {
