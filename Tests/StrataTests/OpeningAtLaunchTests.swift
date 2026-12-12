@@ -30,6 +30,18 @@ struct OpeningAtLaunchTests {
         #expect(openings.map(\.opening) == [.item, .folder, .folder])
     }
 
+    @Test(arguments: [ExternalLocation.Action.open, .reveal])
+    func anUnansweredRequiredCheckNeverUsesTheSpellingAsProof(_ action: ExternalLocation.Action) async {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let folder = URL(filePath: "/Volumes/Unanswered/folder/")
+        let result = await ExternalPath.read([folder], action: action, within: .zero, requiring: { _ in
+            release.wait()
+            return true
+        }, reader: { _ in .folder }, disk: { _ in "fixture" })
+        #expect(result.isEmpty)
+    }
+
     /// The first window shown and free, front to back; never one asking something in a sheet.
     @Test func theWelcomeGoesOnTheFirstWindowShownAndFree() {
         let all: (String) -> Bool = { _ in true }

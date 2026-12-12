@@ -75,6 +75,29 @@ import Testing
         #expect(fixture.windows.activations == 0)
     }
 
+    @Test func eachNativeGroupReportsOnlyTheSelectedWindowAndItsVisiblePaneTabs() async throws {
+        let tree = try TestTree("hidden/", "left/", "previous/", "shown/")
+        let windows = RecordingWindows()
+        defer { windows.detach() }
+        let environment = try PreviewEnvironment(tree, windows: windows.boundary)
+        let delegate = AppDelegate(browserServices: environment.services)
+        let hidden = try windows.open(tree.url("hidden"), services: environment.services)
+        let front = try #require(windows.boundary.openTab(at: tree.url("left"), in: hidden, secondPane: tree.url("previous")))
+        windows.boundary.selectTab(try #require(front.window))
+        let shown = try #require(front.openPaneTab(at: tree.url("shown"), inSide: 1))
+        for pane in front.allPanes { await pane.browser.directoryReads.task?.value }
+        try #require(front.pane === shown && front.allPanes.count == 3)
+
+        let result = try await delegate.execute(.windows).get()
+        #expect(result?.numberOfItems == 1)
+        let panes = result?.atIndex(1)?.forKeyword(BrowserScript.code("PnLs"))
+        #expect(panes?.numberOfItems == 2)
+        #expect(folder(panes?.atIndex(1)) == tree.url("left").lexicallyStandardized.path)
+        #expect(folder(panes?.atIndex(2)) == tree.url("shown").lexicallyStandardized.path)
+        let active = try await delegate.execute(.frontPane).get()
+        #expect(folder(active) == folder(panes?.atIndex(2)))
+    }
+
     @Test func readsTheCurrentColumnAndItsSelection() async throws {
         let fixture = try NavigationFixture()
         defer { fixture.close() }

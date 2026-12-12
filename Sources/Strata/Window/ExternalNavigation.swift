@@ -36,7 +36,7 @@ struct ExternalNavigation {
     }
 
     private let placement: Placement
-    private let first: Target?
+    private let origin: Target?
     private let matches: [String: Target]
     private weak var front: BrowserWindowController?
     private let dualPane: Bool?
@@ -57,12 +57,13 @@ struct ExternalNavigation {
             }
         }
         let parent = PathSpelling.short(url.deletingLastPathComponent())
-        if let match = matches[parent] {
-            first = match
+        // A link followed by ".." can reach a different parent. Only the disk can decide that match.
+        if !url.pathComponents.contains(".."), let match = matches[parent] {
+            origin = match
         } else if placement != .newWindow, let front = windows.first, front.canReceiveExternalOpen {
-            first = Target(front.pane, in: front)
+            origin = Target(front.pane, in: front)
         } else {
-            first = nil
+            origin = nil
         }
         self.matches = matches
     }
@@ -90,30 +91,38 @@ struct ExternalNavigation {
                 } catch { receive(.failure(error)) }
             }
         }
-        let opening = first?.pane?.opening ?? session.firstOpening
+        let opening = origin?.pane?.opening ?? session.firstOpening
         let work = opening.open(requiresVisibleTab: true, operation: read, receive: receive)
-        if let owner = first?.owner, owner.pane === first?.pane { owner.refreshOpeningNotice() }
+        if let owner = origin?.owner, owner.pane === origin?.pane { owner.refreshOpeningNotice() }
         return work
     }
 
     func show(_ plan: Plan, session: WindowSession,
               open: (ExternalLocation, URL?, BrowserWindows.InitialGrouping) -> Bool) -> Bool {
-        guard !plan.locations.isEmpty else { return false }
+        guard let first = plan.locations.first else { return false }
+        let primary = matches[PathSpelling.short(first.folder)] ?? origin
+        let revision = origin?.pane?.opening.revision
         let sameFront = front === session.browserWindows.first
+        var complete = true
         for (index, location) in plan.locations.enumerated() {
             guard !Task.isCancelled else { return false }
             let match = matches[PathSpelling.short(location.folder)]
-            let target = index == 0 ? first : (match?.pane === first?.pane ? nil : match)
+            let target = index == 0 ? primary : (match?.pane === primary?.pane ? nil : match)
             if let target {
-                // A batch owns its first pane. Another pane may have started its own open during the read.
-                if index > 0, target.pane?.opening.revision != target.openingRevision { continue }
-                guard target.show(location, bringForward: index == 0 && sameFront) else { return false }
+                // Only the origin owned this read. Other panes may have started their own requests meanwhile.
+                let expected = target.pane === origin?.pane ? revision : target.openingRevision
+                guard target.pane?.opening.revision == expected,
+                      target.show(location, bringForward: index == 0 && sameFront) else {
+                    if index == 0 { return false }
+                    complete = false
+                    continue
+                }
             } else {
                 let grouping: BrowserWindows.InitialGrouping = index == 0 || placement == .newWindow ? .separate : .systemPreference
                 guard open(location, plan.dualPane ? location.folder : nil, grouping) else { return false }
             }
         }
-        return true
+        return complete
     }
 }
 

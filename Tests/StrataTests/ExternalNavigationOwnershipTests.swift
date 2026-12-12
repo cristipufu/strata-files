@@ -129,12 +129,15 @@ import Testing
         window.activate(left)
         let urls = [tree.url("one/file.txt"), tree.url("other/note.txt")]
         let locations = try await ExternalLocation.read(urls, action: .reveal)
-        let first = fixture.delegate.navigate(urls, action: .reveal, reader: { _, _ in try await firstRead.read() })
+        var outcome: Result<Void, Error>?
+        let first = fixture.delegate.navigate(urls, action: .reveal, reader: { _, _ in try await firstRead.read() }) { outcome = $0 }
         await firstRead.waitUntilStarted()
         window.activate(right)
         let second = await heldOpen(fixture, gate: secondRead)
         firstRead.finish(.success(locations))
         await first.value
+        let reply = try #require(outcome)
+        #expect(throws: CancellationError.self) { try reply.get() }
         #expect(!second.isCancelled)
         secondRead.finish(.success([ExternalLocation(folder: tree.url("last"))]))
         await second.value

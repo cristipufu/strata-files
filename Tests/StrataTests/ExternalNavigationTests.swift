@@ -157,6 +157,27 @@ import Testing
         #expect(fixture.windows.activations == 1)
     }
 
+    @Test func aRevealMatchesTheFolderReachedThroughALinkBeforeDotDot() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let tree = fixture.tree
+        try tree.add(["last/link -> one/two", "last/sibling.txt"])
+        let before = tree.snapshot()
+        let owner = fixture.delegate.openWindow(at: tree.url("last"), secondPane: tree.url("one"))
+        await fixture.settle()
+        let left = owner.panes[0], right = owner.panes[1]
+        owner.activate(left)
+        let throughLink = tree.url("last/link/../file.txt")
+        await fixture.delegate.revealInStrata([throughLink, tree.url("last/sibling.txt")]).value
+        await fixture.settle()
+
+        #expect(owner.pane === right && fixture.controllers.count == 1)
+        #expect(right.browser.selectedURLs.map(\.lastPathComponent) == ["file.txt"])
+        #expect(left.browser.selectedURLs.map(\.lastPathComponent) == ["sibling.txt"])
+        #expect(left.history.back.isEmpty && right.history.back.isEmpty)
+        #expect(tree.snapshot() == before)
+    }
+
     @Test func pathGroupingKeepsPackageNamesRootAndLinksBeforeDotDot() async throws {
         let tree = try TestTree("from/link -> to/inner", "to/inner/", "to/note.txt", "to/Sample.app/")
         let before = tree.snapshot()
