@@ -1023,6 +1023,15 @@ final class SidebarOutlineView: NSOutlineView {
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == KeyCode.returnKey || event.keyCode == KeyCode.numpadEnter, onReturn?() == true { return }
+        // Native type selection here would open a different folder on the first letter.
+        if case .type = FileViewKey.from(event), let window, window.firstResponder === self,
+           let owner = window.windowController as? BrowserWindowController {
+            let target = owner.browser.focusView
+            if window.makeFirstResponder(target), window.firstResponder === target {
+                target.keyDown(with: event)
+            }
+            return
+        }
         super.keyDown(with: event)
     }
 

@@ -4,6 +4,66 @@ import Testing
 @testable import StrataModel
 
 struct SidebarSelectionTests {
+    @Test(arguments: [BrowserViewMode.list, .grid, .columns, .gallery, .treemap])
+    func typingFromEitherSidebarFiltersOnlyTheActivePane(_ mode: BrowserViewMode) async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let prefs = fixture.environment.preferences
+        prefs.sidebarShowsTree = false
+        let owner = fixture.delegate.openWindow(at: fixture.tree.url("one"), secondPane: fixture.tree.url("other"))
+        let window = try #require(owner.window)
+        let sidebar = owner.split.sidebar
+        for (side, pane) in owner.panes.enumerated() {
+            owner.activate(pane)
+            pane.browser.setMode(mode, remember: false)
+            await fixture.settle()
+            let revision = pane.browser.navigationRevision
+            try #require(window.makeFirstResponder(sidebar.outline))
+            if side == 1 { prefs.sidebarShowsTree = true }
+            let outline = try #require(window.firstResponder as? SidebarOutlineView)
+            #expect((outline === sidebar.outline) == (side == 0))
+            for (letter, code) in [("d", UInt16(2)), ("i", UInt16(34))] {
+                try type(letter, code: code, in: window)
+                try #require(window.firstResponder === pane.browser.focusView)
+            }
+            #expect(pane.browser.filter == "di")
+            #expect(pane.browser.navigationRevision == revision)
+            #expect(owner.panes[1 - side].browser.filter.isEmpty)
+            pane.browser.clearFilter()
+        }
+        #expect(fixture.tree.snapshot() == fixture.before)
+    }
+
+    @Test func typingFromTheSidebarUsesNativeSelectionInADeeperColumn() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let owner = fixture.delegate.openWindow(at: fixture.tree.url("one"))
+        let window = try #require(owner.window)
+        await fixture.settle()
+        let browser = owner.browser
+        browser.setMode(.columns, remember: false)
+        browser.select([fixture.tree.url("one/two")])
+        let column = try #require(fixture.columns(in: browser).first { !$0.isRoot })
+        await column.directoryReads.task?.value
+        try #require(window.makeFirstResponder(column.tableView))
+        try #require(column.selectedEntries.isEmpty)
+        try #require(window.makeFirstResponder(owner.split.sidebar.outline))
+
+        try type("n", code: 45, in: window)
+
+        #expect(window.firstResponder === column.tableView)
+        #expect(column.selectedEntries.map { $0.url.lastPathComponent } == ["nested.txt"])
+        #expect(browser.filter.isEmpty)
+        #expect(fixture.tree.snapshot() == fixture.before)
+    }
+
+    private func type(_ letter: String, code: UInt16, in window: NSWindow) throws {
+        let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: letter,
+            charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code))
+        window.firstResponder?.keyDown(with: key)
+    }
+
     @Test func duplicateLocationsKeepTheChosenSectionAcrossNavigationAndRebuilds() async throws {
         let tree = try TestTree("OrbStack/", "other/"), environment = try IndependentEnvironment()
         let base = environment.services, folder = tree.url("OrbStack")
