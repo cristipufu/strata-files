@@ -495,6 +495,12 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         controller?.selectionChanged(in: self)
     }
 
+    /// ⌘-double-click on a folder: it opens in a new tab, if tabs are kept in panes.
+    func openFolderInNewTab(at row: Int) -> Bool {
+        guard let entry = entry(at: row), entry.isFolder else { return false }
+        return controller?.openFolderInNewTab(entry.url) == true
+    }
+
     @objc private func doubleClicked(_ sender: Any?) {
         guard entry(at: tableView.clickedRow) != nil else { return }
         controller?.open(from: self)

@@ -192,6 +192,17 @@ extension BrowserViewController: FileCollectionViewDelegate {
         openEntries(entries)
     }
 
+    func fileView(_ view: NSViewController, openInNewTab folder: URL) -> Bool {
+        view === activeView && openInNewTab(folder)
+    }
+
+    /// ⌘-double-click on a folder shows it in a new tab of this pane, when tabs are kept in panes.
+    func openInNewTab(_ folder: URL) -> Bool {
+        guard preferences.tabsInPanes, let delegate else { return false }
+        delegate.browser(self, openInNewTab: folder)
+        return true
+    }
+
     func fileViewDoubleClickedBackground(_ view: NSViewController) -> Bool {
         view === activeView && backgroundDoubleClicked()
     }

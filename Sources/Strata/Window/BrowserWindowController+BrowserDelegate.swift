@@ -8,6 +8,11 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         navigate(to: url)
     }
 
+    func browser(_ browser: BrowserViewController, openInNewTab folder: URL) {
+        guard !isClosed, services.preferences.tabsInPanes, let owner = tab(of: browser), let side = side(of: owner) else { return }
+        openPaneTab(at: folder, inSide: side)
+    }
+
     func browserOpenEnclosingFolder(_ browser: BrowserViewController) -> Bool {
         guard !isClosed, let owner = panes.first(where: { $0.browser === browser }), case .folder = owner.destination else { return false }
         activate(owner)

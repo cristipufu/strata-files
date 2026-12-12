@@ -410,6 +410,10 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         reportLocation()
     }
 
+    func openFolderInNewTab(_ folder: URL) -> Bool {
+        fileDelegate?.fileView(self, openInNewTab: folder) == true
+    }
+
     func open(from pane: ColumnPane) {
         let entries = pane.selectedEntries
         guard !entries.isEmpty else { return }

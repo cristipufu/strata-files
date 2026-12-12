@@ -162,8 +162,9 @@ final class TreemapViewController: NSViewController, FileCollectionController {
         fileDelegate?.fileView(self, selectionDidChange: selectedEntries.map(\.url))
     }
 
-    fileprivate func activate(_ tile: TreemapTile) {
+    fileprivate func activate(_ tile: TreemapTile, inNewTab: Bool = false) {
         guard let item = tile.item else { return }
+        if inNewTab, item.isFolder, fileDelegate?.fileView(self, openInNewTab: item.url) == true { return }
         if item.isFolder {
             onDrill?(item.url)
         } else if let entry = entries[tile.key] {
@@ -543,7 +544,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
         }
         needsDisplay = true
         controller?.selectionChanged()
-        if event.clickCount == 2, let hit { controller?.activate(hit) }
+        if event.clickCount == 2, let hit { controller?.activate(hit, inNewTab: mods.contains(.command)) }
     }
 
     override func mouseDragged(with event: NSEvent) {
