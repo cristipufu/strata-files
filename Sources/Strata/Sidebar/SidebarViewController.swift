@@ -1024,15 +1024,23 @@ final class SidebarOutlineView: NSOutlineView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == KeyCode.returnKey || event.keyCode == KeyCode.numpadEnter, onReturn?() == true { return }
         // Native type selection here would open a different folder on the first letter.
-        if case .type = FileViewKey.from(event), let window, window.firstResponder === self,
-           let owner = window.windowController as? BrowserWindowController {
+        if case .type = FileViewKey.from(event), let window, let owner = window.windowController as? BrowserWindowController {
             let target = owner.browser.focusView
-            if window.makeFirstResponder(target), window.firstResponder === target {
+            if Self.canTakeTyping(target, in: window), window.makeFirstResponder(target), window.firstResponder === target {
                 target.keyDown(with: event)
+            } else {
+                if window.firstResponder !== self { window.makeFirstResponder(self) }
+                Sounds.beep()
             }
             return
         }
         super.keyDown(with: event)
+    }
+
+    /// Checked before moving focus: a refused move would leave the window itself focused, and a hidden view would
+    /// filter a list nobody sees.
+    static func canTakeTyping(_ view: NSView, in window: NSWindow) -> Bool {
+        view.window === window && !view.isHiddenOrHasHiddenAncestor && view.acceptsFirstResponder
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {

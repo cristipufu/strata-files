@@ -57,11 +57,55 @@ struct SidebarSelectionTests {
         #expect(fixture.tree.snapshot() == fixture.before)
     }
 
+    @Test func typingFromTheSidebarKeepsItsFocusWhenTheFileViewCannotTakeIt() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let owner = fixture.delegate.openWindow(at: fixture.tree.url("one"))
+        let window = try #require(owner.window)
+        await fixture.settle()
+        let browser = owner.browser, outline = owner.split.sidebar.outline
+        let revision = browser.navigationRevision, selected = outline.selectedRowIndexes
+        browser.focusView.isHidden = true
+        defer { browser.focusView.isHidden = false }
+        try #require(window.makeFirstResponder(outline))
+
+        try type("d", code: 2, in: window)
+
+        #expect(window.firstResponder === outline)
+        #expect(outline.selectedRowIndexes == selected)
+        #expect(browser.filter.isEmpty)
+        #expect(browser.navigationRevision == revision)
+        #expect(fixture.tree.snapshot() == fixture.before)
+    }
+
+    @Test func onlyAShownFileViewInTheSameWindowTakesTypingFromTheSidebar() {
+        let window = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        let other = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        let table = Focusable(), hidden = Focusable(), plain = NSView(), elsewhere = Focusable()
+        let container = NSView()
+        container.addSubview(table)
+        container.addSubview(hidden)
+        container.addSubview(plain)
+        window.contentView = container
+        other.contentView = elsewhere
+        hidden.isHidden = true
+
+        #expect(SidebarOutlineView.canTakeTyping(table, in: window))
+        #expect(!SidebarOutlineView.canTakeTyping(hidden, in: window))
+        #expect(!SidebarOutlineView.canTakeTyping(plain, in: window))
+        #expect(!SidebarOutlineView.canTakeTyping(elsewhere, in: window))
+        #expect(!SidebarOutlineView.canTakeTyping(Focusable(), in: window))
+    }
+
     private func type(_ letter: String, code: UInt16, in window: NSWindow) throws {
         let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: letter,
             charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code))
         window.firstResponder?.keyDown(with: key)
+    }
+
+    private final class Focusable: NSView {
+        override var acceptsFirstResponder: Bool { true }
     }
 
     @Test func duplicateLocationsKeepTheChosenSectionAcrossNavigationAndRebuilds() async throws {
