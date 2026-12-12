@@ -5,6 +5,43 @@ import Testing
 @testable import StrataModel
 
 @MainActor struct NativeCollectionBoundsTests {
+    @Test func earlierFilesArrivingBeforeTheFirstLayoutKeepVisibleIconsAndSelectionInSync() throws {
+        let tree = try TestTree("a", "b", "c", "d")
+        let entries = try ["a", "b", "c", "d"].map { try #require(FileEntry(url: tree.url($0))) }
+        let environment = try IndependentEnvironment()
+        let services = environment.services
+        let probe = GridLayoutProbe()
+        let grid = GridViewController(preferences: services.preferences, thumbnails: services.thumbnails,
+            itemInfo: services.itemInfo, copies: services.copies, clipboard: services.clipboard,
+            statuses: try .isolated(), layout: probe)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 950, height: 600),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = grid
+        window.setContentSize(NSSize(width: 950, height: 600))
+        defer { window.contentViewController = nil; window.close(); withExtendedLifetime(environment) {} }
+        let collection = grid.collectionView
+        let first = [entries[1], entries[3]]
+        grid.setEntries(first)
+        grid.select(first.map(\.url), scroll: false)
+        probe.invalidateLayout()
+        grid.setEntries(entries, incremental: true)
+        grid.view.layoutSubtreeIfNeeded()
+        collection.layoutSubtreeIfNeeded()
+        #expect(probe.nativeCounts.contains(first.count))
+        #expect(probe.nativeCounts.contains(entries.count))
+        #expect(probe.invalidItems.isEmpty)
+        try #require(collection.numberOfItems(inSection: 0) == entries.count)
+        let visible = try entries.indices.map { index in
+            let path = IndexPath(item: index, section: 0)
+            let item = try #require(collection.item(at: path) as? GridItem)
+            return item.entry?.url
+        }
+        #expect(visible == entries.map(\.url))
+        #expect(grid.selectedEntries == first)
+        #expect(tree.snapshot() == ["a", "b", "c", "d"])
+    }
+
     @Test func iconsValidateIndexesBeforeRequestingNativeItems() throws {
         let environment = try IndependentEnvironment()
         let services = environment.services
@@ -48,6 +85,23 @@ import Testing
         #expect(collection.requests.isEmpty)
         #expect(source.collectionView(collection, numberOfItemsInSection: 0) == 0)
         #expect(tree.snapshot() == ["one.txt", "two.txt"])
+    }
+}
+
+/// Intercept the real grid's attributes before AppKit receives them during each phase of an insertion.
+@MainActor private final class GridLayoutProbe: GridLayout {
+    private(set) var invalidItems: [IndexPath] = []
+    private(set) var nativeCounts: [Int] = []
+
+    override func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
+        guard let collectionView, collectionView.numberOfSections == 1 else { return [] }
+        let count = collectionView.numberOfItems(inSection: 0)
+        nativeCounts.append(count)
+        return super.layoutAttributesForElements(in: rect).filter { attributes in
+            guard let path = attributes.indexPath, path.item >= count else { return true }
+            invalidItems.append(path)
+            return false
+        }
     }
 }
 

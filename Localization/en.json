@@ -2918,7 +2918,7 @@
     "Ice": "Color theme: pale cyan · Themes/ice.json",
     "iCloud Drive": "Path bar: the iCloud Drive folder · PathBar.swift:273",
     "Icon size": "PreviewControls.swift:46, SettingsCatalog.swift:81, ViewOptionsWindowController.swift:95",
-    "Icons": "View mode: items as icons · FileCollection.swift:201, GridViewController.swift:96, PreviewGridController.swift:65",
+    "Icons": "View mode: items as icons · FileCollection.swift:201, GridViewController.swift:97, PreviewGridController.swift:65",
     "ID": "Inspector row: a container's short ID · ContainerInspector.swift:157",
     "Identical": "Conflict sheet: both items hold the same bytes · ConflictSheetController.swift:471",
     "If the folder is unavailable, Strata opens your home folder.": "NewWindowFolderSettings.swift:33",

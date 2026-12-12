@@ -10,7 +10,8 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
     let statuses: FileStatuses
 
     init(preferences: Prefs, thumbnails: FileThumbnails, itemInfo: ItemInfoLoader,
-         copies: CopyProviders, clipboard: Clipboard, statuses: FileStatuses) {
+         copies: CopyProviders, clipboard: Clipboard, statuses: FileStatuses, layout: GridLayout = GridLayout()) {
+        self.layout = layout
         self.preferences = preferences
         self.statuses = statuses
         self.thumbnails = thumbnails
@@ -58,7 +59,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
 
     let collectionView: GridCollectionView
     private let scrollView = NSScrollView()
-    private let layout = GridLayout()
+    private let layout: GridLayout
     let dropHighlight = DropHighlightView()
     /// Opens the folder a drag rests on (only one still shown).
     lazy var springLoader = SpringLoader(view: collectionView, frame: { [weak self] folder in
@@ -147,15 +148,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         let selection = Set(selectedURLs)
         let viewport = opensAtTop ? nil : CollectionViewport.capture(collectionView) { entryIndex(at: $0).map { self.entries[$0].url.fileViewKey } }
         let leadURL = lead.flatMap { $0 < self.entries.count ? self.entries[$0].url : nil }
-        let insertions = incremental && !opensAtTop && !grouped && !sections.grouped ? FileInsertions.plan(from: self.entries, to: entries) : nil
-        sections = FileKindSections(entries, grouped: grouped)
-        layout.sections = sections.sections
-        self.matches = Dictionary(matches.map { ($0.key.fileViewKey, $0.value) }, uniquingKeysWith: { a, _ in a })
-        indexByKey.removeAll(keepingCapacity: true)
-        for (i, entry) in self.entries.enumerated() { indexByKey[entry.url.fileViewKey] = i }
-        if let insertions {
-            collectionView.insertItems(at: Set(insertions.map { IndexPath(item: $0, section: 0) }))
-        } else { collectionView.reloadData() }
+        replaceContent(FileKindSections(entries, grouped: grouped), matches: matches, incremental: incremental)
         if opensAtTop {
             opensAtTop = false
             let clip = scrollView.contentView
@@ -168,6 +161,29 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         anchor = lead
         viewport?.restore(in: collectionView) { indexByKey[$0].flatMap(sections.path) }
         reportSelection()
+    }
+
+    private func replaceContent(_ next: FileKindSections, matches: [URL: [Int]], incremental: Bool) {
+        guard incremental, !opensAtTop, !next.grouped, !sections.grouped,
+              let inserted = FileInsertions.plan(from: entries, to: next.entries), !inserted.isEmpty else {
+            install(next, matches: matches)
+            collectionView.reloadData()
+            return
+        }
+        let paths = Set(inserted.map { IndexPath(item: $0, section: 0) })
+        // AppKit measures the previous layout before running the batch.
+        collectionView.performBatchUpdates {
+            install(next, matches: matches)
+            collectionView.insertItems(at: paths)
+        }
+    }
+
+    private func install(_ next: FileKindSections, matches: [URL: [Int]]) {
+        sections = next
+        self.matches = Dictionary(matches.map { ($0.key.fileViewKey, $0.value) }, uniquingKeysWith: { a, _ in a })
+        indexByKey.removeAll(keepingCapacity: true)
+        for (i, entry) in entries.enumerated() { indexByKey[entry.url.fileViewKey] = i }
+        layout.sections = next.sections
     }
 
     /// Re-reads one item (its entry changed, or its folder size/info did).

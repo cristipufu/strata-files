@@ -49,10 +49,12 @@ fileprivate extension CGFloat {
 /// A justified grid: as many equal columns as fit, items centered in each, rows of uniform height. Layout is O(visible)
 /// so huge folders scroll smoothly. Points between items propose a background drop (gap before the end) instead of
 /// an insertion point, since a file grid has no manual ordering.
-final class GridLayout: NSCollectionViewLayout {
+class GridLayout: NSCollectionViewLayout {
     var metrics = GridMetrics(iconSize: 64, typography: .standard)
+    // The collection's reload or insertion invalidates its layout. A separate invalidation would expose
+    // the new items while AppKit is still measuring the previous grid.
     var sections: [FileKindSections.Section] = [] {
-        didSet { measureSections(); invalidateLayout() }
+        didSet { measureSections() }
     }
     var insets = NSEdgeInsets(top: 10, left: 14, bottom: 18, right: 14)
     var rowSpacing: CGFloat = 2
