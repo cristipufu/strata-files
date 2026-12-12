@@ -489,8 +489,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func newWindow(_ sender: Any?) {
-        let current = (NSApp.keyWindow?.windowController as? BrowserWindowController)?.location
-        browserServices.windowSession.openNewWindow(at: newWindowLocation(current: current))
+        newWindow(from: NSApp.keyWindow?.windowController as? BrowserWindowController)
+    }
+
+    /// A new window at the chosen location, like `current` if it has two panes: the second starts at the same folder.
+    func newWindow(from current: BrowserWindowController?) {
+        let location = newWindowLocation(current: current?.location)
+        browserServices.windowSession.openNewWindow(at: location, secondPane: current?.isDualPane == true ? location : nil)
     }
 
     private lazy var dockMenu = DockMenu(favorites: {
