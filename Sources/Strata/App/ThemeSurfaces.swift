@@ -4,30 +4,17 @@ import AppKit
 package final class ThemeWindowBinding: NSObject {
     private let background: NSColor
     private let transparent: Bool
-    private let adjustsSafeArea: Bool?
     private var toolbarDetached = false
 
     package init(_ window: NSWindow) {
         background = window.backgroundColor
         transparent = window.titlebarAppearsTransparent
-        let items = (window.contentViewController as? any ThemeSplitWindowContent)?.splitViewItems
-        adjustsSafeArea = items.flatMap { $0.indices.contains(1) ? $0[1].automaticallyAdjustsSafeAreaInsets : nil }
         super.init()
     }
 
     package func apply(to window: NSWindow) {
         window.backgroundColor = ThemeStyle.colorsSurfaces ? ThemeStyle.surface(.content) : background
         updateTitlebar(in: window, detached: toolbarDetached)
-        if let split = window.contentViewController as? any ThemeSplitWindowContent,
-           split.splitViewItems.indices.contains(1), let adjustsSafeArea {
-            let item = split.splitViewItems[1]
-            let extend = ThemeStyle.colorsSurfaces || adjustsSafeArea
-            if item.automaticallyAdjustsSafeAreaInsets != extend {
-                // One canvas beneath the floating panels avoids a second, focus-dependent backdrop at their edges.
-                item.automaticallyAdjustsSafeAreaInsets = extend
-                window.contentView?.layoutSubtreeIfNeeded()
-            }
-        }
     }
 
     package func updateTitlebar(in window: NSWindow, detached: Bool) {

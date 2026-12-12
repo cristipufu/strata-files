@@ -30,6 +30,7 @@ extension ColorThemeTests {
         let root = try #require(window.contentView?.superview)
         root.layoutSubtreeIfNeeded()
         let mainItem = split.splitViewItems[1]
+        let content = mainItem.viewController.view
         let main = split.view
         let canvas = try #require(main.subviews.compactMap { $0 as? ThemeSurfaceView }.first)
         let sides = [split.splitViewItems[0], split.inspectorItem]
@@ -50,13 +51,17 @@ extension ColorThemeTests {
                     sides[1].isCollapsed = hideInspector
                     ThemeStyle.apply(ColorThemeOptions(), windows: [window], highContrast: false)
                     root.layoutSubtreeIfNeeded()
+                    let nativeFrame = content.convert(content.bounds, to: root)
+                    let nativeInsets = mainItem.automaticallyAdjustsSafeAreaInsets
                     let files = split.panes.view.convert(split.panes.view.bounds, to: root)
                     let status = split.status.view.convert(split.status.view.bounds, to: root)
                     for palette in [ColorTheme.purple, .green] {
                         ThemeStyle.apply(ColorThemeOptions(palette: palette), windows: [window], highContrast: false)
                         root.layoutSubtreeIfNeeded()
                         ToolbarThemeController.apply(to: window)
-                        #expect(mainItem.automaticallyAdjustsSafeAreaInsets)
+                        try #require(content.convert(content.bounds, to: root) == nativeFrame,
+                                     "Changing the palette must not move the central split item under the side panels.")
+                        #expect(mainItem.automaticallyAdjustsSafeAreaInsets == nativeInsets)
                         #expect(canvas.convert(canvas.bounds, to: split.splitView) == split.splitView.bounds,
                                 "The same file canvas must extend underneath both native panels, including their exposed corners.")
                         #expect(canvas.frame == main.bounds && !canvas.isHidden)
