@@ -221,7 +221,10 @@ private struct GeneralSettings: View {
             Section("Dock") {
                 PrefToggle(title: "Search box in the Dock",
                            caption: "A search box next to Strata in the Dock finds apps, files and folders as you type. Strata needs Accessibility access to place it, and keeps a few empty tiles in the Dock for it.",
-                           get: { Prefs.shared.dockSearch }, set: { Prefs.shared.dockSearch = $0; DockSearch.shared.apply() }).settingAnchor(.dockSearch)
+                           get: { preferences.dockSearch }, set: {
+                               preferences.dockSearch = $0
+                               DockSearch.shared.apply(enabled: $0)
+                           }).settingAnchor(.dockSearch)
             }
             Section {
                 Toggle(isOn: Binding(get: { isFileViewer }, set: { isFileViewer = $0; FileViewer.setStrata($0) })) {

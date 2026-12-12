@@ -10,6 +10,82 @@ import Testing
 @testable import StrataSearch
 
 struct DockSearchTests {
+    private var panels: Set<ObjectIdentifier> {
+        // Reading NSApp.windows creates an autoreleased array that would keep the panels under test alive.
+        autoreleasepool {
+            Set(NSApplication.shared.windows.compactMap { ($0 as? DockSearchPanel).map(ObjectIdentifier.init) })
+        }
+    }
+
+    private static func unexpectedPanels(_ bundleID: String) -> DockSearchPanels {
+        Issue.record("Inactive Dock search created panels for \(bundleID)")
+        return DockSearchPanels { _ in }
+    }
+
+    @Test func anInactiveSearchCreatesNoNativePanels() {
+        let existing = panels
+        let notifications = NotificationCenter()
+        var reads = 0
+        let search = DockSearch(notifications: notifications, readTiles: { reads += 1; return nil },
+                                writeTiles: { _ in Issue.record("The inactive search wrote to the Dock") },
+                                restartDock: { Issue.record("The inactive search restarted the Dock") },
+                                makePanels: Self.unexpectedPanels)
+        search.apply(enabled: false)
+        #expect(reads == 0)
+        withExtendedLifetime(search) {
+            #expect(panels == existing)
+            notifications.post(name: NSApplication.willTerminateNotification, object: nil)
+            #expect(panels == existing)
+        }
+    }
+
+    @Test func panelsLiveOnlyWhileEnabledAndIgnorePreviousLayoutReads() throws {
+        let existing = panels
+        let notifications = NotificationCenter()
+        var apps = [app(Self.strata, guid: 1)]
+        var restarts = 0
+        var reads: [@MainActor (DockLayout?) -> Void] = []
+        weak var active: DockSearchPanels?
+        let search = DockSearch(notifications: notifications, readTiles: { apps }, writeTiles: { apps = $0 },
+                                restartDock: { restarts += 1 }) { _ in
+            let pair = DockSearchPanels { reads.append($0) }
+            active = pair
+            return pair
+        }
+
+        autoreleasepool {
+            search.apply(enabled: true)
+            let first = panels
+            #expect(first.subtracting(existing).count == 2)
+            #expect(DockGapTiles.run(in: apps) != nil)
+            search.apply(enabled: true)
+            #expect(panels == first)
+            #expect(reads.count == 1)
+            search.apply(enabled: false)
+            search.apply(enabled: false)
+        }
+        #expect(active == nil)
+        #expect(panels == existing)
+        #expect(DockGapTiles.run(in: apps) == nil)
+        #expect(restarts == 2)
+
+        let late = try #require(reads.first)
+        autoreleasepool {
+            search.apply(enabled: true)
+            #expect(panels.subtracting(existing).count == 2)
+            #expect(reads.count == 2)
+            late(DockLayout(gap: NSRect(x: 120, y: 10, width: 200, height: 60),
+                            tile: NSRect(x: 60, y: 10, width: 50, height: 60)))
+            #expect(!NSApplication.shared.windows.contains { $0 is DockSearchPanel && $0.isVisible })
+            notifications.post(name: NSApplication.willTerminateNotification, object: nil)
+        }
+        withExtendedLifetime(search) {
+            #expect(active == nil)
+            #expect(panels == existing)
+            #expect(restarts == 4)
+        }
+    }
+
     @Test func aSlowDockReadNeverQueuesAnotherPollOrBlocksItsCaller() async throws {
         let reader = DockReader()
         let release = DispatchSemaphore(value: 0)
@@ -135,7 +211,7 @@ struct DockSearchTests {
         let search = DockSearch(notifications: notifications, readTiles: { apps }, writeTiles: {
             apps = $0
             writes += 1
-        }, restartDock: { restarts += 1 })
+        }, restartDock: { restarts += 1 }, makePanels: Self.unexpectedPanels)
 
         // The user rearranges apps and their own spacers while Strata is running; only its gap should go on quit.
         let kept = [spacer("small-spacer-tile"), app("com.apple.Notes", guid: 2),
@@ -167,7 +243,7 @@ struct DockSearchTests {
             var restarts = 0
             let search = DockSearch(notifications: notifications, readTiles: { apps }, writeTiles: { _ in
                 writes += 1
-            }, restartDock: { restarts += 1 })
+            }, restartDock: { restarts += 1 }, makePanels: Self.unexpectedPanels)
             withExtendedLifetime(search) {
                 notifications.post(name: NSApplication.willTerminateNotification, object: nil)
                 #expect(writes == 0)

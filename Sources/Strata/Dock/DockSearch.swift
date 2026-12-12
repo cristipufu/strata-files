@@ -9,8 +9,74 @@ import StrataSupport
 /// over them, shaped like the icons around it. It finds what ⌘K finds (see `DockSearchItems`), plus apps, plain English
 /// and documents by their content; results rise above it in ⌘K's rows. Where the Dock draws the gap is read through
 /// Accessibility, which the box needs to find its place.
-final class DockSearch: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
-    static let shared = DockSearch()
+final class DockSearch: NSObject {
+    static let shared = DockSearch(notifications: .default, readTiles: DockGapTiles.read,
+                                   writeTiles: DockGapTiles.write, restartDock: DockGapTiles.restartDock,
+                                   makePanels: DockSearchPanels.connected)
+
+    private let readTiles: () -> [[String: Any]]?
+    private let writeTiles: ([[String: Any]]) -> Void
+    private let restartDock: () -> Void
+    private let makePanels: @MainActor (String) -> DockSearchPanels
+    private var panels: DockSearchPanels?
+
+    init(notifications: NotificationCenter, readTiles: @escaping () -> [[String: Any]]?,
+         writeTiles: @escaping ([[String: Any]]) -> Void, restartDock: @escaping () -> Void,
+         makePanels: @escaping @MainActor (String) -> DockSearchPanels) {
+        self.readTiles = readTiles
+        self.writeTiles = writeTiles
+        self.restartDock = restartDock
+        self.makePanels = makePanels
+        super.init()
+        notifications.addObserver(self, selector: #selector(disable), name: NSApplication.willTerminateNotification, object: nil)
+    }
+
+    isolated deinit { panels?.close() }
+
+    /// AppKit can deliver events even to hidden panels. Only an enabled search owns panels or an Accessibility reader.
+    func apply(enabled: Bool) {
+        guard enabled else {
+            if panels != nil { disable() }
+            return
+        }
+        guard panels == nil else { return }
+        let bundleID = Bundle.main.bundleIdentifier ?? "dev.strata.app"
+        panels = makePanels(bundleID)
+        updateTiles { DockGapTiles.adding(to: $0, after: bundleID) }
+        panels?.start()
+    }
+
+    /// Quitting also cleans up a gap left by an earlier run, without creating a search or changing the preference.
+    @objc private func disable() {
+        let previous = panels
+        panels = nil
+        previous?.close()
+        updateTiles(DockGapTiles.removing)
+    }
+
+    private func updateTiles(_ change: ([[String: Any]]) -> [[String: Any]]) {
+        guard let apps = readTiles() else { return }
+        let changed = change(apps)
+        guard changed.count != apps.count else { return }
+        writeTiles(changed)
+        restartDock()
+    }
+}
+
+/// The search field, results and pending reads live together until search is turned off.
+final class DockSearchPanels: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    typealias ReadLayout = @MainActor (@escaping @MainActor (DockLayout?) -> Void) -> Void
+
+    static func connected(to bundleID: String) -> DockSearchPanels {
+        // The box can't be placed without reading the Dock. macOS asks once for Accessibility access.
+        if !AXIsProcessTrusted() {
+            // kAXTrustedCheckOptionPrompt's value, spelled out (the global isn't concurrency-safe).
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        }
+        DockSearchItems.readApps()
+        let reader = DockReader()
+        return DockSearchPanels { reader.layout(anchor: bundleID, then: $0) }
+    }
 
     private let box = DockSearchPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 38),
                                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -21,12 +87,9 @@ final class DockSearch: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NS
     private let boxGlass = NSGlassEffectView()
     private let ranker = PaletteRanker()
     private var follower: Timer?
-    private let reader = DockReader()
+    private let readLayout: ReadLayout
     private var placed: NSRect?
     private var pendingRank: DispatchWorkItem?
-    private let readTiles: () -> [[String: Any]]?
-    private let writeTiles: ([[String: Any]]) -> Void
-    private let restartDock: () -> Void
     /// Rows the card has room for: it grows as results come in but doesn't shrink while you type (no jumping).
     private var cardRows = 0
     /// What the table shows, to leave it alone when an update brings the same rows.
@@ -36,13 +99,8 @@ final class DockSearch: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NS
     private static let maxVisibleRows = 8
     private static let resultsWidth: CGFloat = 560
 
-    init(notifications: NotificationCenter = .default,
-         readTiles: @escaping () -> [[String: Any]]? = DockGapTiles.read,
-         writeTiles: @escaping ([[String: Any]]) -> Void = DockGapTiles.write,
-         restartDock: @escaping () -> Void = DockGapTiles.restartDock) {
-        self.readTiles = readTiles
-        self.writeTiles = writeTiles
-        self.restartDock = restartDock
+    init(readLayout: @escaping ReadLayout) {
+        self.readLayout = readLayout
         super.init()
         build()
         ranker.lateItems = { query in
@@ -65,36 +123,9 @@ final class DockSearch: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NS
             guard let self, ranker.results.indices.contains(table.selectedRow) else { return nil }
             return ranker.results[table.selectedRow].item.id
         }
-        // The saved setting stays on for next launch, but the box and its gap only belong to a running Strata.
-        notifications.addObserver(self, selector: #selector(disable), name: NSApplication.willTerminateNotification, object: nil)
     }
 
-    // MARK: - On and off
-
-    /// Matches Settings: the gap and the box when it's on, neither when it's turned off. At launch with it off, the Dock
-    /// isn't touched at all.
-    func apply(atLaunch: Bool = false) {
-        if Prefs.shared.dockSearch {
-            enable()
-        } else if !atLaunch {
-            disable()
-        }
-    }
-
-    private func enable() {
-        // The box can't be placed without reading the Dock; macOS asks once (System Settings ▸ Privacy & Security).
-        if !AXIsProcessTrusted() {
-            // kAXTrustedCheckOptionPrompt's value, spelled out (the global isn't concurrency-safe).
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        }
-        if let apps = readTiles() {
-            let changed = DockGapTiles.adding(to: apps, after: Self.bundleID)
-            if changed.count != apps.count {
-                writeTiles(changed)
-                restartDock()
-            }
-        }
-        DockSearchItems.readApps()
+    func start() {
         guard follower == nil else { return }
         follower = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.follow() }
@@ -102,27 +133,21 @@ final class DockSearch: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NS
         follow()
     }
 
-    @objc private func disable() {
+    func close() {
         follower?.invalidate()
         follower = nil
         placed = nil
         clear()
-        box.orderOut(nil)
-        guard let apps = readTiles() else { return }
-        let changed = DockGapTiles.removing(from: apps)
-        guard changed.count != apps.count else { return }
-        writeTiles(changed)
-        restartDock()
+        results.close()
+        box.close()
     }
-
-    private static var bundleID: String { Bundle.main.bundleIdentifier ?? "dev.strata.app" }
 
     // MARK: - Keeping the box over the gap
 
     /// Puts the box over the gap, sized and rounded like the icons beside it; hides it while the gap isn't shown (the
     /// Dock hidden, on the left or right, or not open to Accessibility yet).
     private func follow() {
-        reader.layout(anchor: Self.bundleID) { [weak self] layout in self?.place(at: layout) }
+        readLayout { [weak self] layout in self?.place(at: layout) }
     }
 
     /// Not once it's been turned off meanwhile.
@@ -214,6 +239,7 @@ final class DockSearch: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NS
 
     private func clear() {
         pendingRank?.cancel()
+        pendingRank = nil
         field.stringValue = ""
         ranker.cancel()
         shownRows = []

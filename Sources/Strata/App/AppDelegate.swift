@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             RemoteCopyStore.shared.removeSetAside()
             CopyProviders.live.removeClipboardStaging()
         }
-        DockSearch.shared.apply(atLaunch: true)
+        DockSearch.shared.apply(enabled: browserServices.preferences.dockSearch)
         Task { [weak self] in await self?.openFirstWindows() }
     }
 
