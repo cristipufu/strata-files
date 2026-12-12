@@ -15,9 +15,16 @@ nonisolated struct ExternalLocation: Sendable, Equatable {
     typealias Reader = @Sendable ([URL], Action) async throws -> [ExternalLocation]
 
     @concurrent static func read(_ urls: [URL], action: Action) async throws -> [ExternalLocation] {
-        let paths = await ExternalPath.read(urls, action: action, within: .seconds(2))
+        try await read(urls, action: action, requiring: nil)
+    }
+
+    /// A caller expecting a reply can require every path to pass its checks before any pane changes.
+    @concurrent static func read(_ urls: [URL], action: Action,
+                                 requiring check: (@Sendable (URL) -> Bool)?) async throws -> [ExternalLocation] {
+        let paths = await ExternalPath.read(urls, action: action, within: .seconds(2), requiring: check)
         try Task.checkCancellation()
         guard paths.count == urls.count else { throw CocoaError(.fileReadUnknown) }
+        if check != nil, paths.contains(where: { $0.opening == .missing }) { throw CocoaError(.fileNoSuchFile) }
         return grouped(paths)
     }
 
@@ -50,14 +57,16 @@ nonisolated struct ExternalPath: Sendable {
     /// A reveal needs only the supplied spelling. A typed ".." has to follow the links on its way.
     /// Each disk gets its own worker, so one sleeping share can only hold up its own paths.
     @concurrent static func read(_ urls: [URL], action: ExternalLocation.Action, within patience: Duration,
+                                 requiring check: (@Sendable (URL) -> Bool)? = nil,
                                  reader: @escaping @Sendable (URL) -> FileEntry.Opening = FileEntry.readOpening,
                                  disk: @escaping @Sendable (String) -> String = DiskOfPath.of) async -> [ExternalPath] {
-        let needsRead = urls.indices.filter { action == .open || urls[$0].pathComponents.contains("..") }
+        let needsRead = urls.indices.filter { check != nil || action == .open || urls[$0].pathComponents.contains("..") }
         guard !needsRead.isEmpty else { return urls.map { known($0, action: action) } }
         let byDisk = Dictionary(grouping: needsRead) { disk(urls[$0].path) }
         let answered = await readDisks(byDisk, within: patience) { index in
             let url = urls[index]
             let location = url.pathComponents.contains("..") ? TypedPath.location(of: url) : url
+            if let check, !check(location) { return ExternalPath(url: location, opening: .missing) }
             return action == .open ? ExternalPath(url: location, opening: reader(location)) : known(location, action: action)
         }
         var paths: [ExternalPath] = []
@@ -65,8 +74,8 @@ nonisolated struct ExternalPath: Sendable {
             if Task.isCancelled { return [] }
             if let found = answered[index] {
                 paths.append(found)
-            } else if url.pathComponents.contains("..") {
-                // Guessing across a link could put a different folder in front of the user.
+            } else if check != nil || url.pathComponents.contains("..") {
+                // A required check or a link followed by ".." can't safely be guessed.
                 return []
             } else if action != .open {
                 paths.append(known(url, action: action))

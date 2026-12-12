@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RemoteCopyStore.shared.setAsideForRemoval()
         Self.raiseFileLimit()
         registerRevealHandler()
+        registerScriptingHandlers()
         let preferences = browserServices.preferences, userThemes = UserThemes.shared
         FileViewStyle.applyTheme(preferences)
         ThemeStyle.apply(preferences.colorThemeOptions(among: userThemes), windows: [])
@@ -176,7 +177,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   completion: @escaping (Result<Void, Error>) -> Void = { _ in }) -> Task<Void, Never> {
         guard let first = urls.first, first.isFileURL else { return Task {} }
         let session = browserServices.windowSession
-        let navigation = ExternalNavigation(first, action: action, placement: placement, windows: session.browserWindows)
+        guard let navigation = ExternalNavigation(first, action: action, placement: placement, windows: session.browserWindows) else {
+            completion(.failure(CancellationError()))
+            return Task {}
+        }
         if launching { openedAtLaunch = true }
         session.cancelRestoration()
         let work = navigation.start(urls: urls, action: action, session: session, reader: reader) { [weak self] result in

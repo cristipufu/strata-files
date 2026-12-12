@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Strata">
+    <suite name="Strata" code="StFl" description="Browse local folders and inspect the panes on show.">
+        <command name="front pane" code="StFlFrPn" description="Read the active pane of the front browser window.">
+            <result type="browser pane" description="The active pane, or missing value if no browser is open."/>
+        </command>
+        <command name="list browser windows" code="StFlLsBW" description="Read browser windows in front-to-back order. Each native tab group contributes its selected tab.">
+            <result><type type="browser window" list="yes"/></result>
+        </command>
+        <command name="open path" code="StFlOpPa" description="Enter a folder or select a file or package in its folder.">
+            <direct-parameter description="An absolute POSIX path or a list of paths.">
+                <type type="text"/>
+                <type type="text" list="yes"/>
+            </direct-parameter>
+            <parameter name="new window" code="NwWn" type="boolean" optional="yes" description="Open a separate window. By default Strata uses the active pane."/>
+        </command>
+        <command name="reveal path" code="StFlRvPa" description="Select an item in its enclosing folder. By default Strata prefers a pane already showing that folder.">
+            <direct-parameter description="An absolute POSIX path or a list of paths.">
+                <type type="text"/>
+                <type type="text" list="yes"/>
+            </direct-parameter>
+            <parameter name="new window" code="NwWn" type="boolean" optional="yes" description="Use “with new window” for a separate window and “without new window” for the front window."/>
+        </command>
+        <record-type name="browser window" code="BrWn" description="One browser window.">
+            <property name="window id" code="WnID" type="integer" description="The macOS window number."/>
+            <property name="active pane index" code="AcIx" type="integer" description="One-based index of the active pane."/>
+            <property name="panes" code="PnLs" description="The panes on show, left to right.">
+                <type type="browser pane" list="yes"/>
+            </property>
+        </record-type>
+        <record-type name="browser pane" code="BrPn" description="A snapshot of one pane.">
+            <property name="folder path" code="FlPa" type="text" description="The displayed folder’s POSIX path, or missing value when no local folder is shown."/>
+            <property name="selected paths" code="SlPs" description="POSIX paths of selected local items.">
+                <type type="text" list="yes"/>
+            </property>
+        </record-type>
+    </suite>
+</dictionary>

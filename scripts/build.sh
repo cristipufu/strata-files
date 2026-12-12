@@ -58,6 +58,7 @@ python3 scripts/check-app-resources.py "$app" "$bins/StrataResourceCheck" Tests/
 cp -R Resources/FileComparison "$app/Contents/Resources/FileComparison"
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+cp Resources/Strata.sdef "$app/Contents/Resources/Strata.sdef"
 if [[ -n "${STRATA_VERSION:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $STRATA_VERSION" "$app/Contents/Info.plist"
 fi

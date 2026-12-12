@@ -2,7 +2,7 @@ import AppKit
 
 /// Capture the panes before asking any disks. A later change of focus cannot redirect the request.
 struct ExternalNavigation {
-    enum Placement { case automatic, frontWindow, newWindow }
+    nonisolated enum Placement: Sendable { case automatic, frontWindow, newWindow }
 
     private struct Target {
         weak var owner: BrowserWindowController?
@@ -41,7 +41,8 @@ struct ExternalNavigation {
     private weak var front: BrowserWindowController?
     private let dualPane: Bool?
 
-    init(_ url: URL, action: ExternalLocation.Action, placement: Placement, windows: [BrowserWindowController]) {
+    init?(_ url: URL, action: ExternalLocation.Action, placement: Placement, windows: [BrowserWindowController]) {
+        if placement == .frontWindow, let front = windows.first, !front.canReceiveExternalOpen { return nil }
         self.placement = placement
         front = windows.first
         dualPane = front?.isDualPane

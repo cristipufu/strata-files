@@ -22,8 +22,10 @@ let strataSwiftSettings: [SwiftSetting] = [
 let sqlCipher = Target.Dependency.product(name: "SQLCipher", package: "SQLCipher.swift")
 
 let appOnlySources = [
+    "AppDelegate+Scripting.swift",
     "AppDelegate+Trash.swift",
     "AppDelegate.swift",
+    "BrowserScript.swift",
     "MainMenu.swift",
     "MainThreadWatchdog.swift",
     "RecoveryMaintenance.swift",
