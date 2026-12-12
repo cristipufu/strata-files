@@ -402,7 +402,7 @@ final class BrowserViewController: NSViewController {
 
     // MARK: - Loading
 
-    func load(_ url: URL, select: URL? = nil) {
+    func load(_ url: URL, selection: [URL] = []) {
         // Tags may have changed elsewhere (Finder) since they were last read here.
         services.tags.invalidate(url)
         let isNewDirectory = url != directory || isShowingResults
@@ -424,15 +424,15 @@ final class BrowserViewController: NSViewController {
             expandedNodes.removeAllObjects()
             expandedWatches.removeAll()
             if account == nil { watched = watch(url) }
-            pending.selection = select.map { [$0] } ?? []
+            pending.selection = selection
         }
         if let account {
-            showAccountBrowser(account, at: url, select: select)
+            showAccountBrowser(account, at: url, select: selection.first)
             return
         }
         // Revealing an item in the folder already showing selects it too.
-        if !isNewDirectory, let select { pending.selection = [select] }
-        reload(scrollToTop: isNewDirectory && select == nil, after: isNewDirectory ? watched : nil)
+        if !isNewDirectory, !selection.isEmpty { pending.selection = selection }
+        reload(scrollToTop: isNewDirectory && selection.isEmpty, after: isNewDirectory ? watched : nil)
         // Keep the old rows briefly for fast reads; slow folders show a native loading state.
         if isNewDirectory {
             let loading = generation

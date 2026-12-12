@@ -102,7 +102,7 @@ import Synchronization
         let reads = ControlledDirectoryBatches(); defer { reads.stop() }
         var started = reads.started.makeAsyncIterator()
         let browser = browser(reads, environment: environment)
-        browser.load(tree.root, select: z.url)
+        browser.load(tree.root, selection: [z.url])
         let task = try #require(browser.directoryReads.task)
         #expect(await started.next() == 0)
         try await reads.requests[0].send([a])

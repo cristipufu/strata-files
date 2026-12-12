@@ -430,11 +430,7 @@ enum DockSearchItems {
 
     /// Shows a folder in Strata; anything else, selected in its folder.
     static func show(_ url: URL) {
-        Task {
-            let (opening, located) = await FileEntry.locate(url)
-            guard let delegate = NSApp.delegate as? AppDelegate else { return }
-            if opening == .folder { delegate.showFolder(located) } else { delegate.revealInStrata([located]) }
-        }
+        (NSApp.delegate as? AppDelegate)?.openFiles([url])
     }
 
     private static func folders() -> [PaletteItem] {
@@ -491,8 +487,8 @@ enum DockSearchItems {
         let delegate = NSApp.delegate as? AppDelegate
         return [
             command(.newWindow) { send(.newWindow) },
-            command(.connectToServer, keywords: ["sftp", "s3", "smb"]) { delegate?.frontController().connectToServer(nil) },
-            command(.goRecents) { delegate?.frontController().goRecents(nil) },
+            command(.connectToServer, keywords: ["sftp", "s3", "smb"]) { delegate?.withFrontController { $0.connectToServer(nil) } },
+            command(.goRecents) { delegate?.withFrontController { $0.goRecents(nil) } },
             command(.showSettings) { send(.showSettings) },
             command(.toggleShelf) { send(.toggleShelf) },
             command(.emptyTrash) { send(.emptyTrash) },
@@ -546,7 +542,7 @@ enum DockSearchItems {
                                  subtitle: summary.map { "\($0) · \(count)" } ?? count, icon: magnifier, kind: .action,
                                  fixedScore: summary == nil ? 4 : 900) {
             NSApp.activate()
-            (NSApp.delegate as? AppDelegate)?.frontController().search(query, in: nil)
+            (NSApp.delegate as? AppDelegate)?.withFrontController { $0.search(query, in: nil) }
         })
         return items
     }

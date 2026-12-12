@@ -5,60 +5,12 @@ import Testing
 
 /// "Reveal in Finder" from another app: Strata has no key window then, but it has windows.
 @MainActor struct RevealFromOtherAppsTests {
-    private final class Fixture {
-        let tree: TestTree
-        let before: [String]
-        let environment: PreviewEnvironment
-        let delegate: AppDelegate
-        let windows: [BrowserWindowController]
-        private let shown: Shown
-
-        private final class Shown {
-            var controllers: [BrowserWindowController] = []
-            weak var delegate: AppDelegate?
-        }
-
-        var controllers: [BrowserWindowController] { shown.controllers }
-
-        init(previousSession: Workspace? = nil) throws {
-            tree = try TestTree("one/file.txt", "one/two/", "other/note.txt", "last/")
-            let shown = Shown()
-            self.shown = shown
-            var boundary = BrowserWindows.headless
-            boundary.controllers = { [shown] in shown.controllers }
-            boundary.showNewWindow = { window, _ in
-                guard let controller = window.windowController as? BrowserWindowController else { return }
-                shown.controllers.append(controller)
-            }
-            boundary.present = { [shown] folder, second, placement, frame in
-                shown.delegate?.openBrowser(at: folder, secondPane: second, placement: placement, frame: frame)
-            }
-            environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: boundary)
-            before = tree.snapshot()
-            environment.preferences.reopenWindows = false
-            if let previousSession {
-                environment.defaults.set(SessionStorage.encode([previousSession]), forKey: "lastSession")
-            }
-            delegate = AppDelegate(browserServices: environment.services)
-            shown.delegate = delegate
-            windows = []
-        }
-
-        func close() {
-            for controller in controllers where !controller.isClosed {
-                controller.allPanes.forEach { $0.stopBackgroundWork() }
-                controller.close()
-                controller.window?.contentViewController = nil
-            }
-        }
-    }
-
     private func session(panes: [String], selected: Int? = nil) -> Workspace {
         Workspace(name: "", tabs: [panes], selectedTab: selected)
     }
 
     @Test func aRevealUsesTheWindowThatIsOpenEvenWithoutAKeyWindow() async throws {
-        let fixture = try Fixture()
+        let fixture = try NavigationFixture()
         defer { fixture.close() }
         let open = fixture.delegate.openWindow(at: fixture.tree.url("last"), secondPane: fixture.tree.url("other"))
         try #require(NSApp.keyWindow == nil || NSApp.keyWindow?.windowController !== open)
@@ -75,7 +27,7 @@ import Testing
     }
 
     @Test func withNoWindowANewOneKeepsTwoPanesIfTheLastHadTwo() async throws {
-        let fixture = try Fixture(previousSession: session(panes: ["/last", "/other"]))
+        let fixture = try NavigationFixture(previousSession: session(panes: ["/last", "/other"]))
         defer { fixture.close() }
 
         await fixture.delegate.revealInStrata([fixture.tree.url("one/file.txt")]).value
@@ -89,7 +41,7 @@ import Testing
 
     @Test func withNoWindowANewOneIsASinglePaneIfTheLastWasOne() async throws {
         for previous in [session(panes: ["/last"]), nil] {
-            let fixture = try Fixture(previousSession: previous)
+            let fixture = try NavigationFixture(previousSession: previous)
             defer { fixture.close() }
 
             await fixture.delegate.revealInStrata([fixture.tree.url("one/file.txt")]).value
@@ -100,13 +52,13 @@ import Testing
     }
 
     @Test func theLastWindowsTabShownDecidesTheLayout() async throws {
-        let fixture = try Fixture(previousSession: Workspace(name: "", tabs: [["/last", "/other"], ["/last"]], selectedTab: 1))
+        let fixture = try NavigationFixture(previousSession: Workspace(name: "", tabs: [["/last", "/other"], ["/last"]], selectedTab: 1))
         defer { fixture.close() }
         #expect(await fixture.environment.services.windowSession.lastWindowHadTwoPanes() == false)
     }
 
     @Test func foldersInSeveralPlacesEachShowAndTheFirstUsesTheOpenWindow() async throws {
-        let fixture = try Fixture()
+        let fixture = try NavigationFixture()
         defer { fixture.close() }
         let open = fixture.delegate.openWindow(at: fixture.tree.url("last"))
 
@@ -118,7 +70,7 @@ import Testing
     }
 
     @Test func filesAndFoldersOpenedWithStrataUseTheOpenWindowToo() async throws {
-        let fixture = try Fixture()
+        let fixture = try NavigationFixture()
         defer { fixture.close() }
         let open = fixture.delegate.openWindow(at: fixture.tree.url("last"), secondPane: fixture.tree.url("other"))
 
@@ -133,7 +85,7 @@ import Testing
     }
 
     @Test func withNoWindowFilesOpenedWithStrataKeepTwoPanesIfTheLastHadTwo() async throws {
-        let fixture = try Fixture(previousSession: session(panes: ["/last", "/other"]))
+        let fixture = try NavigationFixture(previousSession: session(panes: ["/last", "/other"]))
         defer { fixture.close() }
 
         await fixture.delegate.openFiles([fixture.tree.url("one/two")]).value
@@ -141,5 +93,52 @@ import Testing
         let opened = try #require(fixture.controllers.first)
         #expect(fixture.controllers.count == 1 && opened.isDualPane)
         #expect(opened.location.path == fixture.tree.url("one/two").lexicallyStandardized.path)
+    }
+
+    private func revealEvent(_ direct: NSAppleEventDescriptor) -> NSAppleEventDescriptor {
+        let event = NSAppleEventDescriptor(eventClass: AEEventClass(kAEMiscStandards), eventID: AEEventID(kAEMakeObjectsVisible),
+                                           targetDescriptor: .currentProcess(), returnID: AEReturnID(kAutoGenerateReturnID),
+                                           transactionID: AETransactionID(kAnyTransactionID))
+        event.setParam(direct, forKeyword: keyDirectObject)
+        return event
+    }
+
+    @Test func anEmptyRevealAtLaunchStillShowsTheChosenStartFolder() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        fixture.environment.preferences.newWindowLocation = .custom
+        fixture.environment.preferences.customWindowFolder = fixture.tree.url("last")
+        fixture.delegate.handleReveal(revealEvent(.list()), reply: .record())
+        await fixture.delegate.openFirstWindows()
+        #expect(fixture.windows.activations == 0)
+        #expect(fixture.controllers.count == 1)
+        #expect(fixture.controllers.first?.location.path == fixture.tree.url("last").lexicallyStandardized.path)
+    }
+
+    @Test(arguments: [true, false])
+    func aRevealEventAtLaunchTakesPrecedenceOverRestoration(_ list: Bool) async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let tree = fixture.tree
+        fixture.environment.preferences.reopenWindows = true
+        let saved = Workspace(name: "", tabs: [[tree.url("last").path, tree.url("other").path]])
+        fixture.environment.defaults.set(SessionStorage.encode([saved]), forKey: "lastSession")
+        let first = NSAppleEventDescriptor(fileURL: tree.url("one/file.txt"))
+        let direct = list ? NSAppleEventDescriptor.list() : first
+        if list {
+            direct.insert(first, at: 0)
+            direct.insert(NSAppleEventDescriptor(fileURL: tree.url("one/second.txt")), at: 0)
+        }
+        fixture.delegate.handleReveal(revealEvent(direct), reply: .record())
+        let pending = fixture.environment.services.windowSession.firstOpening.task
+        await fixture.delegate.openFirstWindows()
+        await pending?.value
+        await fixture.settle()
+
+        let owner = try #require(fixture.controllers.first)
+        #expect(fixture.controllers.count == 1 && owner.isDualPane)
+        #expect(owner.panes.allSatisfy { $0.location.path == tree.url("one").lexicallyStandardized.path })
+        #expect(owner.panes[0].browser.selectedURLs.map(\.lastPathComponent).sorted() == (list ? ["file.txt", "second.txt"] : ["file.txt"]))
+        #expect(fixture.windows.activations == 1)
     }
 }

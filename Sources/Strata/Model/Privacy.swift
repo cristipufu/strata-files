@@ -101,7 +101,10 @@ package final class WelcomeSheetController: NSWindowController {
     package var onGranted: (() -> Void)?
     package private(set) weak var parent: NSWindow?
 
-    package init() {
+    private let preferences: Prefs
+
+    package init(preferences: Prefs) {
+        self.preferences = preferences
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
         super.init(window: panel)
 
@@ -196,7 +199,7 @@ package final class WelcomeSheetController: NSWindowController {
     @objc private func dismiss() {
         timer?.invalidate()
         if let window, let parent = window.sheetParent { parent.endSheet(window) }
-        Prefs.shared.defaults.set(true, forKey: "welcomeShown")
+        preferences.defaults.set(true, forKey: "welcomeShown")
     }
 }
 

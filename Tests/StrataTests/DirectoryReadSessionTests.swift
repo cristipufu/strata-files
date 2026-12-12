@@ -149,7 +149,7 @@ struct DirectoryReadSessionTests {
                 browser.load(tree.url("a"))
                 let oldWork = try #require(browser.directoryReads.task)
                 let oldRequest = try await reads.request(0)
-                browser.load(tree.url("b"), select: new.url)
+                browser.load(tree.url("b"), selection: [new.url])
                 let newWork = try #require(browser.directoryReads.task)
                 let newRequest = try await reads.request(1)
                 newRequest.finish(.success([new]))

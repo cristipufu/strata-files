@@ -72,7 +72,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     var location: URL { pane.location }
 
-    init(location: URL, select: URL? = nil, secondPane: URL? = nil, services: BrowserServices, frame: SavedWindowFrame? = nil) {
+    init(location: URL, selection: [URL] = [], secondPane: URL? = nil, services: BrowserServices, frame: SavedWindowFrame? = nil) {
         self.services = services
         pathBar = PathBar(preferences: services.preferences, places: services.places, index: services.index, copies: services.copies,
                           names: services.folderNames, clipboard: services.clipboard)
@@ -95,7 +95,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         wireBars()
         observeChanges()
         observeFocus(in: window)
-        go(.folder(first.location), select: select, recordHistory: false)
+        go(.folder(first.location), selection: selection, recordHistory: false)
         if let secondPane { toggleDualPane(at: secondPane) }
         // AppKit's first measurement must see the restored frame and the final pane arrangement.
         setUpToolbar(in: window)
@@ -519,9 +519,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
 
+    func go(_ target: Destination, in targetPane: Pane? = nil, select: URL?, recordHistory: Bool = true) {
+        go(target, in: targetPane, selection: select.map { [$0] } ?? [], recordHistory: recordHistory)
+    }
+
     /// `countVisit: false` for folders only passed through (spring loading): they don't become frequent places. A tab
     /// in the background goes there too, but changes no window chrome and takes no focus.
-    func go(_ target: Destination, in targetPane: Pane? = nil, select: URL? = nil, recordHistory: Bool = true,
+    func go(_ target: Destination, in targetPane: Pane? = nil, selection: [URL] = [], recordHistory: Bool = true,
             countVisit: Bool = true) {
         let p = targetPane ?? pane
         p.deferred = nil
@@ -541,7 +545,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             p.location = url
             p.countsVisitOnLanding = countVisit
             p.readFolderEntry(url) { [weak self, weak p] in self?.refreshPanelsIfFocused(p) }
-            p.browser.load(url, select: select)
+            p.browser.load(url, selection: selection)
         case .search, .recents, .duplicates:
             p.search.run()
         }

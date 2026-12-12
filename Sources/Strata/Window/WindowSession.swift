@@ -9,7 +9,8 @@ import AppKit
     private let windows: BrowserWindows
     private let plan: @MainActor @Sendable (Workspace) async -> WorkspacePlan
     private var revision = UUID()
-    private var reopening: Task<Void, Never>?
+    let firstOpening = FolderOpenSession()
+    private(set) var reopening: Task<Void, Never>?
     private var closing: (members: Set<ObjectIdentifier>, workspace: Workspace)?
     private var closeWork: Task<Void, Never>?
     private var rememberedSession: [Workspace]?
@@ -35,8 +36,27 @@ import AppKit
         windows.controllers().filter { $0.services === services && !$0.isClosed }
     }
 
+    /// One browser per native window, in front-to-back order. While another app is active we may have no key window.
+    var browserWindows: [BrowserWindowController] {
+        var seen = Set<ObjectIdentifier>()
+        var open = controllers.compactMap { owner -> BrowserWindowController? in
+            guard let window = owner.window,
+                  let selected = windows.selectedTab(window).windowController as? BrowserWindowController,
+                  selected.services === services, !selected.isClosed,
+                  seen.insert(ObjectIdentifier(selected)).inserted else { return nil }
+            return selected
+        }
+        let front = open.firstIndex { $0.window?.isKeyWindow == true }
+            ?? open.firstIndex { $0.window?.isMainWindow == true }
+            ?? open.firstIndex { $0.window?.isVisible == true }
+            ?? open.firstIndex { $0 === lastActive }
+        if let front, front != 0 { open.insert(open.remove(at: front), at: 0) }
+        return open
+    }
+
     func cancelRestoration() {
         finishClosing()
+        firstOpening.cancel()
         let previous = reopening
         reopening = nil
         revision = UUID()
@@ -148,23 +168,33 @@ import AppKit
     }
 
     @discardableResult
-    func reopen(at fallback: URL) -> Task<Void, Never>? {
+    func reopen(at fallback: URL? = nil) -> Task<Void, Never>? {
         finishClosing()
-        let open = controllers
-        let recent = lastActive.flatMap { candidate in open.first { $0 === candidate } }
-        if let owner = open.first(where: { $0.window?.isVisible == true }) ?? recent ?? open.first,
-           let window = owner.window {
-            windows.show(windows.selectedTab(window))
+        if let window = browserWindows.first?.window {
+            windows.show(window)
             return nil
         }
         return restore(at: fallback)
     }
 
     @discardableResult
-    func openNewWindow(at fallback: URL, secondPane: URL? = nil) -> Task<Void, Never>? {
+    func openNewWindow(from source: BrowserWindowController?) -> Task<Void, Never>? {
         finishClosing()
-        guard controllers.isEmpty else { openFallback(at: fallback, secondPane: secondPane); return nil }
-        return restore(at: fallback)
+        guard let services else { return nil }
+        let first = controllers.isEmpty
+        let pending = first ? firstOpening.task ?? reopening : nil
+        if first, pending == nil { return restore(at: nil) }
+        let current = source.flatMap { $0.services === services && !$0.isClosed ? $0 : nil }
+        let start = WindowStart(services: services, current: current?.pane.displayedFolder ?? current?.location)
+        let dualPane = current?.isDualPane == true
+        return Task { [weak self] in
+            // A second ⌘N during the first window's read is a second request, even before either is on screen.
+            await pending?.value
+            guard !Task.isCancelled, self != nil else { return }
+            let location = await start.location()
+            guard !Task.isCancelled else { return }
+            self?.openFallback(at: location, secondPane: dualPane ? location : nil)
+        }
     }
 
     /// Whether the window last in front had two panes: a window opened from outside Strata keeps that layout.
@@ -181,38 +211,47 @@ import AppKit
         _ = windows.openWindow(at: location, secondPane: secondPane, services: services)
     }
 
-    private func restore(at fallback: URL) -> Task<Void, Never>? {
-        if let reopening { return reopening }
+    private func restore(at fallback: URL?) -> Task<Void, Never>? {
+        if let pending = firstOpening.task ?? reopening { return pending }
+        guard let services else { return nil }
         let remembered = rememberedSession
         let data = preferences.defaults.data(forKey: Self.sessionKey)
-        guard preferences.reopenWindows, remembered != nil || data != nil else {
+        let restoreSession = preferences.reopenWindows && (remembered != nil || data != nil)
+        if !restoreSession, let fallback {
             openFallback(at: fallback)
             return nil
         }
         let request = UUID()
         revision = request
         let plan = self.plan
+        let start = WindowStart(services: services)
         reopening = Task { [weak self] in
-            let saved = await Self.read(remembered, data: data)
-            guard !Task.isCancelled else { return }
-            let planned = await Self.plans(saved ?? [], using: plan)
+            defer { if self?.revision == request { self?.reopening = nil } }
+            if restoreSession {
+                let saved = await Self.read(remembered, data: data)
+                guard !Task.isCancelled else { return }
+                let planned = await Self.plans(saved ?? [], using: plan)
+                guard !Task.isCancelled, self?.revision == request else { return }
+                if self?.apply(planned) == true { return }
+            }
+            let location = if let fallback { fallback } else { await start.location() }
             guard !Task.isCancelled, let self, revision == request else { return }
             reopening = nil
-            apply(planned, fallback: fallback)
+            if controllers.isEmpty { openFallback(at: location) }
         }
         return reopening
     }
 
-    private func apply(_ planned: [(Workspace, WorkspacePlan)], fallback: URL) {
-        guard controllers.isEmpty, let services else { return }
+    private func apply(_ planned: [(Workspace, WorkspacePlan)]) -> Bool {
+        guard controllers.isEmpty, let services, preferences.reopenWindows else { return false }
         var opened = false
-        if preferences.reopenWindows {
-            for (workspace, plan) in planned.reversed() where !plan.tabs.isEmpty {
-                let name = workspace.name.isEmpty ? "" : services.workspaces.named(workspace.name)?.name ?? ""
-                opened = !services.workspaces.openWindows(plan, name: name).isEmpty || opened
-            }
+        for (workspace, plan) in planned.reversed() where !plan.tabs.isEmpty {
+            // Creating a browser cancels pending restoration. This read has already delivered its plan.
+            reopening = nil
+            let name = workspace.name.isEmpty ? "" : services.workspaces.named(workspace.name)?.name ?? ""
+            opened = !services.workspaces.openWindows(plan, name: name).isEmpty || opened
         }
-        if !opened { openFallback(at: fallback) }
+        return opened
     }
 
     @concurrent private static func read(_ remembered: [Workspace]?, data: Data?) async -> [Workspace]? {

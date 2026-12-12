@@ -8235,7 +8235,7 @@
     "tests": "WorkspaceOwnershipTests/aPaneIsShownAsSoonAsItsFolderAnswers"
   },
   {
-    "file": "Strata/App/AppDelegate.swift",
+    "file": "Strata/Window/ExternalLocation.swift",
     "find": "        return isPackage ? .item : .folder\n",
     "replace": "        return .folder\n",
     "rule": "A package opened with Strata on a disk that doesn't answer is browsed into",
@@ -8256,14 +8256,14 @@
     "tests": "WorkspaceOwnershipTests/aFolderIsReadAgainOnceItsLastReadHasEnded"
   },
   {
-    "file": "Strata/App/AppDelegate.swift",
-    "find": "        let byDisk = Dictionary(grouping: urls.indices) { disk(urls[$0].path) }\n",
-    "replace": "        let byDisk = Dictionary(grouping: urls.indices) { _ in \"\" }\n",
+    "file": "Strata/Window/ExternalLocation.swift",
+    "find": "        let byDisk = Dictionary(grouping: needsRead) { disk(urls[$0].path) }\n",
+    "replace": "        let byDisk = Dictionary(grouping: needsRead) { _ in \"\" }\n",
     "rule": "A path opened with Strata waits behind another disk that doesn't answer",
     "tests": "OpeningAtLaunchTests/openedPathsAreReadEachDiskOnItsOwn"
   },
   {
-    "file": "Strata/App/AppDelegate.swift",
+    "file": "Strata/Window/ExternalLocation.swift",
     "find": "            if let found = answered[index] {\n",
     "replace": "            if false, let found = answered[index] {\n",
     "rule": "A path opened with Strata that was read goes by its spelling all the same",

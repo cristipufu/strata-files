@@ -241,6 +241,7 @@ extension BrowserWindowController {
         let leaving = sides[side].pane
         guard leaving !== tab, let index = sides[side].tabs.firstIndex(where: { $0 === tab }) else { return }
         leaving.browser.tabWillHide()
+        leaving.opening.tabWillHide()
         sides[side].shown = index
         if leaving === pane { activate(tab) }
         leaving.browser.inspectorShows([])

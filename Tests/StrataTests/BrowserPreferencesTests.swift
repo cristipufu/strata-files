@@ -39,7 +39,7 @@ struct BrowserPreferencesTests {
         (view as? T).map { [$0] } ?? view.subviews.flatMap { views($0, of: type) }
     }
 
-    @Test func appStartupAndNewWindowsUseTheirOwnersLocationPreference() throws {
+    @Test func appStartupAndNewWindowsUseTheirOwnersLocationPreference() async throws {
         let tree = try TestTree("first/", "second/", "last/", "current/")
         let first = try Environment(), second = try Environment()
         first.preferences.newWindowLocation = .custom
@@ -47,19 +47,19 @@ struct BrowserPreferencesTests {
         second.preferences.newWindowLocation = .custom
         second.preferences.customWindowFolder = tree.url("second")
         for (environment, expected) in [(first, tree.url("first")), (second, tree.url("second"))] {
-            let app = AppDelegate(browserServices: environment.services)
-            #expect(app.newWindowLocation().path == expected.path)
-            #expect(app.newWindowLocation(current: tree.url("current")).path == expected.path)
+            let services = environment.services
+            #expect(await WindowStart(services: services).location().path == expected.path)
+            #expect(await WindowStart(services: services, current: tree.url("current")).location().path == expected.path)
             environment.preferences.customWindowFolder = tree.url("missing")
-            #expect(app.newWindowLocation(current: tree.url("current")) == Places.home)
+            #expect(await WindowStart(services: services, current: tree.url("current")).location() == Places.home)
             #expect(environment.preferences.newWindowLocation == .custom)
             #expect(environment.preferences.customWindowFolder?.path == tree.url("missing").path)
             environment.preferences.newWindowLocation = .lastVisited
             environment.preferences.lastLocation = tree.url("last")
-            #expect(app.newWindowLocation().path == tree.url("last").path)
-            #expect(app.newWindowLocation(current: tree.url("current")).path == tree.url("current").path)
+            #expect(await WindowStart(services: services).location().path == tree.url("last").path)
+            #expect(await WindowStart(services: services, current: tree.url("current")).location().path == tree.url("current").path)
             environment.preferences.newWindowLocation = .home
-            #expect(app.newWindowLocation(current: tree.url("current")) == Places.home)
+            #expect(await WindowStart(services: services, current: tree.url("current")).location() == Places.home)
         }
         #expect(tree.snapshot() == ["current/", "first/", "last/", "second/"])
     }

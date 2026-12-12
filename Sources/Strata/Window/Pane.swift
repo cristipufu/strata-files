@@ -20,6 +20,11 @@ final class Pane {
     let opening = FolderOpenSession()
     /// The current folder, or the last one shown before a search or Recents.
     var location: URL
+    var displayedFolder: URL? {
+        guard case .folder = destination, waiting == nil else { return nil }
+        // Columns may still have the previous folder's rows during the first read.
+        return browser.isLoadingFolder ? browser.directory : browser.displayedDirectory
+    }
     var history = PaneHistory()
     /// The drag whose spring-loading last moved this pane: the rest of that dive adds no Back steps.
     var springDrag: Int?

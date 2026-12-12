@@ -16,7 +16,7 @@ import Testing
         environment.preferences.toolbarItems = layout.map(\.rawValue)
         let selected = selectFile ? tree.url(filename) : nil
         let selection = selected.map { [$0] } ?? []
-        let owner = BrowserWindowController(location: tree.url(folder), select: selected, services: environment.services)
+        let owner = BrowserWindowController(location: tree.url(folder), selection: selection, services: environment.services)
         let window = try #require(owner.window)
         window.setFrameAutosaveName("")
         owner.split.splitView.autosaveName = nil

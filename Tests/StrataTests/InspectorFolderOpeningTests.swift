@@ -311,7 +311,7 @@ struct InspectorFolderOpeningTests {
         browser.reloadFolder(nil)
         let invalidating = try #require(browser.directoryReads.task)
         await calls.invalidationStarted(1)
-        browser.load(tree.url("provider/b"), select: tree.url("provider/b/new.txt"))
+        browser.load(tree.url("provider/b"), selection: [tree.url("provider/b/new.txt")])
         await browser.directoryReads.task?.value
         await calls.finishInvalidation(0)
         await invalidating.value

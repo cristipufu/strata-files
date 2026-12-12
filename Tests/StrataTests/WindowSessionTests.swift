@@ -125,11 +125,13 @@ import Testing
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)
         defer { withExtendedLifetime(tree) { windows.detach() } }
         let owner = try windows.open(tree.url("saved"), services: environment.services, second: tree.url("saved"))
-        #expect(environment.services.windowSession.openNewWindow(at: tree.url("fallback")) == nil)
+        environment.preferences.newWindowLocation = .custom
+        environment.preferences.customWindowFolder = tree.url("fallback")
+        await environment.services.windowSession.openNewWindow(from: nil)?.value
         #expect(panePaths(of: windows.opened.last) == [tree.url("fallback").lexicallyStandardized.path])
         windows.opened.last?.window?.close()
         owner.window?.close()
-        await environment.services.windowSession.openNewWindow(at: tree.url("fallback"))?.value
+        await environment.services.windowSession.openNewWindow(from: nil)?.value
         #expect(panePaths(of: windows.opened.last) == [tree.url("saved").lexicallyStandardized.path, tree.url("saved").lexicallyStandardized.path])
         windows.opened.last?.window?.close()
         environment.preferences.reopenWindows = false

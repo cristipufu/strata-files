@@ -5,76 +5,66 @@ import Testing
 
 /// ⌘N opens a window like the one it's pressed in: two panes if it has two.
 @MainActor struct NewWindowLayoutTests {
-    private final class Opened {
-        var controllers: [BrowserWindowController] = []
-        weak var delegate: AppDelegate?
-    }
-
     @Test(arguments: [true, false])
-    func aNewWindowHasTwoPanesWhenTheWindowItIsOpenedFromHasTwo(_ dual: Bool) throws {
-        let tree = try TestTree("one/", "two/", "three/")
-        let opened = Opened()
-        var windows = BrowserWindows.headless
-        windows.controllers = { [opened] in opened.controllers }
-        windows.showNewWindow = { [opened] window, _ in
-            if let controller = window.windowController as? BrowserWindowController { opened.controllers.append(controller) }
-        }
-        windows.present = { [opened] folder, second, placement, frame in
-            opened.delegate?.openBrowser(at: folder, secondPane: second, placement: placement, frame: frame)
-        }
-        let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows)
-        environment.preferences.reopenWindows = false
-        environment.preferences.newWindowLocation = .custom
-        environment.preferences.customWindowFolder = tree.url("three")
-        let delegate = AppDelegate(browserServices: environment.services)
-        opened.delegate = delegate
-        defer {
-            for controller in opened.controllers where !controller.isClosed {
-                controller.allPanes.forEach { $0.stopBackgroundWork() }
-                controller.close()
-                controller.window?.contentViewController = nil
-            }
-        }
-        let source = delegate.openWindow(at: tree.url("one"), secondPane: dual ? tree.url("two") : nil)
+    func aNewWindowHasTwoPanesWhenTheWindowItIsOpenedFromHasTwo(_ dual: Bool) async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let tree = fixture.tree, delegate = fixture.delegate
+        fixture.environment.preferences.newWindowLocation = .custom
+        fixture.environment.preferences.customWindowFolder = tree.url("last")
+        let source = delegate.openWindow(at: tree.url("one"), secondPane: dual ? tree.url("other") : nil)
         try #require(source.isDualPane == dual)
 
-        delegate.newWindow(from: source)
+        await delegate.newWindow(from: source)?.value
 
-        try #require(opened.controllers.count == 2)
-        let new = opened.controllers[1]
+        try #require(fixture.controllers.count == 2)
+        let new = fixture.controllers[1]
+        #expect(fixture.windows.grouping == [.separate, .separate])
         #expect(new.isDualPane == dual)
-        #expect(new.location.path == tree.url("three").lexicallyStandardized.path)
-        if dual { #expect(new.panes[1].location.path == tree.url("three").lexicallyStandardized.path) }
+        #expect(new.location.path == tree.url("last").lexicallyStandardized.path)
+        if dual { #expect(new.panes[1].location.path == tree.url("last").lexicallyStandardized.path) }
         #expect(source.isDualPane == dual)
     }
 
-    @Test func withoutAWindowToCopyANewWindowIsASinglePane() throws {
-        let tree = try TestTree("three/")
-        let opened = Opened()
-        var windows = BrowserWindows.headless
-        windows.controllers = { [opened] in opened.controllers }
-        windows.showNewWindow = { [opened] window, _ in
-            if let controller = window.windowController as? BrowserWindowController { opened.controllers.append(controller) }
-        }
-        windows.present = { [opened] folder, second, placement, frame in
-            opened.delegate?.openBrowser(at: folder, secondPane: second, placement: placement, frame: frame)
-        }
-        let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows)
-        environment.preferences.reopenWindows = false
-        environment.preferences.newWindowLocation = .custom
-        environment.preferences.customWindowFolder = tree.url("three")
-        let delegate = AppDelegate(browserServices: environment.services)
-        opened.delegate = delegate
-        defer {
-            for controller in opened.controllers where !controller.isClosed {
-                controller.allPanes.forEach { $0.stopBackgroundWork() }
-                controller.close()
-                controller.window?.contentViewController = nil
-            }
-        }
+    @Test func withoutAWindowToCopyANewWindowIsASinglePane() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        fixture.environment.preferences.newWindowLocation = .custom
+        fixture.environment.preferences.customWindowFolder = fixture.tree.url("last")
 
-        delegate.newWindow(from: nil)
+        await fixture.delegate.newWindow(from: nil)?.value
 
-        #expect(opened.controllers.count == 1 && !opened.controllers[0].isDualPane)
+        #expect(fixture.controllers.count == 1 && !fixture.controllers[0].isDualPane)
+        #expect(fixture.windows.grouping == [.separate])
+    }
+
+    @Test func twoNewWindowRequestsBeforeEitherAppearsStillOpenTwoSeparateWindows() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let preferences = fixture.environment.preferences
+        preferences.newWindowLocation = .custom
+        preferences.customWindowFolder = fixture.tree.url("one")
+        let first = fixture.delegate.newWindow(from: nil)
+        preferences.customWindowFolder = fixture.tree.url("other")
+        let second = fixture.delegate.newWindow(from: nil)
+        await first?.value
+        await second?.value
+        #expect(fixture.controllers.map { $0.location.lastPathComponent } == ["one", "other"])
+        #expect(fixture.windows.grouping == [.separate, .separate])
+    }
+
+    @Test func theChosenFolderIsCheckedOffTheMainThreadAndAnUnavailableOneFallsBackToHome() async throws {
+        let fixture = try NavigationFixture()
+        let preferences = fixture.environment.preferences
+        preferences.newWindowLocation = .custom
+        preferences.customWindowFolder = fixture.tree.url("one")
+        let start = WindowStart(services: fixture.environment.services)
+        preferences.customWindowFolder = fixture.tree.url("other")
+        let location = await start.location { folder in
+            #expect(!Thread.isMainThread)
+            #expect(folder.lastPathComponent == "one")
+            return false
+        }
+        #expect(location == Places.home)
     }
 }

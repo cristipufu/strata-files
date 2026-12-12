@@ -35,7 +35,7 @@ import Testing
         #expect(!first.isVisible && !second.isVisible && !automatic.isVisible)
     }
 
-    @Test func newWindowCommandsAndTabsUseTheirOriginatingBrowsers() throws {
+    @Test func newWindowCommandsAndTabsUseTheirOriginatingBrowsers() async throws {
         let tree = try TestTree("first/", "second/")
         weak var app: AppDelegate?
         var shown: [NSWindow] = []
@@ -64,8 +64,9 @@ import Testing
         let newWindow = try #require(commands.first { $0.action == #selector(AppDelegate.newWindow(_:)) })
         try #require(newWindow.keyEquivalent == "n" && newWindow.keyEquivalentModifierMask == .command)
         try #require(NSApp.sendAction(#selector(AppDelegate.newWindow(_:)), to: delegate, from: newWindow))
+        await environment.services.windowSession.reopening?.value
         environment.preferences.customWindowFolder = tree.url("second")
-        delegate.newWindow(nil)
+        await delegate.newWindow(from: nil)?.value
 
         let roots = windows.controllers()
         try #require(roots.count == 2)

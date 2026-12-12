@@ -46,6 +46,7 @@ struct BrowserWindows {
     var chooseExportFolder: (NSWindow, URL?, @escaping (URL?) -> Void) -> () -> Void = { _, _, done in done(nil); return {} }
     var openFile: (URL) -> Void = { _ in }
     /// Brings a window to the front, out of the Dock if it's there: on screen only in the app, never in tests.
+    var activate: () -> Void = {}
     var show: (NSWindow) -> Void = { _ in }
     var showNewWindow: (NSWindow, InitialGrouping) -> Void = { _, _ in }
     var restoreLegacyFrame: (NSWindow) -> Bool = { _ in false }
@@ -124,6 +125,7 @@ struct BrowserWindows {
             return { [weak panel] in panel?.cancel(nil) }
         },
         openFile: { NSWorkspace.shared.open($0) },
+        activate: { NSApp.activate() },
         show: { window in
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)

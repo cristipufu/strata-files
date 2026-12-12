@@ -1,6 +1,4 @@
 import AppKit
-import Synchronization
-import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let browserServices: BrowserServices
@@ -106,60 +104,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// What was opened at launch, else the last session's windows, else one at the start location.
-    private func openFirstWindows() async {
+    func openFirstWindows() async {
         guard !openedAtLaunch, windowControllers.isEmpty else {
             launching = false
             return presentWelcome()
         }
-        await browserServices.windowSession.reopen(at: startLocation)?.value
+        await browserServices.windowSession.reopen()?.value
         launching = false
         presentWelcome()
-    }
-
-    /// What each of `urls` opens as, in order: read on a thread for each disk, each kept as it's read, all within
-    /// `patience` of asking, so a disk that doesn't answer holds up only its own paths; one not read by then goes by how
-    /// it's spelled. A link is read on its own disk's thread: one into a share that stopped holds up what follows it
-    /// there, which goes by its spelling.
-    @concurrent nonisolated static func openings(of urls: [URL], within patience: Duration,
-                                                reader: @escaping @Sendable (URL) -> FileEntry.Opening = FileEntry.readOpening,
-                                                disk: @escaping @Sendable (String) -> String = DiskOfPath.of) async -> [FileEntry.Opening] {
-        let end = ContinuousClock.now + patience
-        let read = Mutex<[Int: FileEntry.Opening]>([:])
-        let byDisk = Dictionary(grouping: urls.indices) { disk(urls[$0].path) }
-        await withTaskGroup(of: Void.self) { group in
-            for indices in byDisk.values {
-                group.addTask { @Sendable in
-                    _ = await OwnThread.run(within: max(end - .now, .zero), otherwise: false) {
-                        for index in indices {
-                            let opening = reader(urls[index])
-                            read.withLock { $0[index] = opening }
-                        }
-                        return true
-                    }
-                }
-            }
-        }
-        let answered = read.withLock { $0 }
-        var openings: [FileEntry.Opening] = []
-        for (index, url) in urls.enumerated() {
-            if let found = answered[index] {
-                openings.append(found)
-            } else {
-                openings.append(await opening(spelled: url))
-            }
-        }
-        return openings
-    }
-
-    /// What `url` opens as by how it's spelled, for one whose disk doesn't answer: the system ends a folder's URL with a
-    /// slash, and a package's too, which its extension's type tells apart (known to LaunchServices, not read from the
-    /// disk, and away from the main thread all the same).
-    @concurrent nonisolated static func opening(spelled url: URL) async -> FileEntry.Opening {
-        guard url.hasDirectoryPath else { return .item }
-        // Looked up as a folder's extension: as a file's, "app" is an application file, not a package.
-        let isPackage = !url.pathExtension.isEmpty
-            && UTType(filenameExtension: url.pathExtension, conformingTo: .directory)?.conforms(to: .package) == true
-        return isPackage ? .item : .folder
     }
 
     /// Where the welcome goes, of `windows` front to back: the first one shown and free, else the first free one. One
@@ -172,12 +124,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Full Disk Access welcome, once, on the browser window in front. With every window asking something, it's
     /// shown at the next launch.
     private func presentWelcome() {
-        let ours = windowControllers.filter { !$0.isClosed }
+        let ours = windowControllers.filter { !$0.isClosed && $0.services === browserServices }
         let inFront = NSApp.orderedWindows.compactMap { window in ours.first { $0.window === window } }
-        guard welcome == nil, !Privacy.hasFullDiskAccess, !Prefs.shared.defaults.bool(forKey: "welcomeShown"),
+        guard welcome == nil, !browserServices.preferences.defaults.bool(forKey: "welcomeShown"), !Privacy.hasFullDiskAccess,
               let window = Self.welcomeHost(inFront + ours, isShown: { $0.window?.isVisible == true },
                                             isFree: { $0.window?.attachedSheet == nil })?.window else { return }
-        let sheet = WelcomeSheetController()
+        let sheet = WelcomeSheetController(preferences: browserServices.preferences)
         sheet.onGranted = { [weak self] in self?.windowControllers.forEach { $0.privacyChanged() } }
         welcome = sheet
         sheet.present(on: window)
@@ -197,93 +149,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                      andEventID: AEEventID(kAEMakeObjectsVisible))
     }
 
-    @objc private func handleReveal(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    @objc func handleReveal(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let list = event.paramDescriptor(forKeyword: keyDirectObject) else { return }
-        let count = list.numberOfItems
-        let urls = count == 0 ? [list.fileURLValue].compactMap { $0 } : (1...count).compactMap { list.atIndex($0)?.fileURLValue }
-        reveal(urls)
-    }
-
-    /// Shows `folder` in the window in front (or a new one), from outside a window: the search box in the Dock.
-    func showFolder(_ folder: URL) {
-        if let controller = frontBrowser() {
-            controller.navigate(to: folder)
-            controller.showWindow(nil)
-        } else {
-            openWindow(at: folder)
+        if list.descriptorType == typeAEList {
+            let urls = (0..<list.numberOfItems).compactMap { list.atIndex($0 + 1)?.fileURLValue }
+            revealInStrata(urls)
+        } else if let url = list.fileURLValue {
+            revealInStrata([url])
         }
-        NSApp.activate()
     }
 
-    /// Shows items selected in their folders, from outside a window: the search box in the Dock.
     @discardableResult
-    func revealInStrata(_ urls: [URL]) -> Task<Void, Never> { reveal(urls) }
+    func showFolder(_ folder: URL) -> Task<Void, Never> { navigate([folder], action: .showFolder) }
 
-    /// The window in front, or a new one when there's none: for commands run from outside a window.
-    func frontController() -> BrowserWindowController {
-        if let front = frontBrowser() {
-            front.showWindow(nil)
-            return front
-        }
-        return openWindow(at: startLocation)
-    }
-
-    /// The browser window in front. While another app is active Strata has no key window, so this falls back to the
-    /// frontmost browser window of its own, then to any one that's open.
-    private func frontBrowser() -> BrowserWindowController? {
-        let browsers = { (windows: [NSWindow]) in
-            windows.lazy.compactMap { $0.windowController as? BrowserWindowController }.filter { !$0.isClosed && $0.services === self.browserServices }
-        }
-        return browsers([NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }).first
-            ?? browsers(NSApp.orderedWindows.filter(\.isVisible)).first
-            ?? windowControllers.first { !$0.isClosed }
-    }
-
-    /// Shows each file's folder with the file selected (folders themselves open) in the window in front.
     @discardableResult
-    private func reveal(_ urls: [URL]) -> Task<Void, Never> {
-        let byFolder = Dictionary(grouping: urls) { $0.deletingLastPathComponent() }
-        return showPlaces(byFolder.sorted { $0.key.path < $1.key.path }.map { (folder: $0.key, selecting: $0.value.first) })
+    func revealInStrata(_ urls: [URL]) -> Task<Void, Never> { navigate(urls, action: .reveal) }
+
+    @discardableResult
+    func openFiles(_ files: [URL], reader: @escaping ExternalLocation.Reader = ExternalLocation.read) -> Task<Void, Never> {
+        navigate(files, action: .open, reader: reader)
     }
 
-    /// Shows each folder (with an item in it selected, if given) in the window in front. With no window open, a new one
-    /// has two panes if the last one had. Folders beyond the first get windows of their own: in one window they would
-    /// only replace one another.
     @discardableResult
-    private func showPlaces(_ places: [(folder: URL, selecting: URL?)]) -> Task<Void, Never> {
+    func navigate(_ urls: [URL], action: ExternalLocation.Action, placement: ExternalNavigation.Placement = .automatic,
+                  reader: @escaping ExternalLocation.Reader = ExternalLocation.read,
+                  completion: @escaping (Result<Void, Error>) -> Void = { _ in }) -> Task<Void, Never> {
+        guard let first = urls.first, first.isFileURL else { return Task {} }
+        let session = browserServices.windowSession
+        let navigation = ExternalNavigation(first, action: action, placement: placement, windows: session.browserWindows)
         if launching { openedAtLaunch = true }
-        browserServices.windowSession.cancelRestoration()
-        // While the request that asked for this is being handled; later, macOS may no longer let Strata take focus.
-        NSApp.activate()
-        return Task { [weak self] in
+        session.cancelRestoration()
+        let work = navigation.start(urls: urls, action: action, session: session, reader: reader) { [weak self] result in
             guard let self else { return }
-            let twoPanes: Bool
-            if let front = frontBrowser() {
-                twoPanes = front.isDualPane
-            } else {
-                twoPanes = await browserServices.windowSession.lastWindowHadTwoPanes()
-            }
-            for (index, place) in places.enumerated() {
-                if index == 0, let front = frontBrowser() {
-                    front.navigate(to: place.folder, select: place.selecting)
-                    front.showWindow(nil)
-                } else {
-                    openWindow(at: place.folder, select: place.selecting, secondPane: twoPanes ? place.folder : nil)
+            do {
+                let plan = try result.get()
+                let shown = navigation.show(plan, session: browserServices.windowSession) { location, second, grouping in
+                    !self.openWindow(at: location.folder, selection: location.selection, secondPane: second, grouping: grouping).isClosed
                 }
-            }
-            NSApp.activate()
+                guard shown else { throw CancellationError() }
+                presentWelcome()
+                completion(.success(()))
+            } catch { completion(.failure(error)) }
+        }
+        // Activate while handling the incoming event. A later disk reply mustn't take focus back.
+        browserServices.windows.activate()
+        return work
+    }
+
+    func withFrontController(_ action: @escaping (BrowserWindowController) -> Void) {
+        let session = browserServices.windowSession
+        if let front = session.browserWindows.first, let window = front.window {
+            browserServices.windows.show(window)
+            if !front.isClosed { action(front) }
+            return
+        }
+        if launching { openedAtLaunch = true }
+        session.cancelRestoration()
+        let start = WindowStart(services: browserServices)
+        session.firstOpening.open(operation: { await start.location() }) { [weak self] result in
+            guard let self, case .success(let location) = result else { return }
+            let controller = openWindow(at: location)
+            if !controller.isClosed { action(controller) }
+            presentWelcome()
         }
     }
 
-    /// strata://search?q=…&in=…, strata://open?path=…, strata://workspace?name=…, strata://recents, strata://duplicates
+    /// Search, workspace and command links. File links travel with the other file URLs in the same event.
     private func handle(_ url: URL) {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value }
         // A workspace opens its own window, once its folders are looked at: at launch it's what's shown, not the last
-        // session. (The other links open a window right away, which does the same.)
+        // session.
         if url.host == "workspace" {
             guard let name = value("name") else { return }
-            NSApp.activate()
+            browserServices.windows.activate()
             guard let workspace = browserServices.workspaces.named(name) else { return noSuchWorkspace() }
             if launching { openedAtLaunch = true }
             // Nothing to wait for when it's already being opened: that opening ends launch.
@@ -293,43 +232,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await opening.value
                 // None of its folders there (it said so): launch still ends with a window.
                 guard let self else { return }
-                if atLaunch, windowControllers.isEmpty { openWindow(at: startLocation) }
+                if atLaunch, windowControllers.isEmpty { withFrontController { _ in } }
                 presentWelcome()
             }
             return
         }
-        let controller = (NSApp.keyWindow?.windowController as? BrowserWindowController) ?? windowControllers.first ?? openWindow(at: Places.home)
         switch url.host {
         case "search":
             guard let query = value("q") else { return }
-            controller.search(query, in: value("in").flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) })
-        case "open":
-            guard let path = value("path") else { return }
-            let expanded = (path as NSString).expandingTildeInPath
-            guard !expanded.isEmpty else { return }
-            // A folder opens; a file (or package) is shown selected in its folder.
-            let target = URL(filePath: expanded, directoryHint: .inferFromPath)
-            Task { [weak controller] in
-                let (opening, located) = await FileEntry.locate(target)
-                guard let controller, !controller.isClosed else { return }
-                if opening == .item {
-                    controller.navigate(to: located.deletingLastPathComponent(), select: located)
-                } else {
-                    controller.navigate(to: located)
-                }
-            }
+            let scope = value("in").flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
+            withFrontController { $0.search(query, in: scope) }
         case "recents":
-            controller.goRecents(nil)
+            withFrontController { $0.goRecents(nil) }
         case "duplicates":
-            controller.showDuplicates()
+            withFrontController { $0.showDuplicates() }
         case "shortcuts":
             showShortcuts(nil)
             return
         default:
-            break
+            return
         }
-        controller.showWindow(nil)
-        NSApp.activate()
+        browserServices.windows.activate()
     }
 
     /// The name came from a link (or the command line): it isn't repeated back, and nothing blocks.
@@ -345,45 +268,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == "strata" { handle(url) }
-        let files = urls.filter(\.isFileURL)
-        guard !files.isEmpty else { return }
-        openFiles(files)
-    }
-
-    /// Files and folders opened with Strata, from Finder, the Dock or another app's "Reveal in Finder": a folder opens,
-    /// a file is shown selected in its folder, in the window in front.
-    @discardableResult
-    func openFiles(_ files: [URL]) -> Task<Void, Never> {
-        // Before the files are read: what's opened at launch is what's shown, not the last session.
-        if launching { openedAtLaunch = true }
-        browserServices.windowSession.cancelRestoration()
-        return Task { [weak self] in
-            guard let self else { return }
-            let openings = await Self.openings(of: files, within: .seconds(2))
-            let places = zip(files, openings).map { url, opening in
-                (folder: opening == .folder ? url : url.deletingLastPathComponent(), selecting: opening == .folder ? nil : url)
+        var files: [URL] = []
+        for url in urls {
+            if url.isFileURL {
+                files.append(url)
+            } else if url.scheme == "strata" {
+                if url.host != "open" { handle(url); continue }
+                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                guard let path = items?.first(where: { $0.name == "path" })?.value, !path.isEmpty else { continue }
+                files.append(URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .inferFromPath))
             }
-            await showPlaces(places).value
-            presentWelcome()
         }
+        if !files.isEmpty { openFiles(files) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // Strata's own windows, not the search box in the Dock (which is always showing).
-        if !launching { browserServices.windowSession.reopen(at: startLocation) }
+        if !launching { browserServices.windowSession.reopen() }
         return true
-    }
-
-    /// Session restoration keeps its saved locations; this choice applies to newly created windows.
-    private var startLocation: URL {
-        newWindowLocation()
-    }
-
-    func newWindowLocation(current: URL? = nil) -> URL {
-        let preferences = browserServices.preferences
-        return preferences.newWindowLocation.folder(custom: preferences.customWindowFolder,
-                                                     last: preferences.lastLocation, current: current, home: Places.home)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -428,10 +330,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @discardableResult
-    func openWindow(at url: URL, select: URL? = nil, secondPane: URL? = nil, services: BrowserServices? = nil, frame: SavedWindowFrame? = nil) -> BrowserWindowController {
+    func openWindow(at url: URL, selection: [URL] = [], secondPane: URL? = nil, services: BrowserServices? = nil,
+                    frame: SavedWindowFrame? = nil, grouping: BrowserWindows.InitialGrouping = .separate) -> BrowserWindowController {
         let owner = services ?? browserServices
-        let controller = makeBrowser(at: url, select: select, secondPane: secondPane, services: owner, frame: frame)
-        show(controller, cascade: frame == nil, grouping: .separate)
+        let controller = makeBrowser(at: url, selection: selection, secondPane: secondPane, services: owner, frame: frame)
+        show(controller, cascade: frame == nil, grouping: grouping)
         return controller
     }
 
@@ -444,9 +347,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.services.windows.showNewWindow(window, grouping)
     }
 
-    func openTab(at url: URL, in parent: BrowserWindowController, select: URL? = nil, secondPane: URL? = nil, frame: SavedWindowFrame? = nil) -> BrowserWindowController? {
+    func openTab(at url: URL, in parent: BrowserWindowController, secondPane: URL? = nil, frame: SavedWindowFrame? = nil) -> BrowserWindowController? {
         guard !parent.isClosed, let parentWindow = parent.window else { return nil }
-        let controller = makeBrowser(at: url, select: select, secondPane: secondPane, services: parent.services, frame: frame)
+        let controller = makeBrowser(at: url, selection: [], secondPane: secondPane, services: parent.services, frame: frame)
         guard !controller.isClosed else { return nil }
         guard !parent.isClosed, parent.window === parentWindow, let window = controller.window else {
             controller.close()
@@ -458,8 +361,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return controller
     }
 
-    private func makeBrowser(at url: URL, select: URL?, secondPane: URL?, services: BrowserServices, frame: SavedWindowFrame?) -> BrowserWindowController {
-        let controller = BrowserWindowController(location: url, select: select, secondPane: secondPane, services: services, frame: frame)
+    private func makeBrowser(at url: URL, selection: [URL], secondPane: URL?, services: BrowserServices,
+                             frame: SavedWindowFrame?) -> BrowserWindowController {
+        let controller = BrowserWindowController(location: url, selection: selection, secondPane: secondPane, services: services, frame: frame)
         guard !controller.isClosed else { return controller }
         windowControllers.append(controller)
         controller.onClose = { [weak self, weak controller] in
@@ -489,23 +393,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func newWindow(_ sender: Any?) {
-        newWindow(from: NSApp.keyWindow?.windowController as? BrowserWindowController)
+        newWindow(from: browserServices.windowSession.browserWindows.first)
     }
 
-    /// A new window at the chosen location, like `current` if it has two panes: the second starts at the same folder.
-    func newWindow(from current: BrowserWindowController?) {
-        let location = newWindowLocation(current: current?.location)
-        browserServices.windowSession.openNewWindow(at: location, secondPane: current?.isDualPane == true ? location : nil)
+    @discardableResult
+    func newWindow(from current: BrowserWindowController?) -> Task<Void, Never>? {
+        browserServices.windowSession.openNewWindow(from: current)
     }
 
     private lazy var dockMenu = DockMenu(favorites: {
         Places.favorites(preferences: BrowserServices.shared.preferences, checks: BrowserServices.shared.places)
     }, newWindow: { [weak self] in
         self?.newWindow(nil)
-        NSApp.activate()
+        self?.browserServices.windows.activate()
     }, recents: { [weak self] in
-        self?.frontController().goRecents(nil)
-        NSApp.activate()
+        self?.withFrontController { $0.goRecents(nil) }
+        self?.browserServices.windows.activate()
     }, openFolder: { [weak self] in
         self?.showFolder($0)
     })

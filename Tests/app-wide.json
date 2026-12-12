@@ -50,8 +50,8 @@
  {
   "file": "Sources/Strata/Model/Privacy.swift",
   "instance": "Prefs.shared",
-  "count": 4,
-  "reason": "What macOS lets Strata read (Full Disk Access, protected folders) is the app's, whichever window found out, as is the welcome shown once."
+  "count": 3,
+  "reason": "What macOS lets Strata read (Full Disk Access, protected folders) is the app's, whichever window found out."
  },
  {
   "file": "Sources/Strata/Remote/RemoteConnections.swift",
