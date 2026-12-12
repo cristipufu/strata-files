@@ -96,7 +96,7 @@ nonisolated struct ExternalPath: Sendable {
                 return false
             }
             for indices in byDisk.values {
-                group.addTask {
+                group.addTask { @Sendable in
                     await OwnThread.runUnlessCancelled { cancelled in
                         for index in indices {
                             if cancelled() { break }
