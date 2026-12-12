@@ -24,14 +24,24 @@ fi
 if [[ -n "${STRATA_BUILD_NUMBER:-}" && ! "$STRATA_BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
   echo "STRATA_BUILD_NUMBER must be digits" >&2; exit 1
 fi
-swift build -c "$config" --arch arm64 --product Strata
-swift build -c "$config" --arch arm64 --product StrataCLI
-swift build -c "$config" --arch arm64 --product StrataArchiveService
-swift build -c "$config" --arch arm64 --product StrataTableWorker
-swift build -c "$config" --arch arm64 --product StrataMediaWorker
-swift build -c "$config" --arch arm64 --product StrataArchiveWorker
-swift build -c "$config" --arch arm64 --product StrataResourceCheck
-bins="$(swift build -c "$config" --arch arm64 --show-bin-path)"
+swift_build=(scripts/swift-macos.sh build -c "$config" --arch arm64)
+products=(Strata StrataCLI StrataArchiveService StrataTableWorker StrataMediaWorker StrataArchiveWorker StrataResourceCheck)
+for product in "${products[@]}"; do
+  "${swift_build[@]}" --product "$product"
+done
+bins="$("${swift_build[@]}" --show-bin-path)"
+expected_sdk=$(xcrun --sdk macosx --show-sdk-version)
+minimum=$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)
+for product in "${products[@]}"; do
+  versions=$(xcrun vtool -arch arm64 -show-build "$bins/$product")
+  linked_sdk=$(awk '$1 == "sdk" { print $2 }' <<<"$versions")
+  deployment=$(awk '$1 == "minos" { print $2 }' <<<"$versions")
+  if [[ "$linked_sdk" != "$expected_sdk" || "$deployment" != "$minimum" ]]; then
+    echo "$product records SDK $linked_sdk and minimum macOS $deployment. Expected SDK $expected_sdk and macOS $minimum." >&2
+    exit 1
+  fi
+done
+echo "Verified macOS SDK $expected_sdk and deployment target $minimum for all executables."
 
 app=build/Strata.app
 rm -rf "$app"

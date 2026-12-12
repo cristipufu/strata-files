@@ -42,7 +42,7 @@ files: a bug that deletes, trashes, moves or overwrites the wrong thing is the w
 
 ```sh
 scripts/build.sh debug                  # build/Strata.app; no argument builds release (see "--open" below)
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/swift-macos.sh test --no-parallel
 python3 scripts/localize.py extract     # after editing Swift files: regenerates Localization/en.json
 python3 scripts/localize.py check --all --complete  # every supported language must be complete
 python3 scripts/audit-theme-colors.py    # no unreviewed surface colors or unthemed Inspector gray text
@@ -53,6 +53,9 @@ python3 -m unittest discover -s Tests -p 'test_*.py'  # checkers and generated r
 ```
 
 - `swift test` needs Xcode's toolchain: the Command Line Tools fail with "no such module 'Testing'".
+- Use `scripts/swift-macos.sh` for builds and tests that should match the packaged app. It passes the selected
+  macOS SDK to the linker. The build checks each executable's SDK and deployment target against Xcode and the
+  bundle's minimum system version.
 - Run the debug and sanitizer suites one after the other, never together: both use the real Trash, and a second
   runner can reuse a pending Redo's old Trash path and correctly trigger a refusal.
 - `scripts/build.sh debug --open` quits every running Strata, the user's installed copy included, before launching
@@ -75,8 +78,11 @@ python3 -m unittest discover -s Tests -p 'test_*.py'  # checkers and generated r
   and `swift test`, plus optimized and Address Sanitizer jobs) and **Translations** (complete catalogs, `en.json`
   matching the code). README and website changes run **README translations** and **Website** (see `docs/readme-localization.md`
   and `docs/website.md`). **Mutations** runs weekly.
-- Tags run **Release**, which repeats extraction, completeness and localization regression tests, the full Swift suite
-  and the sanitizer suite before importing signing credentials, signing or publishing, including on manual runs.
+- CI and Release use Xcode 27.2 with a macOS 26.0 deployment target. CI also runs the full debug suite on macOS 26
+  with Xcode 26.6. Both workflows launch the same packaged app on fresh hosted Macs running macOS 26 and 27.
+- Tags run **Release**, which checks native Live Text on macOS 26 and repeats extraction, completeness and
+  localization regression tests, the debug and optimized Swift suites and the sanitizer suite before importing
+  signing credentials, including on manual runs. Publishing waits for both packaged app launch checks.
 - Never bypass these gates or release with incomplete translations.
 
 ## Changes that touch files
@@ -584,7 +590,7 @@ a native call while cancelling and replacing its caller, without loading a live 
   application-wide exception handler that continues unrelated work.
 - Run the complete debug suite under Address Sanitizer when changing unsafe memory, parsing, indexing or callback
   lifetimes, in its own build directory:
-  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --sanitize address --scratch-path .build/sanitizers/address --disable-automatic-resolution --jobs 4`.
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/swift-macos.sh test --sanitize address --scratch-path .build/sanitizers/address --disable-automatic-resolution --jobs 4`.
   Locally, add `--no-parallel` for the full AppKit suite so hundreds of native window fixtures don't overlap; tests that
   coordinate concurrent requests still run their own tasks together. Investigate sanitizer diagnostics instead of
   suppressing them, retrying until green or skipping tests. Sanitizers don't instrument prebuilt system frameworks or

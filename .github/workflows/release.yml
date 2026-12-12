@@ -45,8 +45,7 @@ concurrency:
 
 env:
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
-  # macOS 26 SDK with Swift 6.2+ (the summaries use the 26.4 SDK's token counting).
-  XCODE_VERSION: "26.6"
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   # Secrets can't be read in an `if:`, so their presence is evaluated once here and tested as a string.
   HAS_APPLE_SIGNING: ${{ secrets.MACOS_CERT_P12 != '' }}
   HAS_UPDATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY != '' }}
@@ -55,8 +54,31 @@ env:
   SPARKLE_SHA256: "c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c"
 
 jobs:
-  build:
+  # macOS 27 runners can lack a usable Live Text model. Keep native selection and copying covered before signing.
+  native-live-text:
     runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      source_sha: ${{ steps.source.outputs.commit }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Checkout
+        id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.sha }}
+      - name: Resolve locked packages
+        run: python3 scripts/resolve-packages.py
+      - name: Check native Live Text before signing
+        run: |
+          python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/live-text" -- scripts/swift-macos.sh test --no-parallel --disable-automatic-resolution --filter LiveTextPreviewTests
+          grep -F '✔ Test localAndArchivedImagesRecognizeAndCopySelectedText() passed' "$RUNNER_TEMP/live-text/output.log"
+
+  build:
+    needs: native-live-text
+    runs-on: xcode-27
     # The three serial test suites share this job's deadline with signing and notarization.
     timeout-minutes: 360
     outputs:
@@ -70,7 +92,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.sha }}
+          ref: ${{ needs.native-live-text.outputs.source_sha }}
 
       - name: Refuse to release an unsigned build
         if: env.RELEASE_TAG != '' && env.HAS_APPLE_SIGNING != 'true'
@@ -78,10 +100,10 @@ jobs:
           echo "::error::The signing secrets are not set (see the top of release.yml). A release has to be signed and notarized."
           exit 1
 
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
+      - name: Show the selected toolchain
         run: |
-          set -euo pipefail
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
           swift --version
 
       # Every publication repeats these checks before it can use signing credentials.
@@ -100,14 +122,14 @@ jobs:
         run: python3 scripts/resolve-packages.py
 
       - name: Run all app regressions before signing
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- swift test --no-parallel
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- scripts/swift-macos.sh test --no-parallel
 
       - name: Run optimized app regressions before signing
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/release" -- swift test -c release --no-parallel --disable-automatic-resolution --jobs 4
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/release" -- scripts/swift-macos.sh test -c release --no-parallel --disable-automatic-resolution --jobs 4
 
       - name: Require sustained and per-operation index writes within budget
         run: |
-          products="$(swift build -c release --show-bin-path)"
+          products="$(scripts/swift-macos.sh build -c release --show-bin-path)"
           python3 benchmarks/index-writes/run.py --binary "$products/StrataIndexWriteBench" --sustained-binary "$products/StrataIndexReplayCheck" --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
 
       - name: Resolve locked packages
@@ -116,7 +138,7 @@ jobs:
       - name: Run memory safety checks before signing
         env:
           ASAN_OPTIONS: handle_abort=1
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/address" -- swift test --no-parallel --sanitize address --scratch-path .build/sanitizers/address --disable-automatic-resolution --jobs 4
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/address" -- scripts/swift-macos.sh test --no-parallel --sanitize address --scratch-path .build/sanitizers/address --disable-automatic-resolution --jobs 4
 
       - name: Preserve test diagnostics
         if: always()
@@ -339,8 +361,15 @@ jobs:
         if: always() && env.SIGN_KEYCHAIN != ''
         run: security delete-keychain "$SIGN_KEYCHAIN" || true
 
-  release:
+  launch:
     needs: build
+    uses: ./.github/workflows/check-bundle.yml
+    with:
+      artifact: ${{ needs.build.outputs.artifact }}
+      source: ${{ needs.build.outputs.source_sha }}
+
+  release:
+    needs: [build, launch]
     if: needs.build.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10

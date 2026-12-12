@@ -167,7 +167,7 @@ def marked_with(mark):
 def tests_fail(pattern, report=False):
     """True for a test failure, False for a pass; None for a build failure, timeout, crash or no tests."""
     try:
-        run = sh(["swift", "test", "--disable-automatic-resolution", "--filter", pattern], timeout=TEST_TIMEOUT)
+        run = sh(["scripts/swift-macos.sh", "test", "--disable-automatic-resolution", "--filter", pattern], timeout=TEST_TIMEOUT)
     except subprocess.TimeoutExpired:
         print(f"Test run exceeded {TEST_TIMEOUT}s; stopped its processes (this does not count as caught).")
         return None

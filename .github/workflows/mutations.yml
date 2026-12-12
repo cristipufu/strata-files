@@ -21,12 +21,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  XCODE_VERSION: "26.6"
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
   mutate:
     name: Shard ${{ matrix.shard }}/4
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -38,17 +38,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
+      - name: Show the selected toolchain
         run: |
-          set -euo pipefail
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
           swift --version
 
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py
 
       - name: Build once, so each mutation rebuilds only what it changed
-        run: swift build --build-tests
+        run: scripts/swift-macos.sh build --build-tests
 
       - name: Every mutation is caught by its tests
         env:

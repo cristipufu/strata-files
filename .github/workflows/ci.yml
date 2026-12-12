@@ -7,10 +7,10 @@ on:
   push:
     branches: [main]
     paths: ["Sources/**", "Tests/**", "benchmarks/index-writes/**", "Resources/**", "Package.swift", "Package.resolved", "docs/destructive-actions.md", "scripts/audit-destructive.py",
-            "scripts/mutate.py", "scripts/build.sh", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "scripts/resolve-packages.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/release.yml"]
+            "scripts/mutate.py", "scripts/build.sh", "scripts/swift-macos.sh", "scripts/check-launch.swift", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "scripts/resolve-packages.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/check-bundle.yml", ".github/workflows/release.yml"]
   pull_request:
     paths: ["Sources/**", "Tests/**", "benchmarks/index-writes/**", "Resources/**", "Package.swift", "Package.resolved", "docs/destructive-actions.md", "scripts/audit-destructive.py",
-            "scripts/mutate.py", "scripts/build.sh", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "scripts/resolve-packages.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/release.yml"]
+            "scripts/mutate.py", "scripts/build.sh", "scripts/swift-macos.sh", "scripts/check-launch.swift", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "scripts/resolve-packages.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/check-bundle.yml", ".github/workflows/release.yml"]
 
 permissions:
   contents: read
@@ -21,12 +21,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  XCODE_VERSION: "26.6"
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
   test:
-    runs-on: macos-26
-    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            xcode: "27.2"
+          - runner: macos-26
+            xcode: "26.6"
+    runs-on: ${{ matrix.runner }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,10 +52,10 @@ jobs:
       - name: No unreviewed use of an app-wide instance outside the application's own code
         run: python3 scripts/audit-app-wide.py
 
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
+      - name: Show the selected toolchain
         run: |
-          set -euo pipefail
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
           swift --version
 
       - name: Resolve locked packages
@@ -55,23 +65,27 @@ jobs:
         run: python3 -m unittest discover -s Tests -p 'test_*.py'
 
       - name: Build
-        run: swift build --product Strata --disable-automatic-resolution
+        run: scripts/swift-macos.sh build --product Strata --disable-automatic-resolution
 
       - name: Test
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- swift test --no-parallel
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/normal" -- scripts/swift-macos.sh test --no-parallel
+
+      - name: Require native Live Text selection and copying
+        if: matrix.runner == 'macos-26'
+        run: grep -F '✔ Test localAndArchivedImagesRecognizeAndCopySelectedText() passed' "$RUNNER_TEMP/strata-test-diagnostics/normal/output.log"
 
       - name: Preserve test diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-diagnostics-normal-${{ github.run_attempt }}
+          name: test-diagnostics-normal-${{ matrix.runner }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/strata-test-diagnostics/
           retention-days: 3
           if-no-files-found: ignore
 
   optimized:
     name: Optimized
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -79,26 +93,43 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
+      - name: Show the selected toolchain
         run: |
-          set -euo pipefail
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
           swift --version
 
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py
 
       - name: Build optimized app
-        run: swift build -c release --product Strata --disable-automatic-resolution --jobs 4
+        run: scripts/swift-macos.sh build -c release --product Strata --disable-automatic-resolution --jobs 4
 
       - name: Test optimized app
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/release" -- swift test -c release --no-parallel --disable-automatic-resolution --jobs 4
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/release" -- scripts/swift-macos.sh test -c release --no-parallel --disable-automatic-resolution --jobs 4
 
       - name: Exercise the index operation benchmark
         run: |
           python3 -m unittest discover -s benchmarks/index-writes -p 'test_*.py'
-          products="$(swift build -c release --show-bin-path)"
+          products="$(scripts/swift-macos.sh build -c release --show-bin-path)"
           python3 benchmarks/index-writes/run.py --binary "$products/StrataIndexWriteBench" --sustained-binary "$products/StrataIndexReplayCheck" --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
+
+      - name: Package the optimized app for launch checks
+        env:
+          STRATA_SIGNING_IDENTITY: "-"
+        run: |
+          scripts/build.sh release
+          ditto -c -k --keepParent build/Strata.app "$RUNNER_TEMP/Strata.zip"
+
+      - name: Transfer the app to the launch checks
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compatibility-build
+          path: ${{ runner.temp }}/Strata.zip
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
 
       - name: Preserve test diagnostics
         if: always()
@@ -111,7 +142,7 @@ jobs:
 
   address-sanitizer:
     name: Address Sanitizer
-    runs-on: macos-26
+    runs-on: xcode-27
     # Allow for a clean instrumented build and the full serial suite on a hosted Mac.
     timeout-minutes: 180
     steps:
@@ -120,10 +151,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode ${{ env.XCODE_VERSION }}
+      - name: Show the selected toolchain
         run: |
-          set -euo pipefail
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
           swift --version
 
       - name: Resolve locked packages
@@ -132,7 +163,7 @@ jobs:
       - name: Test with Address Sanitizer
         env:
           ASAN_OPTIONS: handle_abort=1
-        run: python3 scripts/run-test-check.py --output-directory "$RUNNER_TEMP/strata-test-diagnostics/address" -- swift test --no-parallel --sanitize address --scratch-path .build/sanitizers/address --disable-automatic-resolution --jobs 4
+        run: python3 scripts/run-test-check.py --require-test-summary --output-directory "$RUNNER_TEMP/strata-test-diagnostics/address" -- scripts/swift-macos.sh test --no-parallel --sanitize address --scratch-path .build/sanitizers/address --disable-automatic-resolution --jobs 4
 
       - name: Preserve test diagnostics
         if: always()
@@ -142,3 +173,10 @@ jobs:
           path: ${{ runner.temp }}/strata-test-diagnostics/
           retention-days: 3
           if-no-files-found: ignore
+
+  launch:
+    needs: optimized
+    uses: ./.github/workflows/check-bundle.yml
+    with:
+      artifact: compatibility-build
+      source: ${{ github.sha }}

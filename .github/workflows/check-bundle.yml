@@ -1,0 +1,45 @@
+name: Packaged app
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        type: string
+        required: true
+      source:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the launch check for this build
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source }}
+          sparse-checkout: scripts
+
+      - name: Download the same build on both systems
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/download
+
+      - name: Verify the bundle and launch the app
+        run: |
+          set -euo pipefail
+          ditto -x -k "$RUNNER_TEMP/download/Strata.zip" "$RUNNER_TEMP/unpacked"
+          app="$RUNNER_TEMP/unpacked/Strata.app"
+          codesign --verify --deep --strict "$app"
+          sdef "$app" | xmllint --noout --dtdvalid /System/Library/DTDs/sdef.dtd -
+          swift scripts/check-launch.swift "$app"
