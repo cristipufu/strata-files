@@ -88,7 +88,7 @@ private final class MathBundleMarker {}
             image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.ceil(width * scale)); canvas.height = Math.max(1, Math.ceil(height * scale));
-        const context = canvas.getContext('2d');
+        const context = canvas.getContext('2d', {willReadFrequently: true});
         context.scale(scale, scale); context.drawImage(image, 0, 0);
         const png = canvas.toDataURL('image/png');
         if (png.length > 5900000) throw new Error('Equation too large');

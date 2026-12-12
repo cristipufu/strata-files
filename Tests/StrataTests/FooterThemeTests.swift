@@ -22,7 +22,7 @@ extension ColorThemeTests {
         window.contentViewController = split
         defer { window.contentViewController = nil }
         let sidebarFooter = try #require(split.splitViewItems[0].bottomAlignedAccessoryViewControllers.first)
-        let main = split.splitViewItems[1].viewController.view
+        let main = split.view
         let canvas = try #require(main.subviews.compactMap { $0 as? ThemeSurfaceView }.first)
         let footerFill = try #require(split.status.view.subviews.compactMap { $0 as? ThemeSurfaceView }.first)
         for mode in BrowserViewMode.ordered {

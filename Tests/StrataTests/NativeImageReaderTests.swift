@@ -6,6 +6,7 @@ import StrataSupport
 import Synchronization
 import Testing
 import UniformTypeIdentifiers
+import Vision
 @testable import StrataAI
 @testable import StrataModel
 @testable import StrataPreviews
@@ -292,6 +293,31 @@ import UniformTypeIdentifiers
         #expect(text?.contains("Strata reader check") == true)
         #expect(try Data(contentsOf: tree.url("text.png")) == data)
         #expect(tree.snapshot() == ["text.png"])
+    }
+
+    @Test(arguments: [true, false])
+    func OCRFallsBackToFastRecognitionAfterFailureOrEmptyResults(_ throwsError: Bool) async {
+        var levels: [RecognizeTextRequest.RecognitionLevel] = []
+        let text = await TextExtractor.recognizedText { level in
+            levels.append(level)
+            if level == .fast { return ["First", "Second"] }
+            if throwsError { throw CocoaError(.fileReadUnknown) }
+            return []
+        }
+        #expect(levels == [.accurate, .fast])
+        #expect(text == "First\nSecond")
+    }
+
+    @Test(arguments: [true, false])
+    func OCRDoesNotRetrySuccessOrCancellation(_ cancel: Bool) async {
+        var levels: [RecognizeTextRequest.RecognitionLevel] = []
+        let text = await TextExtractor.recognizedText { level in
+            levels.append(level)
+            if cancel { throw CancellationError() }
+            return ["Recognized"]
+        }
+        #expect(levels == [.accurate])
+        #expect(text == (cancel ? nil : "Recognized"))
     }
 
     @Test func cancelledOCRRefusesToStartTheImageRead() async throws {
