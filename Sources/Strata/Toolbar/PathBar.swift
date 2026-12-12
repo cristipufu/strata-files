@@ -32,7 +32,11 @@ final class PathBar: NSView, NSTextFieldDelegate {
     private let field = NSTextField()
     private(set) var isEditing = false
     private let suggestions: PathSuggestions
-    private let suggestionList: PathSuggestionList
+    private lazy var suggestionList: PathSuggestionList = {
+        let list = PathSuggestionList(copies: copies, names: names)
+        list.onPick = { [weak self] suggestion in self?.go(to: suggestion) }
+        return list
+    }()
     /// The field's lookup in progress: suggestions, or what Return or Tab finds on disk.
     private(set) var suggesting: Task<Void, Never>?
     private let copies: CopyProviders
@@ -58,7 +62,6 @@ final class PathBar: NSView, NSTextFieldDelegate {
         self.preferences = preferences
         showsCloudRoots = preferences.cloudRootCrumbs
         self.embedded = embedded
-        suggestionList = PathSuggestionList(copies: copies, names: names)
         suggestions = PathSuggestions(preferences: preferences, places: places, index: index)
         super.init(frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
@@ -72,7 +75,6 @@ final class PathBar: NSView, NSTextFieldDelegate {
 
         setUpCrumbs()
         setUpField()
-        suggestionList.onPick = { [weak self] suggestion in self?.go(to: suggestion) }
         layOut()
     }
 
@@ -323,11 +325,8 @@ final class PathBar: NSView, NSTextFieldDelegate {
     }
 
     func cancelEditing() {
-        if isEditing {
-            endEditing(restoreFocus: false)
-        } else {
-            closeSuggestions()
-        }
+        // Navigation cancels editing on every path bar, including bars that have never been edited.
+        endEditing(restoreFocus: false)
     }
 
     private func endEditing(restoreFocus: Bool) {

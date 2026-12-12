@@ -26,6 +26,27 @@ import Testing
         }
     }
 
+    @Test func openingAndNavigatingDoesNotCreateHiddenCommandOrSuggestionPanels() throws {
+        let tree = try TestTree("left/", "right/")
+        let environment = try IndependentEnvironment()
+        func browserPanels() -> Set<NSPanel> {
+            let app = Bundle(for: BrowserWindowController.self)
+            return Set(NSApplication.shared.windows.compactMap { $0 as? NSPanel }.filter { Bundle(for: type(of: $0)) == app })
+        }
+        let existing = browserPanels()
+        let owner = BrowserWindowController(location: tree.url("left"), secondPane: tree.url("right"), services: environment.services)
+        owner.window?.setFrameAutosaveName("")
+        owner.split.splitView.autosaveName = nil
+        defer { owner.window?.contentViewController = nil; owner.panes.forEach { $0.stopBackgroundWork() } }
+        owner.go(.folder(tree.root))
+        #expect(browserPanels().subtracting(existing).isEmpty)
+        let panel = owner.palette.panel
+        #expect(browserPanels().subtracting(existing) == [panel])
+        #expect(!panel.isVisible && owner.palette.panel === panel)
+        withExtendedLifetime(environment) {}
+        #expect(tree.snapshot() == ["left/", "right/"])
+    }
+
     @Test(arguments: [false, true])
     func dualPaneLocationHasItsFinalVisibilityBeforeItFirstEntersTheToolbar(_ perPaneAddressBars: Bool) async throws {
         let tree = try TestTree("left/", "right/")

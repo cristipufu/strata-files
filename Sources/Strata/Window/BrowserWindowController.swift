@@ -58,7 +58,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let indexRefresh = RefreshThrottle(interval: 2)
     /// Index changes accumulated while `indexRefresh` waits for its throttle window.
     var pendingSearchChanges = IndexChanges()
-    let palette = CommandPalette()
+    private(set) lazy var palette = CommandPalette()
     var browser: BrowserViewController { pane.browser }
     /// In dual pane, the pane that isn't focused (Copy and Move to Other Pane send there).
     var otherBrowser: BrowserViewController? { panes.first { $0 !== pane }?.browser }
