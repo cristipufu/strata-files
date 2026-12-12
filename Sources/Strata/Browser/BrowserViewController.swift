@@ -620,8 +620,9 @@ final class BrowserViewController: NSViewController {
             ? entries.filter { listing.node(forKey: $0.locationKey) == nil } : entries
         let insertions = progressive && preservingState && presorted && filter.isEmpty && !showsKindGroups && kindSections.roots == nil
             ? FileInsertions.plan(from: nodes.map(\.entry), to: entries) : nil
-        let deferredFilter = preservingState && !filtering.typed.isEmpty
-            && entries.count > BrowserFiltering.matchedAwayAbove
+        // Until the first match lands the outline is unfiltered. Its data source must include every new row
+        // before AppKit inserts it. A match already in flight checks the listing generation before publishing.
+        let deferredFilter = preservingState && !filter.isEmpty && entries.count > BrowserFiltering.matchedAwayAbove
         listing.replace(entries, preservingNodes: preservingState, filterSynchronously: !deferredFilter,
                         sort: presorted ? (progressive ? { _ in } : sortOpenFolders) : sort)
         loading.applied(preservingChildren: progressive && preservingState, complete: complete)

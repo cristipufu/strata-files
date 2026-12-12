@@ -29,8 +29,11 @@ import Foundation
     var typed: String { matching?.text ?? deferredText ?? listing.filter }
 
     func set(_ text: String) {
-        guard text != listing.filter else { return cancel() }
-        match(text, preservingSelection: false)
+        guard text != typed else { return }
+        if text.isEmpty && listing.filter.isEmpty { return cancel() }
+        // A refresh can leave the old matches visible while new arrivals are ranked. Backspacing to that
+        // same query still needs to match the current listing, keeping the selection the user can see.
+        match(text, preservingSelection: text == listing.filter)
     }
 
     func refresh() {

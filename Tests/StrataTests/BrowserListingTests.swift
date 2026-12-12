@@ -245,6 +245,60 @@ struct BrowserListingTests {
         #expect(tree.snapshot() == ["other/"])
     }
 
+    @Test func cancellingTheFirstMatchKeepsEveryRowThatArrivedWhileTyping() async throws {
+        let browser = BrowserViewController(services: testEnvironment.services)
+        defer { browser.stopBackgroundWork() }
+        browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        let entries = (0...BrowserFiltering.matchedAwayAbove).map { entry("item-\($0).txt") }
+        let order = try #require(browser.ordering.snapshot)
+        browser.apply(entries, preservingState: false, sortedBy: order)
+        let selected = entries[0].url
+        browser.select([selected], scroll: false)
+        browser.setFilter("zip")
+        let first = try #require(browser.filtering.matching?.task)
+        let added = entry("x.zip")
+        let refreshed = entries + [added]
+        browser.apply(refreshed, preservingState: true, sortedBy: order)
+        #expect(browser.handle(.escape))
+        await first.value
+        let outline = browser.outlineView
+        try #require(outline.numberOfRows == refreshed.count)
+        #expect(browser.outlineView(outline, numberOfChildrenOfItem: nil) == refreshed.count)
+        #expect(browser.selectedURLs == [selected])
+
+        // Now deliver an insertion while the first match is pending. AppKit must see its new root immediately.
+        browser.setFilter("zip")
+        let last = entry("z.zip")
+        browser.apply(refreshed + [last], preservingState: true, sortedBy: order, progressive: true)
+        #expect(browser.outlineView(outline, numberOfChildrenOfItem: nil) == refreshed.count + 1)
+        #expect((outline.item(atRow: refreshed.count) as? FileNode)?.url == last.url)
+        await browser.filtering.matching?.task.value
+        #expect(Set(browser.visibleRows.map(\.url)) == [added.url, last.url])
+        #expect(outline.numberOfRows == 2)
+    }
+
+    @Test func returningToTheVisibleFilterStillMatchesTheReplacementListing() async throws {
+        let browser = BrowserViewController(services: testEnvironment.services)
+        defer { browser.stopBackgroundWork() }
+        browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        let selected = entry("a.zip"), arriving = entry("z.zip")
+        let entries = (0...BrowserFiltering.matchedAwayAbove).map { entry("item-\($0).txt") } + [selected]
+        browser.apply(entries, preservingState: false)
+        browser.setFilter("zip")
+        await browser.filtering.matching?.task.value
+        browser.select([selected.url], scroll: false)
+        browser.apply(entries + [arriving], preservingState: true, progressive: true)
+        let replaced = try #require(browser.filtering.matching?.task)
+        #expect(browser.handle(.type("x")))
+        #expect(browser.handle(.backspace))
+        await replaced.value
+        await browser.filtering.matching?.task.value
+        #expect(browser.filter == "zip")
+        #expect(Set(browser.visibleRows.map(\.url)) == [selected.url, arriving.url])
+        #expect(browser.outlineView.numberOfRows == 2)
+        #expect(browser.selectedURLs == [selected.url])
+    }
+
     @Test func aBackgroundMatchWaitsForTheNativeEditorAndIsCancelledByNavigation() async throws {
         let listing = BrowserListing()
         let entries = (0..<BrowserFiltering.matchedAwayAbove + 1).map { entry("item-\($0).txt") } + [entry("archive.zip")]
