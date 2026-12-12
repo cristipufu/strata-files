@@ -4,7 +4,7 @@ import AppKit
 final class BrowserToolbar {
     static let defaults: [NSToolbarItem.Identifier] = [
         .toggleSidebar, .sidebarMode, .sidebarTrackingSeparator, .back, .forward, .flexibleSpace, .pathBar,
-        .flexibleSpace, .viewMode, .dualPane, .share, .search, .transfers, .inspectorTrackingSeparator, .toggleInspector,
+        .flexibleSpace, .viewMode, .dualPane, .share, .transfers, .search, .inspectorTrackingSeparator, .toggleInspector,
     ]
     static let commands: [StrataCommand] = [
         .newFolder, .newFile, .moveToTrash, .copyToOtherPane, .moveToOtherPane, .compareWithOtherPane, .connectToServer,
@@ -63,8 +63,14 @@ final class BrowserToolbar {
     static func layout(_ stored: [String]?) -> [NSToolbarItem.Identifier]? {
         guard let stored, stored.count <= 64 else { return nil }
         var seen: Set<NSToolbarItem.Identifier> = []
-        let ids: [NSToolbarItem.Identifier] = stored.map { NSToolbarItem.Identifier(rawValue: $0) }.filter {
+        var ids: [NSToolbarItem.Identifier] = stored.map { NSToolbarItem.Identifier(rawValue: $0) }.filter {
             allowed.contains($0) && ($0 == .flexibleSpace || $0 == .space || seen.insert($0).inserted)
+        }
+        // In the old layout, showing Transfers between Search and the inspector separator
+        // makes AppKit expand an idle search field. Keep Search next to the separator.
+        if let search = ids.firstIndex(of: .search),
+           ids[search...].starts(with: [.search, .transfers, .inspectorTrackingSeparator]) {
+            ids.swapAt(search, search + 1)
         }
         return !stored.isEmpty && ids.isEmpty ? nil : ids
     }
