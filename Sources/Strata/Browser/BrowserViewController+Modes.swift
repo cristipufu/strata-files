@@ -193,12 +193,13 @@ extension BrowserViewController: FileCollectionViewDelegate {
     }
 
     func fileView(_ view: NSViewController, openInNewTab folder: URL) -> Bool {
-        view === activeView && openInNewTab(folder)
+        openInNewTab(folder, from: view)
     }
 
-    /// ⌘-double-click on a folder shows it in a new tab of this pane, when tabs are kept in panes.
-    func openInNewTab(_ folder: URL) -> Bool {
+    func openInNewTab(_ folder: URL, from source: NSViewController?) -> Bool {
         guard preferences.tabsInPanes, let delegate else { return false }
+        // A slow folder can still show the previous rows. Consume the gesture so it can't open a stale row normally.
+        guard source === activeView, isOnShow(), !isLoadingFolder else { return true }
         delegate.browser(self, openInNewTab: folder)
         return true
     }

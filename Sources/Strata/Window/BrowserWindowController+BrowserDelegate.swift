@@ -9,7 +9,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
     }
 
     func browser(_ browser: BrowserViewController, openInNewTab folder: URL) {
-        guard !isClosed, services.preferences.tabsInPanes, let owner = tab(of: browser), let side = side(of: owner) else { return }
+        guard !isClosed, let side = panes.firstIndex(where: { $0.browser === browser }) else { return }
         openPaneTab(at: folder, inSide: side)
     }
 

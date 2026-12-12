@@ -162,9 +162,13 @@ final class TreemapViewController: NSViewController, FileCollectionController {
         fileDelegate?.fileView(self, selectionDidChange: selectedEntries.map(\.url))
     }
 
-    fileprivate func activate(_ tile: TreemapTile, inNewTab: Bool = false) {
+    fileprivate func openFolderInNewTab(_ tile: TreemapTile) -> Bool {
+        guard let item = tile.item, item.isFolder else { return false }
+        return fileDelegate?.fileView(self, openInNewTab: item.url) == true
+    }
+
+    fileprivate func activate(_ tile: TreemapTile) {
         guard let item = tile.item else { return }
-        if inNewTab, item.isFolder, fileDelegate?.fileView(self, openInNewTab: item.url) == true { return }
         if item.isFolder {
             onDrill?(item.url)
         } else if let entry = entries[tile.key] {
@@ -529,6 +533,10 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
         let point = convert(event.locationInWindow, from: nil)
         mouseDownPoint = point
         let hit = tile(at: point)
+        if event.isCommandDoubleClick, let hit, controller?.openFolderInNewTab(hit) == true {
+            mouseDownTile = nil
+            return
+        }
         mouseDownTile = hit
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if let hit, hit.item != nil {
@@ -544,7 +552,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
         }
         needsDisplay = true
         controller?.selectionChanged()
-        if event.clickCount == 2, let hit { controller?.activate(hit, inNewTab: mods.contains(.command)) }
+        if event.clickCount == 2, let hit { controller?.activate(hit) }
     }
 
     override func mouseDragged(with event: NSEvent) {

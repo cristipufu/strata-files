@@ -5,6 +5,10 @@ import UniformTypeIdentifiers
 // owner of loading, sorting, filtering, file operations and Quick Look; a view only shows what it is given and
 // reports what the user asked for.
 
+extension NSEvent {
+    var isCommandDoubleClick: Bool { clickCount == 2 && modifierFlags.contains(.command) }
+}
+
 /// macOS virtual key codes shared across file views, the sidebar and shortcut recording.
 enum KeyCode {
     static let returnKey: UInt16 = 36
@@ -78,7 +82,7 @@ protocol FileCollectionViewDelegate: AnyObject {
     func fileView(_ view: NSViewController, springLoad folder: URL, drag: Int)
     /// Whether `folder` may spring open (readable, no privacy prompt) during the drag `info` belongs to.
     func fileView(_ view: NSViewController, canSpringLoad folder: URL, during info: NSDraggingInfo) -> Bool
-    /// ⌘-double-click on a folder. True when it opened in a new tab (tabs in panes); otherwise the click goes on as usual.
+    /// True consumes the gesture, including a request the pane can no longer honor.
     func fileView(_ view: NSViewController, openInNewTab folder: URL) -> Bool
 }
 

@@ -355,7 +355,7 @@ final class BrowserViewController: NSViewController {
         ov.onBackgroundDoubleClick = { [weak self] in self?.backgroundDoubleClicked() ?? false }
         ov.onCommandDoubleClick = { [weak self] row in
             guard let self, let node = outlineView.item(atRow: row) as? FileNode, FileNode.isFile(node), node.entry.isFolder else { return false }
-            return openInNewTab(node.entry.url)
+            return openInNewTab(node.entry.url, from: nil)
         }
         ov.onNameClick = { [weak self] row in
             guard let self, let node = outlineView.item(atRow: row) as? FileNode, node.groupTitle == nil else { return }

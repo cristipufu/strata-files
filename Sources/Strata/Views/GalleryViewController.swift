@@ -673,7 +673,7 @@ final class GalleryStripView: FileCollectionView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if event.clickCount == 2, event.modifierFlags.contains(.command), controller?.openFolderInNewTab(at: point) == true { return }
+        if event.isCommandDoubleClick, controller?.openFolderInNewTab(at: point) == true { return }
         super.mouseDown(with: event)
         controller?.noteClick(at: point)
         if event.clickCount == 2 { controller?.doubleClicked(at: point) }

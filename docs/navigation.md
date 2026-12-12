@@ -17,7 +17,10 @@ queue. They exercise both panes in all five views and control swipe completions 
 right-to-left layout and teardown. Hardware gesture feel and native animation still need a manual check on a
 trackpad or Magic Mouse; these tests do not simulate physical touches.
 
-With "Tabs in each pane" on, ⌘-double-click on a folder (List, Icons, Columns, Gallery and Disk Usage) opens it in a new
-tab of the pane it was clicked in, next to the tab on show. Files, and folders with the setting off, open as with a plain
-double-click. The click never reaches the row's selection a second time. Headless tests send the synthetic click to the
-List and call the Icons and Gallery hooks directly, since a real mouse-down on those enters AppKit's tracking loop.
+With “Tabs in each pane” on, ⌘-double-click opens a folder in a new tab next to the current tab in the clicked pane.
+The first click changes the selection as usual. The second leaves that selection intact. Files and folders with the
+setting off keep their usual double-click behavior. A view still showing rows from a previous folder can't open a tab
+for one of those rows.
+
+Headless tests send synthetic clicks to List, Columns and Disk Usage. They call the Icons and Gallery hooks directly
+because a real mouse-down on those views enters AppKit's tracking loop.

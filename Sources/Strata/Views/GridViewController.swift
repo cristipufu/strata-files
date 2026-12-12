@@ -586,7 +586,10 @@ final class GridCollectionView: FileCollectionView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         lastMouseDownPoint = point
-        if event.clickCount == 2, event.modifierFlags.contains(.command), controller?.openFolderInNewTab(at: point) == true { return }
+        if event.isCommandDoubleClick, controller?.openFolderInNewTab(at: point) == true {
+            clickToRename.cancel()
+            return
+        }
         let url = controller?.nameClicked(event)
         super.mouseDown(with: event)
         if event.clickCount == 2 { controller?.doubleClicked(at: point) }

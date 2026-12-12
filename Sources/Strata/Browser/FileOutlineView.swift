@@ -49,7 +49,7 @@ final class FileOutlineView: NSOutlineView {
             clickToRename.cancel()
             return
         }
-        if event.clickCount == 2, event.modifierFlags.contains(.command) {
+        if event.isCommandDoubleClick {
             let row = row(at: convert(event.locationInWindow, from: nil))
             if row >= 0, onCommandDoubleClick?(row) == true {
                 clickToRename.cancel()

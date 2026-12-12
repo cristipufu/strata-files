@@ -37,9 +37,9 @@ import Testing
         func tabCounts() -> [Int] { controller.sides.map(\.tabs.count) }
     }
 
-    private func commandDoubleClick(at point: NSPoint, in window: NSWindow) throws -> NSEvent {
+    private func commandClick(at point: NSPoint, in window: NSWindow, count: Int = 2) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [.command], timestamp: 0,
-                                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1))
+                                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1))
     }
 
     @Test(arguments: [0, 1])
@@ -55,7 +55,7 @@ import Testing
         let rect = outline.rect(ofRow: row)
         let window = try #require(controller.window)
 
-        outline.mouseDown(with: try commandDoubleClick(at: outline.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), in: window))
+        outline.mouseDown(with: try commandClick(at: outline.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), in: window))
         await fixture.settle()
 
         let folder = try #require((outline.item(atRow: row) as? FileNode)?.entry.url)
@@ -144,6 +144,89 @@ import Testing
 
             #expect(fixture.tabCounts() == [1, 1])
         }
+    }
+
+    @Test func aCommandDoubleClickInColumnsOpensTheClickedFolderOnly() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, clicked = controller.panes[1]
+        clicked.browser.setMode(.columns, remember: false)
+        let table = try #require(clicked.browser.focusView as? ColumnTableView)
+        let column = try #require(table.pane)
+        let window = try #require(controller.window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let rows = 0..<table.numberOfRows
+        let row = try #require(rows.first { column.entry(at: $0)?.isFolder == true })
+        let file = try #require(rows.first { column.entry(at: $0)?.isFolder == false })
+        let folder = try #require(column.entry(at: row)?.url)
+        controller.focusTab(controller.panes[0])
+        #expect(!column.openFolderInNewTab(at: file))
+        #expect(!column.openFolderInNewTab(at: -1))
+        fixture.environment.preferences.tabsInPanes = false
+        #expect(!column.openFolderInNewTab(at: row))
+        fixture.environment.preferences.tabsInPanes = true
+        let rect = table.rect(ofRow: row)
+        let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        try #require(table.row(at: table.convert(point, from: nil)) == row)
+
+        table.mouseDown(with: try commandClick(at: point, in: window))
+        await fixture.settle()
+
+        #expect(fixture.tabCounts() == [1, 2])
+        #expect(controller.pane.location.lexicallyStandardized.path == folder.lexicallyStandardized.path)
+        #expect(controller.sides[1].tabs.first === clicked)
+        #expect(fixture.tree.snapshot() == fixture.before)
+    }
+
+    @Test(arguments: [true, false])
+    func aCommandDoubleClickOnADiskUsageTileKeepsTheFirstClicksSelectionWhenOpeningATab(_ tabs: Bool) async throws {
+        let fixture = try await Fixture(tabsInPanes: tabs)
+        defer { fixture.close() }
+        let controller = fixture.controller, clicked = controller.panes[1]
+        clicked.browser.restoreMode(.treemap)
+        let window = try #require(controller.window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let map = try #require(clicked.browser.treemapController)
+        let folder = try #require(clicked.browser.allRows.first { $0.entry.isFolder }?.entry)
+        map.setEntries([folder], size: { _ in 1024 }, animated: false)
+        let view = map.treemapView
+        let rect = try #require(view.frame(forKey: folder.url.fileViewKey))
+        let point = view.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        controller.focusTab(controller.panes[0])
+
+        view.mouseDown(with: try commandClick(at: point, in: window, count: 1))
+        try #require(map.selectedEntries.map(\.url) == [folder.url])
+        view.mouseDown(with: try commandClick(at: point, in: window))
+        await fixture.settle()
+
+        #expect(fixture.tabCounts() == [1, tabs ? 2 : 1])
+        #expect(controller.panes[1].location.lexicallyStandardized.path == folder.url.lexicallyStandardized.path)
+        if tabs { #expect(map.selectedEntries.map(\.url) == [folder.url]) }
+        #expect(fixture.tree.snapshot() == fixture.before)
+    }
+
+    @Test func anOldListCannotOpenTabsAfterNavigationOrAfterItsTabIsHidden() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, origin = controller.panes[0]
+        let outline = origin.browser.outlineView
+        let row = try #require((0..<outline.numberOfRows).first { (outline.item(atRow: $0) as? FileNode)?.entry.isFolder == true })
+        let folder = try #require((outline.item(atRow: row) as? FileNode)?.entry.url)
+        origin.browser.setMode(.grid, remember: false)
+        _ = outline.onCommandDoubleClick?(row)
+        #expect(fixture.tabCounts() == [1, 1])
+        origin.browser.setMode(.list, remember: false)
+        controller.go(.folder(fixture.tree.url("right")), in: origin)
+        try #require(origin.browser.isLoadingFolder)
+        _ = outline.onCommandDoubleClick?(row)
+        #expect(fixture.tabCounts() == [1, 1])
+        await fixture.settle()
+
+        let shown = try #require(controller.openPaneTab(at: fixture.tree.url("left"), inSide: 0))
+        controller.browser(origin.browser, openInNewTab: folder)
+        #expect(controller.pane === shown)
+        #expect(fixture.tabCounts() == [2, 1])
+        #expect(fixture.tree.snapshot() == fixture.before)
     }
 
     /// Points across `view`, to find what is drawn there.
