@@ -84,9 +84,7 @@ import Testing
         let peer = try PreviewEnvironment(tree, windows: windows)
         let peerWindow = delegate.openWindow(at: tree.root, services: peer.services)
         #expect(peerWindow.window?.tabbingIdentifier != left.tabbingIdentifier)
-        let external = delegate.openExternalFolder(tree.root, selecting: nil)
-        #expect(initialGroups == [.separate, .separate, .separate, .systemPreference])
-        #expect(external.services === first.services && external.window?.tabbingIdentifier == left.tabbingIdentifier)
+        #expect(initialGroups == [.separate, .separate, .separate])
         #expect(shown.allSatisfy { !$0.isVisible })
 
         first.close()
