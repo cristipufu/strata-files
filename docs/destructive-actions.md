@@ -64,6 +64,7 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 
 | Action | Code | Tests |
 |---|---|---|
+| Typing while a folder opens | `BrowserFiltering` keeps the query for that pane's first listing. `BrowserViewController.handle` prevents Return and Space from acting on the previous selection. | `SidebarPendingFolderTests/*`, `ProgressiveDirectoryTests/typingDuringLandingWaitsForTheDestinationRows`, `earlyTypingSelectsTheFirstMatchingBatchOnlyOnce` |
 | Rename (inline, click to rename, Rename menu) | `FileOps.rename`, `BrowserRename.confirmedName` | `InlineRenameTests/*`; `RenameTests/*`; `BackgroundTabTests/anInlineRenameCommitsBeforeItsTabIsHidden`, `aRenameIsRefusedFromAViewThatIsNotOnShow`, `aNewFoldersRenameIsCancelledWhenItsListingLandsHidden`, `aColumnsRenameIsCancelledWhenItsListingLandsHidden` (a tab in the background renames nothing) |
 | Batch rename, swaps and chains | `RenameRules`, `FileOps.moveAll` | `RenameTests/*` |
 | New Folder / New File | `FileOps.newFolder`, `newFile`, `BrowserViewController.newFile` | `NewFileTests/*` (incl. `newFolderNeverTakesAnExistingOne`); `TrashUndoTests/undoingANewFolderLeavesOneMadeInItsPlace`; `BrowserPreferencesTests/newFileUsesItsOwnExtensionAndTargetInEveryView` |

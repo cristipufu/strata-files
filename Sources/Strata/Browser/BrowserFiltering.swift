@@ -36,16 +36,24 @@ import Foundation
         match(text, preservingSelection: text == listing.filter)
     }
 
-    func refresh() {
-        match(typed, preservingSelection: true)
+    func refresh(preservingSelection: Bool = true) {
+        match(typed, preservingSelection: preservingSelection)
     }
 
-    func resumeDeferredMatch() {
-        if deferredText != nil { refresh() }
+    func resumeDeferredMatch(preservingSelection: Bool = true) {
+        if let deferredText { match(deferredText, preservingSelection: preservingSelection) }
+    }
+
+    // The rows may still belong to the previous folder or be held for an inline rename.
+    private func deferIfNeeded(_ text: String) -> Bool {
+        guard !canPublish() else { return false }
+        deferredText = text
+        return true
     }
 
     private func match(_ text: String, preservingSelection: Bool) {
         cancel()
+        if deferIfNeeded(text) { return }
         guard !text.isEmpty, listing.nodes.count > Self.matchedAwayAbove else {
             listing.setFilter(text)
             return show(text, preservingSelection)
@@ -55,7 +63,7 @@ import Foundation
             guard !Task.isCancelled else { return }
             guard let matches = await listing.matches(for: text), !Task.isCancelled, let self else { return }
             matching = nil
-            guard canPublish() else { deferredText = text; return }
+            if deferIfNeeded(text) { return }
             // The rows changed meanwhile (a refresh): matched again against them.
             guard listing.show(matches) else { return match(text, preservingSelection: preservingSelection) }
             show(text, preservingSelection)

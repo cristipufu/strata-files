@@ -5404,6 +5404,69 @@
     "tests": "BrowserListingTests/everyViewTypesDeletesAndClearsTheFilterAlike"
   },
   {
+    "file": "Strata/Browser/BrowserFiltering.swift",
+    "find": "            matching = nil\n            if deferIfNeeded(text) { return }",
+    "replace": "            matching = nil",
+    "rule": "Type-to-filter: a background match replaces rows during an inline rename",
+    "tests": "BrowserListingTests/aBackgroundMatchWaitsForTheNativeEditorAndIsCancelledByNavigation"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "return !isLoadingFolder && !inlineRename.isEditing",
+    "replace": "return !inlineRename.isEditing",
+    "rule": "Type-to-filter: typing from the sidebar searches the previous folder while the new one loads",
+    "tests": "SidebarPendingFolderTests/typingCannotOpenAnItemFromThePreviousFolder"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Modes.swift",
+    "find": "        case .returnKey:\n            guard !isLoadingFolder else { return true }\n",
+    "replace": "        case .returnKey:\n",
+    "rule": "Type-to-filter: Return opens the previous selection before the destination arrives",
+    "tests": "SidebarPendingFolderTests/returnAndSpaceIgnoreTheOldSelectionWhileLoading"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Modes.swift",
+    "find": "else if !isLoadingFolder { toggleQuickLook(nil) }",
+    "replace": "else { toggleQuickLook(nil) }",
+    "rule": "Type-to-filter: Space previews the previous selection before the destination arrives",
+    "tests": "SidebarPendingFolderTests/returnAndSpaceIgnoreTheOldSelectionWhileLoading"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "            if effectiveMode == .columns { pushContent() }\n",
+    "replace": "",
+    "rule": "Type-to-filter: a deeper column takes the first letter intended for the new folder",
+    "tests": "SidebarPendingFolderTests/typingAfterLeavingADeeperColumnUsesTheNewRoot"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "        filtering.cancel()\n",
+    "replace": "",
+    "rule": "Type-to-filter: a pending query survives a failed read",
+    "tests": "SidebarPendingFolderTests/aPendingQueryEndsWithItsVisit"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "            filtering.resumeDeferredMatch(preservingSelection: false)\n",
+    "replace": "",
+    "rule": "Type-to-filter: the first listing loses text typed before a refresh and a pane switch",
+    "tests": "SidebarPendingFolderTests/initialTypingStaysInItsOwnPaneAcrossFocusAndReadChanges"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "var isLoadingFolder: Bool { directory != nil && !isShowingResults && !isLoaded }",
+    "replace": "var isLoadingFolder: Bool { loading.isLoadingFolder }",
+    "rule": "Type-to-filter: input during landing selects an old row before the new listing is applied",
+    "tests": "ProgressiveDirectoryTests/typingDuringLandingWaitsForTheDestinationRows"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "let awaitingFirstMatch = preservingState && loading.hasPartialListing && !filter.isEmpty && rows.isEmpty && pending.selection == nil",
+    "replace": "let awaitingFirstMatch = false",
+    "rule": "Type-to-filter: no file is selected when the first match arrives in a later batch",
+    "tests": "ProgressiveDirectoryTests/earlyTypingSelectsTheFirstMatchingBatchOnlyOnce"
+  },
+  {
     "file": "Strata/Browser/BrowserViewController.swift",
     "find": "        navigationRevision += 1\n        services.previews.invalidate(owner: self)",
     "replace": "        navigationRevision += 1\n        // Keep a preview after its pane navigates.",

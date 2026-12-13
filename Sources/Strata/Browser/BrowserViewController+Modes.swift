@@ -124,7 +124,7 @@ extension BrowserViewController {
         guard let active = activeView else { return }
         let directory = isShowingResults ? nil : directory
         guard isShowingResults || directory != nil else { return }
-        let shown = visibleRows.flatMap { $0.groupTitle == nil ? [$0] : $0.children ?? [] }
+        let shown = (isLoadingFolder ? [] : visibleRows).flatMap { $0.groupTitle == nil ? [$0] : $0.children ?? [] }
         var matches: [URL: [Int]] = [:]
         for node in shown where !node.matchIndices.isEmpty { matches[node.url] = node.matchIndices }
         var details: FileCollectionDetails?
@@ -136,7 +136,8 @@ extension BrowserViewController {
             }
             details = FileCollectionDetails(groups: groups, copies: services.copies)
         }
-        let content = FileCollectionContent(groupedByKind: groupedByKind, complete: !loading.hasPartialListing, directory: directory, entries: shown.map(\.entry), matches: matches, details: details)
+        let content = FileCollectionContent(groupedByKind: groupedByKind, complete: !isLoadingFolder && !loading.hasPartialListing,
+                                            directory: directory, entries: shown.map(\.entry), matches: matches, details: details)
         let diskSizeReader: (@MainActor (FileEntry) -> DiskSizeMeasurement)?
         if directory == nil || directory.map(services.copies.contains) == true || directory.flatMap(ArchiveCache.archive(containing:)) != nil {
             diskSizeReader = nil
@@ -258,11 +259,13 @@ extension BrowserViewController: FileCollectionViewDelegate {
             guard !typed.isEmpty else { return false }
             setFilter("")
         case .returnKey:
+            guard !isLoadingFolder else { return true }
             // Disk Usage can't rename in place, so Return opens there.
             filtering.finish()
             if filter.isEmpty && !preferences.returnOpens && effectiveMode != .treemap { renameSelection(nil) } else { openSelection(nil) }
         case .space:
-            if typed.isEmpty { toggleQuickLook(nil) } else { setFilter(typed + " ") }
+            if !typed.isEmpty { setFilter(typed + " ") }
+            else if !isLoadingFolder { toggleQuickLook(nil) }
         case .heldSpace:
             if !typed.isEmpty { setFilter(typed + " ") }
         case .tab:

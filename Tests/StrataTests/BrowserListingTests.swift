@@ -303,10 +303,12 @@ struct BrowserListingTests {
         let listing = BrowserListing()
         let entries = (0..<BrowserFiltering.matchedAwayAbove + 1).map { entry("item-\($0).txt") } + [entry("archive.zip")]
         listing.replace(entries, preservingNodes: false, sort: { _ in })
-        var editing = true, shown: [String] = []
+        var editing = false, shown: [String] = []
         let filtering = BrowserFiltering(listing: listing, canPublish: { !editing }) { text, _ in shown.append(text) }
         filtering.set("zip")
-        await filtering.matching?.task.value
+        let started = try #require(filtering.matching?.task)
+        editing = true
+        await started.value
         #expect(listing.filter.isEmpty && filtering.typed == "zip" && shown.isEmpty)
         editing = false
         filtering.resumeDeferredMatch()
@@ -314,7 +316,7 @@ struct BrowserListingTests {
         #expect(listing.rows.map(\.entry.name) == ["archive.zip"] && shown == ["zip"])
         editing = true
         filtering.set("item")
-        await filtering.matching?.task.value
+        #expect(filtering.matching == nil && filtering.typed == "item")
         filtering.clear()
         editing = false
         filtering.resumeDeferredMatch()

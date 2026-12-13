@@ -263,6 +263,73 @@ import Synchronization
         withExtendedLifetime(observer) {}
     }
 
+    @Test func typingDuringLandingWaitsForTheDestinationRows() async throws {
+        let environment = try IndependentEnvironment(), tree = try TestTree("first/disc", "second/display", "second/other")
+        let old = try #require(FileEntry(url: tree.url("first/disc")))
+        let match = try #require(FileEntry(url: tree.url("second/display")))
+        let other = try #require(FileEntry(url: tree.url("second/other")))
+        let reads = ControlledDirectoryBatches()
+        var started = reads.started.makeAsyncIterator()
+        let browser = browser(reads, environment: environment)
+        defer { reads.stop(); browser.stopBackgroundWork() }
+        browser.load(tree.url("first"))
+        #expect(await started.next() == 0)
+        try await reads.requests[0].send([old], complete: true)
+        reads.requests[0].finish()
+        await browser.directoryReads.task?.value
+
+        let observer = BrowserContentObserver { _ in }
+        observer.onLanding = { browser in
+            #expect(browser.handle(.type("i")))
+            #expect(browser.filtering.typed == "di" && browser.filter.isEmpty)
+            #expect(browser.selectedURLs.isEmpty)
+        }
+        browser.delegate = observer
+        browser.load(tree.url("second"))
+        #expect(browser.handle(.type("d")))
+        #expect(await started.next() == 1)
+        try await reads.requests[1].send([other, match], complete: true)
+        reads.requests[1].finish()
+        await browser.directoryReads.task?.value
+        #expect(browser.filter == "di" && browser.selectedURLs == [match.url])
+        #expect(tree.snapshot() == ["first/", "first/disc", "second/", "second/display", "second/other"])
+        withExtendedLifetime(observer) {}
+    }
+
+    @Test(arguments: [false, true])
+    func earlyTypingSelectsTheFirstMatchingBatchOnlyOnce(largeFolder: Bool) async throws {
+        let environment = try IndependentEnvironment(), tree = try TestTree("z.zip", "a.zip")
+        let first = try #require(FileEntry(url: tree.url("z.zip")))
+        let later = try #require(FileEntry(url: tree.url("a.zip")))
+        let count = largeFolder ? BrowserFiltering.matchedAwayAbove + 1 : 1
+        let unrelated = (0..<count).map {
+            FileEntry(url: tree.root.appending(path: "item-\($0)"), values: URLResourceValues())
+        }
+        let reads = ControlledDirectoryBatches()
+        var started = reads.started.makeAsyncIterator()
+        let browser = browser(reads, environment: environment)
+        defer { reads.stop(); browser.stopBackgroundWork() }
+        browser.load(tree.root)
+        let task = try #require(browser.directoryReads.task)
+        #expect(await started.next() == 0)
+        #expect(browser.handle(.type("zip")))
+        let request = reads.requests[0]
+        try await request.send(unrelated)
+        await browser.filtering.matching?.task.value
+        #expect(browser.filter == "zip" && browser.visibleRows.isEmpty)
+        try await request.send([first])
+        await browser.filtering.matching?.task.value
+        #expect(browser.selectedURLs == [first.url])
+        browser.select([])
+        try await request.send([later], complete: true)
+        request.finish()
+        await task.value
+        await browser.filtering.matching?.task.value
+        #expect(Set(browser.visibleRows.map(\.url)) == [first.url, later.url])
+        #expect(browser.selectedURLs.isEmpty)
+        #expect(tree.snapshot() == ["a.zip", "z.zip"])
+    }
+
     @Test func largeFilteredBatchesAreMatchedOffThreadAndKeepTheLatestSelection() async throws {
         let environment = try IndependentEnvironment()
         let names = (0..<BrowserFiltering.matchedAwayAbove + 10).map { "item-\($0).txt" } + ["a.zip", "z.zip"]

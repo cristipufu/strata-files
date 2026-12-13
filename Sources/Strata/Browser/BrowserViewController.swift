@@ -75,8 +75,8 @@ final class BrowserViewController: NSViewController {
     var isLoaded: Bool { loading.isLoaded }
     /// Tab in any view; the window switches panes in dual-pane mode (true) or lets focus move on (false).
     var onTab: (() -> Bool)?
-    /// A different folder is being read; the rows still showing belong to the previous one, so file commands wait.
-    var isLoadingFolder: Bool { loading.isLoadingFolder }
+    /// Until the first listing is applied, even a completed read can leave the previous folder's rows on screen.
+    var isLoadingFolder: Bool { directory != nil && !isShowingResults && !isLoaded }
     override func viewDidLayout() {
         super.viewDidLayout()
         fitColumnsToWidth()
@@ -108,9 +108,10 @@ final class BrowserViewController: NSViewController {
     }
 
     var filter: String { listing.filter }
-    private(set) lazy var filtering = BrowserFiltering(listing: listing, canPublish: { [weak self] in self?.inlineRename.isEditing != true }) {
-        [weak self] in self?.showFilter($0, preservingSelection: $1)
-    }
+    private(set) lazy var filtering = BrowserFiltering(listing: listing, canPublish: { [weak self] in
+        guard let self else { return false }
+        return !isLoadingFolder && !inlineRename.isEditing
+    }) { [weak self] in self?.showFilter($0, preservingSelection: $1) }
     var volumeSpace: VolumeSpace? { loading.space.value }
 
     let outlineView: FileOutlineView
@@ -435,9 +436,11 @@ final class BrowserViewController: NSViewController {
         reload(scrollToTop: isNewDirectory && selection.isEmpty, after: isNewDirectory ? watched : nil)
         // Keep the old rows briefly for fast reads; slow folders show a native loading state.
         if isNewDirectory {
-            let loading = generation
+            let requestedGeneration = generation
+            // Columns needs a root table to receive typing, including when returning from results to the same folder.
+            if effectiveMode == .columns { pushContent() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                guard let self, isLoadingFolder, generation == loading else { return }
+                guard let self, loading.isLoadingFolder, generation == requestedGeneration else { return }
                 showLoading()
             }
         }
@@ -611,8 +614,11 @@ final class BrowserViewController: NSViewController {
         isApplyingListing = true
         defer { isApplyingListing = false }
         initialMode = nil; initialSort = nil
+        let firstListing = isLoadingFolder
         // A refresh may wait on a provider or native editing. Preserve the latest selection, not its starting one.
         let selection = pending.selection ?? (preservingState ? selectedURLs : [])
+        // A typed query may first match in a later batch. Once matches have appeared, keep even a cleared selection.
+        let awaitingFirstMatch = preservingState && loading.hasPartialListing && !filter.isEmpty && rows.isEmpty && pending.selection == nil
         let expanded = preservingState ? visibleExpandedFolders : []
         let viewport = progressive && preservingState ? TableViewport.capture(outlineView, key: kindSections.viewportKey) : nil
         let presorted = sortedBy != nil && sortedBy == ordering.snapshot
@@ -650,7 +656,11 @@ final class BrowserViewController: NSViewController {
         // previous folder's items, so a revealed file or a new folder came up unselected outside the list.
         pushContent(animated: preservingState)
         guard generation == appliedGeneration else { return }
-        select(selection, scroll: !progressive || pending.selection != nil)
+        if awaitingFirstMatch, let first = rows.first {
+            select([first.url])
+        } else {
+            select(selection, scroll: !progressive || pending.selection != nil)
+        }
         guard generation == appliedGeneration else { return }
         appliedSelection = Set(selectedURLs.map(\.fileViewKey))
         if !deferredFilter, complete || pending.selection?.allSatisfy({ node(for: $0) != nil }) == true { pending.selection = nil }
@@ -662,7 +672,15 @@ final class BrowserViewController: NSViewController {
         }
         if !deferredFilter { beginPendingRename() }
         updateEmptyState()
-        if deferredFilter { filtering.refresh() }
+        guard generation == appliedGeneration else { return }
+        if deferredFilter {
+            filtering.refresh(preservingSelection: !awaitingFirstMatch)
+        } else if firstListing {
+            filtering.resumeDeferredMatch(preservingSelection: false)
+        } else if !filter.isEmpty {
+            filterPill.update(query: filter, matches: rows.count)
+        }
+        guard generation == appliedGeneration else { return }
         delegate?.browserContentDidChange(self)
         delegate?.browserSelectionDidChange(self)
         if complete, generation == appliedGeneration { refreshChangedFiles([]) }
@@ -717,6 +735,7 @@ final class BrowserViewController: NSViewController {
     private func showLoadError() {
         folderOptions?.refresh()
         cancelPendingActions()
+        filtering.cancel()
         sizer.cancelPending()
         mediaInfo.cancelPending()
         inlineRename.dropHeldListing()
