@@ -168,44 +168,53 @@ final class FolderTreeController: NSViewController {
 
     // MARK: - Contents
 
+    private struct RootKey: Hashable {
+        let kind: FolderNode.Kind
+        let path: String
 
-
-    /// Home, then each disk (the startup disk as "/"), servers, Containers while an engine runs, and the Trash. Nodes already in
-    /// the tree are kept, so what's expanded stays expanded.
-    func currentRoots(hasContainers: Bool? = nil) -> [FolderNode] {
-        func reuse(_ url: URL, _ kind: FolderNode.Kind, _ make: () -> FolderNode) -> FolderNode {
-            roots.first { $0.kind == kind && $0.url.fileViewKey == url.fileViewKey } ?? make()
+        init(_ url: URL, _ kind: FolderNode.Kind) {
+            self.kind = kind
+            path = PathSpelling.short(url)
         }
-        var fresh = [reuse(home, .folder) { FolderNode(url: home, title: places.name(home), symbol: "house") }]
-        for volume in places.snapshot.volumes {
-            let url = volume.url.lexicallyStandardized
-            let node = reuse(url, .folder) { FolderNode(url: url, title: volume.title, symbol: volume.symbol) }
-            node.isEjectable = volume.isEjectable
+    }
+
+    /// A folder can also be a mounted volume or a cloud account. The first row owns its presentation and
+    /// ejection policy. AppKit needs each outline item to occur only once, also when reusing expanded nodes.
+    func currentRoots(hasContainers: Bool? = nil) -> [FolderNode] {
+        let previous = Dictionary(roots.map { (RootKey($0.url, $0.kind), $0) }, uniquingKeysWith: { first, _ in first })
+        var included = Set<RootKey>()
+        var fresh: [FolderNode] = []
+
+        func append(_ url: URL, kind: FolderNode.Kind, title: String, symbol: String, isEjectable: Bool = false) {
+            let key = RootKey(url, kind)
+            guard included.insert(key).inserted else { return }
+            let node: FolderNode
+            if let old = previous[key], kind != .server || (old.title == title && old.symbol == symbol) {
+                node = old
+            } else {
+                node = FolderNode(url: url, title: title, symbol: symbol, kind: kind)
+            }
+            node.isEjectable = isEjectable
             fresh.append(node)
         }
-        for folder in cloudFolders where !fresh.contains(where: { $0.url.fileViewKey == folder.url.fileViewKey }) {
-            fresh.append(reuse(folder.url, .folder) { FolderNode(url: folder.url, title: folder.title, symbol: "icloud") })
+
+        append(home, kind: .folder, title: places.name(home), symbol: "house")
+        for volume in places.snapshot.volumes {
+            append(volume.url.lexicallyStandardized, kind: .folder, title: volume.title,
+                   symbol: volume.symbol, isEjectable: volume.isEjectable)
         }
-        // Saved servers: each opens its files (its row's URL is its copy's top, named by its ID).
+        for folder in cloudFolders {
+            append(folder.url, kind: .folder, title: folder.title, symbol: "icloud")
+        }
         for server in remote.servers.all {
-            let top = remote.copies.top(of: server.id)
             let symbol = server.kind.isObjectStorage ? "externaldrive.connected.to.line.below" : "server.rack"
-            let node = reuse(top, .server) {
-                FolderNode(url: top, title: server.name, symbol: symbol, kind: .server)
-            }
-            fresh.append(node.title == server.name && node.symbol == symbol ? node
-                : FolderNode(url: top, title: server.name, symbol: symbol, kind: .server))
+            append(remote.copies.top(of: server.id), kind: .server, title: server.name, symbol: symbol)
         }
         if hasContainers ?? (containerStore.engine != nil) {
-            let root = copies.containerCopies.root
-            fresh.append(reuse(root, .containers) {
-                FolderNode(url: root, title: String(localized: "Containers", comment: "Sidebar section title: Docker containers"),
-                           symbol: "shippingbox", kind: .containers)
-            })
+            append(copies.containerCopies.root, kind: .containers,
+                   title: String(localized: "Containers", comment: "Sidebar section title: Docker containers"), symbol: "shippingbox")
         }
-        fresh.append(reuse(Trash.home, .trash) {
-            FolderNode(url: Trash.home, title: String(localized: "Trash", comment: "Sidebar item: the Trash"), symbol: trashSymbol, kind: .trash)
-        })
+        append(Trash.home, kind: .trash, title: String(localized: "Trash", comment: "Sidebar item: the Trash"), symbol: trashSymbol)
         return fresh
     }
 

@@ -3500,10 +3500,17 @@
   },
   {
     "file": "Strata/Sidebar/FolderTreeController.swift",
-    "find": "node.title == server.name && node.symbol == symbol ? node",
-    "replace": "node.title == server.name ? node",
+    "find": "old.title == title && old.symbol == symbol",
+    "replace": "old.title == title",
     "rule": "Remote environment folder tree icons follow a changed server protocol",
     "tests": "RemoteEnvironmentTests/sidebarsAndFolderTreesKeepTheirServerStoreStatusAndNotifications"
+  },
+  {
+    "file": "Strata/Sidebar/FolderTreeController.swift",
+    "find": "guard included.insert(key).inserted else { return }",
+    "replace": "_ = included.insert(key)",
+    "rule": "Folder tree roots repeat a mounted Home folder or a saved server",
+    "tests": "FolderTreeOrderTests/aMountedHomeAndRepeatedVolumesKeepOneNativeRowPerFolder|FolderTreeOrderTests/repeatedSavedServersKeepOneRowPerIDAndUseTheFirstDefinition"
   },
   {
     "file": "Strata/Sidebar/FolderWatchers.swift",
