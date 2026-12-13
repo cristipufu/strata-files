@@ -52,8 +52,18 @@ nonisolated enum ThrowawaySuites {
     static func remove(_ domain: String) {
         guard inUse.withLock({ $0.remove(domain) }) != nil else { return }
         UserDefaults.standard.removePersistentDomain(forName: domain)
-        // Emptying a suite leaves its file behind.
-        try? FileManager.default.removeItem(atPath: domain + ".plist")
+        removeFile(domain + ".plist")
+    }
+
+    // macOS can briefly refuse to unlink the file it just emptied. Only retry this suite's unique file.
+    // A later run cleans up the process folder if the file stays busy or this process exits first.
+    private static let removalRetryDelays: [TimeInterval] = [0.1, 0.5, 1, 2, 4, 8]
+
+    private static func removeFile(_ path: String, retry: Int = 0) {
+        guard unlink(path) != 0, errno == EPERM || errno == EBUSY, retry < removalRetryDelays.count else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + removalRetryDelays[retry]) {
+            removeFile(path, retry: retry + 1)
+        }
     }
 
     private static func removeAll() {

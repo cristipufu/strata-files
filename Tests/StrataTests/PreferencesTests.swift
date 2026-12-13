@@ -22,12 +22,19 @@ struct PreferencesTests {
         let domain = try #require(prefs?.domainName)
         #expect(domain.hasPrefix(Prefs.testPreferencesFolder.path))
         let file = URL(filePath: domain + ".plist")
+        func waitForFile(exists: Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(20)
+            while FileManager.default.fileExists(atPath: file.path) != exists, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
         prefs?.showHidden = true
-        for _ in 0..<100 where !FileManager.default.fileExists(atPath: file.path) { try await Task.sleep(for: .milliseconds(20)) }
+        try await waitForFile(exists: true)
         try #require(FileManager.default.fileExists(atPath: file.path))
         prefs = nil
-        #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(UserDefaults.standard.persistentDomain(forName: domain)?.isEmpty ?? true)
+        try await waitForFile(exists: false)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
     @Test(arguments: [false, true])
