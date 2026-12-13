@@ -16,10 +16,10 @@ import Testing
         let environment: IndependentEnvironment
         let controller: BrowserWindowController
 
-        init(secondPane: String? = nil, tabsInPanes: Bool = false) throws {
+        init(secondPane: String? = nil, tabsInPanes: Bool? = nil) throws {
             tree = try TestTree(PaneTabCommandTests.files)
             environment = try IndependentEnvironment(windows: windows.boundary)
-            environment.services.preferences.tabsInPanes = tabsInPanes
+            if let tabsInPanes { environment.preferences.tabsInPanes = tabsInPanes }
             _ = NSApplication.shared
             controller = try windows.open(tree.url("a"), services: environment.services, second: secondPane.map(tree.url))
             controller.window?.setFrameAutosaveName("")
@@ -54,8 +54,28 @@ import Testing
 
     // MARK: - New Tab
 
+    @Test func newTabsDefaultToTheFocusedSideAndKeepBothPaths() async throws {
+        let fixture = try Fixture(secondPane: "b")
+        defer { fixture.close() }
+        let controller = fixture.controller
+        await fixture.loaded()
+        let left = controller.panes[0], right = controller.panes[1]
+        #expect(!controller.showsTabStrips)
+        try #require(controller.focusTab(right))
+        controller.newWindowForTab(nil)
+        await fixture.loaded()
+        #expect(fixture.windows.opened.count == 1)
+        #expect(controller.sides.map { $0.tabs.count } == [1, 2])
+        #expect(controller.panes[0] === left && controller.pane !== right)
+        #expect(controller.sides[1].tabs.first === right)
+        #expect(controller.showsTabStrips && controller.toolbarItems.pathBar?.isHidden == true)
+        #expect(controller.panes.allSatisfy { !$0.host.pathBar.isHidden })
+        #expect(controller.panes.compactMap { $0.host.pathBar.url.map(short) } == [short(fixture.url("a")), short(fixture.url("b"))])
+        #expect(fixture.tree.snapshot() == Self.files)
+    }
+
     @Test func newTabFollowsTheSetting() async throws {
-        let fixture = try Fixture()
+        let fixture = try Fixture(tabsInPanes: false)
         defer { fixture.close() }
         let controller = fixture.controller
         await fixture.loaded()
@@ -86,8 +106,8 @@ import Testing
     }
 
     @Test func twoEnvironmentsKeepTheirOwnSetting() async throws {
-        let inPanes = try Fixture(tabsInPanes: true)
-        let native = try Fixture()
+        let inPanes = try Fixture()
+        let native = try Fixture(tabsInPanes: false)
         defer {
             inPanes.close()
             native.close()
@@ -107,7 +127,7 @@ import Testing
     // MARK: - Close and Close Window
 
     @Test func closeTakesTheTabOnlyAsACommandAndOnlyWithSeveral() async throws {
-        let fixture = try Fixture()
+        let fixture = try Fixture(tabsInPanes: false)
         defer { fixture.close() }
         let controller = fixture.controller
         await fixture.loaded()
@@ -183,7 +203,7 @@ import Testing
     // MARK: - Next and previous
 
     @Test func nextAndPreviousTabWrapWithinTheFocusedSide() async throws {
-        let fixture = try Fixture(secondPane: "c")
+        let fixture = try Fixture(secondPane: "c", tabsInPanes: false)
         defer { fixture.close() }
         let controller = fixture.controller
         await fixture.loaded()

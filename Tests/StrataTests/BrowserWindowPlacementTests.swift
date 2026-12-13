@@ -58,6 +58,7 @@ import Testing
             shown.removeAll()
         }
         environment.preferences.reopenWindows = false
+        environment.preferences.tabsInPanes = false
         environment.preferences.newWindowLocation = .custom
         environment.preferences.customWindowFolder = tree.url("first")
         let commands = MainMenu.build().items.compactMap(\.submenu).flatMap(\.items)

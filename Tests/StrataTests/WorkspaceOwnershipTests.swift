@@ -664,6 +664,7 @@ struct WorkspaceOwnershipTests {
     @Test func newTabsKeepTheirWindowServicesAndWorkspace() throws {
         let tree = try TestTree("left/keep", "right/keep")
         let env = try Environment(tree)
+        env.preferences.tabsInPanes = false
         defer { env.windows.detach(); withExtendedLifetime(env) {} }
         let saved = Workspace(name: "Work", tabs: [[tree.url("left").path]])
         let original = try #require(env.services.workspaces.openWindows(WorkspacePlan(saved, exists: { _ in true }), name: saved.name).first)

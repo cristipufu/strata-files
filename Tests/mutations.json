@@ -1514,6 +1514,27 @@
     "tests": "PreferencesTests/creatingPreferences"
   },
   {
+    "file": "Strata/Model/Prefs.swift",
+    "find": "bool(forKey: Key.tabsInPanes, default: true)",
+    "replace": "bool(forKey: Key.tabsInPanes, default: false)",
+    "rule": "Pane and Inspector defaults open a new window tab instead of a tab in the focused pane",
+    "tests": "PaneTabCommandTests/newTabsDefaultToTheFocusedSideAndKeepBothPaths"
+  },
+  {
+    "file": "Strata/Model/Prefs.swift",
+    "find": "bool(forKey: Key.dualPaneAddressBars, default: true)",
+    "replace": "bool(forKey: Key.dualPaneAddressBars, default: false)",
+    "rule": "Pane and Inspector defaults show only the shared location in Dual Pane",
+    "tests": "BrowserPreferencesTests/dualPaneAddressBarsStayWithTheirEnvironmentAndNavigateEachPaneIndependently"
+  },
+  {
+    "file": "Strata/Model/Prefs.swift",
+    "find": "defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)",
+    "replace": "fallback",
+    "rule": "Pane and Inspector defaults override saved choices when reopening",
+    "tests": "PreferencesTests/paneDefaultsHonorExistingChoicesIndependently|InspectorSectionDefaultsTests/onlyInformationStartsExpandedAndEachChevronPersistsItsOwnChoice"
+  },
+  {
     "file": "Strata/Queue/TransferQueue.swift",
     "find": "options.verify = verify ?? preferences.verifyCopies",
     "replace": "options.verify = verify ?? !preferences.verifyCopies",
@@ -4080,6 +4101,34 @@
     "replace": "(richPreview as? PreviewView)?.stop()\n        projectTask?.cancel()",
     "rule": "Inspector provider ownership released inspector leaves its deferred preview scheduled",
     "tests": "InspectorProviderTests/releasingTheInspectorCancelsPendingPreviewWorkWithoutRetainingIt"
+  },
+  {
+    "file": "Strata/Inspector/InspectorCard.swift",
+    "find": "var initiallyCollapsed: Bool { self != .info }",
+    "replace": "var initiallyCollapsed: Bool { false }",
+    "rule": "Pane and Inspector defaults reveal sections before anyone expands them",
+    "tests": "InspectorSectionDefaultsTests/changingSelectionAndReceivingMetadataNeverOpensACollapsedSection"
+  },
+  {
+    "file": "Strata/Inspector/InspectorCard.swift",
+    "find": "var initiallyCollapsed: Bool { self != .info }",
+    "replace": "var initiallyCollapsed: Bool { true }",
+    "rule": "Pane and Inspector defaults hide Information on first use",
+    "tests": "InspectorSectionDefaultsTests/onlyInformationStartsExpandedAndEachChevronPersistsItsOwnChoice"
+  },
+  {
+    "file": "Strata/Inspector/InspectorCard.swift",
+    "find": "preferences.defaults.set(isCollapsed, forKey: section.defaultsKey)",
+    "replace": "",
+    "rule": "Pane and Inspector defaults forget which sections the user expanded or collapsed",
+    "tests": "InspectorSectionDefaultsTests/onlyInformationStartsExpandedAndEachChevronPersistsItsOwnChoice"
+  },
+  {
+    "file": "Strata/Inspector/InspectorCard.swift",
+    "find": "content.isHidden = isCollapsed",
+    "replace": "content.isHidden = false",
+    "rule": "Pane and Inspector defaults leave a collapsed section's controls visible",
+    "tests": "InspectorSectionDefaultsTests/changingSelectionAndReceivingMetadataNeverOpensACollapsedSection"
   },
   {
     "file": "Strata/Inspector/InspectorCard.swift",

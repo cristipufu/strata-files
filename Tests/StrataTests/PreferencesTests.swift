@@ -38,6 +38,19 @@ struct PreferencesTests {
     }
 
     @Test(arguments: [false, true])
+    func paneDefaultsHonorExistingChoicesIndependently(_ usePaneTabs: Bool) throws {
+        let prefs = try Prefs.isolated()
+        prefs.defaults.set(usePaneTabs, forKey: "tabsInPanes")
+        prefs.defaults.set(!usePaneTabs, forKey: "dualPaneAddressBars")
+        let reopened = Prefs(defaults: try #require(UserDefaults(suiteName: prefs.domainName)),
+                             domainName: prefs.domainName)
+        #expect(reopened.tabsInPanes == usePaneTabs)
+        #expect(reopened.dualPaneAddressBars == !usePaneTabs)
+        prefs.defaults.removeObject(forKey: "dualPaneAddressBars")
+        #expect(reopened.dualPaneAddressBars && reopened.tabsInPanes == usePaneTabs)
+    }
+
+    @Test(arguments: [false, true])
     func sidebarDiskSpaceHonorsAnExistingSavedChoice(_ saved: Bool) throws {
         let prefs = try Prefs.isolated()
         let key = "sidebarShowsDiskSpace" // Key used by 0.8.14.
@@ -104,6 +117,7 @@ struct PreferencesTests {
         let prefs = Prefs(defaults: defaults, domainName: defaults.domain)
         _ = prefs.foldersFirst
         _ = prefs.gridIconSize
+        #expect(prefs.dualPaneAddressBars && prefs.tabsInPanes)
         #expect(NSDictionary(dictionary: before).isEqual(to: defaults.volatileDomain(forName: UserDefaults.registrationDomain)))
         #expect(prefs.defaults.persistentDomain(forName: defaults.domain)?.isEmpty ?? true)
     }
@@ -126,17 +140,20 @@ struct PreferencesTests {
         #expect(prefs.foldersFirst && prefs.gridIconSize == 72)
         #expect(prefs.reopenWindows && prefs.openArchivesAsFolders && prefs.showIconPreviews)
         #expect(prefs.showListNameExtensions)
-        #expect(!prefs.dualPaneAddressBars)
-        #expect(!prefs.tabsInPanes)
+        #expect(prefs.dualPaneAddressBars)
+        #expect(prefs.tabsInPanes)
         #expect(prefs.density == 1 && prefs.nameTextSize == 13)
         #expect(prefs.favoritePaths == nil)
-        prefs.dualPaneAddressBars = true
-        #expect(prefs.dualPaneAddressBars)
-        var changes = 0
-        let observer = prefs.notifications.addObserver(forName: .prefsChanged, object: nil, queue: nil) { _ in changes += 1 }
-        prefs.tabsInPanes = true
+        prefs.dualPaneAddressBars = false
+        #expect(!prefs.dualPaneAddressBars)
+        let changes = Mutex(0)
+        let observer = prefs.notifications.addObserver(forName: .prefsChanged, object: nil, queue: nil) { _ in
+            changes.withLock { $0 += 1 }
+        }
+        prefs.tabsInPanes = false
         prefs.notifications.removeObserver(observer)
-        #expect(prefs.tabsInPanes && changes == 1)
+        #expect(!prefs.tabsInPanes)
+        #expect(changes.withLock { $0 } == 1)
         prefs.newFileExtension = ".md"
         #expect(prefs.newFileExtension == "md")
         prefs.newFileExtension = "../bad"
@@ -164,8 +181,8 @@ struct PreferencesTests {
         prefs.lastLocation = URL(fileURLWithPath: "/one", isDirectory: true)
         let reopened = Prefs(defaults: try #require(UserDefaults(suiteName: prefs.domainName)),
                              domainName: prefs.domainName)
-        #expect(reopened.dualPaneAddressBars)
-        #expect(reopened.tabsInPanes)
+        #expect(!reopened.dualPaneAddressBars)
+        #expect(!reopened.tabsInPanes)
         #expect(reopened.favoritePaths == ["/one", "/two"])
         #expect(reopened.collapsedSidebarSections == ["favorites", "volumes"])
         #expect(reopened.hiddenListColumns == ["size", "created"])

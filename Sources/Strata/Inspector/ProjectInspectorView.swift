@@ -89,7 +89,7 @@ final class ProjectInspectorView: NSView {
             for kind in info.kinds { chips.add(KindChip(kind)) }
             let content = section()
             add(chips, to: content)
-            addCard(id: "project", title: String(localized: "Project", comment: "Inspector section title: the folder's software project (kind, git, build artifacts, scripts)"),
+            addCard(section: .project, title: String(localized: "Project", comment: "Inspector section title: the folder's software project (kind, git, build artifacts, scripts)"),
                     symbol: "chevron.left.forwardslash.chevron.right", content: content)
         }
         if let git = info.git { buildGit(git) }
@@ -105,7 +105,7 @@ final class ProjectInspectorView: NSView {
         fillGit(git, into: content)
         gitContent = content
         gitUpstream = git.branch.upstream
-        addCard(id: "git", title: "Git", symbol: "arrow.triangle.branch", content: content, accessory: upstream)
+        addCard(section: .git, title: "Git", symbol: "arrow.triangle.branch", content: content, accessory: upstream)
     }
 
     /// The branch line and the change counts.
@@ -178,7 +178,7 @@ final class ProjectInspectorView: NSView {
         cleanButton = button
         if let last = content.arrangedSubviews.last { content.setCustomSpacing(10, after: last) }
         add(button, to: content)
-        addCard(id: "artifacts", title: String(localized: "Build Artifacts", comment: "Inspector section title: regenerable build output folders"),
+        addCard(section: .artifacts, title: String(localized: "Build Artifacts", comment: "Inspector section title: regenerable build output folders"),
                 symbol: "shippingbox", content: content, accessory: total)
     }
 
@@ -216,7 +216,7 @@ final class ProjectInspectorView: NSView {
             ])
             add(inset(more, by: ScriptRow.inset - 1), to: content)
         }
-        addCard(id: "scripts", title: String(localized: "Scripts", comment: "Inspector section title: runnable project scripts"),
+        addCard(section: .scripts, title: String(localized: "Scripts", comment: "Inspector section title: runnable project scripts"),
                 symbol: "terminal", content: content,
                 accessory: sources.count == 1 && !runnerName.isEmpty ? label(runnerName, size: 11, color: InspectorColors.tertiary) : nil)
     }
@@ -306,8 +306,8 @@ final class ProjectInspectorView: NSView {
         return content
     }
 
-    private func addCard(id: String, title: String, symbol: String, content: NSStackView, accessory: NSView? = nil) {
-        let card = InspectorCard(id: id, title: title, symbol: symbol, content: content, accessory: accessory,
+    private func addCard(section: InspectorCard.Section, title: String, symbol: String, content: NSStackView, accessory: NSView? = nil) {
+        let card = InspectorCard(section: section, title: title, symbol: symbol, content: content, accessory: accessory,
                                  preferences: preferences)
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true

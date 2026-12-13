@@ -475,13 +475,13 @@ struct BrowserPreferencesTests {
         for p in a.panes + b.panes { await p.browser.directoryReads.task?.value }
         let leftPane = a.panes[0], rightPane = a.panes[1]
 
-        // Default is off: each pane shows its compact title header and the toolbar path bar stays visible.
-        #expect(!first.preferences.dualPaneAddressBars && !second.preferences.dualPaneAddressBars)
-        #expect(a.toolbarItems.pathBar?.isHidden == false && b.toolbarItems.pathBar?.isHidden == false)
-        #expect(leftPane.host.pathBar.isHidden && rightPane.host.pathBar.isHidden)
+        // Both fresh windows show each pane's path from the start.
+        #expect(first.preferences.dualPaneAddressBars && second.preferences.dualPaneAddressBars)
+        #expect(a.toolbarItems.pathBar?.isHidden == true && b.toolbarItems.pathBar?.isHidden == true)
+        #expect((a.panes + b.panes).allSatisfy { !$0.host.pathBar.isHidden })
 
-        // Turning the setting on in `first` updates `a` live without affecting `b`.
-        first.preferences.dualPaneAddressBars = true
+        // Choosing one shared bar in the second environment leaves the first window alone.
+        second.preferences.dualPaneAddressBars = false
         #expect(a.toolbarItems.pathBar?.isHidden == true && b.toolbarItems.pathBar?.isHidden == false)
         #expect(!leftPane.host.pathBar.isHidden && !rightPane.host.pathBar.isHidden)
         #expect(b.panes.allSatisfy { $0.host.pathBar.isHidden })

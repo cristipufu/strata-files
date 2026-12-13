@@ -14,6 +14,20 @@ import Testing
 struct InspectorWidthTests {
     private let targets: [CGFloat] = [240, 900, 300, 240]
 
+    private func expandCards(in view: NSView, expectedCount: Int) throws {
+        func cards(in root: NSView) -> [InspectorCard] {
+            if let card = root as? InspectorCard { return [card] }
+            return root.subviews.flatMap { cards(in: $0) }
+        }
+        let sections = cards(in: view)
+        try #require(sections.count == expectedCount)
+        for card in sections {
+            try #require(card.isCollapsed && card.content.isHidden)
+            try card.clickChevron()
+            try #require(!card.content.isHidden)
+        }
+    }
+
     /// The widths `view` takes when a divider asks for each of `targets` in turn.
     private func widths(of view: NSView, height: CGFloat? = nil) -> [CGFloat] {
         let host = NSView(frame: NSRect(x: 0, y: 0, width: 2_000, height: 1_200))
@@ -60,6 +74,7 @@ struct InspectorWidthTests {
         inspector.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
         await inspector.containerView.reading?.value
         try #require(!inspector.containerView.isHidden)
+        try expandCards(in: inspector.containerView, expectedCount: 2)
         let inspectorWidths = widths(of: inspector.view, height: 1_000)
         #expect(inspectorWidths == targets, "\(inspectorWidths)")
         // At the narrowest, a volume's ID truncates and "read-only" stays whole beside it.
@@ -91,6 +106,7 @@ struct InspectorWidthTests {
         compose.configure(tree.url("shop"))
         await compose.reading?.value
         try #require(!compose.isHidden)
+        try expandCards(in: compose, expectedCount: 1)
         let composeWidths = widths(of: compose)
         #expect(composeWidths == targets, "\(composeWidths)")
         // At the narrowest, a container's long name truncates and its service's short name stays whole.

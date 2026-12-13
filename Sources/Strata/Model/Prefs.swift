@@ -149,15 +149,20 @@ package final class Prefs: PreviewTextSettings {
         set { defaults.set(newValue, forKey: Key.sidebarShowsTree); notifications.post(name: .prefsChanged, object: nil) }
     }
 
-    /// In Dual Pane, each pane shows its own path bar instead of just the folder name.
+    /// Only a missing preference takes the fallback. Preserve UserDefaults' conversion of saved NO and 0 values.
+    package func bool(forKey key: String, default fallback: Bool) -> Bool {
+        defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
+    }
+
+    /// In Dual Pane, each pane shows its own path bar unless the user chose one shared bar.
     package var dualPaneAddressBars: Bool {
-        get { defaults.bool(forKey: Key.dualPaneAddressBars) }
+        get { bool(forKey: Key.dualPaneAddressBars, default: true) }
         set { defaults.set(newValue, forKey: Key.dualPaneAddressBars); notifications.post(name: .prefsChanged, object: nil) }
     }
 
-    /// New tabs open in the focused pane instead of as window tabs.
+    /// New tabs open in the focused pane unless the user chose native window tabs.
     package var tabsInPanes: Bool {
-        get { defaults.bool(forKey: Key.tabsInPanes) }
+        get { bool(forKey: Key.tabsInPanes, default: true) }
         set { defaults.set(newValue, forKey: Key.tabsInPanes); notifications.post(name: .prefsChanged, object: nil) }
     }
 
@@ -252,7 +257,7 @@ package final class Prefs: PreviewTextSettings {
     }
 
     package var foldersFirst: Bool {
-        get { defaults.object(forKey: Key.foldersFirst) == nil ? true : defaults.bool(forKey: Key.foldersFirst) }
+        get { bool(forKey: Key.foldersFirst, default: true) }
         set { defaults.set(newValue, forKey: Key.foldersFirst); notifications.post(name: .prefsChanged, object: nil) }
     }
 

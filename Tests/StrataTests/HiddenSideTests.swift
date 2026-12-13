@@ -155,6 +155,7 @@ import Testing
     @Test func withoutARecordDualPaneOpensAtTheCurrentFolder() async throws {
         let files = ["a/", "b/", "c/", "home/"]
         let fixture = try Fixture(files)
+        fixture.environment.preferences.tabsInPanes = false
         defer { fixture.close() }
         let owner = try fixture.open("a", second: "b")
         await fixture.loaded()
@@ -178,7 +179,7 @@ import Testing
         let files = ["a/", "b/", "c/", "home/"]
         let fixture = try Fixture(files)
         defer { fixture.close() }
-        #expect(!fixture.environment.preferences.tabsInPanes)
+        fixture.environment.preferences.tabsInPanes = false
         let owner = try await hidingTwoTabs(fixture)
         owner.toggleDualPane(nil)
         await owner.hiddenSideRestore?.value

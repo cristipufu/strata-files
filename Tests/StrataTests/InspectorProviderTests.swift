@@ -270,7 +270,7 @@ struct InspectorProviderTests {
         #expect(locationRow(inspectorB)?.locationText != serverA.address)
 
         // Card collapse state persists in the inspector's own preferences domain.
-        inspectorA.infoCard.isCollapsed = true
+        try inspectorA.infoCard.clickChevron()
         #expect(first.defaults.bool(forKey: "inspector.collapsed.info"))
         #expect(!second.defaults.bool(forKey: "inspector.collapsed.info"))
         #expect(inspectorA.projectView.preferences === first.preferences)
@@ -470,6 +470,8 @@ struct InspectorProviderTests {
         inspector.show(entries: [localEntry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
         #expect(!inspector.commentsCard.isHidden)
         await inspector.infoEditor.factsTask?.value
+        #expect(inspector.commentsCard.isCollapsed && inspector.commentsCard.content.isHidden)
+        try inspector.commentsCard.clickChevron()
         let commentField = try #require(descendants(inspector.commentsCard).compactMap { $0 as? NSTextField }.first { $0.isEditable })
         #expect(window.makeFirstResponder(commentField))
         let editor = try #require(commentField.currentEditor() as? NSTextView)

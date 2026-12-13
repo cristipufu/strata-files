@@ -164,14 +164,14 @@ final class ContainerInspectorView: NSView {
             content.spacing = 10
             rows.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
             buttons.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-            return InspectorCard(id: "container", title: shown.source.name, symbol: "shippingbox", content: content,
+            return InspectorCard(section: .container, title: shown.source.name, symbol: "shippingbox", content: content,
                                  accessory: state, preferences: preferences)
         } else {
             rows.setText([(String(localized: "Engine", comment: "Inspector row: Docker Desktop, OrbStack, Colima…"), shown.source.engineName)])
             state = Self.small(String(localized: "Not available", comment: "Inspector: the container is gone, or its engine isn't running"),
                                color: InspectorColors.secondary)
         }
-        return InspectorCard(id: "container", title: shown.source.name, symbol: "shippingbox", content: rows,
+        return InspectorCard(section: .container, title: shown.source.name, symbol: "shippingbox", content: rows,
                              accessory: state, preferences: preferences)
     }
 
@@ -188,7 +188,7 @@ final class ContainerInspectorView: NSView {
             row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         }
         let count = Self.small(mounts.count.formatted(), color: InspectorColors.secondary)
-        return InspectorCard(id: "containerMounts", title: String(localized: "Mounts", comment: "Inspector section: a container's mounted folders and volumes"),
+        return InspectorCard(section: .containerMounts, title: String(localized: "Mounts", comment: "Inspector section: a container's mounted folders and volumes"),
                              symbol: "externaldrive.connected.to.line.below", content: content, accessory: count,
                              preferences: preferences)
     }
@@ -243,7 +243,7 @@ final class ContainerInspectorView: NSView {
         content.spacing = 10
         rows.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         buttons.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-        return InspectorCard(id: "stack", title: shown.project, symbol: "square.stack.3d.up", content: content,
+        return InspectorCard(section: .stack, title: shown.project, symbol: "square.stack.3d.up", content: content,
                              accessory: state, preferences: preferences)
     }
 
@@ -608,7 +608,7 @@ final class ComposeInspectorView: NSView {
         let total = next.services.count
         let accessory = ContainerInspectorView.small(String(localized: "\(running) of \(total) running", comment: "Inspector, Compose: how many services run"),
                                                      color: InspectorColors.secondary)
-        let card = InspectorCard(id: "compose", title: "Compose", symbol: "square.stack.3d.up", content: content,
+        let card = InspectorCard(section: .compose, title: "Compose", symbol: "square.stack.3d.up", content: content,
                                  accessory: accessory, preferences: preferences)
         stack.addArrangedSubview(card)
         card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true

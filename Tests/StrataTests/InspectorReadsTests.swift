@@ -23,6 +23,10 @@ import Testing
         #expect(compose.isHidden && compose.reading != nil)
         await compose.reading?.value
         #expect(!compose.isHidden && labels(compose).contains("web"))
+        let first = try #require(views(compose).compactMap { $0 as? InspectorCard }.first)
+        #expect(first.isCollapsed && first.content.isHidden)
+        try first.clickChevron()
+        #expect(!first.content.isHidden)
 
         // Another folder's card waits for its read; the project's is gone meanwhile, and stays gone without Compose.
         compose.configure(tree.url("plain"))
@@ -54,6 +58,8 @@ import Testing
         #expect(following != standing)
         await following.value
         #expect(!compose.isHidden && compose.reading == nil)
+        let restored = try #require(views(compose).compactMap { $0 as? InspectorCard }.first)
+        #expect(restored !== first && !restored.isCollapsed && !restored.content.isHidden)
         #expect(tree.snapshot() == ["plain/", "shop/", "shop/compose.yaml"])
     }
 

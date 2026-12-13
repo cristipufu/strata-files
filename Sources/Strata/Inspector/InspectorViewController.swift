@@ -165,18 +165,18 @@ final class InspectorViewController: NSViewController {
         details.orientation = .vertical
         details.alignment = .leading
         infoRows.widthAnchor.constraint(equalTo: details.widthAnchor).isActive = true
-        infoCard = InspectorCard(id: "info", title: String(localized: "Information", comment: "Inspector section: size, dates, location"),
+        infoCard = InspectorCard(section: .info, title: String(localized: "Information", comment: "Inspector section: size, dates, location"),
                                  symbol: "info.circle", content: details, preferences: preferences)
-        mediaCard = InspectorCard(id: "media", title: String(localized: "Media", comment: "Inspector section: camera, video and audio metadata"),
+        mediaCard = InspectorCard(section: .media, title: String(localized: "Media", comment: "Inspector section: camera, video and audio metadata"),
                                   symbol: "photo.on.rectangle", content: mediaRows, preferences: preferences)
         mediaCard.isHidden = true
-        tagsCard = InspectorCard(id: "tags", title: String(localized: "Tags", comment: "Inspector section: Finder tags"),
+        tagsCard = InspectorCard(section: .tags, title: String(localized: "Tags", comment: "Inspector section: Finder tags"),
                                  symbol: "tag", content: tagPicker, preferences: preferences)
-        commentsCard = InspectorCard(id: "comments", title: String(localized: "Comments", comment: "Inspector: the item’s Spotlight comments"),
+        commentsCard = InspectorCard(section: .comments, title: String(localized: "Comments", comment: "Inspector: the item’s Spotlight comments"),
                                      symbol: "text.bubble", content: infoEditor.commentsContent, preferences: preferences)
-        openWithCard = InspectorCard(id: "openWith", title: String(localized: "Open With"), symbol: "app.badge",
+        openWithCard = InspectorCard(section: .openWith, title: String(localized: "Open With"), symbol: "app.badge",
                                      content: infoEditor.openWithContent, preferences: preferences)
-        permissionsCard = InspectorCard(id: "permissions",
+        permissionsCard = InspectorCard(section: .permissions,
                                         title: String(localized: "Sharing & Permissions", comment: "Inspector section: Locked and who may read and write"),
                                         symbol: "lock", content: infoEditor.permissionsContent, preferences: preferences)
         containerView.isHidden = true

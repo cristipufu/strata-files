@@ -97,7 +97,9 @@ struct ToolbarCustomizationTests {
 
     @Test func palettePreviewsDoNotReplaceLiveControlsAndKeyboardCommandsRestoreRemovedControls() throws {
         let tree = try TestTree("left/", "right/"), state = try TestTree()
-        let environment = try PreviewEnvironment(state), owner = controller(tree, environment)
+        let environment = try PreviewEnvironment(state)
+        environment.preferences.dualPaneAddressBars = false
+        let owner = controller(tree, environment)
         defer { owner.window?.contentViewController = nil }
         let toolbar = try #require(owner.window?.toolbar)
         toolbar.itemIdentifiers = BrowserToolbar.defaults

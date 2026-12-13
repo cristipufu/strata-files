@@ -3,14 +3,25 @@ import AppKit
 /// One section of the Inspector: an icon, a title, an optional accessory and a chevron that collapses it
 /// (remembered per section), with a hairline above. Every section looks and lines up the same way.
 final class InspectorCard: NSView, ColorThemeUpdating {
+    /// Raw values are the original saved identifiers, independent of the displayed title or selected item.
+    enum Section: String, CaseIterable {
+        case info, media, tags, comments, openWith, permissions
+        case project, git, artifacts, scripts
+        case container, containerMounts, stack, compose
+
+        var defaultsKey: String { "inspector.collapsed." + rawValue }
+        var initiallyCollapsed: Bool { self != .info }
+    }
+
     /// The card's content; it spans the card's width inside the padding.
     let content: NSView
+    private(set) var isCollapsed: Bool
     private let card = CardView()
     private let chevron = NSButton()
     private let icon = NSImageView()
     private let titleLabel: NSTextField
     private let body = NSView()
-    private let id: String
+    private let section: Section
     private let preferences: Prefs
     private var bodyHeightWhenCollapsed: NSLayoutConstraint?
     private var contentBottom: NSLayoutConstraint?
@@ -20,10 +31,11 @@ final class InspectorCard: NSView, ColorThemeUpdating {
     /// Side inset of a section's title and rows. Smaller than `padding` so a narrow inspector keeps room for values.
     static let horizontalPadding: CGFloat = 8
 
-    init(id: String, title: String, symbol: String, content: NSView, accessory: NSView? = nil,
+    init(section: Section, title: String, symbol: String, content: NSView, accessory: NSView? = nil,
          preferences: Prefs) {
-        self.id = id
+        self.section = section
         self.preferences = preferences
+        isCollapsed = preferences.bool(forKey: section.defaultsKey, default: section.initiallyCollapsed)
         self.content = content
         titleLabel = NSTextField(labelWithString: title)
         super.init(frame: .zero)
@@ -36,7 +48,7 @@ final class InspectorCard: NSView, ColorThemeUpdating {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(title)
-        apply(collapsed: isCollapsed, animated: false)
+        applyCollapseState(animated: false)
         updateColorTheme()
     }
 
@@ -127,36 +139,28 @@ final class InspectorCard: NSView, ColorThemeUpdating {
         updateColorTheme()
     }
 
-    private var defaultsKey: String { "inspector.collapsed." + id }
-
-    var isCollapsed: Bool {
-        get { preferences.defaults.bool(forKey: defaultsKey) }
-        set {
-            preferences.defaults.set(newValue, forKey: defaultsKey)
-            apply(collapsed: newValue, animated: true)
-        }
-    }
-
     @objc private func toggle() {
         isCollapsed.toggle()
+        preferences.defaults.set(isCollapsed, forKey: section.defaultsKey)
+        applyCollapseState(animated: true)
     }
 
-    private func apply(collapsed: Bool, animated: Bool) {
+    private func applyCollapseState(animated: Bool) {
         // Typing into a field that's being hidden would go on, unseen: editing ends first.
-        if collapsed, let window, let responder = window.firstResponder as? NSView,
+        if isCollapsed, let window, let responder = window.firstResponder as? NSView,
            responder.isDescendant(of: content) {
             window.makeFirstResponder(nil)
         }
-        chevron.image = NSImage(systemSymbolName: collapsed ? "chevron.right" : "chevron.down", accessibilityDescription: nil)?
+        chevron.image = NSImage(systemSymbolName: isCollapsed ? "chevron.right" : "chevron.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
-        chevron.setAccessibilityValue(collapsed ? String(localized: "Collapsed") : String(localized: "Expanded"))
+        chevron.setAccessibilityValue(isCollapsed ? String(localized: "Collapsed") : String(localized: "Expanded"))
         // Collapsed: the body takes no room (its content stays laid out, just hidden). The constraint going away goes
         // first: for a moment both would ask for different heights, and AppKit reports the conflict.
-        content.isHidden = collapsed
-        let (off, on) = collapsed ? (contentBottom, bodyHeightWhenCollapsed) : (bodyHeightWhenCollapsed, contentBottom)
+        content.isHidden = isCollapsed
+        let (off, on) = isCollapsed ? (contentBottom, bodyHeightWhenCollapsed) : (bodyHeightWhenCollapsed, contentBottom)
         off?.isActive = false
         on?.isActive = true
-        bodyTop?.constant = collapsed ? 0 : 8
+        bodyTop?.constant = isCollapsed ? 0 : 8
         if animated {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18
