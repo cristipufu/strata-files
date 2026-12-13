@@ -18,8 +18,15 @@ enum {
 int strata_archive_sandboxed(void);
 /* Shared setup for a sandboxed, read-only parser process. Limits are supplied by its own fixed policy. */
 int strata_read_worker_start(uint64_t cpu_microseconds, uint64_t resident_bytes);
-/* AVFoundation uses sandbox-allowed media services; this worker retains its bootstrap port. */
-int strata_media_worker_start(uint64_t cpu_microseconds, uint64_t resident_bytes);
+/* PDFKit, Vision and AVFoundation need sandbox-allowed system services. The service can only lower the ceilings. */
+typedef struct {
+    uint64_t cpu_microseconds;
+    uint64_t resident_bytes;
+    uint64_t ocr_bytes; /* Zero for a worker that never runs Vision. */
+} strata_framework_limits;
+int strata_framework_worker_start(int argc, char **argv, strata_framework_limits limits);
+/* A scanned document can use its preset OCR allowance once the initial read succeeds within its own limits. */
+int strata_read_begin_ocr(void);
 int strata_read_over_cpu(void);
 int strata_read_over_memory(void);
 #endif

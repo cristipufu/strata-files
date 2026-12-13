@@ -79,6 +79,13 @@ import Testing
         #expect(document.textReads == 1)
     }
 
+    @Test func anEmptyTextBudgetNeverAsksPDFKitToExpandAPage() throws {
+        let document = STReaderTestDocument()
+        let result = try STPDFReader.open(document).read(maxCharacters: 0, maxPages: 3, cancelled: { false })
+        #expect(document.textReads == 0)
+        #expect(result.text.isEmpty && result.pageStarts.isEmpty && result.truncated)
+    }
+
     @Test func pdfThumbnailFailuresUseTheSameErrorBoundary() {
         let document = STReaderTestDocument()
         document.scanned = true
@@ -97,7 +104,7 @@ import Testing
         if limit < 10 { #expect(result.truncated) }
     }
 
-    @Test func realPDFExtractionRemainsBoundedAndDoesNotChangeTheFile() async throws {
+    @Test(.archiveWorkerApp) func realPDFExtractionRemainsBoundedAndDoesNotChangeTheFile() async throws {
         let tree = try TestTree("document.pdf")
         let data = try pdf(text: "Chosen PDF text")
         try data.write(to: tree.url("document.pdf"))

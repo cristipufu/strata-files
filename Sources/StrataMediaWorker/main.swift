@@ -4,12 +4,6 @@ import Foundation
 import StrataMediaProtocol
 import UniformTypeIdentifiers
 
-private func option(_ name: String, maximum: UInt64) -> UInt64 {
-    guard let index = CommandLine.arguments.firstIndex(of: name), CommandLine.arguments.indices.contains(index + 1),
-          let value = UInt64(CommandLine.arguments[index + 1]), value > 0 else { return maximum }
-    return min(value, maximum)
-}
-
 private func generate(_ request: MediaAnalysisRequest, asset: AVURLAsset) async throws -> MediaFrames {
     let duration = try await asset.load(.duration).seconds
     guard duration.isFinite, duration > 0, duration <= MediaFrames.durationLimit else { throw MediaAnalysisFailure.unsupported }
@@ -43,7 +37,8 @@ private func generate(_ request: MediaAnalysisRequest, asset: AVURLAsset) async 
 }
 
 private func run() async -> Int32 {
-    let setup = strata_media_worker_start(option("--cpu-limit", maximum: 15_000_000), option("--memory-limit", maximum: 384 << 20))
+    let limits = strata_framework_limits(cpu_microseconds: 15_000_000, resident_bytes: 384 << 20, ocr_bytes: 0)
+    let setup = strata_framework_worker_start(CommandLine.argc, CommandLine.unsafeArgv, limits)
     guard setup == 0 else { return setup }
     var info = stat()
     guard fstat(3, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else { return Int32(strata_archive_unreadable) }

@@ -5737,14 +5737,14 @@
     "find": "int strata_read_over_cpu(void) { return cpu_used() >= cpu_limit; }",
     "replace": "int strata_read_over_cpu(void) { return 0; }",
     "rule": "Space preview archives: a worker ignores its CPU limit",
-    "tests": "PreviewArchiveTests/aReadOverItsCPUOrMemoryLimitStopsAsTooLarge"
+    "tests": "PreviewArchiveTests/aReadOverItsCPUOrMemoryLimitStopsAsTooLarge|PDFTextWorkerTests/aWorkerOverBudgetNeverFallsBackToParsingInStrata"
   },
   {
     "file": "CArchiveSandbox/ReadWorker.c",
-    "find": "int strata_read_over_memory(void) { return resident() >= memory_limit; }",
-    "replace": "int strata_read_over_memory(void) { return 0; }",
+    "find": "return bytes >= atomic_load(&memory_limit);",
+    "replace": "return 0;",
     "rule": "Space preview archives: a worker ignores its memory limit",
-    "tests": "PreviewArchiveTests/aReadOverItsCPUOrMemoryLimitStopsAsTooLarge"
+    "tests": "PreviewArchiveTests/aReadOverItsCPUOrMemoryLimitStopsAsTooLarge|PDFTextWorkerTests/aWorkerOverBudgetNeverFallsBackToParsingInStrata"
   },
   {
     "file": "StrataArchiveClient/PipeReader.swift",
@@ -9352,6 +9352,34 @@
   },
   {
     "file": "CNativeReaders/NativeDocuments.m",
+    "find": "limit ? MIN(maxPages, (NSUInteger)_pageCount) : 0",
+    "replace": "MIN(maxPages, (NSUInteger)_pageCount)",
+    "rule": "PDF text: an empty character budget never expands a page",
+    "tests": "NativeDocumentReaderTests/anEmptyTextBudgetNeverAsksPDFKitToExpandAPage"
+  },
+  {
+    "file": "Strata/AI/TextExtractor+PDF.swift",
+    "find": "worker: .pdf, limits: limits)",
+    "replace": "worker: .pdf)",
+    "rule": "PDF text: the app respects a lower worker budget and skips the document",
+    "tests": "PDFTextWorkerTests/aWorkerOverBudgetNeverFallsBackToParsingInStrata"
+  },
+  {
+    "file": "StrataPDFWorker/main.swift",
+    "find": "if request.ocrPages > 0, document.scannedPageIndexes.count == document.pageStarts.count {",
+    "replace": "if request.ocrPages > 0 {",
+    "rule": "PDF text: a document with a text layer never enters the OCR stage",
+    "tests": "PDFTextWorkerTests/requestsKeepPageAndCharacterLimitsAndSkipUnreadableInputs"
+  },
+  {
+    "file": "Strata/Support/FileRead+Snapshot.swift",
+    "find": "status.st_mode & S_IFMT == S_IFREG, status.st_size == size",
+    "replace": "status.st_mode & S_IFMT == S_IFREG",
+    "rule": "PDF text: the worker reads only a file of the approved size",
+    "tests": "PDFTextWorkerTests/aWorkerRefusesASizeChangeBeforeParsingEvenAReadablePDF"
+  },
+  {
+    "file": "CNativeReaders/NativeDocuments.m",
     "find": "const CGFloat maximumSide = 2200;",
     "replace": "const CGFloat maximumSide = 2300;",
     "rule": "Native documents: OCR bitmaps keep their pixel bound",
@@ -9379,7 +9407,7 @@
     "tests": "NativeImageReaderTests/thumbnailRequestsKeepTheirAbsoluteSideLimit"
   },
   {
-    "file": "Strata/Model/FileSnapshot.swift",
+    "file": "Strata/Support/FileRead+Snapshot.swift",
     "rule": "Snapshots: a read that comes back empty before the file's end is an error",
     "find": "!part.isEmpty, part.count <= count",
     "replace": "part.count <= count",
@@ -9400,7 +9428,7 @@
     "tests": "NativeImageReaderTests/aFileThatChangesWhileItIsReadGivesNothingAndIsNeverReadPastItsSize"
   },
   {
-    "file": "Strata/Model/FileSnapshot.swift",
+    "file": "Strata/Support/FileRead+Snapshot.swift",
     "rule": "Snapshots: a read whose requester left stops before its next chunk",
     "find": "            try checkCancellation()\n",
     "replace": "",

@@ -45,8 +45,11 @@ struct PreviewArchiveTests {
             let before = tree.snapshot()
             let file = try source.open()
             defer { try? file.close() }
-            let run = try await harness(app.appending(path: "Contents/MacOS/StrataArchiveHarness").path, file: file)
-            #expect(run.status == 47 && run.output.isEmpty, "\(name)")
+            let executable = app.appending(path: "Contents/MacOS/StrataArchiveHarness").path
+            for kind in ArchiveService.Worker.allCases {
+                let run = try await harness(executable, arguments: kind.harnessFlag.map { [$0] } ?? [], file: file)
+                #expect(run.status == ArchiveService.Status.unsandboxed.rawValue && run.output.isEmpty, "\(name) \(kind)")
+            }
             #expect(tree.snapshot() == before)
         }
     }

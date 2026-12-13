@@ -11,6 +11,10 @@ Sandbox, lives for exactly one read, and can be stopped the moment it isn't need
 for Extract it sends what it read and Strata writes the files, checking everything it's sent. This page explains how
 that works and why it ended up this way.
 
+The service also starts separate workers for [SQLite previews](#sqlite-previews), [media analysis](#media-analysis)
+and [PDF text extraction](#pdf-text-extraction). Those sections describe where their limits and framework needs
+differ from the archive worker's.
+
 ## Where we started
 
 Space previews already ran each read in its own process. Strata started a small worker for it, handed it the archive
@@ -228,8 +232,8 @@ code the app uses, so every archive test runs the real sandboxed service and wor
 macOS gives every sandboxed program a container the first time it runs, and keeps it: a command-line process can
 empty a container but can't remove its record. So the test services use two fixed identifiers,
 `dev.strata.tests.ArchiveService` and `dev.strata.tests.ArchiveService.NoWorker` (for a worker signed without its
-entitlements): a Mac gets those two containers once, and since the services and workers write nothing, they hold only
-the empty folders macOS creates.
+entitlements). The archive and SQLite workers cannot write files. Apple frameworks used by media and PDF workers
+may keep caches in the service's container.
 
 Tests can lower the worker's limits, but never raise them. That lets them stop a read at its CPU or memory limit on
 purpose, then show the next read in the same service works. They also check that a service or worker signed without its
@@ -289,7 +293,7 @@ of it, and refuses links that lead out, special files and unsafe paths.
 ## SQLite previews
 
 SQLite previews use the same service and descriptor transport, with a separate `StrataTableWorker` built from
-`CTablePreview`. The service selects only its bundled archive, table and media workers; a request cannot name another program.
+`CTablePreview`. The service can only select its bundled archive, table, media and PDF workers.
 The app and service do not link this reader. SQLite used by Strata's own search indexes stays separate.
 
 The worker registers a read-only SQLite VFS over the supplied descriptor. It cannot open another database, journal,
@@ -325,3 +329,22 @@ an explicit analysis request. Each analysis covers at most the first thirty minu
 when its ten-second cooperative budget expires; the hard worker and service limits remain in force if a native call
 stops responding. The preview labels partial coverage and seeks within the analyzed interval. Cancelling analysis
 does not stop playback.
+
+## PDF text extraction
+
+Content indexing and summaries send each PDF to a fresh `StrataPDFWorker`. PDFKit can expand a whole page before
+returning its first character, even for a small input or a short excerpt. The worker reads a pinned regular-file
+descriptor with cloud downloads disabled. Strata checks the file's identity and timestamps again before accepting
+the result. The request names only the approved byte count and text, page and OCR budgets.
+
+At most two reads run at once. Each worker accepts up to 80 MiB of input and returns at most 120,000 UTF-16 units
+from the first 30 pages. If the caller requests OCR and none of those pages has a text layer, Vision can read up to
+three scanned pages. PDFKit and Vision use the same sandboxed framework services and cache allowance as the media
+worker. The worker has ten seconds of CPU time and a sampled 384 MiB resident-memory limit for text extraction.
+Only after that read succeeds can a requested OCR pass use up to 768 MiB for Vision and its retained models.
+A lower caller limit still applies to both stages. Strata cancels a read after 20 seconds and the service also
+enforces its 25-second deadline.
+
+Strata accepts only a successful, complete reply of at most 1 MiB and validates the text and page offsets against
+the request. A failed read skips that document without retrying PDFKit in the app. A later document gets a new
+worker. Interactive PDF previews and Markup use their own readers.

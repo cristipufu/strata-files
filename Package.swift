@@ -170,6 +170,9 @@ let package = Package(
         .executableTarget(name: "StrataTableWorker", dependencies: ["CTablePreview"]),
         .target(name: "StrataMediaProtocol"),
         .executableTarget(name: "StrataMediaWorker", dependencies: ["CArchiveSandbox", "StrataMediaProtocol"], swiftSettings: compilerWorkarounds),
+        .target(name: "StrataDocumentText", swiftSettings: compilerWorkarounds),
+        .executableTarget(name: "StrataPDFWorker", dependencies: ["CArchiveSandbox", "CNativeReaders", "StrataSupport", "StrataDocumentText"],
+                          swiftSettings: compilerWorkarounds),
         .target(name: "StrataArchiveClient", path: "Sources/StrataArchiveClient", swiftSettings: strataSwiftSettings),
         // Test and development builds reach the service through this host, inside an app built around it.
         .executableTarget(
@@ -233,7 +236,7 @@ let package = Package(
         // searches: above the file layer, below the interface.
         .target(
             name: "StrataAI",
-            dependencies: ["StrataQueue", "CNativeReaders"],
+            dependencies: ["StrataQueue", "CNativeReaders", "StrataArchiveClient", "StrataDocumentText"],
             path: "Sources/Strata/AI",
             swiftSettings: strataSwiftSettings
         ),
@@ -337,6 +340,7 @@ let package = Package(
                 "StrataModel",
                 "StrataPreviews",
                 "StrataMediaProtocol",
+                "StrataDocumentText",
                 "CPreviewText",
                 "CPreviewTextTestSupport",
                 "CPreviewWeb",

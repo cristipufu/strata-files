@@ -10,6 +10,8 @@ Found a security problem? Please don't open an issue: [SECURITY.md](SECURITY.md)
 reproduce it, and what you expected instead. Say which view you were in (Icons, List, Columns, Gallery or Disk Usage),
 whether Dual Pane was on, and what was selected: some bugs only happen in one of them.
 
+If Strata disappeared without a crash report, [collect the exit details](docs/diagnosing-exits.md) as soon as possible.
+
 ## Translate
 
 - **The app:** each language is one JSON file in [Localization](Localization). [Localization/README.md](Localization/README.md)

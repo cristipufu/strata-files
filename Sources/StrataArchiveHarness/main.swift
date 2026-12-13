@@ -47,12 +47,14 @@ func forward(_ output: Int32, through reader: PipeReader) throws {
 func run() async -> Int32 {
     guard let service = ArchiveService.identifier(inApp: Bundle.main.bundleURL), let request = try? readRequest() else { return ArchiveService.Status.unreadable.rawValue }
     let archive = FileHandle(fileDescriptor: 3, closeOnDealloc: false)
+    let worker = ArchiveService.Worker.allCases.first { worker in
+        worker.harnessFlag.map { CommandLine.arguments.contains($0) } ?? false
+    } ?? .archive
     func send(_ limits: ArchiveService.Limits, outputLimit: Int?, timeout: TimeInterval = 20) async throws
         -> ArchiveService.Reply {
         guard lseek(3, 0, SEEK_SET) == 0 else { throw POSIXError(.EIO) }
         return try await ArchiveService.send(encoded: request, limits: limits, to: service, archive: archive,
-                                             timeout: timeout, outputLimit: outputLimit ?? ArchiveService.outputLimit,
-                                             worker: CommandLine.arguments.contains("--media") ? .media : CommandLine.arguments.contains("--table") ? .table : .archive)
+                                             timeout: timeout, outputLimit: outputLimit ?? ArchiveService.outputLimit, worker: worker)
     }
     do {
         let limits = ArchiveService.Limits(cpu: option("--cpu-limit").map { .microseconds($0) },

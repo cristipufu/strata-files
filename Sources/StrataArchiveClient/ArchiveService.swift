@@ -61,7 +61,18 @@ nonisolated package enum ArchiveService {
         }
     }
 
-    package enum Worker: UInt64, Sendable { case archive = 0, table = 1, media = 2 }
+    package enum Worker: UInt64, CaseIterable, Sendable {
+        case archive = 0, table = 1, media = 2, pdf = 3
+
+        package var harnessFlag: String? {
+            switch self {
+            case .archive: nil
+            case .table: "--table"
+            case .media: "--media"
+            case .pdf: "--pdf"
+            }
+        }
+    }
 
     /// Lower limits than the worker's own, which it never raises; nil keeps the worker's. Even a tiny or negative limit
     /// stays a limit.

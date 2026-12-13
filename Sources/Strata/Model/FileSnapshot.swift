@@ -7,7 +7,6 @@ import Synchronization
 nonisolated package struct FileSnapshot: Sendable {
     package let source: FileReadSource
     package let bytes: Data
-    private static let chunkSize = 1 << 20
 
     /// Nil for an empty file or one larger than `limit`: nothing of it is read then. A file that changes while it's
     /// read throws, as does a read whose task is cancelled, which stops before its next chunk.
@@ -34,20 +33,7 @@ nonisolated package struct FileSnapshot: Sendable {
         guard source.size > 0, source.size <= limit else { return nil }
         let file = try source.open()
         defer { try? file.close() }
-        var status = stat()
-        guard fstat(file.fileDescriptor, &status) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        guard !DatalessFile.isDataless(status) else { throw POSIXError(.EDEADLK) }
-        let size = Int(source.size)
-        var data = Data()
-        data.reserveCapacity(size)
-        while data.count < size {
-            try checkCancellation()
-            let count = min(Self.chunkSize, size - data.count)
-            guard let part = try FileRead.chunk(file, upToCount: count, read: reader),
-                  !part.isEmpty, part.count <= count else { throw CocoaError(.fileReadCorruptFile) }
-            data.append(part)
-        }
+        bytes = try FileRead.localContents(file, size: Int(source.size), read: reader, checkCancellation: checkCancellation)
         try source.verify(file)
-        bytes = data
     }
 }

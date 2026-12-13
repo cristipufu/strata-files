@@ -51,16 +51,32 @@ nonisolated package final class FileReadSource: Sendable {
         }
     }
     @concurrent package func read<Value: Sendable>(
+        allowingMaterialization: Bool = true,
         _ work: @escaping @Sendable (FileHandle) async throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
-        let file = try (await OwnThread.run { Result { try self.open() } }).get()
+        let file = try await Self.onDisk(allowingMaterialization: allowingMaterialization) { try self.open() }
         defer { try? file.close() }
         try Task.checkCancellation()
         let value = try await work(file)
         try Task.checkCancellation()
-        try (await OwnThread.run { Result { try self.verify(file) } }).get()
+        try await Self.onDisk(allowingMaterialization: allowingMaterialization) { try self.verify(file) }
         try Task.checkCancellation()
         return value
+    }
+
+    // The policy belongs to the calling thread. Apply it separately when opening and when checking the name again.
+    private static func onDisk<Value: Sendable>(allowingMaterialization: Bool,
+                                                _ work: @escaping @Sendable () throws -> Value) async throws -> Value {
+        let result = await OwnThread.run {
+            Result {
+                if allowingMaterialization { return try work() }
+                return try DatalessFile.withoutMaterializing {
+                    guard DatalessFile.materializesNothing else { throw POSIXError(.EDEADLK) }
+                    return try work()
+                }
+            }
+        }
+        return try result.get()
     }
 }

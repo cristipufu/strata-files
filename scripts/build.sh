@@ -25,7 +25,7 @@ if [[ -n "${STRATA_BUILD_NUMBER:-}" && ! "$STRATA_BUILD_NUMBER" =~ ^[0-9]+$ ]]; 
   echo "STRATA_BUILD_NUMBER must be digits" >&2; exit 1
 fi
 swift_build=(scripts/swift-macos.sh build -c "$config" --arch arm64)
-products=(Strata StrataCLI StrataArchiveService StrataTableWorker StrataMediaWorker StrataArchiveWorker StrataResourceCheck)
+products=(Strata StrataCLI StrataArchiveService StrataTableWorker StrataMediaWorker StrataPDFWorker StrataArchiveWorker StrataResourceCheck)
 for product in "${products[@]}"; do
   "${swift_build[@]}" --product "$product"
 done

@@ -33,8 +33,7 @@ nonisolated package enum ReadWorker {
             guard let input = try ArchiveService.requestPipe(request) else { return (Data(), .limit) }
             defer { try? input.close() }
             var arguments = ["--timeout-ms", String(Int((timeout * 1000).rounded())), "--output-limit", String(outputLimit)]
-            if worker == .table { arguments.append("--table") }
-            if worker == .media { arguments.append("--media") }
+            if let flag = worker.harnessFlag { arguments.append(flag) }
             if let heap = limits.heap { arguments += ["--heap-limit", String(max(1, heap))] }
             if let memory = limits.memory { arguments += ["--memory-limit", String(max(1, memory))] }
             if let microseconds = limits.cpuMicroseconds {

@@ -260,7 +260,7 @@ static BOOL STRefuseMarkup(NSError **error) {
         STExtractedDocument *result = [STExtractedDocument new];
         result.pageCount = _pageCount;
         result.title = _title;
-        NSUInteger count = MIN(maxPages, (NSUInteger)_pageCount);
+        NSUInteger count = limit ? MIN(maxPages, (NSUInteger)_pageCount) : 0;
         NSMutableString *text = [NSMutableString new];
         NSMutableArray<NSNumber *> *starts = [NSMutableArray new], *scanned = [NSMutableArray new];
         for (NSUInteger index = 0; index < count; index++) {

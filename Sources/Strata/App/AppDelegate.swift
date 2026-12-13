@@ -1,12 +1,17 @@
 import AppKit
+import os
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let browserServices: BrowserServices
+    private let lifecycle = Logger(subsystem: "dev.strata.app", category: "lifecycle")
+    private let memoryPressure = memoryPressureLog()
 
     init(browserServices: BrowserServices) {
         self.browserServices = browserServices
         super.init()
     }
+
+    deinit { memoryPressure.cancel() }
 
     private lazy var recoveryMaintenance = RecoveryMaintenance(recovery: browserServices.transfers.history.recovery)
     let undoManager = UndoManager()
@@ -15,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowControllers: [BrowserWindowController] = []
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        lifecycle.notice("Starting Strata \(Bundle.main.shortVersion, privacy: .public) (\(build, privacy: .public)).")
         // Before anything opens (a strata:// link or `strata -w` arrives before launching finishes): saved servers are
         // known, and copies a crash left are set aside (removed once launched).
         RemoteServerStore.shared.load()
@@ -297,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        lifecycle.notice("AppKit requested shutdown.")
         recoveryMaintenance.stop()
         browserServices.windowSession.save()
         browserServices.index.saveNow()
@@ -422,3 +430,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 // Makes `validateMenuItem` reachable (it shows the Shelf's state in the Window menu).
 extension AppDelegate: NSMenuItemValidation {}
+
+private extension AppDelegate {
+    // Record pressure once for the process, even if the main thread is busy or several thumbnail caches are active.
+    nonisolated static func memoryPressureLog() -> DispatchSourceMemoryPressure {
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+        let log = Logger(subsystem: "dev.strata.app", category: "memory")
+        pressure.setEventHandler { [weak pressure] in
+            guard let pressure else { return }
+            let level = pressure.data.contains(.critical) ? "critical" : "warning"
+            var usage = rusage()
+            if getrusage(RUSAGE_SELF, &usage) == 0 {
+                log.notice("System memory pressure \(level, privacy: .public). Peak resident size \(usage.ru_maxrss / (1 << 20)) MiB.")
+            } else {
+                log.notice("System memory pressure \(level, privacy: .public).")
+            }
+        }
+        pressure.activate()
+        return pressure
+    }
+}

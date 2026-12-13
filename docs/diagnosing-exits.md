@@ -1,0 +1,44 @@
+# When Strata quits unexpectedly
+
+Note the time and time zone, your macOS version, and the version and build in **Strata → About Strata**. Include
+the view, what was selected, whether file indexing was enabled, and whether Strata was in the background.
+
+If Terminal says `zsh: killed`, the process received [SIGKILL](https://developer.apple.com/documentation/xcode/sigkill).
+The app cannot handle that signal to write a final message. A PDF or sandbox warning just before the exit can help
+establish the timing, but the warning alone cannot tell us why the process ended.
+
+## Get recent log entries
+
+Within five minutes of the exit, run this in Terminal. If more time has passed, replace `5m` with a longer interval.
+
+```sh
+/usr/bin/log show --last 5m --style compact --predicate '
+  (subsystem == "dev.strata.app" AND category IN {"lifecycle", "memory", "pdf-text", "read-workers"}) OR
+  (eventType == logEvent AND process IN {"kernel", "launchd", "runningboardd", "amfid", "tccd"} AND
+   eventMessage MATCHES[c] ".*(^|[^a-z0-9])strata([^a-z0-9]|$).*" AND
+   (eventMessage CONTAINS[c] "kill" OR eventMessage CONTAINS[c] "exit" OR
+    eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "invalid page"))'
+```
+
+Look for the Strata process ID and any exit reason at that time. The app entries cover startup, AppKit shutdown,
+system memory pressure, PDF reads that reached a resource limit and read service errors. Older builds may show only macOS entries.
+An empty result is possible. Check **Console → Crash Reports** and **Diagnostic Reports** for a matching report
+as well. If one exists, include its exception type and termination reason.
+
+## If you can reproduce it
+
+Quit Strata normally first. Launch it from Terminal using the path to your copy. For a Homebrew installation,
+you may need to change `/Applications` to `/Applications/Casks`.
+
+```sh
+/usr/bin/time -l /Applications/Strata.app/Contents/MacOS/Strata
+```
+
+When Strata exits, copy the signal or exit message, maximum resident set size and peak memory footprint. These
+measurements cover the app process. A resource limit in a separate PDF worker can skip a document while Strata
+keeps running.
+
+**Review everything before posting.** Share just the lines around the exit in the
+[issue](https://github.com/cristipufu/strata-files/issues). Remove names, paths, document contents and identifiers
+such as serial numbers. Keep the time and process ID so the events can be matched. No files are uploaded by these
+commands.

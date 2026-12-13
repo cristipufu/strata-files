@@ -7,7 +7,7 @@
 #   scripts/archive-service.sh APP PRODUCTS [--identifier ID] [--service-entitlements FILE]
 #                              [--worker-entitlements FILE] -- CODESIGN_OPTIONS...
 #
-# PRODUCTS holds StrataArchiveService, StrataArchiveWorker and StrataTableWorker. The service takes the app's version when it has
+# PRODUCTS holds StrataArchiveService and its read workers. The service takes the app's version when it has
 # one, and the identifier in Sources/StrataArchiveService/Info.plist unless given another (an empty one keeps it).
 set -euo pipefail
 
@@ -30,17 +30,15 @@ if [[ ${#sign[@]} -eq 0 ]]; then echo "Pass the codesign options after --." >&2;
 
 sources="$(cd "$(dirname "$0")/.." && pwd)/Sources"
 service="$app/Contents/XPCServices/StrataArchiveService.xpc"
-worker="$service/Contents/Helpers/StrataArchiveWorker"
-table_worker="$service/Contents/Helpers/StrataTableWorker"
-media_worker="$service/Contents/Helpers/StrataMediaWorker"
+workers=(StrataArchiveWorker StrataTableWorker StrataMediaWorker StrataPDFWorker)
 plist=/usr/libexec/PlistBuddy
 
 rm -rf "$service"
 mkdir -p "$service/Contents/MacOS" "$service/Contents/Helpers"
 cp "$products/StrataArchiveService" "$service/Contents/MacOS/StrataArchiveService"
-cp "$products/StrataArchiveWorker" "$worker"
-cp "$products/StrataTableWorker" "$table_worker"
-cp "$products/StrataMediaWorker" "$media_worker"
+for worker in "${workers[@]}"; do
+  cp "$products/$worker" "$service/Contents/Helpers/$worker"
+done
 cp "$sources/StrataArchiveService/Info.plist" "$service/Contents/Info.plist"
 if [[ -n "$identifier" ]]; then "$plist" -c "Set :CFBundleIdentifier $identifier" "$service/Contents/Info.plist"; fi
 for key in CFBundleShortVersionString CFBundleVersion; do
@@ -61,7 +59,7 @@ sys.exit(0 if (plistlib.loads(signed.stdout) if signed.stdout else None) == expe
     exit 1
   fi
 }
-sign_with "$worker_entitlements" "$worker"
-sign_with "$worker_entitlements" "$table_worker"
-sign_with "$worker_entitlements" "$media_worker"
+for worker in "${workers[@]}"; do
+  sign_with "$worker_entitlements" "$service/Contents/Helpers/$worker"
+done
 sign_with "$service_entitlements" "$service"

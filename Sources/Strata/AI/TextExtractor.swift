@@ -2,7 +2,7 @@ import AppKit
 import NaturalLanguage
 import CNativeReaders
 import UniformTypeIdentifiers
-import Vision
+import StrataDocumentText
 
 /// Plain text pulled out of a document, ready for chunking, embedding or summarising.
 package nonisolated struct ExtractedText: Sendable {
@@ -34,15 +34,15 @@ package nonisolated struct ExtractedText: Sendable {
 /// HTML, PDF (PDFKit) and, optionally, images and scanned PDFs (Vision OCR). Safe to call off the main thread.
 package nonisolated enum TextExtractor {
     package struct Options: Sendable, Hashable {
-        package var maxCharacters = 120_000
-        package var maxPDFPages = 30
+        package var maxCharacters = PDFTextRequest.characterLimit
+        package var maxPDFPages = PDFTextRequest.pageLimit
         /// Recognise text in images and in PDF pages without a text layer. Slow; off by default.
         package var ocr = false
-        package var maxOCRPages = 3
+        package var maxOCRPages = PDFTextRequest.ocrPageLimit
         /// Extract bounded human-centric header metadata from media, archives, fonts, certificates and models.
         package var metadata = false
         /// Files bigger than this are skipped (PDFs and rich text are parsed whole).
-        package var maxFileBytes: Int64 = 80 * 1024 * 1024
+        package var maxFileBytes: Int64 = Int64(PDFTextRequest.byteLimit)
     }
 
     package static let metadataExtensions: Set<String> = [
@@ -179,35 +179,6 @@ package nonisolated enum TextExtractor {
                              title: document.title, source: .rich, truncated: document.truncated)
     }
 
-    @concurrent package static func pdf(_ url: URL, options: Options) async -> ExtractedText? {
-        guard !Task.isCancelled, let data = try? await FileSnapshot.read(url, limit: Int(clamping: options.maxFileBytes))?.bytes,
-              !Task.isCancelled, let reader = try? STPDFReader.open(data), !Task.isCancelled,
-              let document = try? reader.read(maxCharacters: UInt(max(0, options.maxCharacters)),
-                  maxPages: UInt(max(0, options.maxPDFPages)), cancelled: { Task.isCancelled }), !Task.isCancelled else { return nil }
-        var result = ExtractedText(text: document.text, title: document.title, source: .pdf,
-                                  pageStarts: document.pageStarts.map(\.intValue), pageCount: document.pageCount,
-                                  truncated: document.truncated)
-        let scanned = document.scannedPageIndexes
-        if options.ocr, !scanned.isEmpty, scanned.count == document.pageStarts.count {
-            result.text = ""; result.pageStarts = []; result.source = .ocr
-            let limit = max(0, options.maxOCRPages)
-            result.truncated = result.truncated || scanned.count > limit
-            for page in scanned.prefix(limit) {
-                guard !Task.isCancelled else { return nil }
-                guard let image = try? reader.image(forPage: page.uintValue) else {
-                    if reader.failure != nil { return nil }
-                    continue
-                }
-                let text = await ocr(image.image) ?? ""
-                guard !Task.isCancelled else { return nil }
-                result.pageStarts.append(result.text.utf16.count)
-                result.text += text + "\n\n"
-                if result.text.count >= max(0, options.maxCharacters) { result.truncated = true; break }
-            }
-        }
-        return Task.isCancelled ? nil : result
-    }
-
     // MARK: - Human-Centric Search Metadata
 
     @concurrent package static func extractMetadata(_ url: URL, contentType: UTType? = nil) async -> ExtractedText? {
@@ -320,32 +291,7 @@ package nonisolated enum TextExtractor {
               let reader = try? STImageReader.open(data, byteLimit: UInt(max(0, maxBytes)),
                   pixelLimit: ocrPixelLimit, frameLimit: 256),
               let image = try? reader.thumbnail(maximumSide: ocrMaximumSide), !Task.isCancelled else { return nil }
-        return await ocr(image.image)
-    }
-
-    package static func ocr(_ image: CGImage) async -> String? {
-        await recognizedText { level in
-            var request = RecognizeTextRequest()
-            request.recognitionLevel = level
-            let observations = try await request.perform(on: image)
-            try Task.checkCancellation()
-            return observations.compactMap { $0.topCandidates(1).first?.string }
-        }
-    }
-
-    static func recognizedText(using recognize: (RecognizeTextRequest.RecognitionLevel) async throws -> [String]) async -> String? {
-        // The accurate model can fail on a Mac where Vision's CPU text recognizer still works.
-        for level in [RecognizeTextRequest.RecognitionLevel.accurate, .fast] {
-            guard !Task.isCancelled else { return nil }
-            do {
-                let lines = try await recognize(level)
-                guard !Task.isCancelled else { return nil }
-                if !lines.isEmpty { return lines.joined(separator: "\n") }
-            } catch is CancellationError {
-                return nil
-            } catch { continue }
-        }
-        return nil
+        return await ImageTextRecognition.read(image.image)
     }
 
     // MARK: - HTML and Markdown

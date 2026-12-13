@@ -2,6 +2,7 @@ import AppKit
 import CNativeReaders
 import CNativeReaderTestSupport
 import ImageIO
+import StrataDocumentText
 import StrataSupport
 import Synchronization
 import Testing
@@ -295,10 +296,41 @@ import Vision
         #expect(tree.snapshot() == ["text.png"])
     }
 
+    @Test(.archiveWorkerApp, arguments: [1, 4])
+    func scannedPDFTextStillReachesOCRWhenRequested(_ pages: Int) async throws {
+        let tree = try TestTree("scan.pdf")
+        let bytes = try image(width: 800, height: 120, text: "Strata reader check")
+        let source = try #require(CGImageSourceCreateWithData(bytes as CFData, nil))
+        let page = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let pdf = NSMutableData()
+        let consumer = try #require(CGDataConsumer(data: pdf))
+        var rect = CGRect(x: 0, y: 0, width: page.width, height: page.height)
+        let context = try #require(CGContext(consumer: consumer, mediaBox: &rect, nil))
+        for _ in 0..<pages {
+            context.beginPDFPage(nil)
+            context.draw(page, in: rect)
+            context.endPDFPage()
+        }
+        context.closePDF()
+        try (pdf as Data).write(to: tree.url("scan.pdf"))
+        #expect(await TextExtractor.extract(tree.url("scan.pdf")) == nil)
+        let text = try #require(await TextExtractor.extract(tree.url("scan.pdf"), options: .init(ocr: true)))
+        #expect(text.source == .ocr && text.text.contains("Strata reader check"))
+        let recognized = min(pages, PDFTextRequest.ocrPageLimit)
+        #expect(text.pageCount == pages && text.pageStarts.count == recognized)
+        #expect(text.text.components(separatedBy: "Strata reader check").count == recognized + 1)
+        #expect(text.truncated == (pages > recognized))
+        let short = try #require(await TextExtractor.extract(tree.url("scan.pdf"), options: .init(maxCharacters: 3, ocr: true)))
+        #expect(short.source == .ocr && short.truncated && short.text.utf16.count <= 3)
+        #expect(text.text.hasPrefix(short.text))
+        #expect(try Data(contentsOf: tree.url("scan.pdf")) == pdf as Data)
+        #expect(tree.snapshot() == ["scan.pdf"])
+    }
+
     @Test(arguments: [true, false])
     func OCRFallsBackToFastRecognitionAfterFailureOrEmptyResults(_ throwsError: Bool) async {
         var levels: [RecognizeTextRequest.RecognitionLevel] = []
-        let text = await TextExtractor.recognizedText { level in
+        let text = await ImageTextRecognition.recognizedText { level in
             levels.append(level)
             if level == .fast { return ["First", "Second"] }
             if throwsError { throw CocoaError(.fileReadUnknown) }
@@ -311,7 +343,7 @@ import Vision
     @Test(arguments: [true, false])
     func OCRDoesNotRetrySuccessOrCancellation(_ cancel: Bool) async {
         var levels: [RecognizeTextRequest.RecognitionLevel] = []
-        let text = await TextExtractor.recognizedText { level in
+        let text = await ImageTextRecognition.recognizedText { level in
             levels.append(level)
             if cancel { throw CancellationError() }
             return ["Recognized"]

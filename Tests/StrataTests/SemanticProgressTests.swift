@@ -60,6 +60,29 @@ struct SemanticProgressTests {
         #expect(await index.search("quartz").isEmpty)
     }
 
+    @Test(.archiveWorkerApp) func anUnreadablePDFDoesNotStopOtherDocumentsOrTheNextIndexPass() async throws {
+        let tree = try TestTree("documents/broken.pdf", "documents/valid.pdf", "documents/quartz.txt")
+        let broken = tree.url("documents/broken.pdf")
+        let valid = tree.url("documents/valid.pdf")
+        let original = try PDFPreviewFixture.data(text: "Searchable quartz report")
+        try original.write(to: valid)
+        try original.prefix(32).write(to: broken)
+        let config = configuration(tree)
+        let first = index(config)
+        try await first.update()
+        #expect(await first.indexedFileCount == 2)
+        let hits = await first.search("quartz")
+        #expect(Set(hits.map { $0.url.lastPathComponent }) == ["valid.pdf", "quartz.txt"])
+        #expect(hits.first { $0.url.lastPathComponent == "valid.pdf" }?.page == 1)
+
+        let reopened = index(config)
+        try original.write(to: broken)
+        try await reopened.update()
+        #expect(await reopened.indexedFileCount == 3)
+        #expect(try Data(contentsOf: valid) == original && Data(contentsOf: broken) == original)
+        #expect(tree.text("documents/quartz.txt") == "documents/quartz.txt")
+    }
+
     @Test(arguments: [false, true])
     func checkpointsWaitForTheirIntervalAndCompletionAlwaysSaves(advance: Bool) async throws {
         let tree = try TestTree((0..<102).map { "documents/file-\($0).txt" })
