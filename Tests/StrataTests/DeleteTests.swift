@@ -49,7 +49,7 @@ struct DeleteTests {
 
     @Test func aSelectionStillTrashedIsOnlyTheTrashedItemsOrNoneOnceTheyveLeft() {
         let a = URL(filePath: "/f/a.txt"), b = URL(filePath: "/f/b.txt"), c = URL(filePath: "/f/c.txt")
-        let removed: Set = [b.path, c.path]
+        let removed: Set = [b.fileViewKey, c.fileViewKey]
         #expect(TrashedSelection.stillTrashed([b, c], removed, listed: [a, b, c]))
         #expect(TrashedSelection.stillTrashed([b], removed, listed: [a]))
         // Emptied by a reload that dropped them, or by you while they were still shown.
@@ -61,7 +61,10 @@ struct DeleteTests {
 
     @Test func theRowTakingTheTrashedOnesPlaceIsSelectedAWholePathAtATime() {
         let rows = ["a", "ab", "b", "c"].map { URL(filePath: "/f/" + $0) }
-        let next = { (names: [String]) in TrashedSelection.next(after: Set(names.map { "/f/" + $0 }), in: rows)?.lastPathComponent }
+        func next(_ names: [String]) -> String? {
+            let removed = Set(names.map { URL(filePath: "/f/" + $0).fileViewKey })
+            return TrashedSelection.next(after: removed, in: rows)?.lastPathComponent
+        }
         #expect(next(["ab"]) == "b")
         #expect(next(["ab", "b"]) == "c")
         // The last rows gone: the one left above them. Everything gone, or nothing listed gone: nothing to select.

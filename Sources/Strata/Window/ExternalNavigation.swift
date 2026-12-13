@@ -37,7 +37,7 @@ struct ExternalNavigation {
 
     private let placement: Placement
     private let origin: Target?
-    private let matches: [String: Target]
+    private let matches: [FilePathKey: Target]
     private weak var front: BrowserWindowController?
     private let dualPane: Bool?
 
@@ -46,17 +46,17 @@ struct ExternalNavigation {
         self.placement = placement
         front = windows.first
         dualPane = front?.isDualPane
-        var matches: [String: Target] = [:]
+        var matches: [FilePathKey: Target] = [:]
         if action == .reveal, placement == .automatic {
             for window in windows where window.canReceiveExternalOpen {
                 for pane in [window.pane] + window.panes.filter({ $0 !== window.pane }) {
                     guard let shown = pane.displayedFolder else { continue }
-                    let key = PathSpelling.short(shown)
+                    let key = shown.fileViewKey
                     if matches[key] == nil { matches[key] = Target(pane, in: window) }
                 }
             }
         }
-        let parent = PathSpelling.short(url.deletingLastPathComponent())
+        let parent = url.deletingLastPathComponent().fileViewKey
         // A link followed by ".." can reach a different parent. Only the disk can decide that match.
         if !url.pathComponents.contains(".."), let match = matches[parent] {
             origin = match
@@ -100,13 +100,13 @@ struct ExternalNavigation {
     func show(_ plan: Plan, session: WindowSession,
               open: (ExternalLocation, URL?, BrowserWindows.InitialGrouping) -> Bool) -> Bool {
         guard let first = plan.locations.first else { return false }
-        let primary = matches[PathSpelling.short(first.folder)] ?? origin
+        let primary = matches[first.folder.fileViewKey] ?? origin
         let revision = origin?.pane?.opening.revision
         let sameFront = front === session.browserWindows.first
         var complete = true
         for (index, location) in plan.locations.enumerated() {
             guard !Task.isCancelled else { return false }
-            let match = matches[PathSpelling.short(location.folder)]
+            let match = matches[location.folder.fileViewKey]
             let target = index == 0 ? primary : (match?.pane === primary?.pane ? nil : match)
             if let target {
                 // Only the origin owned this read. Other panes may have started their own requests meanwhile.
@@ -136,10 +136,10 @@ private extension BrowserWindowController {
         if let archive = location.archive {
             return browser.openArchiveAsFolder(at: archive, from: .document)
         }
-        let key = PathSpelling.short(location.folder)
-        if pane.displayedFolder.map(PathSpelling.short) == key {
+        let key = location.folder.fileViewKey
+        if pane.displayedFolder?.fileViewKey == key {
             // A deeper column can select its own rows as soon as its read finishes. Keep the columns to its left.
-            if browser.directory.map(PathSpelling.short) != key {
+            if browser.directory?.fileViewKey != key {
                 pane.opening.cancel()
                 if !location.selection.isEmpty { browser.select(location.selection) }
                 return

@@ -75,7 +75,7 @@ final class LocalFileCommands {
         guard let context, !urls.isEmpty else { return nil }
         let copies = files.copies
         guard urls.allSatisfy({ FileOps.canTrash(spelled: $0, copies: copies) }) else { Sounds.beep(); return nil }
-        let removed = Set(urls.map(\.path))
+        let removed = Set(urls.map(\.fileViewKey))
         let next = TrashedSelection.next(after: removed, in: context.rowURLs)
         let undo = context.undoManager, revision = context.navigationRevision
         let window = context.commandWindow, asked = window != nil

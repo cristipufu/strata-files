@@ -353,7 +353,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard job.state == .finished,
                   let self, !isClosed, let other, allPanes.contains(where: { $0 === other }),
                   other.browser.navigationRevision == revision,
-                  other.browser.displayedDirectory.map(PathSpelling.short) == PathSpelling.short(target) else { return }
+                  other.browser.displayedDirectory?.fileViewKey == target.fileViewKey else { return }
             let created = job.createdItems
             guard !created.isEmpty else { return }
             other.browser.select(created)

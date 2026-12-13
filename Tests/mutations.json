@@ -3548,6 +3548,34 @@
     "tests": "SidebarSelectionTests/placesKeepEquivalentFolderNamesSeparateWhenHighlightingAndRemovingFavorites"
   },
   {
+    "file": "Strata/Browser/TrashedSelection.swift",
+    "find": "let survivors = rows.filter { !removed.contains($0.fileViewKey) }",
+    "replace": "let survivors = rows.filter { row in !removed.contains { $0.spelling == row.path } }",
+    "rule": "Exact selection after Trash skips a surviving spelling",
+    "tests": "DirectoryIdentityTests/aTrashCompletionKeepsTheSurvivingSpellingSelected"
+  },
+  {
+    "file": "Strata/Window/ExternalLocation.swift",
+    "find": "let key = folder.fileViewKey",
+    "replace": "let key = FilePathKey(folder.path.precomposedStringWithCanonicalMapping)",
+    "rule": "Exact selection on Reveal groups siblings of different folders together",
+    "tests": "DirectoryIdentityTests/aRevealKeepsExactSiblingsInThePaneShowingTheirParent"
+  },
+  {
+    "file": "Strata/Window/ExternalNavigation.swift",
+    "find": "let key = shown.fileViewKey",
+    "replace": "let key = FilePathKey(shown.path.precomposedStringWithCanonicalMapping)",
+    "rule": "Exact selection on Reveal is redirected to a pane with a lookalike path",
+    "tests": "DirectoryIdentityTests/aRevealKeepsExactSiblingsInThePaneShowingTheirParent"
+  },
+  {
+    "file": "Strata/Window/ExternalLocation.swift",
+    "find": "archives.insert(path.url.fileViewKey)",
+    "replace": "archives.insert(FilePathKey(path.url.path.precomposedStringWithCanonicalMapping))",
+    "rule": "Exact selection on Open skips a distinct archive with an equivalent name",
+    "tests": "DirectoryIdentityTests/equivalentArchiveNamesOpenOnceEach"
+  },
+  {
     "file": "Strata/Support/FilePathKey.swift",
     "find": "self.spelling = spelling",
     "replace": "self.spelling = spelling.precomposedStringWithCanonicalMapping",
@@ -8362,14 +8390,14 @@
   },
   {
     "file": "Strata/Browser/TrashedSelection.swift",
-    "find": "        guard selection.allSatisfy({ removed.contains($0.path) }) else { return false }\n",
+    "find": "        guard selection.allSatisfy({ removed.contains($0.fileViewKey) }) else { return false }\n",
     "replace": "",
     "rule": "Move to Trash replaces a selection made while its items went",
     "tests": "DeleteTests/moveToTrashSelectsTheRowTakingItsPlaceUnlessAnotherWasChosen|DeleteTests/aSelectionStillTrashedIsOnlyTheTrashedItemsOrNoneOnceTheyveLeft"
   },
   {
     "file": "Strata/Browser/TrashedSelection.swift",
-    "find": "        return !selection.isEmpty || !listed.contains { removed.contains($0.path) }",
+    "find": "        return !selection.isEmpty || !listed.contains { removed.contains($0.fileViewKey) }",
     "replace": "        return true",
     "rule": "Move to Trash selects the next row after you emptied the selection while its items were shown",
     "tests": "DeleteTests/aSelectionStillTrashedIsOnlyTheTrashedItemsOrNoneOnceTheyveLeft"
@@ -12640,7 +12668,7 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "                  other.browser.displayedDirectory.map(PathSpelling.short) == PathSpelling.short(target) else { return }",
+    "find": "                  other.browser.displayedDirectory?.fileViewKey == target.fileViewKey else { return }",
     "replace": "                  true else { return }",
     "rule": "Other-pane destinations: changing view modes cannot receive a completion for another folder",
     "tests": "OtherPaneTransferTests/delayedCompletionsKeepTheirOriginalDestination"

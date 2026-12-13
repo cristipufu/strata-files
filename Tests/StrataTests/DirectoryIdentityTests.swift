@@ -5,7 +5,7 @@ import Testing
 @testable import StrataModel
 
 @MainActor struct DirectoryIdentityTests {
-    private func distinctFiles(in directory: URL) -> [FileEntry] {
+    nonisolated private static func distinctFiles(in directory: URL) -> [FileEntry] {
         // Both ExFAT and HFS+ can return these two names from a single directory.
         ["\u{212B}.txt", "\u{00C5}.txt"].enumerated().map { index, name in
             FileEntry(url: directory.appending(path: name), name: name, isDirectory: false, isPackage: false,
@@ -46,7 +46,7 @@ import Testing
 
     @Test func aRefreshReusesEachRowOnlyForItsExactFile() throws {
         let files = try TestTree("untouched")
-        let entries = distinctFiles(in: files.root)
+        let entries = Self.distinctFiles(in: files.root)
         try #require(entries[0].url != entries[1].url)
         try #require(entries[0].locationKey == entries[1].locationKey)
         let listing = BrowserListing()
@@ -65,7 +65,7 @@ import Testing
     @Test(arguments: [BrowserViewMode.list, .grid, .columns, .gallery, .treemap])
     func equivalentNamesKeepTheirOwnSelectionThroughRefreshAndResults(_ mode: BrowserViewMode) async throws {
         let files = try TestTree("untouched")
-        let entries = distinctFiles(in: files.root)
+        let entries = Self.distinctFiles(in: files.root)
         let environment = try IndependentEnvironment(directories: DirectoryReader { _, _, _ in entries })
         let browser = BrowserViewController(services: environment.services)
         browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
@@ -100,7 +100,7 @@ import Testing
     @Test func aDeeperColumnKeepsItsSelectionAsAnotherSpellingArrives() async throws {
         let files = try TestTree("folder/untouched")
         let folder = try #require(FileEntry(url: files.url("folder")))
-        let entries = distinctFiles(in: folder.url)
+        let entries = Self.distinctFiles(in: folder.url)
         let reads = ControlledDirectoryBatches()
         var started = reads.started.makeAsyncIterator()
         let environment = try IndependentEnvironment(directories: reads.reader)
@@ -138,7 +138,7 @@ import Testing
     @Test func anExpandedFolderPreservesEachExactChildOnRefresh() async throws {
         let files = try TestTree("folder/untouched")
         let folder = try #require(FileEntry(url: files.url("folder")))
-        let entries = distinctFiles(in: folder.url)
+        let entries = Self.distinctFiles(in: folder.url)
         let reads = ControlledDirectoryReads()
         let environment = try IndependentEnvironment(directories: reads.reader)
         let browser = BrowserViewController(services: environment.services)
@@ -174,5 +174,73 @@ import Testing
         browser.select([entries[1].url], scroll: false)
         #expect(browser.selectedURLs == [entries[1].url])
         #expect(files.snapshot() == ["folder/", "folder/untouched"])
+    }
+
+    @Test func aRevealKeepsExactSiblingsInThePaneShowingTheirParent() async throws {
+        let fixture = try NavigationFixture(reader: DirectoryReader { folder, _, _ in Self.distinctFiles(in: folder) })
+        defer { fixture.close() }
+        let root = fixture.tree.root.lexicallyStandardized
+        let first = root.appending(path: "\u{212B}", directoryHint: .isDirectory)
+        let second = root.appending(path: "\u{00C5}", directoryHint: .isDirectory)
+        try #require(first != second && first.path == second.path)
+        let window = fixture.delegate.openWindow(at: first, secondPane: second)
+        await fixture.settle()
+        let left = window.panes[0], right = window.panes[1]
+        window.activate(left)
+        let a = Self.distinctFiles(in: first).map(\.url)
+        let b = Self.distinctFiles(in: second).map(\.url)
+        let urls = [b[1], a[1], b[0], b[1]]
+        let locations = try await ExternalLocation.read(urls, action: .reveal)
+        #expect(locations.map(\.folder) == [second, first])
+        #expect(locations.map(\.selection) == [[b[1], b[0]], [a[1]]])
+
+        await fixture.delegate.revealInStrata(urls).value
+        await fixture.settle()
+        #expect(window.pane === right)
+        #expect(fixture.controllers.count == 1)
+        #expect(left.browser.selectedURLs == [a[1]])
+        #expect(Set(right.browser.selectedURLs) == Set(b))
+        #expect(left.history.back.isEmpty && right.history.back.isEmpty)
+        #expect(fixture.tree.snapshot() == fixture.before)
+    }
+
+    @Test func equivalentArchiveNamesOpenOnceEach() throws {
+        let files = try TestTree("untouched")
+        let archives = Self.distinctFiles(in: files.root).map { $0.url.deletingPathExtension().appendingPathExtension("zip") }
+        let paths = (archives + archives).map { ExternalPath(url: $0, opening: .item, opensArchive: true) }
+        #expect(ExternalLocation.grouped(paths).compactMap(\.archive) == archives)
+        #expect(files.snapshot() == ["untouched"])
+    }
+
+    @Test(arguments: [false, true])
+    func aTrashCompletionKeepsTheSurvivingSpellingSelected(_ selectWhileMoving: Bool) async throws {
+        let files = try TestTree("untouched")
+        let entries = Self.distinctFiles(in: files.root) + [try #require(FileEntry(url: files.url("untouched")))]
+        let reads = ControlledDirectoryReads()
+        let environment = try IndependentEnvironment(directories: reads.reader)
+        let browser = BrowserViewController(services: environment.services)
+        browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        browser.setMode(.list, remember: false)
+        defer { browser.stopBackgroundWork(); reads.stop(); withExtendedLifetime(environment) {} }
+        browser.load(files.root)
+        try await reads.request(0).finish(.success(entries))
+        await browser.directoryReads.task?.value
+        browser.applySort(.size, ascending: true, remember: false)
+        try #require(browser.rowURLs == entries.map(\.url))
+        let removed = entries[selectWhileMoving ? 1 : 0].url
+        let survivor = entries[selectWhileMoving ? 0 : 1].url
+        browser.select([removed], scroll: false)
+        try #require(browser.selectedURLs == [removed])
+        var requested: [URL] = []
+        let command = try #require(browser.localCommands.trash(browser.selectedURLs, moving: { urls, _ in
+            requested = urls
+            if selectWhileMoving { browser.select([survivor], scroll: false) }
+        }))
+        await command.value
+        #expect(requested == [removed])
+        try await reads.request(1).finish(.success(entries.filter { $0.url != removed }))
+        await browser.directoryReads.task?.value
+        #expect(browser.selectedURLs == [survivor])
+        #expect(files.snapshot() == ["untouched"])
     }
 }

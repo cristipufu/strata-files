@@ -51,25 +51,25 @@ nonisolated struct ExternalLocation: Sendable, Equatable {
     /// The order comes from the caller. A folder and files opened inside it share one view.
     static func grouped(_ paths: [ExternalPath]) -> [ExternalLocation] {
         var locations: [ExternalLocation] = []
-        var indices: [String: Int] = [:]
-        var selected = Set<String>()
-        var archives = Set<String>()
+        var indices: [FilePathKey: Int] = [:]
+        var selected = Set<FilePathKey>()
+        var archives = Set<FilePathKey>()
         for path in paths {
             if path.opensArchive {
-                if archives.insert(PathSpelling.short(path.url)).inserted {
+                if archives.insert(path.url.fileViewKey).inserted {
                     locations.append(ExternalLocation(archive: path.url))
                 }
                 continue
             }
             let item = path.opening != .folder && path.url.path != "/"
             let folder = item ? path.url.deletingLastPathComponent() : path.url
-            let key = PathSpelling.short(folder)
+            let key = folder.fileViewKey
             let index = indices[key] ?? locations.count
             if index == locations.count {
                 indices[key] = index
                 locations.append(ExternalLocation(folder: folder))
             }
-            if item, selected.insert(PathSpelling.short(path.url)).inserted {
+            if item, selected.insert(path.url.fileViewKey).inserted {
                 locations[index].selection.append(path.url)
             }
         }
