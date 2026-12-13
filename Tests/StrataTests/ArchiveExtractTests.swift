@@ -458,18 +458,23 @@ struct ArchiveExtractTests {
         #expect(tree.snapshot() == ["damaged.tar.gz", "locked.zip", "out/", "payload/", "payload/a.txt", "payload/b.txt"])
     }
 
-    /// One public member precedes the encrypted one, so a failed password can already have written private staging.
-    private func mixedArchive(_ tree: TestTree) async throws -> URL {
-        try await run("zip", ["-q", "../locked.zip", "public"], in: tree.url("payload"))
-        try await run("zip", ["-q", "-P", "fixture", "../locked.zip", "secret"], in: tree.url("payload"))
-        return tree.url("locked.zip")
+    /// The public member reaches staging before the encrypted one. Keep the ZIP fixed because a fresh encrypted
+    /// header can make libarchive report an unreadable entry for the same incorrect password.
+    private func mixedArchive(in tree: TestTree) throws -> URL {
+        let encoded = "UEsDBAoAAAAAAAAQIVhT1EqHDgAAAA4AAAAGAAAAcHVibGljcGF5bG9hZC9wdWJsaWNQSwMECgAJAAAAABAhWKsS"
+            + "XOAaAAAADgAAAAYAAABzZWNyZXQixvvY8Pn7NCvqgfI2q9seLBF+fFbwsTLuMFBLBwirElzgGgAAAA4AAABQSwEC"
+            + "HgMKAAAAAAAAECFYU9RKhw4AAAAOAAAABgAAAAAAAAABAAAApIEAAAAAcHVibGljUEsBAh4DCgAJAAAAABAhWKsS"
+            + "XOAaAAAADgAAAAYAAAAAAAAAAQAAAKSBMgAAAHNlY3JldFBLBQYAAAAAAgACAGgAAACAAAAAAAA="
+        let archive = tree.url("locked.zip")
+        try #require(Data(base64Encoded: encoded)).write(to: archive)
+        return archive
     }
 
     @Test func passwordExtractionRetriesInPrivateAndRecordsOnlyTheCompletedResult() async throws {
-        let tree = try TestTree("payload/public", "payload/secret", "out/locked/keep")
+        let tree = try TestTree("out/locked/keep")
         let state = try TestTree()
         let queue = try PreviewEnvironment(state).services.transfers
-        let archive = try await mixedArchive(tree)
+        let archive = try mixedArchive(in: tree)
         let before = tree.snapshot()
         var prompts: [Bool] = []
         let job = ArchiveJob(.extract(archive, into: tree.url("out")), undo: nil) { challenge in
@@ -490,10 +495,10 @@ struct ArchiveExtractTests {
     }
 
     @Test func passwordExtractionStopsWithoutPublishingOrRememberingCredentials() async throws {
-        let tree = try TestTree("payload/public", "payload/secret", "out/keep")
+        let tree = try TestTree("out/keep")
         let state = try TestTree()
         let queue = try PreviewEnvironment(state).services.transfers
-        let archive = try await mixedArchive(tree)
+        let archive = try mixedArchive(in: tree)
         for decline in [false, true] {
             var prompts = 0
             let before = tree.snapshot()
@@ -518,10 +523,10 @@ struct ArchiveExtractTests {
                 return "fixture"
             }
         }
-        let tree = try TestTree("payload/public", "payload/secret", "out/keep")
+        let tree = try TestTree("out/keep")
         let state = try TestTree()
         let queue = try PreviewEnvironment(state).services.transfers
-        let archive = try await mixedArchive(tree)
+        let archive = try mixedArchive(in: tree)
         let before = tree.snapshot()
         weak var released: Prompt?
         let job: ArchiveJob
@@ -539,10 +544,10 @@ struct ArchiveExtractTests {
 
     @Test func passwordExtractionRefusesAReplacedArchiveOrDestination() async throws {
         for replaceArchive in [true, false] {
-            let tree = try TestTree("payload/public", "payload/secret", "out/keep", "replacement/other")
+            let tree = try TestTree("out/keep", "replacement/other")
             let state = try TestTree()
             let queue = try PreviewEnvironment(state).services.transfers
-            let archive = try await mixedArchive(tree)
+            let archive = try mixedArchive(in: tree)
             let bytes = try Data(contentsOf: archive)
             var afterReplacement: [String] = []
             let job = ArchiveJob(.extract(archive, into: tree.url("out")), undo: nil) { _ in
