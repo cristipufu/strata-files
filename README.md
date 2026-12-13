@@ -18,7 +18,7 @@
 
 <!-- readme-languages:start -->
 <p align="center">
-  <strong>English</strong> · <a href="docs/readme/README.ja.md">日本語</a> · <a href="docs/readme/README.ko.md">한국어</a> · <a href="docs/readme/README.ru.md">Русский</a> · <a href="docs/readme/README.uk.md">Українська</a> · <a href="docs/readme/README.zh-Hans.md">简体中文</a> · <a href="docs/readme/README.zh-Hant.md">繁體中文</a>
+  <strong>English</strong> · <a href="docs/readme/README.de.md">Deutsch</a> · <a href="docs/readme/README.es.md">Español</a> · <a href="docs/readme/README.fr.md">Français</a> · <a href="docs/readme/README.ja.md">日本語</a> · <a href="docs/readme/README.ko.md">한국어</a> · <a href="docs/readme/README.pt-BR.md">Português (Brasil)</a> · <a href="docs/readme/README.ru.md">Русский</a> · <a href="docs/readme/README.uk.md">Українська</a> · <a href="docs/readme/README.zh-Hans.md">简体中文</a> · <a href="docs/readme/README.zh-Hant.md">繁體中文</a>
 </p>
 <!-- readme-languages:end -->
 
@@ -237,7 +237,7 @@ permissions, network connections and your controls.
 
 ## Translations
 
-Strata comes in 22 languages and follows your Mac's (or pick one in Settings ▸ General). Each language is one plain
+Strata comes in 26 languages and follows your Mac's (or pick one in Settings ▸ General). Each language is one plain
 JSON file in [Localization](Localization): improving a translation or adding a language is a pull request, no Xcode
 needed. [Localization/README.md](Localization/README.md) has the four steps.
 

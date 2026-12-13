@@ -16,7 +16,7 @@
 
 <!-- readme-languages:start -->
 <p align="center">
-  <a href="../../README.md">English</a> · <strong>日本語</strong> · <a href="README.ko.md">한국어</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a>
+  <a href="../../README.md">English</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <strong>日本語</strong> · <a href="README.ko.md">한국어</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a>
 </p>
 <!-- readme-languages:end -->
 
@@ -194,7 +194,7 @@ Strata はすべて Mac 上で動作します。検索インデックス、要�
 
 ## 翻訳
 
-Strata は 22 言語に対応し、Mac の言語設定に従います。「設定 ▸ 一般」で別の言語を選ぶこともできます。各言語は [Localization](../../Localization) にある通常の JSON ファイルひとつです。翻訳の改善や言語の追加はプルリクエストで行え、Xcode は不要です。手順は [Localization/README.md](../../Localization/README.md) の 4 ステップをご覧ください。
+Strata は 26 言語に対応し、Mac の言語設定に従います。「設定 ▸ 一般」で別の言語を選ぶこともできます。各言語は [Localization](../../Localization) にある通常の JSON ファイルひとつです。翻訳の改善や言語の追加はプルリクエストで行え、Xcode は不要です。手順は [Localization/README.md](../../Localization/README.md) の 4 ステップをご覧ください。
 
 各言語の README は、この英語版を元にカタログから生成されます。翻訳の更新や言語の追加方法は [README 翻訳ガイド](../readme-localization.md) をご覧ください。
 

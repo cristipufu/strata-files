@@ -16,7 +16,7 @@
 
 <!-- readme-languages:start -->
 <p align="center">
-  <a href="../../README.md">English</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a>
+  <a href="../../README.md">English</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a>
 </p>
 <!-- readme-languages:end -->
 
@@ -121,13 +121,13 @@ Mac 기본 색상의 **시스템** 또는 17가지 테마 **그라파이트, 파
 ### 저장소
 
 - **한눈에 보는 Git.** 각 파일 옆에 상태를, 경로 막대에 현재 브랜치를 표시합니다.
-- **Git 변경 내용 비교.** 변경된 파일을 선택하고 **보기 → Git 변경 사항 보기…**를 열면 스테이징된 변경 사항과 아직 스테이징되지 않은 변경 사항을 줄 단위로 확인할 수 있습니다.
+- **Git 변경 내용 비교.** 변경된 파일을 선택하고 **보기 → Git 변경 사항 보기…** 메뉴를 열면 스테이징된 변경 사항과 아직 스테이징되지 않은 변경 사항을 줄 단위로 확인할 수 있습니다.
 - **정보 패널의 프로젝트 도구.** Strata는 Node, Rust, Swift, .NET, Python, Go 등의 프로젝트를 인식합니다. 프로젝트 스크립트를 실행하거나 `node_modules` 같은 빌드 폴더를 정리해 공간을 확보하세요. 정리한 폴더는 휴지통으로 이동합니다.
 - **파일 옆에서 미리 보기.** 정보 패널에서 코드, Markdown, HTML, JSON, CSV, SQLite 데이터베이스 및 압축 파일을 볼 수 있습니다.
 
 ### 서버
 
-**이동 → 서버에 연결… (⌥⌘K)**을 선택해 연결을 추가하세요. 저장한 서버는 사이드바의 **서버**에 표시됩니다.
+**이동 → 서버에 연결… (⌥⌘K)** 메뉴를 선택해 연결을 추가하세요. 저장한 서버는 사이드바의 **서버**에 표시됩니다.
 
 - **SFTP**는 기존 SSH 설정, 키, 에이전트와 ProxyJump를 사용합니다. 로컬 편집기에서 파일을 열고 변경 사항을 서버에 저장하거나, **터미널에서 열기**를 선택해 원격 셸을 열 수 있습니다.
 - **FTP와 FTPS**로 파일을 둘러보고 다운로드할 수 있습니다. 기존 파일을 실수로 덮어쓰지 못하게 하는 서버에서는 업로드와 이름 변경도 가능합니다. 명시적 또는 암시적 FTPS를 선택할 수 있으며, 서버에서 암호화되지 않은 FTP를 요구하면 해당 옵션을 켤 수 있습니다.
@@ -194,7 +194,7 @@ Strata는 모든 처리를 Mac에서 수행합니다. 검색 색인, 요약, AI 
 
 ## 번역
 
-Strata는 22개 언어를 지원하고 Mac의 언어 설정을 따릅니다. 설정 ▸ 일반에서 다른 언어를 선택할 수도 있습니다. 각 언어는 [Localization](../../Localization)의 일반 JSON 파일 하나로 구성됩니다. Xcode 없이 풀 리퀘스트로 번역을 개선하거나 언어를 추가할 수 있습니다. [Localization/README.md](../../Localization/README.md)에 네 단계가 안내되어 있습니다.
+Strata는 26개 언어를 지원하고 Mac의 언어 설정을 따릅니다. 설정 ▸ 일반에서 다른 언어를 선택할 수도 있습니다. 각 언어는 [Localization](../../Localization)의 일반 JSON 파일 하나로 구성됩니다. Xcode 없이 풀 리퀘스트로 번역을 개선하거나 언어를 추가할 수 있습니다. [Localization/README.md](../../Localization/README.md)에 네 단계가 안내되어 있습니다.
 
 README 번역은 이 영어 원문을 바탕으로 카탈로그에서 생성됩니다. 번역을 갱신하거나 언어를 추가하려면 [README 번역 가이드](../readme-localization.md)를 참조하세요.
 
@@ -202,7 +202,7 @@ README 번역은 이 영어 원문을 바탕으로 카탈로그에서 생성됩�
 
 ## Strata 받기
 
-[GitHub Releases](https://github.com/cristipufu/strata-files/releases/latest)에서 최신 버전을 다운로드하고 디스크 이미지를 연 뒤 Strata를 응용 프로그램으로 드래그하세요. Apple silicon 탑재 Mac과 **macOS 26**이 필요합니다. 릴리스는 서명과 Apple 공증을 받으므로 일반 앱처럼 열 수 있습니다. **Strata ▸ 업데이트 확인…**에서 업데이트하거나, 허용하면 자동으로 업데이트합니다. 설치 전에 서명을 검증합니다.
+[GitHub Releases](https://github.com/cristipufu/strata-files/releases/latest)에서 최신 버전을 다운로드하고 디스크 이미지를 연 뒤 Strata를 응용 프로그램으로 드래그하세요. Apple silicon 탑재 Mac과 **macOS 26**이 필요합니다. 릴리스는 서명과 Apple 공증을 받으므로 일반 앱처럼 열 수 있습니다. **Strata ▸ 업데이트 확인…** 메뉴에서 업데이트하거나, 허용하면 자동으로 업데이트합니다. 설치 전에 서명을 검증합니다.
 
 Homebrew:
 

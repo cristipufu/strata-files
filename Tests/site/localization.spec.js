@@ -14,9 +14,24 @@ async function prepare(page) {
   });
   await page.route('https://api.github.com/**', r => r.fulfill({ json: r.request().url().endsWith('/releases/latest')
     ? { tag_name: 'v0.7.1', assets: [{ name: 'Strata.dmg', size: 9000000, browser_download_url: 'https://github.com/cristipufu/strata-files/releases/download/v0.7.1/Strata.dmg' }] }
-    : { stargazers_count: 1234 } }));
+    : { stargazers_count: 12345 } }));
   await page.route('https://plausible.io/**', r => r.fulfill({ body: '', contentType: 'application/javascript' }));
   return errors;
+}
+
+async function checkHeaderWidths(page) {
+  const controls = page.locator('.nav .brand, .nav__links a, .nav__actions > .btn, .nav__actions summary');
+  await expect(page.locator('.nav__github [data-stars]')).not.toHaveText('GitHub');
+  for (const width of [641, 981, 1024, 1200, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overflow = await controls.evaluateAll(elements => elements.filter(el => {
+      const box = el.getBoundingClientRect();
+      if (!box.width) return false;
+      return el.scrollWidth > el.clientWidth + 1 || box.left < 0 || box.right > innerWidth ||
+        box.top < 0 || box.bottom > el.closest('header').getBoundingClientRect().bottom;
+    }).map(el => el.textContent.trim() || el.getAttribute('aria-label')));
+    expect(overflow, `Header controls must contain their labels at ${width}px`).toEqual([]);
+  }
 }
 
 for (const locale of locales) {
@@ -61,6 +76,7 @@ for (const locale of locales) {
       expect(await page.locator('h1, h2, h3').evaluateAll(elements => elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))).toEqual([]);
       await expect(page.locator('.privacy-policy-link')).toHaveAttribute('href', route(locale, 'privacy/'));
     }
+    await checkHeaderWidths(page);
     for (const suffix of ['privacy/', 'releases/', '404.html']) {
       await page.setViewportSize({ width: 320, height: 900 });
       await page.goto(route(locale, suffix));

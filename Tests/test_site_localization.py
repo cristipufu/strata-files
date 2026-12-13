@@ -71,15 +71,16 @@ class SiteLocalizationTests(unittest.TestCase):
         source = self.root / 'source'
         shutil.copytree(ROOT / 'site', source)
         locale = json.loads((source / 'localization/en.json').read_text())
-        locale.update(code='fi', language='Suomi', slug='fi', ogLocale='fi_FI')
-        (source / 'localization/fi.json').write_text(json.dumps(locale))
+        locale.update(code='xx', language='Test language', slug='xx', ogLocale='xx_XX')
+        with (source / 'localization/xx.json').open('x') as catalog:
+            json.dump(locale, catalog)
         output = self.root / 'output'
         localize.build(output, source)
-        self.assertTrue((output / 'fi/index.html').is_file())
-        self.assertTrue((output / 'fi/privacy/index.html').is_file())
-        self.assertIn('hreflang="fi"', (output / 'index.html').read_text())
-        self.assertIn('>Suomi</a>', (output / 'fr/privacy/index.html').read_text())
-        self.assertIn('https://stratafiles.app/fi/', (output / 'sitemap.xml').read_text())
+        self.assertTrue((output / 'xx/index.html').is_file())
+        self.assertTrue((output / 'xx/privacy/index.html').is_file())
+        self.assertIn('hreflang="xx"', (output / 'index.html').read_text())
+        self.assertIn('>Test language</a>', (output / 'fr/privacy/index.html').read_text())
+        self.assertIn('https://stratafiles.app/xx/', (output / 'sitemap.xml').read_text())
 
     def test_build_refuses_source_overlap_before_changing_files(self):
         source = self.root / 'source'

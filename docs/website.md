@@ -82,7 +82,7 @@ language links let readers switch explicitly.
 
 A page has its own canonical URL, translated title, description, social metadata and structured data, plus reciprocal
 `hreflang` links to every language and an English `x-default`. The FAQ's structured data reuses the visible answers.
-The sitemap includes every homepage and privacy page, and `llms.txt` gains the same language links automatically.
+The sitemap includes every homepage, privacy page and releases page. The build adds language links to `llms.txt`.
 Screenshots and assets are shared across languages. Their English demo files and working English search examples
 remain intact; their descriptions and surrounding content are translated.
 
@@ -95,9 +95,10 @@ and [localized versions](https://developers.google.com/search/docs/specialty/int
 
 ### Add a language
 
-1. Copy `site/localization/en.json` to a file named for the new language, such as `fi.json`.
-2. Set `code` to `fi`, `language` to its native name (`Suomi`), `slug` to the lower-case code (`fi`), and `ogLocale`
-   to its Open Graph locale (`fi_FI`). Optional `aliases` list browser-language aliases; `direction` can be `rtl`.
+1. Copy `site/localization/en.json` to a new file at `site/localization/<code>.json`.
+2. Set `code`, the native `language` name, the lower-case `slug` and the Open Graph locale (`ogLocale`).
+   The [Finnish catalog](../site/localization/fi.json) uses `fi`, `Suomi`, `fi` and `fi_FI`, respectively.
+   Optional `aliases` list browser-language aliases. Set `direction` to `rtl` for right-to-left languages.
 3. Translate all values under `strings`, retaining the English keys, inline HTML, links, command examples, keycaps
    and `{placeholders}`. Keep `Strata Files` as a product name. Review terminology against the app catalog, along
    with regional vocabulary, register, punctuation, dates and keyboard-key names. Brazilian and European Portuguese,
@@ -118,7 +119,7 @@ rejects missing, obsolete or blank messages, malformed markup, altered commands/
 changed product names. Every app language must have a website catalog. Website-only languages can also be added.
 Translations are checked-in build inputs: the production build never requests translations from an external service.
 
-Browser checks discover catalogs too. They cover each language at phone and desktop widths, translated downloads,
+Browser checks discover catalogs too. They cover each language at phone, tablet and desktop widths, translated downloads,
 keyboard access to the picker, privacy/404 navigation, pages without JavaScript, browser-language aliases, remembered
 choices, section anchors and CSP. Python checks verify catalog completeness, schema/visible-answer consistency,
 reciprocal SEO links, sitemap coverage, and adding a language without changing application code.

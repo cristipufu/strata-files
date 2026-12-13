@@ -16,7 +16,7 @@
 
 <!-- readme-languages:start -->
 <p align="center">
-  <a href="../../README.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.ru.md">Русский</a> · <strong>Українська</strong> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a>
+  <a href="../../README.md">English</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <strong>Українська</strong> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a>
 </p>
 <!-- readme-languages:end -->
 
@@ -194,7 +194,7 @@ Strata працює цілком на вашому Mac. Пошуковий ін�
 
 ## Переклади
 
-Strata доступна 22 мовами й дотримується мови Mac; іншу можна вибрати в «Параметри ▸ Загальні». Кожна мова — звичайний JSON-файл у [Localization](../../Localization): поліпшити переклад чи додати мову можна через pull request, без Xcode. Чотири кроки описані в [Localization/README.md](../../Localization/README.md).
+Strata доступна 26 мовами й дотримується мови Mac; іншу можна вибрати в «Параметри ▸ Загальні». Кожна мова — звичайний JSON-файл у [Localization](../../Localization): поліпшити переклад чи додати мову можна через pull request, без Xcode. Чотири кроки описані в [Localization/README.md](../../Localization/README.md).
 
 Переклади README використовують цей англійський оригінал і генеруються з каталогів. Як оновити переклад чи додати мову, описано в [посібнику з перекладу README](../readme-localization.md).
 
