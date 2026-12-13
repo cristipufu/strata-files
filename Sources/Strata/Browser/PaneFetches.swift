@@ -4,6 +4,8 @@ import AppKit
 /// one action waiting for a fetch or a read. Each replaces the one before it; the pane stops them when it goes elsewhere,
 /// and they stop when the pane, and so this, goes.
 @MainActor final class PaneFetches {
+    enum Origin { case pane, document }
+
     private static let selectionPrefetchLimit: Int64 = 256 << 20
 
     private let services: BrowserServices
@@ -16,6 +18,7 @@ import AppKit
     /// The pane's pending action, waiting for a fetch or a read.
     private(set) var action: Task<Void, Never>?
     private(set) var actionRevision = 0
+    private(set) var origin = Origin.pane
 
     init(services: BrowserServices, revision: @escaping () -> Int?, window: @escaping () -> NSWindow?) {
         self.services = services
@@ -45,10 +48,18 @@ import AppKit
     }
 
     /// Stops the action waiting for a fetch or a read, if any: the pane has one at a time.
-    func cancelAction() {
+    func cancelAction() { replaceAction(from: .pane) }
+
+    private func replaceAction(from origin: Origin) {
+        let previous = action
         actionRevision += 1
-        action?.cancel()
+        self.origin = origin
         action = nil
+        previous?.cancel()
+    }
+
+    func cancelDocumentOpen() {
+        if origin == .document { cancelAction() }
     }
 
     isolated deinit {
@@ -65,10 +76,11 @@ import AppKit
     /// It replaces the action waiting before it, and going elsewhere meanwhile drops it: a small read stops, a big one
     /// (in Transfers, with a Stop button) goes on, but its action doesn't run. Small reads return their task.
     @discardableResult
-    func afterFetching(_ urls: [URL], whileCurrent: @escaping () -> Bool = { true }, _ action: @escaping () -> Void) -> Task<Void, Never>? {
+    func afterFetching(_ urls: [URL], from origin: Origin = .pane, whileCurrent: @escaping () -> Bool = { true },
+                       _ action: @escaping () -> Void) -> Task<Void, Never>? {
         let copies = services.copies
         guard whileCurrent(), let started = revision() else { return nil }
-        cancelAction()
+        replaceAction(from: origin)
         let pending = urls.filter(copies.isPlaceholder)
         guard !pending.isEmpty else { action(); return nil }
         // A queued fetch outlives this task, but must not start an action that has since been replaced.
@@ -113,8 +125,9 @@ import AppKit
 
     /// The pane's action once `read` has answered away from the main thread, where it may ask a disk that doesn't
     /// answer. It replaces the action waiting before it, and going elsewhere meanwhile drops it.
-    func afterReading<Answer: Sendable>(_ read: @escaping @Sendable () -> Answer, _ action: @escaping (Answer) -> Void) {
-        cancelAction()
+    func afterReading<Answer: Sendable>(_ read: @escaping @Sendable () -> Answer, from origin: Origin = .pane,
+                                        _ action: @escaping (Answer) -> Void) {
+        replaceAction(from: origin)
         self.action = Task { [weak self] in
             let answer = await OwnThread.runUnlessCancelled(read)
             guard let answer, let self, !Task.isCancelled else { return }

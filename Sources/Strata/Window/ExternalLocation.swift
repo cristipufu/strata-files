@@ -1,15 +1,35 @@
 import Foundation
+import StrataArchives
 import Synchronization
 import UniformTypeIdentifiers
 
 nonisolated struct ExternalLocation: Sendable, Equatable {
-    enum Action: Sendable { case open, reveal, showFolder }
+    enum Action: Sendable, Equatable {
+        case open, reveal, showFolder
+        // AppKit can deliver file URLs and strata://open links together. Only the former open archive contents.
+        case openDocuments(at: IndexSet)
+
+        var checksKind: Bool {
+            switch self {
+            case .open, .openDocuments: true
+            case .reveal, .showFolder: false
+            }
+        }
+    }
 
     let folder: URL
     private(set) var selection: [URL] = []
+    let archive: URL?
 
     init(folder: URL) {
         self.folder = folder.lexicallyStandardized
+        archive = nil
+    }
+
+    private init(archive: URL) {
+        self.archive = archive
+        folder = archive.deletingLastPathComponent().lexicallyStandardized
+        selection = [archive]
     }
 
     typealias Reader = @Sendable ([URL], Action) async throws -> [ExternalLocation]
@@ -33,7 +53,14 @@ nonisolated struct ExternalLocation: Sendable, Equatable {
         var locations: [ExternalLocation] = []
         var indices: [String: Int] = [:]
         var selected = Set<String>()
+        var archives = Set<String>()
         for path in paths {
+            if path.opensArchive {
+                if archives.insert(PathSpelling.short(path.url)).inserted {
+                    locations.append(ExternalLocation(archive: path.url))
+                }
+                continue
+            }
             let item = path.opening != .folder && path.url.path != "/"
             let folder = item ? path.url.deletingLastPathComponent() : path.url
             let key = PathSpelling.short(folder)
@@ -53,6 +80,7 @@ nonisolated struct ExternalLocation: Sendable, Equatable {
 nonisolated struct ExternalPath: Sendable {
     let url: URL
     let opening: FileEntry.Opening
+    private(set) var opensArchive = false
 
     /// A reveal needs only the supplied spelling. A typed ".." has to follow the links on its way.
     /// Each disk gets its own worker, so one sleeping share can only hold up its own paths.
@@ -60,14 +88,19 @@ nonisolated struct ExternalPath: Sendable {
                                  requiring check: (@Sendable (URL) -> Bool)? = nil,
                                  reader: @escaping @Sendable (URL) -> FileEntry.Opening = FileEntry.readOpening,
                                  disk: @escaping @Sendable (String) -> String = DiskOfPath.of) async -> [ExternalPath] {
-        let needsRead = urls.indices.filter { check != nil || action == .open || urls[$0].pathComponents.contains("..") }
+        let needsRead = urls.indices.filter { check != nil || action.checksKind || urls[$0].pathComponents.contains("..") }
         guard !needsRead.isEmpty else { return urls.map { known($0, action: action) } }
         let byDisk = Dictionary(grouping: needsRead) { disk(urls[$0].path) }
         let answered = await readDisks(byDisk, within: patience) { index in
             let url = urls[index]
             let location = url.pathComponents.contains("..") ? TypedPath.location(of: url) : url
             if let check, !check(location) { return ExternalPath(url: location, opening: .missing) }
-            return action == .open ? ExternalPath(url: location, opening: reader(location)) : known(location, action: action)
+            guard action.checksKind else { return known(location, action: action) }
+            var path = ExternalPath(url: location, opening: reader(location))
+            if case .openDocuments(let documents) = action, documents.contains(index), path.opening == .item {
+                path.opensArchive = isArchiveDocument(location)
+            }
+            return path
         }
         var paths: [ExternalPath] = []
         for (index, url) in urls.enumerated() {
@@ -77,13 +110,21 @@ nonisolated struct ExternalPath: Sendable {
             } else if check != nil || url.pathComponents.contains("..") {
                 // A required check or a link followed by ".." can't safely be guessed.
                 return []
-            } else if action != .open {
+            } else if !action.checksKind {
                 paths.append(known(url, action: action))
             } else {
                 paths.append(ExternalPath(url: url, opening: await opening(spelled: url)))
             }
         }
         return paths
+    }
+
+    private static func isArchiveDocument(_ url: URL) -> Bool {
+        guard ArchiveKind.isArchiveDocument(url.lastPathComponent),
+              let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .isAliasFileKey]) else {
+            return false
+        }
+        return values.isRegularFile == true && values.isAliasFile != true
     }
 
     /// Keep each answer as it arrives. Cancellation releases the caller even if a disk never answers.

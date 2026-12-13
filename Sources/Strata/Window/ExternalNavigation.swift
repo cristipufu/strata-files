@@ -133,6 +133,9 @@ private extension BrowserWindowController {
 
     func show(_ location: ExternalLocation, in pane: Pane) {
         let browser = pane.browser
+        if let archive = location.archive {
+            return browser.openArchiveAsFolder(at: archive, from: .document)
+        }
         let key = PathSpelling.short(location.folder)
         if pane.displayedFolder.map(PathSpelling.short) == key {
             // A deeper column can select its own rows as soon as its read finishes. Keep the columns to its left.

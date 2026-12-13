@@ -17,7 +17,7 @@ final class Pane {
     private(set) var navigationRevision = 0
     /// Going to a folder counts as a visit to it once it has been listed (where a link led, if it was one).
     var countsVisitOnLanding = false
-    let opening = FolderOpenSession()
+    let opening: FolderOpenSession
     /// The current folder, or the last one shown before a search or Recents.
     var location: URL
     var displayedFolder: URL? {
@@ -47,6 +47,7 @@ final class Pane {
 
     init(location: URL, services: BrowserServices) {
         browser = BrowserViewController(services: services)
+        opening = FolderOpenSession { [weak browser] in browser?.fetches.cancelDocumentOpen() }
         self.location = location.lexicallyStandardized
         destination = .folder(self.location)
         host = PaneHostViewController(browser: browser)

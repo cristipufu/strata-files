@@ -458,15 +458,9 @@ struct ArchiveExtractTests {
         #expect(tree.snapshot() == ["damaged.tar.gz", "locked.zip", "out/", "payload/", "payload/a.txt", "payload/b.txt"])
     }
 
-    /// The public member reaches staging before the encrypted one. Keep the ZIP fixed because a fresh encrypted
-    /// header can make libarchive report an unreadable entry for the same incorrect password.
     private func mixedArchive(in tree: TestTree) throws -> URL {
-        let encoded = "UEsDBAoAAAAAAAAQIVhT1EqHDgAAAA4AAAAGAAAAcHVibGljcGF5bG9hZC9wdWJsaWNQSwMECgAJAAAAABAhWKsS"
-            + "XOAaAAAADgAAAAYAAABzZWNyZXQixvvY8Pn7NCvqgfI2q9seLBF+fFbwsTLuMFBLBwirElzgGgAAAA4AAABQSwEC"
-            + "HgMKAAAAAAAAECFYU9RKhw4AAAAOAAAABgAAAAAAAAABAAAApIEAAAAAcHVibGljUEsBAh4DCgAJAAAAABAhWKsS"
-            + "XOAaAAAADgAAAAYAAAAAAAAAAQAAAKSBMgAAAHNlY3JldFBLBQYAAAAAAgACAGgAAACAAAAAAAA="
         let archive = tree.url("locked.zip")
-        try #require(Data(base64Encoded: encoded)).write(to: archive)
+        try #require(StoredZIP.mixedEncryption).write(to: archive)
         return archive
     }
 

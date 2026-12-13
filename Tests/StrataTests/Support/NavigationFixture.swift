@@ -16,10 +16,15 @@ import AppKit
         var grouping: [BrowserWindows.InitialGrouping] = []
         var shown: [NSWindow] = []
         var activations = 0
+        var alerts: [(message: String, detail: String, window: NSWindow?)] = []
 
         var boundary: BrowserWindows {
             var windows = BrowserWindows.headless
             windows.controllers = { [weak self] in self?.controllers ?? [] }
+            windows.alert = { [weak self] alert, window, reply in
+                self?.alerts.append((alert.messageText, alert.informativeText, window))
+                reply(.cancel)
+            }
             windows.present = { [weak self] folder, second, placement, frame in
                 self?.delegate?.openBrowser(at: folder, secondPane: second, placement: placement, frame: frame)
             }

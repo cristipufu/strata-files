@@ -167,6 +167,22 @@ import Testing
         #expect(fixture.tree.snapshot() == fixture.before)
     }
 
+    @Test(arguments: ["OpPa", "RvPa"])
+    func scriptedArchivePathsAreSelectedAlongsideTheirSiblings(_ command: String) async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let tree = fixture.tree
+        try tree.add(["one/archive.zip"])
+        let before = tree.snapshot()
+        let request = event(command, list([tree.url("one/archive.zip"), tree.url("one/file.txt")]))
+        _ = try await fixture.delegate.execute(BrowserScript(request)).get()
+        await fixture.settle()
+        let owner = try #require(fixture.controllers.first)
+        #expect(fixture.controllers.count == 1 && owner.location.lastPathComponent == "one")
+        #expect(owner.browser.selectedURLs.map(\.lastPathComponent).sorted() == ["archive.zip", "file.txt"])
+        #expect(fixture.environment.services.transfers.jobs.isEmpty && tree.snapshot() == before)
+    }
+
     @Test func anExplicitFrontWindowNeverEndsARenameOrSilentlyOpensAnotherWindow() async throws {
         let fixture = try NavigationFixture()
         defer { fixture.close() }

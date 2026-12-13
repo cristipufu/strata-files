@@ -459,6 +459,7 @@ import Testing
         var commandWindow: NSWindow? { tab.browser.commandWindow }
         var isOnShow: () -> Bool { tab.browser.isOnShow }
         var archiveQueue: TransferQueue { tab.browser.archiveQueue }
+        var presentAlert: BrowserWindows.Alert { tab.browser.presentAlert }
         func browseArchive(_ archive: URL) {}
         func showArchiveCopy(_ folder: URL) { shownCopies.append(folder) }
         func showOpening(_ archive: URL?, stop: (() -> Void)?) { if archive == nil { stopped = true } }

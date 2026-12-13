@@ -103,11 +103,13 @@ if let workspace {
     guard let url = components.url else { writeError(usage); exit(2) }
     targets = [url]
 } else {
-    targets = (paths.isEmpty ? ["."] : paths).map(absolute)
-    for url in targets where !FileManager.default.fileExists(atPath: url.path) {
+    let files = (paths.isEmpty ? ["."] : paths).map(absolute)
+    for url in files where !FileManager.default.fileExists(atPath: url.path) {
         writeError("strata: \(url.path): no such file or directory\n")
         exit(1)
     }
+    guard let link = StrataPathLink.make(files) else { writeError(usage); exit(2) }
+    targets = [link]
 }
 
 let configuration = NSWorkspace.OpenConfiguration()

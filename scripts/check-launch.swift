@@ -1,5 +1,6 @@
 // Run only on a fresh hosted Mac. Strata uses the login session's preferences and keychain.
 import AppKit
+import CoreServices
 
 func fail(_ reason: String) -> Never {
     FileHandle.standardError.write(Data("Launch check failed: \(reason)\n".utf8))
@@ -23,7 +24,21 @@ func wait(until condition: () -> Bool, timeout: TimeInterval) -> Bool {
     return true
 }
 
+// Query this bundle directly. Launch Services can leave apps in a temporary directory out of its global list.
+func acceptsArchive(_ suffix: String, in app: URL) throws -> Bool {
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).\(suffix)")
+    try Data().write(to: file, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: file) }
+    var accepts: DarwinBoolean = false
+    let status = LSCanURLAcceptURL(file as CFURL, app as CFURL, .viewer, .acceptDefault, &accepts)
+    return status == noErr && accepts.boolValue
+}
+
 NSApplication.shared.setActivationPolicy(.prohibited)
+for suffix in ["zip", "rar", "7z", "tar", "tgz", "tbz", "tbz2", "txz", "tlz",
+               "tar.gz", "tar.bz2", "tar.xz", "tar.lz", "tar.lzma", "tar.Z"] {
+    guard try acceptsArchive(suffix, in: url) else { fail("Launch Services did not accept Strata as a viewer for .\(suffix)") }
+}
 // Start this executable directly so another copy can never receive the request.
 let process = Process()
 process.executableURL = executable

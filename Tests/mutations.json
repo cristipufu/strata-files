@@ -3661,8 +3661,8 @@
   },
   {
     "file": "Strata/Browser/PaneFetches.swift",
-    "find": "func afterFetching(_ urls: [URL], whileCurrent: @escaping () -> Bool = { true }, _ action: @escaping () -> Void) -> Task<Void, Never>? {\n        let copies = services.copies",
-    "replace": "func afterFetching(_ urls: [URL], whileCurrent: @escaping () -> Bool = { true }, _ action: @escaping () -> Void) -> Task<Void, Never>? {\n        let copies = CopyProviders.live",
+    "find": "let copies = services.copies\n        guard whileCurrent(), let started = revision()",
+    "replace": "let copies = CopyProviders.live\n        guard whileCurrent(), let started = revision()",
     "rule": "Provider fetch ownership small reads ignore their provider",
     "tests": "ProviderFetchTests/openingAPlaceholderUsesTheBrowsersProviderBeforeItsAction"
   },
@@ -8235,6 +8235,48 @@
     "tests": "WorkspaceOwnershipTests/aPaneIsShownAsSoonAsItsFolderAnswers"
   },
   {
+    "file": "Strata/Browser/ArchiveOpening.swift",
+    "find": "            if job.state == .failed, let message = job.errorMessage { showFailure(message, to: stopped) }\n",
+    "replace": "",
+    "rule": "External archives: the window never learns that its damaged or encrypted archive could not be opened",
+    "tests": "ExternalArchiveTests/damagedAndEncryptedArchivesLeaveThePaneAndFilesAlone"
+  },
+  {
+    "file": "Strata/Window/ExternalLocation.swift",
+    "find": "paths.append(ExternalPath(url: url, opening: await opening(spelled: url)))",
+    "replace": "paths.append(ExternalPath(url: url, opening: await opening(spelled: url), opensArchive: isArchiveDocument(url)))",
+    "rule": "External archives: a name on an unanswered disk triggers another disk read and an archive opening",
+    "tests": "ExternalArchiveTests/anUnansweredDiskNeverTriggersBrowsingByExtensionAlone"
+  },
+  {
+    "file": "Strata/Window/ExternalNavigation.swift",
+    "find": "        if let archive = location.archive {\n            return browser.openArchiveAsFolder(at: archive, from: .document)\n        }\n",
+    "replace": "",
+    "rule": "External archives: Open With selects the archive in its parent instead of browsing a read-only copy",
+    "tests": "ExternalArchiveTests/aDocumentOpenBrowsesAReadOnlyCopyWithoutExtractingBesideIt"
+  },
+  {
+    "file": "Strata/Window/ExternalLocation.swift",
+    "find": "documents.contains(index), path.opening == .item",
+    "replace": "path.opening == .item",
+    "rule": "External archives: a command-line path or link mixed with documents opens archive contents",
+    "tests": "ExternalArchiveTests/aLaunchGroupsOrdinarySiblingsAndOpensEachDistinctArchiveOnce"
+  },
+  {
+    "file": "Strata/Window/ExternalLocation.swift",
+    "find": "return values.isRegularFile == true && values.isAliasFile != true",
+    "replace": "return true",
+    "rule": "External archives: a pipe or Finder alias named like an archive is sent to the archive browser",
+    "tests": "ExternalArchiveTests/onlyArchiveDocumentsEnterTheBrowser"
+  },
+  {
+    "file": "Strata/Browser/PaneFetches.swift",
+    "find": "        if origin == .document { cancelAction() }\n",
+    "replace": "",
+    "rule": "External archives: a late archive can still navigate after a newer request or a tab switch",
+    "tests": "ExternalArchiveTests/aDocumentCannotNavigateAfterItsPathReadIsReplaced"
+  },
+  {
     "file": "Strata/Window/ExternalLocation.swift",
     "find": "        return isPackage ? .item : .folder\n",
     "replace": "        return .folder\n",
@@ -8404,8 +8446,8 @@
   },
   {
     "file": "Strata/Browser/PaneFetches.swift",
-    "find": "        cancelAction()\n        self.action = Task { [weak self] in\n",
-    "replace": "        cancelAction()\n        _ = Task { [weak self] in\n",
+    "find": "        replaceAction(from: origin)\n        self.action = Task { [weak self] in\n",
+    "replace": "        replaceAction(from: origin)\n        _ = Task { [weak self] in\n",
     "rule": "An archive looked up before going elsewhere is still unpacked: the pane doesn't hold its read",
     "tests": "AsyncActionContextTests/archiveBrowsingOpensInItsOriginatingPaneAndStopsWhenNavigationContextChanges"
   },

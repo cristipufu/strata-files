@@ -7,20 +7,35 @@ Strata follows the action you chose and keeps the rest of your workspace in plac
 | New Window (⌘N) | Opens a separate window, even when macOS prefers tabs. A two-pane window gives you another two-pane window. Both sides start at the location chosen in Settings. |
 | New Tab (⌘T) | Opens a tab in the current pane when “Tabs in each pane” is on, or a native macOS window tab when it’s off. |
 | Click the Dock icon | Brings the front browser window back, including a minimized window. With no window open, Strata restores the saved session if enabled or opens the start folder. |
-| Open With Strata, drop onto the Dock icon, `strata .` or `strata://open?path=…` | Opens a folder in the active pane. A file or package is selected in its enclosing folder. |
+| Open With Strata, `open -a Strata` or drop onto the Dock icon | Opens folders and browses ZIP, RAR, 7z, TAR and compressed TAR archives in the active pane. Other files and packages are selected in their enclosing folder. |
+| `strata path` or `strata://open?path=…` | Opens a folder or selects a file, archive or package in its enclosing folder. |
 | Reveal in Finder | Selects the item in its enclosing folder, including when the item is itself a folder. A pane already showing that folder takes priority, starting with the active pane. Otherwise Strata uses the active pane. |
 
 The reveal action applies when macOS sends the request to Strata as the default file browser. An app that specifically
 asks Finder to do something can still open Finder.
+
+Choosing Strata in Finder’s Open With menu opens an archive as a read-only folder, even when you’ve turned off
+archive browsing on double-click inside Strata. Strata registers as an alternate viewer and leaves existing
+defaults alone. macOS may choose Strata for formats that have no other viewer.
+
+Strata uses a private copy and asks before unpacking a large archive. Choose **Extract All** while browsing to
+unpack the contents beside the archive, or in Downloads if its folder is read-only. For a password-protected
+archive, select the file and choose **Extract** to enter the password.
+
+Strata registers for TAR archives compressed with gzip, bzip2, xz, lzip, LZMA or Unix compress. Its archive
+reader on macOS 26 can't decode Zstandard, so Strata leaves `.tar.zst` and `.tzst` out of its registrations.
+macOS can offer the same apps for `backup.tar.gz` and a single compressed file such as `notes.gz`. Strata
+checks the full name and selects `notes.gz` in its folder.
 
 Strata uses the selected tab of each browser window and the visible tab on each side. In Columns, the displayed folder
 can be several columns deep. Navigating to a different folder adds a Back step. Revealing items where they already
 appear keeps the history and clears a filter that would hide the selection.
 
 Strata groups items by folder in the order you supplied them and selects all the requested siblings together. Each
-additional folder that needs a view opens according to the macOS tab preference. Other panes and tabs keep their
-locations. With no window open, an external request keeps the last window’s one- or two-pane layout, even with
-“Reopen windows from last time” off. Both panes of a new two-pane window start at the requested folder.
+archive opened for browsing gets its own view. Additional views open according to the macOS tab preference.
+Other panes and tabs keep their locations. With no window open, an external request keeps the last window’s one-
+or two-pane layout, even with “Reopen windows from last time” off. In a new two-pane window, opening an archive
+shows its contents on one side and its enclosing folder on the other.
 
 A slow disk can’t redirect an open into a different pane. Changing focus leaves the request with its original pane.
 Switching its tab, navigating elsewhere, closing the window or issuing a newer request for that pane cancels it.
@@ -62,7 +77,7 @@ such as search results, has a `missing value` folder path. Selected paths are a 
 selected. Strata excludes private working copies of server, container and archive files and clipboard staging paths.
 
 Give `open path` or `reveal path` an absolute POSIX path or a list of them. Opening a folder enters it.
-Revealing a folder selects it in its parent. Both commands select ordinary files and packages without launching them.
+Revealing a folder selects it in its parent. Both commands select files, including archives and packages, without launching them.
 
 ```applescript
 tell application "Strata"

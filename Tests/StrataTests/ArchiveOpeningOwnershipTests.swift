@@ -7,6 +7,7 @@ import Testing
 @MainActor struct ArchiveOpeningOwnershipTests {
     private final class Pane: ArchiveOpeningPane {
         let archiveQueue: TransferQueue
+        let presentAlert: BrowserWindows.Alert
         weak var commandWindow: NSWindow?
         var isOnShow: () -> Bool = { true }
         var archiveOpenRevision = 0
@@ -19,6 +20,7 @@ import Testing
 
         init(_ services: BrowserServices, window: NSWindow? = nil) {
             self.archiveQueue = services.transfers
+            presentAlert = services.windows.alert
             commandWindow = window
         }
 

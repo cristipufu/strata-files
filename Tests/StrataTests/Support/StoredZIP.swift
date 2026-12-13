@@ -1,6 +1,16 @@
 import Foundation
 
 nonisolated enum StoredZIP {
+    /// The public member reaches staging before the encrypted one. Keep the ZIP fixed because a fresh encrypted
+    /// header can make libarchive report an unreadable entry for the same incorrect password.
+    static let mixedEncryption: Data? = {
+        let encoded = "UEsDBAoAAAAAAAAQIVhT1EqHDgAAAA4AAAAGAAAAcHVibGljcGF5bG9hZC9wdWJsaWNQSwMECgAJAAAAABAhWKsS"
+            + "XOAaAAAADgAAAAYAAABzZWNyZXQixvvY8Pn7NCvqgfI2q9seLBF+fFbwsTLuMFBLBwirElzgGgAAAA4AAABQSwEC"
+            + "HgMKAAAAAAAAECFYU9RKhw4AAAAOAAAABgAAAAAAAAABAAAApIEAAAAAcHVibGljUEsBAh4DCgAJAAAAABAhWKsS"
+            + "XOAaAAAADgAAAAYAAAAAAAAAAQAAAKSBMgAAAHNlY3JldFBLBQYAAAAAAgACAGgAAACAAAAAAAA="
+        return Data(base64Encoded: encoded)
+    }()
+
     static func make(_ entries: [(String, Data)]) -> Data {
         var output = Data(), central = Data()
         func word(_ value: Int, _ bytes: Int) -> Data { Data((0..<bytes).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }) }

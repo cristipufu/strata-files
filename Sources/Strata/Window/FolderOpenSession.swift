@@ -17,6 +17,11 @@ import Foundation
     private(set) var request: Request?
     private(set) var notice: Notice?
     private(set) var task: Task<Void, Never>?
+    private let cancelDocumentOpen: () -> Void
+
+    init(cancelDocumentOpen: @escaping () -> Void = {}) {
+        self.cancelDocumentOpen = cancelDocumentOpen
+    }
 
     isolated deinit { cancel() }
 
@@ -24,6 +29,8 @@ import Foundation
     func open<Value: Sendable>(notice: Notice? = nil, requiresVisibleTab: Bool = false,
                                operation: @escaping @Sendable () async throws -> Value,
                                receive: @escaping (Result<Value, Error>) -> Void) -> Task<Void, Never> {
+        // A previous document can still be opening in the browser after its path read has finished.
+        cancelDocumentOpen()
         let previous = task
         let request = Request(requiresVisibleTab: requiresVisibleTab)
         revision += 1
@@ -49,6 +56,7 @@ import Foundation
 
     func tabWillHide() {
         if request?.requiresVisibleTab == true { cancel() }
+        else { cancelDocumentOpen() }
     }
 
     /// A native Cancel button belongs to the request it displayed, never a later replacement.
@@ -60,6 +68,7 @@ import Foundation
     }
 
     func cancel() {
+        cancelDocumentOpen()
         request = nil
         notice = nil
         let work = task

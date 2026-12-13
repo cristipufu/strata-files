@@ -1,4 +1,5 @@
 import AppKit
+import StrataArchives
 
 /// A pane's archives opened as folders (see `ArchiveOpening`), Show Archive in Finder and Extract.
 extension BrowserViewController: ArchiveOpeningPane {
@@ -18,14 +19,7 @@ extension BrowserViewController: ArchiveOpeningPane {
     /// Whether opening `entry` shows its contents (zip, tar, 7z, rar, unless turned off in Settings). Disk images,
     /// packages and installers keep opening in their own apps.
     func opensAsFolder(_ entry: FileEntry) -> Bool {
-        preferences.openArchivesAsFolders && BrowsableContents.isArchive(entry) && Self.browsableByDefault(entry.name)
-    }
-
-    private static func browsableByDefault(_ name: String) -> Bool {
-        let lower = name.lowercased()
-        let ext = (lower as NSString).pathExtension
-        if ["zip", "tar", "tgz", "tbz", "tbz2", "txz", "tzst", "tlz", "7z", "rar"].contains(ext) { return true }
-        return [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz", ".tar.lzma", ".tar.z"].contains(where: lower.hasSuffix)
+        preferences.openArchivesAsFolders && BrowsableContents.isArchive(entry) && ArchiveKind.isArchiveDocument(entry.name)
     }
 
     /// Shows what's in `archive` like a folder: right away when it was opened before (and hasn't changed), otherwise once
@@ -33,7 +27,7 @@ extension BrowserViewController: ArchiveOpeningPane {
     func browseArchive(_ archive: URL) {
         // Where its copy is, and whether it's finished, is read away from the main thread: the archive may be on a
         // disk that doesn't answer.
-        fetches.afterReading({ ArchiveCache.lookup(archive) }) { [weak self] found in
+        fetches.afterReading({ ArchiveCache.lookup(archive) }, from: fetches.origin) { [weak self] found in
             guard let self else { return }
             ArchiveOpening.open(archive, copy: found, from: self)
         }
@@ -60,8 +54,12 @@ extension BrowserViewController: ArchiveOpeningPane {
     /// The explicit browse command is independent of the double-click preference.
     @objc func openArchiveAsFolder(_ sender: Any?) {
         guard case .archive(let url) = selectedContents(for: sender) else { return }
+        openArchiveAsFolder(at: url, from: .pane)
+    }
+
+    func openArchiveAsFolder(at url: URL, from origin: PaneFetches.Origin) {
         // An archive in a container's files is read from the container first.
-        fetches.afterFetching([url]) { [weak self] in self?.browseArchive(url) }
+        fetches.afterFetching([url], from: origin) { [weak self] in self?.browseArchive(url) }
     }
 
     /// Shows the archive (not Strata's copy of it) in Finder.

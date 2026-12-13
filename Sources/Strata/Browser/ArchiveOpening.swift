@@ -8,6 +8,7 @@ import AppKit
     var commandWindow: NSWindow? { get }
     var isOnShow: () -> Bool { get }
     var archiveQueue: TransferQueue { get }
+    var presentAlert: BrowserWindows.Alert { get }
     func browseArchive(_ archive: URL)
     func showArchiveCopy(_ folder: URL)
     func showOpening(_ archive: URL?, stop: (() -> Void)?)
@@ -77,7 +78,7 @@ import AppKit
             return nil
         }
         guard let folder = found?.folder, ArchiveKind(fileName: archive.lastPathComponent) != nil else {
-            if let window = pane.commandWindow, FileAlerts.canStillAsk(in: window) { showUnreadable(archive, in: window) }
+            showFailure(String(localized: "It can’t be read."), opening: archive, from: pane)
             return nil
         }
         if let opening = openings[folder] {
@@ -145,11 +146,17 @@ import AppKit
         return false
     }
 
-    private static func showUnreadable(_ archive: URL, in window: NSWindow?) {
+    private static func showFailure(_ message: String, opening archive: URL, from pane: any ArchiveOpeningPane) {
+        guard let window = pane.commandWindow, FileAlerts.canStillAsk(in: window) else { return }
         let alert = NSAlert()
-        alert.messageText = String(localized: "“\(archive.lastPathComponent)” couldn’t be opened.")
-        alert.informativeText = String(localized: "It can’t be read.")
-        FileAlerts.present(alert, in: window) { _ in }
+        alert.messageText = FileAlerts.FailedAction.open.message(name: archive.lastPathComponent)
+        alert.informativeText = message
+        pane.presentAlert(alert, window) { _ in }
+    }
+
+    private func showFailure(_ message: String, to waiters: [Waiter]) {
+        guard let pane = waiters.lazy.compactMap(\.current).first(where: { $0.commandWindow != nil }) else { return }
+        Self.showFailure(message, opening: archive, from: pane)
     }
 
     /// A big archive asks before it's unpacked into Strata's caches: Open, Extract (next to it) or Cancel.
@@ -203,9 +210,7 @@ import AppKit
 
     private func unpack(on queue: TransferQueue) async {
         if let error = await Self.prepareCopy(at: folder.deletingLastPathComponent()) {
-            if let window = finish().compactMap({ $0.current?.commandWindow }).first, FileAlerts.canStillAsk(in: window) {
-                FileAlerts.report([(archive, error)], .open, in: window)
-            }
+            showFailure(error.localizedDescription, to: finish())
             return
         }
         let job = ArchiveJob(.browse(archive, at: folder), undo: nil)
@@ -223,13 +228,7 @@ import AppKit
             return
         }
         guard job.state == .finished else {
-            if job.state == .failed, let message = job.errorMessage,
-               let window = stopped.compactMap({ $0.current?.commandWindow }).first, FileAlerts.canStillAsk(in: window) {
-                let alert = NSAlert()
-                alert.messageText = String(localized: "“\(archive.lastPathComponent)” couldn’t be opened.")
-                alert.informativeText = message
-                FileAlerts.present(alert, in: window) { _ in }
-            }
+            if job.state == .failed, let message = job.errorMessage { showFailure(message, to: stopped) }
             return
         }
         for waiter in stopped { waiter.current?.showArchiveCopy(folder) }

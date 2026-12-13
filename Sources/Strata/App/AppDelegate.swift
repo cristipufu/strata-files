@@ -1,5 +1,6 @@
 import AppKit
 import os
+import StrataSupport
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let browserServices: BrowserServices
@@ -132,7 +133,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Full Disk Access welcome, once, on the browser window in front. With every window asking something, it's
     /// shown at the next launch.
     private func presentWelcome() {
-        let ours = windowControllers.filter { !$0.isClosed && $0.services === browserServices }
+        // An archive survey may need its own confirmation sheet as soon as the worker answers.
+        let ours = windowControllers.filter { controller in
+            !controller.isClosed && controller.services === browserServices
+                && controller.panes.allSatisfy { $0.browser.fetches.origin != .document }
+        }
         let inFront = NSApp.orderedWindows.compactMap { window in ours.first { $0.window === window } }
         guard welcome == nil, !browserServices.preferences.defaults.bool(forKey: "welcomeShown"), !Privacy.hasFullDiskAccess,
               let window = Self.welcomeHost(inFront + ours, isShown: { $0.window?.isVisible == true },
@@ -195,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 let plan = try result.get()
                 let shown = navigation.show(plan, session: browserServices.windowSession) { location, second, grouping in
-                    !self.openWindow(at: location.folder, selection: location.selection, secondPane: second, grouping: grouping).isClosed
+                    !self.openWindow(showing: location, secondPane: second, services: browserServices, frame: nil, grouping: grouping).isClosed
                 }
                 guard shown else { throw CancellationError() }
                 presentWelcome()
@@ -280,17 +285,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         var files: [URL] = []
+        var documents = IndexSet()
         for url in urls {
             if url.isFileURL {
+                documents.insert(files.count)
                 files.append(url)
             } else if url.scheme == "strata" {
                 if url.host != "open" { handle(url); continue }
-                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-                guard let path = items?.first(where: { $0.name == "path" })?.value, !path.isEmpty else { continue }
-                files.append(URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .inferFromPath))
+                files.append(contentsOf: StrataPathLink.files(in: url))
             }
         }
-        if !files.isEmpty { openFiles(files) }
+        if !files.isEmpty { navigate(files, action: .openDocuments(at: documents)) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -342,10 +347,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @discardableResult
-    func openWindow(at url: URL, selection: [URL] = [], secondPane: URL? = nil, services: BrowserServices? = nil,
-                    frame: SavedWindowFrame? = nil, grouping: BrowserWindows.InitialGrouping = .separate) -> BrowserWindowController {
-        let owner = services ?? browserServices
-        let controller = makeBrowser(at: url, selection: selection, secondPane: secondPane, services: owner, frame: frame)
+    func openWindow(at url: URL, secondPane: URL? = nil, services: BrowserServices? = nil,
+                    frame: SavedWindowFrame? = nil) -> BrowserWindowController {
+        openWindow(showing: ExternalLocation(folder: url), secondPane: secondPane, services: services ?? browserServices,
+                   frame: frame, grouping: .separate)
+    }
+
+    private func openWindow(showing location: ExternalLocation, secondPane: URL?, services: BrowserServices,
+                            frame: SavedWindowFrame?, grouping: BrowserWindows.InitialGrouping) -> BrowserWindowController {
+        let controller = makeBrowser(at: location.folder, selection: location.selection, secondPane: secondPane,
+                                     services: services, frame: frame)
+        if !controller.isClosed, let archive = location.archive {
+            controller.browser.openArchiveAsFolder(at: archive, from: .document)
+        }
         show(controller, cascade: frame == nil, grouping: grouping)
         return controller
     }
