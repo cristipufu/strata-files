@@ -23,9 +23,10 @@ links and image paths are adjusted to their location, privacy links use the matc
 keep a stable download-section anchor. Do not edit generated Markdown directly.
 
 To add a README language, copy `docs/readme/localization/en.json` to `<code>.json`, change `code`, and translate every
-value. Use a language code already supported in `Localization/`. Its native name comes from that app catalog; no
-registration list or generator code needs editing. Run `build` and `check`, review the Markdown on GitHub, and commit
-the catalog, generated file and updated language navigation together.
+value. Use a language code already supported in `Localization/`. The generator takes the native name from that app
+catalog and balances the links across rows of up to six. It omits a region in parentheses when only one README
+uses that language. Adding a second variant restores both regional labels. Run `build` and `check`, review the
+Markdown on GitHub, and commit the catalog, generated file and updated language navigation together.
 
 The README translations workflow rejects missing, blank or obsolete messages, altered commands/links/markup and
 stale generated files. Regression checks exercise adding a language, wrapped paragraphs, tables, HTML image text,

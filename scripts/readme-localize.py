@@ -6,12 +6,15 @@ from dataclasses import dataclass
 import html
 import importlib.util
 import json
+from math import ceil
 from pathlib import Path
 import posixpath
 import re
+from unicodedata import east_asian_width
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_LANGUAGES_PER_ROW = 6
 NAV = re.compile(r'<!-- readme-languages:start -->.*?<!-- readme-languages:end -->', re.S)
 CODE = re.compile(r'(`+)([^`]+?)\1')
 LINK = re.compile(r'!?\[[^\]\n]*\]\(([^\s)]+)\)')
@@ -154,14 +157,37 @@ def output_path(code):
     return Path('README.md') if code == 'en' else Path(f'docs/readme/README.{code}.md')
 
 
+def navigation_rows(locales):
+    """Balance the rows, keeping names that can wrap between characters away from the right edge."""
+    ordered = sorted(locales, key=lambda item: (item['code'] != 'en', item['code']))
+    rows = ceil(len(ordered) / MAX_LANGUAGES_PER_ROW)
+    size, extra = divmod(len(ordered), rows)
+    start = 0
+    for index in range(rows):
+        end = start + size + (index < extra)
+        yield sorted(ordered[start:end], key=lambda item: (
+            item['code'] != 'en', not any(east_asian_width(c) in 'WF' for c in item['language'])))
+        start = end
+
+
 def navigation(locales, code):
     base = output_path(code).parent.as_posix()
-    links = []
-    for locale in sorted(locales, key=lambda item: (item['code'] != 'en', item['code'])):
-        name = html.escape(locale['language'])
+    variants = Counter(item['code'].partition('-')[0] for item in locales)
+
+    def link(locale):
+        language, _, region = locale['code'].partition('-')
+        name = locale['language']
+        if len(region) == 2 and variants[language] == 1:
+            name = re.sub(r' \([^()]+\)$', '', name)
+        label = html.escape(name)
+        if locale['code'] == code:
+            return f'<strong>{label}</strong>'
         path = posixpath.relpath(output_path(locale['code']).as_posix(), base)
-        links.append('<strong>' + name + '</strong>' if locale['code'] == code else '<a href="' + path + '">' + name + '</a>')
-    return '<!-- readme-languages:start -->\n<p align="center">\n  ' + ' · '.join(links) + '\n</p>\n<!-- readme-languages:end -->'
+        return f'<a href="{path}">{label}</a>'
+
+    rows = ['&emsp;'.join(map(link, row)) for row in navigation_rows(locales)]
+    links = '<br>\n  '.join(rows)
+    return f'<!-- readme-languages:start -->\n<p align="center">\n  {links}\n</p>\n<!-- readme-languages:end -->'
 
 
 def render(source, units, locale, locales):

@@ -16,7 +16,8 @@
 
 <!-- readme-languages:start -->
 <p align="center">
-  <a href="../../README.md">English</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a>
+  <a href="../../README.md">English</a>&emsp;<a href="README.ja.md">日本語</a>&emsp;<strong>한국어</strong>&emsp;<a href="README.de.md">Deutsch</a>&emsp;<a href="README.es.md">Español</a>&emsp;<a href="README.fr.md">Français</a><br>
+  <a href="README.zh-Hans.md">简体中文</a>&emsp;<a href="README.zh-Hant.md">繁體中文</a>&emsp;<a href="README.pt-BR.md">Português</a>&emsp;<a href="README.ru.md">Русский</a>&emsp;<a href="README.uk.md">Українська</a>
 </p>
 <!-- readme-languages:end -->
 

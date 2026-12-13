@@ -84,6 +84,34 @@ git clone https://example.com/repo
         self.assertIn('href="README.ru.md">Русский</a>', generated[Path('docs/readme/README.ja.md')])
         self.assertIn('href="docs/readme/README.ru.md">Русский</a>', generated[Path('README.md')])
 
+    def test_only_the_readme_label_drops_an_unneeded_region(self):
+        self.catalog('pt-BR', 'Português (Brasil)')
+        brazilian = Path('docs/readme/README.pt-BR.md')
+        generated = readme.outputs(self.root)
+        self.assertIn('href="docs/readme/README.pt-BR.md">Português</a>', generated[Path('README.md')])
+        self.assertIn('<strong>Português</strong>', generated[brazilian])
+        self.assertNotIn('<br>', readme.NAV.search(generated[brazilian])[0])
+
+        self.catalog('pt-PT', 'Português (Portugal)')
+        generated = readme.outputs(self.root)
+        self.assertIn('<strong>Português (Brasil)</strong>', generated[brazilian])
+        self.assertIn('href="README.pt-PT.md">Português (Portugal)</a>', generated[brazilian])
+
+    def test_balanced_rows_keep_the_same_language_order_in_every_readme(self):
+        for code, name in [('de', 'Deutsch'), ('es', 'Español'), ('fr', 'Français'), ('ko', '한국어'),
+                           ('pt-BR', 'Português (Brasil)'), ('ru', 'Русский'), ('uk', 'Українська'),
+                           ('zh-Hans', '简体中文'), ('zh-Hant', '繁體中文')]:
+            self.catalog(code, name)
+        generated = readme.outputs(self.root)
+        for path, text in generated.items():
+            with self.subTest(path=path):
+                nav = readme.NAV.search(text)[0]
+                rows = [re.findall(r'>([^<>]+)</(?:a|strong)>', row) for row in nav.split('<br>')]
+                self.assertEqual(rows, [['English', '日本語', '한국어', 'Deutsch', 'Español', 'Français'],
+                                        ['简体中文', '繁體中文', 'Português', 'Русский', 'Українська']])
+                self.assertEqual(nav.count('<strong>'), 1)
+                self.assertEqual(nav.count('<a href='), 10)
+
     def test_missing_blank_stale_unsafe_or_command_changing_translations_are_refused(self):
         key = 'Open **files** with `strata .` and [help](docs/help.md).'
         for bad in ['', '  ', 'Open **files** with `rm -rf .` and [help](docs/help.md).',
