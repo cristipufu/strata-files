@@ -72,6 +72,43 @@ import Testing
         #expect(environment.defaults.data(forKey: "remoteServers") == saved)
     }
 
+    @Test(arguments: [false, true])
+    func aRemovedCloudFolderDropsItsReadEvenWhenReplacedAtTheSamePath(_ replaced: Bool) async throws {
+        let files = try TestTree("Home/Child/", "Cloud/Child/")
+        let before = files.snapshot()
+        let environment = try IndependentEnvironment(homeFolder: files.url("Home").lexicallyStandardized)
+        let tree = makeTree(environment.services)
+        tree.loadViewIfNeeded()
+        let cloud = CloudFolder(url: files.url("Cloud").lexicallyStandardized, title: "Cloud")
+        tree.cloudFolders = [cloud]
+        tree.isActive = true
+        defer { tree.isActive = false; withExtendedLifetime(environment) {} }
+        let outline = try #require(tree.focusView as? NSOutlineView)
+        let old = try #require(tree.currentRoots().first { $0.url == cloud.url })
+        tree.reveal(files.url("Cloud/Child"))
+        try #require(old.isLoading)
+        tree.cloudFolders = []
+        if replaced { tree.cloudFolders = [cloud] }
+        try #require(outline.row(forItem: old) < 0)
+
+        let replacement = tree.currentRoots().first { $0.url == cloud.url }
+        let deadline = ContinuousClock.now + .seconds(15)
+        while old.isLoading || replacement?.isLoading == true {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(old.children == nil)
+        #expect(old.waiters.isEmpty)
+        if replaced {
+            let newRoot = try #require(replacement)
+            #expect(newRoot !== old)
+            #expect(outline.isItemExpanded(newRoot))
+            let child = try #require(newRoot.children?.first)
+            #expect(outline.item(atRow: outline.selectedRow) as? FolderNode === child)
+        }
+        #expect(files.snapshot() == before)
+    }
+
     @Test func trashStaysLastWhetherOrNotContainersAreAvailable() throws {
         let environment = try IndependentEnvironment()
         let tree = makeTree(environment.services)

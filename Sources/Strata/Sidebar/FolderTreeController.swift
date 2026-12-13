@@ -23,7 +23,7 @@ final class FolderNode {
     var isRefreshing = false
     var refreshAgain = false
     /// What to do once the subfolders being read arrive (expanding, revealing a folder inside).
-    var waiters: [() -> Void] = []
+    var waiters: [(FolderNode) -> Void] = []
 
     init(url: URL, title: String, symbol: String = "folder", kind: Kind = .folder) {
         self.url = url
@@ -280,9 +280,9 @@ final class FolderTreeController: NSViewController {
     }
 
     /// Reads `node`'s subfolders (once) off the main thread, then shows them and runs what was waiting for them.
-    private func load(_ node: FolderNode, then: (() -> Void)? = nil) {
-        guard node.kind == .folder else { then?(); return }
-        if node.children != nil { then?(); return }
+    private func load(_ node: FolderNode, then: ((FolderNode) -> Void)? = nil) {
+        guard node.kind == .folder else { then?(node); return }
+        if node.children != nil { then?(node); return }
         if let then { node.waiters.append(then) }
         guard !node.isLoading else { return }
         node.isLoading = true
@@ -295,18 +295,25 @@ final class FolderTreeController: NSViewController {
         }
     }
 
+    private func owns(_ node: FolderNode, generation: Int) -> Bool {
+        isActive && self.generation == generation && outline.row(forItem: node) >= 0
+    }
+
     private func loaded(_ node: FolderNode, _ folders: [(url: URL, title: String)]?, generation: Int) {
         node.isLoading = false
         let waiters = node.waiters
         node.waiters = []
-        // From a tree that's since been rebuilt: nothing to do.
-        guard generation == self.generation else { return }
+        // A mount or cloud account can disappear and return at the same path without a full rebuild.
+        guard owns(node, generation: generation) else { return }
         // Unreadable (no access, gone): nothing inside to show, and no triangle to click again and again.
         node.children = folders?.map { FolderNode(url: $0.url, title: $0.title) } ?? []
         node.hasSubfolders = folders.map { !$0.isEmpty } ?? false
         outline.reloadItem(node, reloadChildren: true)
-        waiters.forEach { $0() }
-        if outline.isItemExpanded(node) { lookAhead(node) }
+        for waiter in waiters {
+            guard owns(node, generation: generation) else { return }
+            waiter(node)
+        }
+        if owns(node, generation: generation), outline.isItemExpanded(node) { lookAhead(node) }
     }
 
     /// Whether the folders just shown have subfolders, so their triangles are right. Only where looking can't ask for
@@ -402,7 +409,7 @@ final class FolderTreeController: NSViewController {
     /// The folder changed: its subfolders are read again; nothing moves unless they changed (and the scroll stays). A
     /// burst of changes is one read, and one more after it.
     private func refresh(_ node: FolderNode) {
-        guard node.children != nil else { return }
+        guard isActive, outline.row(forItem: node) >= 0, outline.isItemExpanded(node), node.children != nil else { return }
         guard !node.isRefreshing else {
             node.refreshAgain = true
             return
@@ -419,12 +426,18 @@ final class FolderTreeController: NSViewController {
     }
 
     private func refreshed(_ node: FolderNode, _ folders: [(url: URL, title: String)]?, token: Int, generation: Int) {
+        guard token == node.refreshes else { return }
         node.isRefreshing = false
-        if node.refreshAgain {
-            node.refreshAgain = false
-            DispatchQueue.main.async { [weak self] in self?.refresh(node) }
+        let again = node.refreshAgain
+        node.refreshAgain = false
+        guard owns(node, generation: generation), outline.isItemExpanded(node) else { return }
+        if again {
+            DispatchQueue.main.async { [weak self, weak node] in
+                guard let self, let node, owns(node, generation: generation) else { return }
+                refresh(node)
+            }
         }
-        guard generation == self.generation, token == node.refreshes, let folders else { return }
+        guard let folders else { return }
         let old = node.children ?? []
         guard folders.map(\.url.fileViewKey) != old.map(\.url.fileViewKey) else { return }
         let kept = Dictionary(old.map { ($0.url.fileViewKey, $0) }, uniquingKeysWith: { a, _ in a })
@@ -442,7 +455,7 @@ final class FolderTreeController: NSViewController {
 
     private func expand(_ node: FolderNode) {
         guard node.kind == .folder else { return }
-        load(node) { [weak self] in
+        load(node) { [weak self] node in
             // Expanded only with something inside (expanding asks to load again: an unreadable folder would loop).
             guard node.children?.isEmpty == false else { return Sounds.beep() }
             self?.outline.expandItem(node)
@@ -485,7 +498,7 @@ final class FolderTreeController: NSViewController {
     private func descend(from node: FolderNode, toward path: String, generation: Int) {
         guard current?.fileViewKey == path, generation == self.generation else { return }
         if node.url.fileViewKey == path { return select(node) }
-        load(node) { [weak self] in
+        load(node) { [weak self] node in
             guard let self, current?.fileViewKey == path, generation == self.generation else { return }
             if node.children?.isEmpty == false { outline.expandItem(node) }
             guard let next = node.children?.first(where: { path.hasPrefix($0.url.fileViewKey + "/") || path == $0.url.fileViewKey }) else {

@@ -316,8 +316,9 @@ extension BrowserViewController {
     }
 
     @objc func prefsChanged() {
-        listing.sort(using: sort)
-        refresh()
+        // A folder takes its order from the incoming read. Results have no read to update the outline.
+        if isShowingResults { resortAfterMetadata() }
+        else { refresh() }
     }
 
     @objc func alternatingRowsChanged() {
@@ -340,7 +341,7 @@ extension BrowserViewController {
     @objc func appearanceChanged() {
         refreshListTypography()
         outlineView.rowHeight = FileViewStyle.listHeight(for: preferences)
-        outlineView.reloadData()
+        refreshVisibleListRows()
         columnController?.restyle()
         if let gridController { gridController.restyle() }
         galleryController?.refreshVisibleItems()
@@ -496,7 +497,9 @@ extension BrowserViewController {
         }
     }
 
-    @objc func clipboardChanged() {
+    @objc func clipboardChanged() { refreshVisibleListRows() }
+
+    private func refreshVisibleListRows() {
         let visible = outlineView.rows(in: outlineView.visibleRect)
         guard visible.length > 0 else { return }
         let rows = IndexSet(integersIn: visible.location..<NSMaxRange(visible))

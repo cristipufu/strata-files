@@ -88,6 +88,6 @@ import Foundation
     /// No filter at all, without showing anything: the rows are about to change (another folder, results).
     func clear() {
         cancel()
-        listing.setFilter("")
+        listing.forgetFilterForReplacement()
     }
 }

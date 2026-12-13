@@ -124,6 +124,11 @@ final class BrowserListing {
         return changed.map { $0.0 }
     }
 
+    /// Navigation ends the query immediately. AppKit keeps its current rows until the next listing or loading state.
+    func forgetFilterForReplacement() {
+        filter = ""
+    }
+
     func setFilter(_ text: String) {
         filter = text
         applyFilter()

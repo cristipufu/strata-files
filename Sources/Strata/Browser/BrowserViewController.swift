@@ -436,11 +436,12 @@ final class BrowserViewController: NSViewController {
         reload(scrollToTop: isNewDirectory && selection.isEmpty, after: isNewDirectory ? watched : nil)
         // Keep the old rows briefly for fast reads; slow folders show a native loading state.
         if isNewDirectory {
-            let requestedGeneration = generation
+            // Reload replaces the read, but the loading state belongs to this visit.
+            let visit = navigationRevision
             // Columns needs a root table to receive typing, including when returning from results to the same folder.
             if effectiveMode == .columns { pushContent() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                guard let self, loading.isLoadingFolder, generation == requestedGeneration else { return }
+                guard let self, loading.isLoadingFolder, navigationRevision == visit else { return }
                 showLoading()
             }
         }
@@ -880,14 +881,16 @@ final class BrowserViewController: NSViewController {
         outlineView.scrollRowToVisible(first)
     }
 
-    /// Re-sorts after folder sizes arrive while sorting by size, animating rows into place.
+    // During navigation the outline can still display the previous folder under the new sort descriptor.
+    private var canResortDisplayedRows: Bool { !isLoadingFolder && ordering.choice != nil }
+
     func scheduleResort() {
-        guard ordering.choice != nil else { return }
+        guard canResortDisplayedRows else { return }
         resorting.schedule()
     }
 
     func resortAfterMetadata() {
-        guard ordering.choice != nil, filtering.typed.isEmpty else { return }
+        guard canResortDisplayedRows, filtering.typed.isEmpty else { return }
         if inlineRename.isEditing { return resorting.holdForEditing() }
         if ordering.choice?.key == .tags { columnController?.resortLoadedColumns() }
         let selection = selectedURLs
