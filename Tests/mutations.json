@@ -9323,6 +9323,69 @@
     "tests": "ToolbarStartupTests/savedDisplayModePrecedesNativeItemsAndTheSavedLayoutSurvivesAttachment"
   },
   {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": ".dualPane, .share, .transfers, .search, .inspectorTrackingSeparator",
+    "replace": ".dualPane, .share, .search, .transfers, .inspectorTrackingSeparator",
+    "rule": "Toolbar startup puts Transfers after Search in new windows",
+    "tests": "ToolbarStartupTests/searchKeepsItsPresentationAcrossTransfersWhileTheSidebarSwitchOverflows"
+  },
+  {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": "guard let items = layout(stored), let search = items.firstIndex(of: .search) else { return nil }",
+    "replace": "guard layout(stored) != nil else { return nil }\n        let items = stored.map(NSToolbarItem.Identifier.init(rawValue:))\n        guard let search = items.firstIndex(of: .search) else { return nil }",
+    "rule": "Toolbar startup lets obsolete and repeated controls block the Search migration",
+    "tests": "ToolbarStartupTests/migrationUsesTheRestoredControlsAndPreservesEveryOtherSavedSlot|ToolbarStartupTests/searchKeepsItsPresentationAcrossTransfersWhileTheSidebarSwitchOverflows"
+  },
+  {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": "return stored.map { raw in",
+    "replace": "return items.map(\\.rawValue).map { raw in",
+    "rule": "Toolbar startup drops unrecognized saved controls when moving Transfers",
+    "tests": "ToolbarStartupTests/migrationUsesTheRestoredControlsAndPreservesEveryOtherSavedSlot"
+  },
+  {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": "return stored.map { raw in\n            switch NSToolbarItem.Identifier(rawValue: raw) {\n            case .search:",
+    "replace": "return stored.enumerated().map { index, raw in\n            switch NSToolbarItem.Identifier(rawValue: raw) {\n            case .search where index == stored.firstIndex(of: raw):",
+    "rule": "Toolbar startup allows a duplicate Search to take the place of Location",
+    "tests": "ToolbarStartupTests/duplicateSearchCannotDisplaceLocationWhenThePathBarReturns"
+  },
+  {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": ".filter { $0 != .pathBar || !dualPaneAddressBars }",
+    "replace": ".filter { _ in true }",
+    "rule": "Toolbar startup treats a hidden Location control as visible after Search",
+    "tests": "ToolbarStartupTests/searchKeepsItsPresentationAcrossTransfersWhileTheSidebarSwitchOverflows"
+  },
+  {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": "guard end == [.search, .transfers] else { return nil }",
+    "replace": "guard end.starts(with: [.search, .transfers]) else { return nil }",
+    "rule": "Toolbar startup moves Transfers despite a later visible control or spacer",
+    "tests": "ToolbarStartupTests/onlySearchFollowedByTransfersAtTheEndOfItsPartMoves"
+  },
+  {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": "guard !preferences.toolbarTransfersMovedBeforeSearch else { return }",
+    "replace": "",
+    "rule": "Toolbar startup reorders Search again after the user customizes the toolbar",
+    "tests": "ToolbarStartupTests/aSavedLayoutMovesOnceAndKeepsTheUsersLaterChoice"
+  },
+  {
+    "file": "Strata/Queue/TransferQueue.swift",
+    "find": "priority.removeAll { !kept.contains($0) }\n        notify()",
+    "replace": "priority.removeAll { !kept.contains($0) }",
+    "rule": "Toolbar startup leaves Transfers showing when Clear Finished empties the queue",
+    "tests": "ToolbarStartupTests/searchKeepsItsPresentationAcrossTransfersWhileTheSidebarSwitchOverflows"
+  },
+  {
+    "file": "Strata/Window/TransfersToolbarItem.swift",
+    "find": "let empty = queue.jobs.isEmpty",
+    "replace": "let empty = !queue.hasActiveJobs",
+    "rule": "Toolbar startup hides Transfers before completed copies are cleared",
+    "tests": "ToolbarStartupTests/searchKeepsItsPresentationAcrossTransfersWhileTheSidebarSwitchOverflows"
+  },
+  {
     "file": "Strata/Connections/SFTPInput.swift",
     "find": "guard state == .open else { return false }",
     "replace": "guard true else { return false }",

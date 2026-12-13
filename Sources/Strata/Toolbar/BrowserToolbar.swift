@@ -62,32 +62,39 @@ final class BrowserToolbar {
     /// Ignore obsolete identifiers and duplicate controls, retaining repeated spacers and an intentionally empty bar.
     static func layout(_ stored: [String]?) -> [NSToolbarItem.Identifier]? {
         guard let stored, stored.count <= 64 else { return nil }
+        let supported = Set(allowed)
         var seen: Set<NSToolbarItem.Identifier> = []
         let ids: [NSToolbarItem.Identifier] = stored.map { NSToolbarItem.Identifier(rawValue: $0) }.filter {
-            allowed.contains($0) && ($0 == .flexibleSpace || $0 == .space || seen.insert($0).inserted)
+            supported.contains($0) && ($0 == .flexibleSpace || $0 == .space || seen.insert($0).inserted)
         }
         return !stored.isEmpty && ids.isEmpty ? nil : ids
     }
 
-    /// While an item waits in the overflow menu, as the sidebar switch does in a narrow sidebar, AppKit collapses a
-    /// Search that ends the toolbar or the part before the inspector, and opens it whenever Transfers appears after
-    /// it. Nil when `ids` doesn't end that way.
-    static func movingTransfersBeforeSearch(_ ids: [NSToolbarItem.Identifier]) -> [NSToolbarItem.Identifier]? {
-        guard let search = ids.firstIndex(of: .search), ids[search...].starts(with: [.search, .transfers]) else { return nil }
-        let next = search + 2
-        guard next == ids.count || ids[next] == .inspectorTrackingSeparator else { return nil }
-        var moved = ids
-        moved.swapAt(search, search + 1)
-        return moved
+    /// With an overflow menu, AppKit collapses Search at the end of its section and expands it when Transfers
+    /// appears after it. A shared layout must also work in dual pane, where Location can be hidden.
+    static func movingTransfersBeforeSearch(_ stored: [String], dualPaneAddressBars: Bool) -> [String]? {
+        guard let items = layout(stored), let search = items.firstIndex(of: .search) else { return nil }
+        let end = items[search...].prefix { $0 != .inspectorTrackingSeparator }
+            .filter { $0 != .pathBar || !dualPaneAddressBars }
+        guard end == [.search, .transfers] else { return nil }
+
+        // Restoration keeps the first occurrence. Exchange every occurrence so a duplicate can't take over
+        // Search's position when Location reappears. Leave all other slots, including unknown controls, intact.
+        return stored.map { raw in
+            switch NSToolbarItem.Identifier(rawValue: raw) {
+            case .search: NSToolbarItem.Identifier.transfers.rawValue
+            case .transfers: NSToolbarItem.Identifier.search.rawValue
+            default: raw
+            }
+        }
     }
 
     /// Layouts saved before Transfers went ahead of Search are moved once; the user may put Search back afterwards.
     static func moveTransfersBeforeSearchOnce(in preferences: Prefs) {
         guard !preferences.toolbarTransfersMovedBeforeSearch else { return }
-        // The saved list itself, so an identifier this version doesn't know survives for the one that does.
-        if let stored = preferences.toolbarItems, layout(stored) != nil,
-           let moved = movingTransfersBeforeSearch(stored.map(NSToolbarItem.Identifier.init(rawValue:))) {
-            preferences.toolbarItems = moved.map(\.rawValue)
+        if let stored = preferences.toolbarItems,
+           let moved = movingTransfersBeforeSearch(stored, dualPaneAddressBars: preferences.dualPaneAddressBars) {
+            preferences.toolbarItems = moved
         }
         preferences.toolbarTransfersMovedBeforeSearch = true
     }
