@@ -13,8 +13,8 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var sections = FileKindSections()
     private(set) var isLoaded = false
     private(set) var hasPartialListing = false
-    private var matches: [String: [Int]] = [:]
-    private var rowByKey: [String: Int] = [:]
+    private var matches: [FilePathKey: [Int]] = [:]
+    private var rowByKey: [FilePathKey: Int] = [:]
     weak var controller: ColumnBrowserViewController?
     let tableView: ColumnTableView
     /// The window's, from the controller that made the column: a column outliving it still uses them.
@@ -27,10 +27,10 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     /// Opens the folder a drag rests on in the next column, by selecting it.
     lazy var springLoader = SpringLoader(view: tableView, frame: { [weak self] folder in
-        guard let self, let row = rowByKey[PathSpelling.short(folder)] else { return nil }
+        guard let self, let row = rowByKey[folder.fileViewKey] else { return nil }
         return tableView.rect(ofRow: row)
     }, open: { [weak self] folder, _ in
-        guard let self, let row = rowByKey[PathSpelling.short(folder)] else { return }
+        guard let self, let row = rowByKey[folder.fileViewKey] else { return }
         // Focusing the column makes its pane the active one in dual pane, like a click would.
         tableView.window?.makeFirstResponder(tableView)
         selectRow(row)
@@ -51,7 +51,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var listingFailed = false
     private struct DeferredEntries {
         let entries: [FileEntry]
-        let matches: [String: [Int]]
+        let matches: [FilePathKey: [Int]]
         var partial = false
         var metadata = MetadataRefresh.none
     }
@@ -286,7 +286,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     /// Replaces the rows, keeping the selection by URL. If selected items disappeared, the controller hears about it.
-    func setEntries(_ entries: [FileEntry], matches: [String: [Int]], partial: Bool = false, metadata: MetadataRefresh = .none) {
+    func setEntries(_ entries: [FileEntry], matches: [FilePathKey: [Int]], partial: Bool = false, metadata: MetadataRefresh = .none) {
         // A refresh while renaming in this column would reload under the field; apply it afterwards.
         if tableView.subviews.contains(where: { $0 is InlineRenameField }) {
             deferred = DeferredEntries(entries: entries, matches: matches, partial: partial, metadata: metadata)
@@ -301,7 +301,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let metadataRead: (entries: [FileEntry], folder: URL, append: Bool)? = switch metadata {
         case .none: nil
         case .all(let folder): (entries, folder, false)
-        case .added(let folder): (entries.filter { rowByKey[$0.locationKey] == nil }, folder, wasLoaded)
+        case .added(let folder): (entries.filter { rowByKey[$0.fileViewKey] == nil }, folder, wasLoaded)
         }
         let before = selectedKeys
         let grouped = controller?.groupedByKind == true
@@ -309,7 +309,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
             ? FileInsertions.plan(from: self.entries, to: entries) : nil
         let viewport = TableViewport.capture(tableView) { item in
             guard let row = item as? Int else { return nil }
-            return self.entry(at: row)?.locationKey ?? self.sections.heading(atRow: row)?.viewportKey
+            return self.entry(at: row)?.fileViewKey ?? self.sections.heading(atRow: row)?.viewportKey
         }
         self.entries = entries
         sections = FileKindSections(entries, grouped: grouped)
@@ -346,7 +346,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         sortedBy = snapshot
         let current = deferred?.entries ?? entries
         let sorted = current.sorted(by: comparator)
-        guard !sorted.elementsEqual(current, by: { $0.locationKey == $1.locationKey }) else { return }
+        guard !sorted.elementsEqual(current, by: { $0.fileViewKey == $1.fileViewKey }) else { return }
         setEntries(sorted, matches: deferred?.matches ?? matches, partial: deferred?.partial ?? hasPartialListing,
                    metadata: deferred?.metadata ?? .none)
     }
@@ -358,24 +358,24 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     func entry(at row: Int) -> FileEntry? { sections.entry(atRow: row) }
 
-    private var selectedKeys: [String] {
-        selectedEntries.map(\.locationKey)
+    private var selectedKeys: [FilePathKey] {
+        selectedEntries.map(\.fileViewKey)
     }
 
     var selectedEntries: [FileEntry] {
         tableView.selectedRowIndexes.compactMap { entry(at: $0) }
     }
 
-    func row(for url: URL) -> Int? { rowByKey[PathSpelling.short(url)] }
+    func row(for url: URL) -> Int? { rowByKey[url.fileViewKey] }
 
     func select(_ urls: [URL], scroll: Bool) {
-        let rows = IndexSet(urls.compactMap { rowByKey[PathSpelling.short($0)] })
+        let rows = IndexSet(urls.compactMap { rowByKey[$0.fileViewKey] })
         tableView.selectRowIndexes(rows, byExtendingSelection: false)
         if scroll, let first = rows.first { tableView.scrollRowToVisible(first) }
     }
 
     func selectFirstFile() {
-        if let first = sections.entries.first, let row = rowByKey[first.locationKey] { selectRow(row) }
+        if let first = sections.entries.first, let row = rowByKey[first.fileViewKey] { selectRow(row) }
     }
 
     func selectRow(_ row: Int) {
@@ -482,7 +482,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard let entry = entry(at: row) else { return nil }
         let cell = tableView.makeView(withIdentifier: ColumnCellView.identifier, owner: nil) as? ColumnCellView ?? ColumnCellView()
         let git = statuses.git
-        cell.configure(entry, matches: matches[entry.url.fileViewKey] ?? [],
+        cell.configure(entry, matches: matches[entry.fileViewKey] ?? [],
                        dimmed: entry.isHidden || clipboard.isCut(entry.url) || git.isIgnored(entry.url),
                        git: git.badge(for: entry.url, isDirectory: entry.isDirectory), tags: statuses.tags.tags(for: entry.url),
                        cloud: statuses.cloud.status(for: entry.url), scale: tableView.window?.backingScaleFactor ?? 2,

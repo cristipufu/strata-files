@@ -1,4 +1,5 @@
 import AppKit
+import StrataSupport
 
 package nonisolated struct Place: Sendable, Equatable {
     package let title: String
@@ -34,7 +35,7 @@ package enum Places {
         return paths.compactMap { path in
             guard isFolder(path) != false else { return nil }
             let url = URL(filePath: path, directoryHint: .isDirectory)
-            return defaults.first { $0.url.lexicallyStandardized.path == url.lexicallyStandardized.path }
+            return defaults.first { FilePathKey($0.url) == FilePathKey(url) }
                 ?? Place(title: name(url), url: url, symbol: "folder")
         }
     }
@@ -45,21 +46,21 @@ package enum Places {
     package static func addFavorites(_ urls: [URL], at index: Int? = nil, preferences: Prefs, checks: PlaceChecks) async {
         let folders = await folders(among: urls.map(\.lexicallyStandardized))
         guard !folders.isEmpty else { return }
-        let paths = Set(folders.map(\.path))
+        let paths = Set(folders.map(FilePathKey.init))
         let shown = favorites(preferences: preferences, checks: checks).map(\.url.lexicallyStandardized)
-        var saved = savedFavorites(preferences: preferences, shown: shown).filter { !paths.contains($0.path) }
+        var saved = savedFavorites(preferences: preferences, shown: shown).filter { !paths.contains(FilePathKey($0)) }
         // Before the first favorite shown at `index` or after it that stays where it is.
-        let anchor = index.flatMap { index in shown.dropFirst(max(0, index)).first { !paths.contains($0.path) } }
+        let anchor = index.flatMap { index in shown.dropFirst(max(0, index)).first { !paths.contains(FilePathKey($0)) } }
         // By path: a default place and the same folder saved by you can differ in a trailing slash.
-        let at = anchor.flatMap { anchor in saved.firstIndex { $0.path == anchor.path } } ?? saved.count
+        let at = anchor.flatMap { anchor in saved.firstIndex { FilePathKey($0) == FilePathKey(anchor) } } ?? saved.count
         saved.insert(contentsOf: folders, at: at)
         preferences.favoritePaths = saved.map(\.path)
     }
 
     package static func removeFavorite(_ url: URL, preferences: Prefs, checks: PlaceChecks) {
-        let path = url.lexicallyStandardized.path
+        let key = FilePathKey(url)
         let shown = favorites(preferences: preferences, checks: checks).map(\.url.lexicallyStandardized)
-        preferences.favoritePaths = savedFavorites(preferences: preferences, shown: shown).map(\.path).filter { $0 != path }
+        preferences.favoritePaths = savedFavorites(preferences: preferences, shown: shown).filter { FilePathKey($0) != key }.map(\.path)
     }
 
     /// Your own list, or the defaults as `shown` until you've changed it.

@@ -32,9 +32,9 @@ extension Notification.Name {
     private let unmount: Unmount
     private let patience: Patience
     private let report: Report
-    private(set) var tasks: [String: Task<Void, Never>] = [:]
+    private(set) var tasks: [FilePathKey: Task<Void, Never>] = [:]
     /// Workspace notices and completed ejects invalidate the last volume listing until a fresh read lands.
-    private var awaitingRefresh: Set<String> = []
+    private var awaitingRefresh: Set<FilePathKey> = []
 
     init(places: PlaceChecks, workspace: NotificationCenter, unmount: @escaping Unmount, patience: @escaping Patience,
          report: @escaping Report) {
@@ -68,7 +68,7 @@ extension Notification.Name {
         return (notice.userInfo?["NSDevicePath"] as? String).map { URL(filePath: $0, directoryHint: .isDirectory) }
     }
 
-    private var refused: Set<String> { awaitingRefresh.union(tasks.keys) }
+    private var refused: Set<FilePathKey> { awaitingRefresh.union(tasks.keys) }
 
     func isEjecting(_ volume: URL) -> Bool { refused.contains(Self.key(volume)) }
 
@@ -102,7 +102,7 @@ extension Notification.Name {
         return task
     }
 
-    private func finish(_ place: Place, key: String, outcome: Result<Void, any Error>) {
+    private func finish(_ place: Place, key: FilePathKey, outcome: Result<Void, any Error>) {
         tasks[key] = nil
         if case .success = outcome {
             invalidateVolume(key)
@@ -111,7 +111,7 @@ extension Notification.Name {
         NotificationCenter.default.post(name: .volumeEjectionsChanged, object: self)
     }
 
-    private func invalidateVolume(_ key: String) {
+    private func invalidateVolume(_ key: FilePathKey) {
         guard awaitingRefresh.insert(key).inserted else { return }
         NotificationCenter.default.post(name: .volumeEjectionsChanged, object: self)
         let places = places
@@ -129,27 +129,27 @@ extension Notification.Name {
 
     /// The disks that may be ejected now, by `key`: those the read lists as ejectable, never the startup disk, and
     /// none of `refused`.
-    nonisolated static func ejectable(_ volumes: [Place], except refused: Set<String>) -> [String: Place] {
-        var disks: [String: Place] = [:]
+    nonisolated static func ejectable(_ volumes: [Place], except refused: Set<FilePathKey>) -> [FilePathKey: Place] {
+        var disks: [FilePathKey: Place] = [:]
         for volume in volumes where volume.isEjectable {
             let id = key(volume.url)
-            if id != "/", !refused.contains(id), disks[id] == nil { disks[id] = volume }
+            if !id.isRoot, !refused.contains(id), disks[id] == nil { disks[id] = volume }
         }
         return disks
     }
 
     /// The disk whose root `url` is, among `disks`.
-    nonisolated static func volume(_ url: URL, in disks: [String: Place]) -> Place? {
+    nonisolated static func volume(_ url: URL, in disks: [FilePathKey: Place]) -> Place? {
         url.isFileURL ? disks[key(url)] : nil
     }
 
     /// Whether `location` is the disk at `volume` or inside it, matched by whole path components.
     nonisolated static func isOnVolume(_ location: URL, _ volume: URL) -> Bool {
         let root = key(volume), path = key(location)
-        return root != "/" && (path == root || path.hasPrefix(root + "/"))
+        return !root.isRoot && root.contains(path)
     }
 
-    nonisolated static func key(_ url: URL) -> String { PathSpelling.short(url) }
+    nonisolated static func key(_ url: URL) -> FilePathKey { url.fileViewKey }
 
     nonisolated static func answer(of unmount: Unmount, _ volume: URL) async -> Result<Void, any Error> {
         do {

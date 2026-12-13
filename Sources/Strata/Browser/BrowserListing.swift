@@ -40,12 +40,12 @@ final class BrowserListing {
     /// Counts changes to `nodes`: matches worked out for older ones don't fit them.
     private var generation = 0
     /// Folder URLs may have a trailing slash; commands and restored selections may omit it.
-    private var nodesByPath: [String: FileNode] = [:]
+    private var nodesByPath: [FilePathKey: FileNode] = [:]
 
-    static func key(_ url: URL) -> String { PathSpelling.short(url) }
+    static func key(_ url: URL) -> FilePathKey { url.fileViewKey }
 
     func node(for url: URL) -> FileNode? { nodesByPath[Self.key(url)] }
-    func node(forKey key: String) -> FileNode? { nodesByPath[key] }
+    func node(forKey key: FilePathKey) -> FileNode? { nodesByPath[key] }
 
     func clear() {
         generation += 1
@@ -58,7 +58,7 @@ final class BrowserListing {
         let displayed = rows
         let previous = preservingNodes ? nodesByPath : [:]
         var replacement = entries.map { entry in
-            if preservingNodes, let node = previous[entry.locationKey], node.parent == nil {
+            if preservingNodes, let node = previous[entry.fileViewKey], node.parent == nil {
                 node.entry = entry
                 return node
             }
@@ -69,13 +69,13 @@ final class BrowserListing {
         nodes = replacement
         rebuildIndex()
         if filterSynchronously { applyFilter() }
-        else { rows = displayed.compactMap { nodesByPath[$0.entry.locationKey] } }
+        else { rows = displayed.compactMap { nodesByPath[$0.entry.fileViewKey] } }
     }
 
     func replaceChildren(of node: FileNode, with entries: [FileEntry], sort: (inout [FileNode]) -> Void) {
-        let old = Dictionary((node.children ?? []).map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+        let old = Dictionary((node.children ?? []).map { ($0.entry.fileViewKey, $0) }, uniquingKeysWith: { a, _ in a })
         var children = entries.map { entry -> FileNode in
-            if let existing = old[entry.url] {
+            if let existing = old[entry.fileViewKey] {
                 existing.entry = entry
                 return existing
             }
@@ -109,13 +109,13 @@ final class BrowserListing {
     func updateResults(_ entries: [FileEntry], sorted: Bool) -> [FileNode]? {
         guard nodesByPath.count == nodes.count else { return nil }
         guard entries.count == nodes.count, nodes.allSatisfy({ $0.groupTitle == nil && $0.children == nil }) else { return nil }
-        var byPath: [String: FileEntry] = [:]
+        var byPath: [FilePathKey: FileEntry] = [:]
         byPath.reserveCapacity(entries.count)
-        for entry in entries { byPath[entry.locationKey] = entry }
+        for entry in entries { byPath[entry.fileViewKey] = entry }
         guard byPath.count == entries.count else { return nil }
         var changed: [(FileNode, FileEntry)] = []
         for node in nodes {
-            guard let entry = byPath[node.entry.locationKey] else { return nil }
+            guard let entry = byPath[node.entry.fileViewKey] else { return nil }
             if entry != node.entry { changed.append((node, entry)) }
         }
         if !changed.isEmpty, sorted { return nil }
@@ -202,7 +202,7 @@ final class BrowserListing {
         nodesByPath.removeAll(keepingCapacity: true)
         var stack = nodes
         while let node = stack.popLast() {
-            if node.groupTitle == nil { nodesByPath[node.entry.locationKey] = node }
+            if node.groupTitle == nil { nodesByPath[node.entry.fileViewKey] = node }
             if let children = node.children { stack.append(contentsOf: children) }
         }
     }

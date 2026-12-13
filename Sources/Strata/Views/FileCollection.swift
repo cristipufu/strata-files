@@ -108,13 +108,13 @@ struct FileCollectionContent {
 
 /// Only visible items format their location; a large result set does not format every path before its first frame.
 struct FileCollectionDetails {
-    let groups: [String: String]
+    let groups: [FilePathKey: String]
     let copies: CopyProviders
 
     func text(for entry: FileEntry) -> String {
         let parent = entry.url.deletingLastPathComponent()
         let location = copies.contains(entry.url) ? copies.clipboardPath(parent) ?? "—" : Format.tildePath(parent)
-        return [groups[entry.locationKey], location].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return [groups[entry.fileViewKey], location].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     func toolTip(for entry: FileEntry) -> String {
@@ -176,12 +176,11 @@ extension FileCollectionController {
 }
 
 extension URL {
-    /// Identity for lookups: folder URLs from directory listings end in "/", ones built from paths don't.
-    nonisolated var fileViewKey: String {
-        var path = path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
-    }
+    nonisolated var fileViewKey: FilePathKey { FilePathKey(self) }
+}
+
+extension FileEntry {
+    nonisolated var fileViewKey: FilePathKey { FilePathKey(locationKey) }
 }
 
 /// The browser's presentations. Raw values are what Prefs stores (new ones go at the end); `ordered` is the toolbar and

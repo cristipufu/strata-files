@@ -50,7 +50,7 @@ final class SidebarViewController: NSViewController {
 
     func row(for folder: URL, at point: NSPoint) -> Int? {
         let row = outline.row(at: point)
-        guard let url = (outline.item(atRow: row) as? SidebarItem)?.url, PathSpelling.short(url) == PathSpelling.short(folder) else { return nil }
+        guard let url = (outline.item(atRow: row) as? SidebarItem)?.url, url.fileViewKey == folder.fileViewKey else { return nil }
         return row
     }
     private(set) var layout = SidebarSectionLayout([], saved: [])
@@ -176,7 +176,7 @@ final class SidebarViewController: NSViewController {
         let recents = SidebarItem(title: String(localized: "Recents", comment: "Sidebar item: recently used files"), target: .recents,
                                  symbol: "clock", hideKey: SidebarItem.recentsKey)
         let favorites = [recents] + Places.favorites(preferences: preferences, checks: services.places).map { SidebarItem($0) }
-        let pinned = Set(favorites.compactMap(\.url?.path))
+        let pinned = Set(favorites.compactMap(\.url?.fileViewKey))
         displaySections([
             SidebarSection(id: "favorites", title: String(localized: "Favorites", comment: "Sidebar section title"), items: favorites),
             workspacesSection(), searchesSection(), frequentSection(besides: pinned), insightsSection(),
@@ -221,10 +221,10 @@ final class SidebarViewController: NSViewController {
     }
 
     /// The folders opened most, besides the favorites (`pinned`), your home folder, the top and the Trash.
-    private func frequentSection(besides pinned: Set<String>) -> SidebarSection {
-        let home = Places.home.path
+    private func frequentSection(besides pinned: Set<FilePathKey>) -> SidebarSection {
+        let home = Places.home.fileViewKey
         let frequent = services.visits.ranked()
-            .filter { !pinned.contains($0.path) && $0.path != home && $0.path != "/" && !Trash.isTrash($0)
+            .filter { !pinned.contains($0.fileViewKey) && $0.fileViewKey != home && $0.path != "/" && !Trash.isTrash($0)
                 && services.places.isFolder($0.path) != false }
             .prefix(5)
             .map { SidebarItem(Place(title: services.places.name($0), url: $0, symbol: "folder")) }
@@ -242,7 +242,7 @@ final class SidebarViewController: NSViewController {
     }
 
     /// Mounted disks belong to exactly one section. Cloud folders, Containers and the Trash stay in Locations.
-    private func locationSections(besides pinned: Set<String>) -> [SidebarSection] {
+    private func locationSections(besides pinned: Set<FilePathKey>) -> [SidebarSection] {
         let disks = services.places.snapshot.volumes.map { SidebarItem($0, kind: .disk) }
         let separate = preferences.sidebarSeparatesDevices
         let devices = SidebarSection(id: SidebarSection.devicesID, title: String(localized: "Devices", comment: "Sidebar section title: disks"),
@@ -253,7 +253,7 @@ final class SidebarViewController: NSViewController {
             item.help = engine.name
             return item
         }
-        let cloud = cloudFolders.filter { !pinned.contains($0.url.lexicallyStandardized.path) }.map {
+        let cloud = cloudFolders.filter { !pinned.contains($0.url.fileViewKey) }.map {
             SidebarItem(Place(title: $0.title, url: $0.url, symbol: "icloud"), kind: .cloudFolder)
         }
         let trash = SidebarItem(title: String(localized: "Trash", comment: "Sidebar item: the Trash"), target: .folder(Trash.home),
@@ -455,7 +455,7 @@ final class SidebarViewController: NSViewController {
 
     private func matches(_ a: SidebarTarget, _ b: SidebarTarget?) -> Bool {
         switch (a, b) {
-        case (.folder(let x), .folder(let y)?): x.lexicallyStandardized.path == y.lexicallyStandardized.path
+        case (.folder(let x), .folder(let y)?): x.fileViewKey == y.fileViewKey
         case (.recents, .recents?), (.duplicates, .duplicates?), (.largeFiles, .largeFiles?): true
         case (.search(let x), .search(let y)?): x == y
         case (.containers, .containers?): true

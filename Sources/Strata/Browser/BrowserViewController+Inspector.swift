@@ -3,13 +3,13 @@ import AppKit
 extension BrowserViewController {
     struct SizeCalculation {
         let target: SelectionTarget
-        let folderKeys: Set<String>
+        let folderKeys: Set<FilePathKey>
 
         func perform(in browser: BrowserViewController) {
             guard target.matches(browser), !browser.services.index.isOn else { return }
             let selected = browser.selectedEntries
             let current = selected.isEmpty ? [browser.currentFolderEntry()].compactMap { $0 } : selected
-            for entry in current where folderKeys.contains(entry.url.fileViewKey) && browser.canCalculateSize(entry) {
+            for entry in current where folderKeys.contains(entry.fileViewKey) && browser.canCalculateSize(entry) {
                 _ = browser.folderSize(entry.url, request: true, askedBy: .calculateSize)
             }
             browser.delegate?.browserContentDidChange(browser)
@@ -25,7 +25,7 @@ extension BrowserViewController {
         guard !services.index.isOn else { return nil }
         let folders = entries.filter(canCalculateSize)
         guard !folders.isEmpty else { return nil }
-        return SizeCalculation(target: SelectionTarget(browser: self, urls: selectedURLs), folderKeys: Set(folders.map { $0.url.fileViewKey }))
+        return SizeCalculation(target: SelectionTarget(browser: self, urls: selectedURLs), folderKeys: Set(folders.map(\.fileViewKey)))
     }
 
     var contextSizeCalculation: SizeCalculation? {

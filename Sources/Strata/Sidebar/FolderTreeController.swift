@@ -7,10 +7,10 @@ final class FolderNode {
     enum Kind { case folder, trash, containers, server }
 
     let url: URL
-    let title: String
+    private(set) var title: String
     var symbol: String
     let kind: Kind
-    var isEjectable = false
+    private(set) var isEjectable: Bool
     /// nil until read (or when reading failed: it's tried again on the next expand).
     var children: [FolderNode]?
     /// From looking ahead: whether it has subfolders, before they're read.
@@ -25,12 +25,22 @@ final class FolderNode {
     /// What to do once the subfolders being read arrive (expanding, revealing a folder inside).
     var waiters: [(FolderNode) -> Void] = []
 
-    init(url: URL, title: String, symbol: String = "folder", kind: Kind = .folder) {
+    init(url: URL, title: String, symbol: String = "folder", kind: Kind = .folder, isEjectable: Bool = false) {
         self.url = url
         self.title = title
         self.symbol = symbol
         self.kind = kind
+        self.isEjectable = isEjectable
         if kind != .folder { children = [] }
+    }
+
+    /// The same path may switch between a cloud account and a mounted disk while its row stays expanded.
+    func updatePresentation(title: String, symbol: String, isEjectable: Bool) -> Bool {
+        guard self.title != title || self.symbol != symbol || self.isEjectable != isEjectable else { return false }
+        self.title = title
+        self.symbol = symbol
+        self.isEjectable = isEjectable
+        return true
     }
 }
 
@@ -170,17 +180,17 @@ final class FolderTreeController: NSViewController {
 
     private struct RootKey: Hashable {
         let kind: FolderNode.Kind
-        let path: String
+        let path: FilePathKey
 
         init(_ url: URL, _ kind: FolderNode.Kind) {
             self.kind = kind
-            path = PathSpelling.short(url)
+            path = url.fileViewKey
         }
     }
 
     /// A folder can also be a mounted volume or a cloud account. The first row owns its presentation and
     /// ejection policy. AppKit needs each outline item to occur only once, also when reusing expanded nodes.
-    func currentRoots(hasContainers: Bool? = nil) -> [FolderNode] {
+    func currentRoots(hasContainers: Bool? = nil, changed: (FolderNode) -> Void = { _ in }) -> [FolderNode] {
         let previous = Dictionary(roots.map { (RootKey($0.url, $0.kind), $0) }, uniquingKeysWith: { first, _ in first })
         var included = Set<RootKey>()
         var fresh: [FolderNode] = []
@@ -188,14 +198,12 @@ final class FolderTreeController: NSViewController {
         func append(_ url: URL, kind: FolderNode.Kind, title: String, symbol: String, isEjectable: Bool = false) {
             let key = RootKey(url, kind)
             guard included.insert(key).inserted else { return }
-            let node: FolderNode
             if let old = previous[key], kind != .server || (old.title == title && old.symbol == symbol) {
-                node = old
+                if old.updatePresentation(title: title, symbol: symbol, isEjectable: isEjectable) { changed(old) }
+                fresh.append(old)
             } else {
-                node = FolderNode(url: url, title: title, symbol: symbol, kind: kind)
+                fresh.append(FolderNode(url: url, title: title, symbol: symbol, kind: kind, isEjectable: isEjectable))
             }
-            node.isEjectable = isEjectable
-            fresh.append(node)
         }
 
         append(home, kind: .folder, title: places.name(home), symbol: "house")
@@ -232,7 +240,8 @@ final class FolderTreeController: NSViewController {
     /// A disk mounted or ejected, an engine started or stopped: those rows come and go, the rest stays as it is.
     @objc private func volumesChanged() {
         guard isActive, !roots.isEmpty else { return }
-        let fresh = currentRoots()
+        var changed: [FolderNode] = []
+        let fresh = currentRoots { changed.append($0) }
         let removed = IndexSet(roots.indices.filter { index in !fresh.contains { $0 === roots[index] } })
         for index in removed { unwatch(below: roots[index].url) }
         let remaining = roots.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
@@ -254,6 +263,7 @@ final class FolderTreeController: NSViewController {
         roots = fresh
         if !inserted.isEmpty { outline.insertItems(at: inserted, inParent: nil, withAnimation: []) }
         outline.endUpdates()
+        for node in changed where outline.row(forItem: node) >= 0 { outline.reloadItem(node) }
         if let current { reveal(current) }
     }
 
@@ -324,7 +334,7 @@ final class FolderTreeController: NSViewController {
         let library = Places.home.appending(path: "Library").fileViewKey
         let candidates = children.filter { child in
             let path = child.url.fileViewKey
-            let inLibrary = path == library || path.hasPrefix(library + "/")
+            let inLibrary = library.contains(path)
             return child.children == nil && child.hasSubfolders == nil && (Privacy.hasFullDiskAccess || !inLibrary)
                 && !Privacy.measuringWouldPrompt(child.url, browsing: node.url)
         }
@@ -354,11 +364,12 @@ final class FolderTreeController: NSViewController {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
         guard let urls = try? ApplicationsFolders.standard.contents(of: url, keys: keys,
                                                                    options: includeHidden ? [] : [.skipsHiddenFiles]) else { return nil }
-        return urls.filter { child in
-            guard let values = try? child.resourceValues(forKeys: Set(keys)) else { return false }
-            return values.isDirectory == true && values.isPackage != true && values.isSymbolicLink != true
+        var included = Set<FilePathKey>()
+        return urls.compactMap { child -> (url: URL, title: String)? in
+            guard let values = try? child.resourceValues(forKeys: Set(keys)), values.isDirectory == true,
+                  values.isPackage != true, values.isSymbolicLink != true, included.insert(child.fileViewKey).inserted else { return nil }
+            return (child.lexicallyStandardized, FileManager.default.displayName(atPath: child.path))
         }
-        .map { ($0.lexicallyStandardized, FileManager.default.displayName(atPath: $0.path)) }
         .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
@@ -442,7 +453,8 @@ final class FolderTreeController: NSViewController {
         guard folders.map(\.url.fileViewKey) != old.map(\.url.fileViewKey) else { return }
         let kept = Dictionary(old.map { ($0.url.fileViewKey, $0) }, uniquingKeysWith: { a, _ in a })
         let expanded = old.filter { outline.isItemExpanded($0) }
-        for gone in old where !folders.contains(where: { $0.url.fileViewKey == gone.url.fileViewKey }) { unwatch(below: gone.url) }
+        let currentKeys = Set(folders.map(\.url.fileViewKey))
+        for gone in old where !currentKeys.contains(gone.url.fileViewKey) { unwatch(below: gone.url) }
         node.children = folders.map { kept[$0.url.fileViewKey] ?? FolderNode(url: $0.url, title: $0.title) }
         node.lookedAhead = false
         suppressSelection = true
@@ -488,20 +500,20 @@ final class FolderTreeController: NSViewController {
         }
         let path = target.fileViewKey
         // The deepest root that holds it: Home before the startup disk.
-        guard let root = roots.filter({ $0.kind == .folder && (path == $0.url.fileViewKey || path.hasPrefix($0.url.fileViewKey == "/" ? "/" : $0.url.fileViewKey + "/")) })
-            .max(by: { $0.url.fileViewKey.count < $1.url.fileViewKey.count }) else {
+        guard let root = roots.filter({ $0.kind == .folder && $0.url.fileViewKey.contains(path) })
+            .max(by: { $0.url.fileViewKey.spelling.utf8.count < $1.url.fileViewKey.spelling.utf8.count }) else {
             return deselect()
         }
         descend(from: root, toward: path, generation: generation)
     }
 
-    private func descend(from node: FolderNode, toward path: String, generation: Int) {
+    private func descend(from node: FolderNode, toward path: FilePathKey, generation: Int) {
         guard current?.fileViewKey == path, generation == self.generation else { return }
         if node.url.fileViewKey == path { return select(node) }
         load(node) { [weak self] node in
             guard let self, current?.fileViewKey == path, generation == self.generation else { return }
             if node.children?.isEmpty == false { outline.expandItem(node) }
-            guard let next = node.children?.first(where: { path.hasPrefix($0.url.fileViewKey + "/") || path == $0.url.fileViewKey }) else {
+            guard let next = node.children?.first(where: { $0.url.fileViewKey.contains(path) }) else {
                 // Hidden, a package or gone: the closest folder above it stays selected.
                 return select(node)
             }
@@ -531,7 +543,7 @@ final class FolderTreeController: NSViewController {
             for node in nodes where node.kind == .folder {
                 let nodeKey = node.url.fileViewKey
                 if nodeKey == key { return node }
-                if key.hasPrefix(nodeKey == "/" ? "/" : nodeKey + "/"), let found = find(node.children ?? []) { return found }
+                if nodeKey.contains(key), let found = find(node.children ?? []) { return found }
             }
             return nil
         }

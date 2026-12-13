@@ -1,4 +1,5 @@
 import AppKit
+import StrataSupport
 
 extension Notification.Name {
     /// A `PlaceChecks` read found something changed; the object is the `PlaceChecks`.
@@ -12,9 +13,9 @@ extension Notification.Name {
 @MainActor package final class PlaceChecks {
     package nonisolated struct Snapshot: Sendable, Equatable {
         package var volumes: [Place] = []
-        package var folders: Set<String> = []
-        package var missing: Set<String> = []
-        package var names: [String: String] = [:]
+        package var folders: Set<FilePathKey> = []
+        package var missing: Set<FilePathKey> = []
+        package var names: [FilePathKey: String] = [:]
     }
 
     package typealias Read = ([String]) async -> Snapshot
@@ -48,11 +49,12 @@ extension Notification.Name {
 
     /// Whether `path` was a folder when last read; nil until it's been read.
     package func isFolder(_ path: String) -> Bool? {
-        snapshot.folders.contains(path) ? true : snapshot.missing.contains(path) ? false : nil
+        let key = FilePathKey(path)
+        return snapshot.folders.contains(key) ? true : snapshot.missing.contains(key) ? false : nil
     }
 
     /// Finder's name for a folder, as last read; its own name until then.
-    package func name(_ url: URL) -> String { snapshot.names[url.path] ?? url.lastPathComponent }
+    package func name(_ url: URL) -> String { snapshot.names[FilePathKey(url.path)] ?? url.lastPathComponent }
 
     /// Visited folders, best first, at most `limit`, leaving out those a read found gone.
     package func visited(limit: Int) -> [URL] { Array(visits.ranked().filter { isFolder($0.path) != false }.prefix(limit)) }
@@ -95,13 +97,14 @@ extension Notification.Name {
             let addresses = await Places.remountAddresses(shares)
             for index in snapshot.volumes.indices { snapshot.volumes[index].remountAddress = addresses[snapshot.volumes[index].url] }
         }
-        for path in Set(paths) {
+        for key in Set(paths.map(FilePathKey.init)) {
+            let path = key.spelling
             var isDirectory: ObjCBool = false
             if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
-                snapshot.folders.insert(path)
-                snapshot.names[path] = FileManager.default.displayName(atPath: path)
+                snapshot.folders.insert(key)
+                snapshot.names[key] = FileManager.default.displayName(atPath: path)
             } else {
-                snapshot.missing.insert(path)
+                snapshot.missing.insert(key)
             }
         }
         return snapshot

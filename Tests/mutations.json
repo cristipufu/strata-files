@@ -3030,7 +3030,7 @@
   },
   {
     "file": "Strata/Browser/BrowserOrdering.swift",
-    "find": "names == .orderedSame ? a.url.path < b.url.path :",
+    "find": "names == .orderedSame ? a.fileViewKey < b.fileViewKey :",
     "replace": "names == .orderedSame ? false :",
     "rule": "Browser ordering equal labels retain a deterministic path tie",
     "tests": "BrowserOrderingTests/equalValuesKeepAscendingNameAndPathTiesInBothDirections"
@@ -3507,6 +3507,55 @@
   },
   {
     "file": "Strata/Sidebar/FolderTreeController.swift",
+    "find": "        node.waiters = []\n",
+    "replace": "",
+    "rule": "Detached folder tree rows keep their pending reveal callbacks",
+    "tests": "FolderTreeOrderTests/aRemovedCloudFolderDropsItsReadEvenWhenReplacedAtTheSamePath"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "        refreshVisibleListRows()\n        columnController?.restyle()",
+    "replace": "        outlineView.reloadData()\n        columnController?.restyle()",
+    "rule": "Displayed list rows forget their selection after a density change",
+    "tests": "ResultsPreferenceTests/aDensityChangeKeepsTheSelectedFileInTheCurrentOrder"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "if isShowingResults { resortAfterMetadata() }",
+    "replace": "if isShowingResults { listing.sort(using: sort) }",
+    "rule": "Displayed list rows keep their old order when Folders First changes in results",
+    "tests": "ResultsPreferenceTests/aDensityChangeKeepsTheSelectedFileInTheCurrentOrder"
+  },
+  {
+    "file": "Strata/Browser/BrowserFiltering.swift",
+    "find": "listing.forgetFilterForReplacement()",
+    "replace": "listing.setFilter(\"\")",
+    "rule": "Displayed list rows lose the current filter before the destination is ready",
+    "tests": "PendingListTests/reloadingBeforeTheFirstReadCannotReorderThePreviousFoldersFilteredRows"
+  },
+  {
+    "file": "Strata/Browser/DirectoryReadSession.swift",
+    "find": "        _ = try DirectoryReadAccumulator.uniqueKeys(in: listing.entries, excluding: [])\n",
+    "replace": "",
+    "rule": "File row identity allows a repeated path in an atomic read",
+    "tests": "DirectoryIdentityTests/repeatedPathsFailBeforeAnAtomicListingReachesTheOutline"
+  },
+  {
+    "file": "Strata/Model/Places.swift",
+    "find": "filter { FilePathKey($0) != key }",
+    "replace": "filter { $0.path != key.spelling }",
+    "rule": "File row identity removes a favorite with an equivalent name",
+    "tests": "SidebarSelectionTests/placesKeepEquivalentFolderNamesSeparateWhenHighlightingAndRemovingFavorites"
+  },
+  {
+    "file": "Strata/Support/FilePathKey.swift",
+    "find": "self.spelling = spelling",
+    "replace": "self.spelling = spelling.precomposedStringWithCanonicalMapping",
+    "rule": "File row identity merges two valid spellings of a name",
+    "tests": "DirectoryIdentityTests/aRefreshReusesEachRowOnlyForItsExactFile|DirectoryIdentityTests/equivalentNamesKeepTheirOwnSelectionThroughRefreshAndResults|FolderTreeOrderTests/similarlySpelledLocationsHaveIndependentRowsAndSelections|SidebarSelectionTests/placesKeepEquivalentFolderNamesSeparateWhenHighlightingAndRemovingFavorites"
+  },
+  {
+    "file": "Strata/Sidebar/FolderTreeController.swift",
     "find": "guard included.insert(key).inserted else { return }",
     "replace": "_ = included.insert(key)",
     "rule": "Folder tree roots repeat a mounted Home folder or a saved server",
@@ -3542,8 +3591,8 @@
   },
   {
     "file": "Strata/Sidebar/FolderWatchers.swift",
-    "find": "path.hasPrefix($0 == \"/\" ? \"/\" : $0 + \"/\")",
-    "replace": "path.hasPrefix($0)",
+    "find": "roots.contains { $0.contains(path) }",
+    "replace": "roots.contains { path.spelling.hasPrefix($0.spelling) }",
     "rule": "Folder watcher ownership collapsing a folder stops watching lookalike siblings",
     "tests": "FolderWatcherTests"
   },
@@ -9878,14 +9927,14 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "? entries.filter { listing.node(forKey: $0.locationKey) == nil } : entries",
+    "find": "? entries.filter { listing.node(forKey: $0.fileViewKey) == nil } : entries",
     "replace": "? entries : entries",
     "rule": "Progressive metadata arriving batches reread all earlier files",
     "tests": "ProgressiveDirectoryTests/arrivingBatchesReadOnlyNewMetadataAndAnExplicitRefreshRereadsTheFolder"
   },
   {
     "file": "Strata/Views/ColumnPane.swift",
-    "find": "(entries.filter { rowByKey[$0.locationKey] == nil }, folder, wasLoaded)",
+    "find": "(entries.filter { rowByKey[$0.fileViewKey] == nil }, folder, wasLoaded)",
     "replace": "(entries, folder, wasLoaded)",
     "rule": "Progressive metadata deeper columns reread earlier batches",
     "tests": "ProgressiveDirectoryTests/deeperColumnsPublishBatchesWithoutLosingTheirOwnSelection"
@@ -12654,8 +12703,22 @@
     "tests": "VolumeEjectorTests/onlyTheRootOfAnEjectableDiskInTheLatestReadCanBeEjected"
   },
   {
+    "file": "Strata/Sidebar/FolderTreeController.swift",
+    "find": "        for node in changed where outline.row(forItem: node) >= 0 { outline.reloadItem(node) }\n",
+    "replace": "",
+    "rule": "Eject: a cloud row keeps the previous disk button after unmounting",
+    "tests": "FolderTreeOrderTests/aMountedHomeAndRepeatedVolumesKeepOneNativeRowPerFolder"
+  },
+  {
     "file": "Strata/Window/VolumeEjector.swift",
-    "find": "            if id != \"/\", !refused.contains(id), disks[id] == nil { disks[id] = volume }",
+    "find": "static func key(_ url: URL) -> FilePathKey { url.fileViewKey }",
+    "replace": "static func key(_ url: URL) -> FilePathKey { FilePathKey(PathSpelling.short(url).precomposedStringWithCanonicalMapping) }",
+    "rule": "Eject: equivalent mount names redirect a request to the wrong disk",
+    "tests": "VolumeEjectorTests/canonicallyEquivalentMountNamesChooseOnlyTheRequestedVolume"
+  },
+  {
+    "file": "Strata/Window/VolumeEjector.swift",
+    "find": "            if !id.isRoot, !refused.contains(id), disks[id] == nil { disks[id] = volume }",
     "replace": "            if !refused.contains(id), disks[id] == nil { disks[id] = volume }",
     "rule": "Eject: the startup disk is handed to macOS",
     "tests": "VolumeEjectorTests/onlyTheRootOfAnEjectableDiskInTheLatestReadCanBeEjected"
@@ -12663,7 +12726,7 @@
   {
     "file": "Strata/Window/VolumeEjector.swift",
     "find": "        url.isFileURL ? disks[key(url)] : nil",
-    "replace": "        url.isFileURL ? disks.first { key(url).hasPrefix($0.key) }?.value : nil",
+    "replace": "        url.isFileURL ? disks.first { key(url).spelling.hasPrefix($0.key.spelling) }?.value : nil",
     "rule": "Eject: a folder inside a disk, or a disk named like another, ejects that other disk",
     "tests": "VolumeEjectorTests/onlyTheRootOfAnEjectableDiskInTheLatestReadCanBeEjected"
   },
@@ -12697,8 +12760,8 @@
   },
   {
     "file": "Strata/Window/VolumeEjector.swift",
-    "find": "        return root != \"/\" && (path == root || path.hasPrefix(root + \"/\"))",
-    "replace": "        return root != \"/\" && path.hasPrefix(root)",
+    "find": "        return !root.isRoot && root.contains(path)",
+    "replace": "        return !root.isRoot && path.spelling.hasPrefix(root.spelling)",
     "rule": "Eject: a pane on a disk named like the ejected one goes Home",
     "tests": "VolumeEjectorTests/aLocationIsOnADiskOnlyByWholePathComponents|VolumeEjectorTests/panesLeaveADiskBeforeItsEjectedAndStayAway"
   },

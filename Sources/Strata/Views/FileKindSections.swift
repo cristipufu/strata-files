@@ -1,7 +1,7 @@
 import AppKit
 
 extension FileKindGroup {
-    var viewportKey: String { "kind.\(rawValue)" }
+    var viewportKey: FilePathKey { FilePathKey("kind.\(rawValue)") }
 
     func heading(in table: NSTableView, font: NSFont) -> NSTextField {
         let id = NSUserInterfaceItemIdentifier("kindHeading")
@@ -63,12 +63,12 @@ struct FileKindSections {
     var rowCount: Int { entries.count + (grouped && !entries.isEmpty ? sections.count : 0) }
 
     /// Table positions for the files and for a heading that may anchor the viewport.
-    func indexTableRows(into rows: inout [String: Int]) {
+    func indexTableRows(into rows: inout [FilePathKey: Int]) {
         rows.removeAll(keepingCapacity: true)
         for (offset, section) in sections.enumerated() {
             let precedingHeadings = section.kind == nil ? 0 : offset + 1
             if let kind = section.kind { rows[kind.viewportKey] = section.files.lowerBound + offset }
-            for index in section.files { rows[entries[index].locationKey] = index + precedingHeadings }
+            for index in section.files { rows[entries[index].fileViewKey] = index + precedingHeadings }
         }
     }
 

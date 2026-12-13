@@ -1,17 +1,17 @@
 import AppKit
 
 struct CollectionViewport {
-    private let key: String
+    private let key: FilePathKey
     private let offset: NSPoint
 
-    static func capture(_ collection: NSCollectionView, key: (IndexPath) -> String?) -> Self? {
+    static func capture(_ collection: NSCollectionView, key: (IndexPath) -> FilePathKey?) -> Self? {
         let first = collection.indexPathsForVisibleItems().min()
         guard let first, let key = key(first), let frame = collection.layoutAttributesForItem(at: first)?.frame else { return nil }
         return Self(key: key,
             offset: NSPoint(x: collection.visibleRect.minX - frame.minX, y: collection.visibleRect.minY - frame.minY))
     }
 
-    func restore(in collection: NSCollectionView, path: (String) -> IndexPath?) {
+    func restore(in collection: NSCollectionView, path: (FilePathKey) -> IndexPath?) {
         guard let path = path(key), path.count == 2, path.section >= 0, path.item >= 0,
               let scroll = collection.enclosingScrollView else { return }
         collection.layoutSubtreeIfNeeded()

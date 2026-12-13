@@ -53,9 +53,9 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         let last = sections.sections.indices.last ?? 0
         return IndexPath(item: sections.sections.last?.files.count ?? 0, section: last)
     }
-    private var matches: [String: [Int]] = [:]
+    private var matches: [FilePathKey: [Int]] = [:]
     private var details: FileCollectionDetails?
-    private var indexByKey: [String: Int] = [:]
+    private var indexByKey: [FilePathKey: Int] = [:]
 
     let collectionView: GridCollectionView
     private let scrollView = NSScrollView()
@@ -146,7 +146,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
             return
         }
         let selection = Set(selectedURLs)
-        let viewport = opensAtTop ? nil : CollectionViewport.capture(collectionView) { entryIndex(at: $0).map { self.entries[$0].url.fileViewKey } }
+        let viewport = opensAtTop ? nil : CollectionViewport.capture(collectionView) { entryIndex(at: $0).map { self.entries[$0].fileViewKey } }
         let leadURL = lead.flatMap { $0 < self.entries.count ? self.entries[$0].url : nil }
         let next = FileKindSections(entries, grouped: grouped)
         let canInsert = incremental && !opensAtTop && !next.grouped && !sections.grouped
@@ -171,7 +171,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         sections = next
         self.matches = Dictionary(matches.map { ($0.key.fileViewKey, $0.value) }, uniquingKeysWith: { a, _ in a })
         indexByKey.removeAll(keepingCapacity: true)
-        for (i, entry) in entries.enumerated() { indexByKey[entry.url.fileViewKey] = i }
+        for (i, entry) in entries.enumerated() { indexByKey[entry.fileViewKey] = i }
         layout.sections = next.sections
     }
 
@@ -289,7 +289,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         let showsInfo = showsItemInfo || context != nil
         let detail = context ?? (showsItemInfo ? folderSizeText?(entry) : nil)
         if refreshImage {
-            item.configure(entry, matches: matches[entry.url.fileViewKey] ?? [], metrics: layout.metrics, showsInfo: showsInfo,
+            item.configure(entry, matches: matches[entry.fileViewKey] ?? [], metrics: layout.metrics, showsInfo: showsInfo,
                            dimmed: dimmed, scale: view.window?.backingScaleFactor ?? 2, git: badge, tags: tags, cloud: cloud,
                            detailOverride: detail, preferences: preferences,
                            thumbnails: thumbnails, itemInfo: itemInfo)
@@ -298,7 +298,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
             item.itemView.gitBadge.badge = badge
             item.itemView.cloudBadge.status = cloud
             item.itemView.setTags(tags)
-            item.itemView.configure(name: entry.displayName, matches: matches[entry.url.fileViewKey] ?? [],
+            item.itemView.configure(name: entry.displayName, matches: matches[entry.fileViewKey] ?? [],
                                     detail: detail ?? (showsInfo ? itemInfo.immediate(entry, showHidden: preferences.showHidden) : nil),
                                     metrics: layout.metrics)
             item.updateState()

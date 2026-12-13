@@ -32,7 +32,7 @@ import Testing
         let cache = VolumeCapacityCache(reader: samples.reader, workspace: workspace, now: clock.now, mounts: { [volume(root.path)] })
         let place = Place(title: "Backup", url: root, symbol: "externaldrive", isEjectable: true)
         let environment = try IndependentEnvironment(folderSizes: { _, _ in Issue.record("Automatic directory walk"); return nil },
-            volumeSpace: cache, readPlaces: { _ in PlaceChecks.Snapshot(volumes: [place], folders: [root.path]) }, workspaceNotifications: workspace)
+            volumeSpace: cache, readPlaces: { _ in PlaceChecks.Snapshot(volumes: [place], folders: [FilePathKey(root.path)]) }, workspaceNotifications: workspace)
         let prefs = environment.preferences, services = environment.services
         #expect(!prefs.sidebarShowsDiskSpace)
         prefs.indexesFiles = false

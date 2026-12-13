@@ -95,7 +95,7 @@ struct DirectoryListingTests {
         let refreshes: Refreshes
         func contains(_ url: URL) -> Bool {
             let path = url.standardizedFileURL.fileViewKey, root = root.standardizedFileURL.fileViewKey
-            return path == root || path.hasPrefix(root + "/")
+            return root.contains(path)
         }
         func isPlaceholder(_ url: URL) -> Bool { false }
         func refresh(_ folder: URL) async { await refreshes.add(folder) }

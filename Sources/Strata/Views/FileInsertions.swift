@@ -5,13 +5,13 @@ nonisolated enum FileInsertions {
     static let incrementalRowLimit = 8192
     static func plan(from previous: [FileEntry], to replacement: [FileEntry]) -> IndexSet? {
         guard replacement.count <= incrementalRowLimit, previous.count <= replacement.count else { return nil }
-        let old = Set(previous.map(\.locationKey))
+        let old = Set(previous.map(\.fileViewKey))
         guard old.count == previous.count else { return nil }
-        var seen: Set<String> = [], inserted = IndexSet(), next = 0
+        var seen: Set<FilePathKey> = [], inserted = IndexSet(), next = 0
         for (index, entry) in replacement.enumerated() {
-            let key = entry.locationKey
+            let key = entry.fileViewKey
             guard seen.insert(key).inserted else { return nil }
-            if next < previous.count, previous[next].locationKey == key {
+            if next < previous.count, previous[next].fileViewKey == key {
                 guard previous[next] == entry else { return nil }
                 next += 1
             }

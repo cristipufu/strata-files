@@ -23,13 +23,13 @@ final class ListKindSections {
         roots = ordered
     }
 
-    func viewportKey(_ item: Any?) -> String? {
+    func viewportKey(_ item: Any?) -> FilePathKey? {
         if let heading = item as? ListKindHeading { return heading.kind.viewportKey }
-        return (item as? FileNode)?.entry.locationKey
+        return (item as? FileNode)?.entry.fileViewKey
     }
 
-    func heading(for key: String) -> ListKindHeading? {
-        guard key.hasPrefix("kind.") else { return nil }
+    func heading(for key: FilePathKey) -> ListKindHeading? {
+        guard key.spelling.hasPrefix("kind.") else { return nil }
         return headings.first { viewportKey($0) == key }
     }
 }

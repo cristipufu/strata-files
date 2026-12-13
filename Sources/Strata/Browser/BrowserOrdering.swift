@@ -171,7 +171,7 @@ final class BrowserOrdering {
         }
         if result == .orderedSame {
             let names = a.displayName.localizedStandardCompare(b.displayName)
-            return names == .orderedSame ? a.url.path < b.url.path : names == .orderedAscending
+            return names == .orderedSame ? a.fileViewKey < b.fileViewKey : names == .orderedAscending
         }
         return choice.ascending ? result == .orderedAscending : result == .orderedDescending
     }

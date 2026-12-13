@@ -22,9 +22,9 @@ final class TreemapViewController: NSViewController, FileCollectionController {
     required init?(coder: NSCoder) { fatalError() }
 
     private(set) var items: [TreemapItem] = []
-    private var foldersAwaitingRequest: Set<String> = []
-    private var indexByKey: [String: Int] = [:]
-    private var entries: [String: FileEntry] = [:]
+    private var foldersAwaitingRequest: Set<FilePathKey> = []
+    private var indexByKey: [FilePathKey: Int] = [:]
+    private var entries: [FilePathKey: FileEntry] = [:]
     let treemapView: TreemapView
     private let legend = TreemapLegendView()
     private var relayoutWork: DispatchWorkItem?
@@ -69,7 +69,7 @@ final class TreemapViewController: NSViewController, FileCollectionController {
             showsAllocatedSize = true
             let items = content.entries.map { entry in
                 let size = diskSize(entry)
-                if size == .notRequested { foldersAwaitingRequest.insert(entry.url.fileViewKey) }
+                if size == .notRequested { foldersAwaitingRequest.insert(entry.fileViewKey) }
                 return TreemapItem(entry: entry, measurement: size)
             }
             setEntries(content.entries, items: items, animated: animated)
@@ -100,7 +100,7 @@ final class TreemapViewController: NSViewController, FileCollectionController {
     }
 
     private func setEntries(_ entries: [FileEntry], items: [TreemapItem], animated: Bool) {
-        self.entries = Dictionary(entries.map { ($0.url.fileViewKey, $0) }, uniquingKeysWith: { a, _ in a })
+        self.entries = Dictionary(entries.map { ($0.fileViewKey, $0) }, uniquingKeysWith: { a, _ in a })
         setItems(items, animated: animated)
     }
 
@@ -210,7 +210,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
     }
 
     fileprivate weak var controller: TreemapViewController?
-    var selectedKeys: Set<String> = []
+    var selectedKeys: Set<FilePathKey> = []
     var totalBytes: Int64 = 0
     let padding: CGFloat = 8
 
@@ -228,7 +228,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
     private var animationStart: CFTimeInterval = 0
     private let duration: CFTimeInterval = 0.32
     private var link: CADisplayLink?
-    private var hoveredKey: String?
+    private var hoveredKey: FilePathKey?
     private var mouseDownTile: TreemapTile?
     private var mouseDownPoint: NSPoint = .zero
     private var lastSize: NSSize = .zero
@@ -261,7 +261,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
         let next = Treemap.tiles(items, in: mapRect)
         let now = CACurrentMediaTime()
         let progress = currentProgress(now)
-        var previous: [String: (frame: CGRect, alpha: CGFloat)] = [:]
+        var previous: [FilePathKey: (frame: CGRect, alpha: CGFloat)] = [:]
         for d in drawn {
             previous[d.tile.key] = (lerp(d.from, d.to, progress), d.fromAlpha + (d.toAlpha - d.fromAlpha) * progress)
         }
@@ -296,9 +296,9 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
         needsDisplay = true
     }
 
-    func tile(forKey key: String) -> TreemapTile? { tiles.first { $0.key == key } }
+    func tile(forKey key: FilePathKey) -> TreemapTile? { tiles.first { $0.key == key } }
 
-    func frame(forKey key: String) -> CGRect? { tile(forKey: key)?.frame }
+    func frame(forKey key: FilePathKey) -> CGRect? { tile(forKey: key)?.frame }
 
     func tile(at point: NSPoint) -> TreemapTile? { tiles.first { $0.frame.contains(point) } }
 
@@ -406,7 +406,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
         let radius = min(6, min(rect.width, rect.height) / 3)
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         let group = tile.item?.group ?? .other
-        let color = tile.item?.isFolder == true ? Self.folderShade(for: tile.key) : group.color
+        let color = tile.item?.isFolder == true ? Self.folderShade(for: tile.key.spelling) : group.color
         let hovered = tile.key == hoveredKey
         let selected = selectedKeys.contains(tile.key)
         var fill: CGFloat = dark ? 0.36 : 0.22
@@ -520,7 +520,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
         setHovered(nil)
     }
 
-    private func setHovered(_ key: String?) {
+    private func setHovered(_ key: FilePathKey?) {
         guard key != hoveredKey else { return }
         for old in [hoveredKey, key].compactMap({ $0 }) {
             if let frame = frame(forKey: old) { setNeedsDisplay(frame.insetBy(dx: -2, dy: -2)) }

@@ -166,7 +166,7 @@ final class BrowserViewController: NSViewController {
                         tags: { [tags = services.tags] in tags.cachedTags(for: $0).map(\.name) }))
     let pending = BrowserPendingActions()
     var isApplyingListing = false
-    var appliedSelection: Set<String> = []
+    var appliedSelection: Set<FilePathKey> = []
     /// Opens the folder row a drag rests on (only rows still on screen).
     private(set) lazy var springLoader = SpringLoader(view: outlineView, frame: { [weak self] folder in
         guard let self, let node = node(for: folder) else { return nil }
@@ -188,7 +188,7 @@ final class BrowserViewController: NSViewController {
     var owningWindow: () -> NSWindow? = { nil }
     private(set) lazy var resorting = BrowserResorting { [weak self] in self?.resortAfterMetadata() }
     /// The folders whose sizes arrived since the window last heard of any, and the one telling that is under way.
-    private var sizesArrived: Set<String> = []
+    private var sizesArrived: Set<FilePathKey> = []
     private lazy var tellingOfSizes = LatestUpdate<Void> { [weak self] in self?.tellOfSizesArrived() }
     /// Showing search results or Recents instead of a folder's contents.
     var isShowingResults: Bool { ordering.isShowingResults }
@@ -561,7 +561,7 @@ final class BrowserViewController: NSViewController {
         if folder != asked, watching.folder != folder {
             if pendingFolderPresentation == nil { restoreFolderPresentation(at: folder, showing: false) }
             pending.selection = pending.selection?.map { item in
-                PathSpelling.short(item.deletingLastPathComponent()) == PathSpelling.short(asked)
+                item.deletingLastPathComponent().fileViewKey == asked.fileViewKey
                     ? folder.appending(path: item.lastPathComponent) : item
             }
         }
@@ -624,7 +624,7 @@ final class BrowserViewController: NSViewController {
         let viewport = progressive && preservingState ? TableViewport.capture(outlineView, key: kindSections.viewportKey) : nil
         let presorted = sortedBy != nil && sortedBy == ordering.snapshot
         let metadataEntries = progressive && preservingState
-            ? entries.filter { listing.node(forKey: $0.locationKey) == nil } : entries
+            ? entries.filter { listing.node(forKey: $0.fileViewKey) == nil } : entries
         let insertions = progressive && preservingState && presorted && filter.isEmpty && !showsKindGroups && kindSections.roots == nil
             ? FileInsertions.plan(from: nodes.map(\.entry), to: entries) : nil
         // Until the first match lands the outline is unfiltered. Its data source must include every new row
@@ -720,7 +720,7 @@ final class BrowserViewController: NSViewController {
         beginRename(rename)
     }
 
-    static func key(_ url: URL) -> String { BrowserListing.key(url) }
+    static func key(_ url: URL) -> FilePathKey { BrowserListing.key(url) }
 
     func node(for url: URL) -> FileNode? { listing.node(for: url) }
 
@@ -862,8 +862,8 @@ final class BrowserViewController: NSViewController {
             beginPendingRename()
             restoreListViewport(viewport)
         } else if let activeView {
-            let visibleKeys = groupedByKind ? Set(rows.map { $0.entry.locationKey }) : []
-            let kept = selection.filter { visibleKeys.contains(PathSpelling.short($0)) }
+            let visibleKeys = groupedByKind ? Set(rows.map { $0.entry.fileViewKey }) : []
+            let kept = selection.filter { visibleKeys.contains($0.fileViewKey) }
             if !kept.isEmpty { activeView.select(kept, scroll: false) }
             else if let first = rows.first(where: { $0.groupTitle == nil }) { activeView.select([first.url], scroll: true) }
         }

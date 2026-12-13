@@ -690,7 +690,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if !selected.isEmpty { return selected }
         guard case .folder = destination else { return [] }
         let shown = (browser.mode == .columns ? pane.columnLocation : nil) ?? location
-        var seen = Set<String>()
+        var seen = Set<FilePathKey>()
         return ejector.ejectable([location, shown]).filter { seen.insert(VolumeEjector.key($0)).inserted }
     }
 

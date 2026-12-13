@@ -1,9 +1,38 @@
 import AppKit
 import Testing
 @testable import Strata
+@testable import StrataFiles
 @testable import StrataModel
 
 struct SidebarSelectionTests {
+    @Test func placesKeepEquivalentFolderNamesSeparateWhenHighlightingAndRemovingFavorites() async throws {
+        let files = try TestTree("Home/", "untouched")
+        let first = files.url("\u{212B}").lexicallyStandardized
+        let second = files.url("\u{00C5}").lexicallyStandardized
+        try #require(first != second && first.path == second.path)
+        let environment = try IndependentEnvironment(readPlaces: { _ in .init() }, cloudFolders: {
+            [CloudFolder(url: first, title: "First"), CloudFolder(url: second, title: "Second")]
+        }, homeFolder: files.url("Home"))
+        let preferences = environment.preferences
+        preferences.sidebarShowsTree = false
+        preferences.favoritePaths = [first.path]
+        let sidebar = SidebarViewController(services: environment.services)
+        sidebar.view.frame = NSRect(x: 0, y: 0, width: 260, height: 900)
+        await sidebar.cloudRead?.value
+        defer { withExtendedLifetime(environment) {} }
+
+        sidebar.highlight(.folder(second))
+        let outline = sidebar.outline
+        let selected = try #require(outline.item(atRow: outline.selectedRow) as? SidebarItem)
+        #expect(selected.url?.path.utf8.elementsEqual(second.path.utf8) == true)
+        preferences.favoritePaths = [first.path, second.path]
+        Places.removeFavorite(first, preferences: preferences, checks: environment.services.places)
+        let saved = try #require(preferences.favoritePaths)
+        #expect(saved.count == 1)
+        #expect(saved.first?.utf8.elementsEqual(second.path.utf8) == true)
+        #expect(files.snapshot() == ["Home/", "untouched"])
+    }
+
     @Test(arguments: [BrowserViewMode.list, .grid, .columns, .gallery, .treemap])
     func typingFromEitherSidebarFiltersOnlyTheActivePane(_ mode: BrowserViewMode) async throws {
         let fixture = try NavigationFixture()

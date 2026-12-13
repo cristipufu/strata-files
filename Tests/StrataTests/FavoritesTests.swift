@@ -15,7 +15,7 @@ import Testing
     private func checks(_ preferences: Prefs, missing: Set<String>) async -> PlaceChecks {
         let checks = PlaceChecks(preferences: preferences, visits: Frecency(preferences: preferences.defaults), workspace: NotificationCenter()) { _ in
             var snapshot = PlaceChecks.Snapshot()
-            snapshot.missing = missing
+            snapshot.missing = Set(missing.map(FilePathKey.init))
             return snapshot
         }
         checks.refresh()

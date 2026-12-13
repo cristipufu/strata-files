@@ -76,15 +76,15 @@ nonisolated final class ListingWatch: Sendable {
 
     private static func deliver(_ events: [FSEventsStream.Event], roots: Set<String>, changed: LatestUpdate<Void>,
                                 edited: EditedFiles, notifyEdits: LatestUpdate<Void>) {
-        var paths = Set<String>()
+        var paths = Set<FilePathKey>()
         for event in events {
             switch effect(of: event, roots: roots) {
             case .reread: changed.send(()); return
-            case .file(let path): paths.insert(path)
+            case .file(let path): paths.insert(FilePathKey(path))
             case .none: break
             }
         }
-        let files = paths.compactMap { FileEntry(url: URL(filePath: $0, directoryHint: .notDirectory)) }
+        let files = paths.compactMap { FileEntry(url: URL(filePath: $0.spelling, directoryHint: .notDirectory)) }
         guard !files.isEmpty else { return }
         edited.add(files)
         notifyEdits.send(())
@@ -127,10 +127,10 @@ nonisolated final class ListingWatch: Sendable {
 
 /// Files read since the last delivery, the newest reading of each.
 private nonisolated final class EditedFiles: Sendable {
-    private let files = Mutex<[String: FileEntry]>([:])
+    private let files = Mutex<[FilePathKey: FileEntry]>([:])
 
     func add(_ read: [FileEntry]) {
-        files.withLock { files in for file in read { files[file.locationKey] = file } }
+        files.withLock { files in for file in read { files[file.fileViewKey] = file } }
     }
 
     func take() -> [FileEntry] {

@@ -30,10 +30,21 @@ import Testing
         services.places.refresh()
         await services.places.task?.value
         let tree = makeTree(services)
-        tree.loadViewIfNeeded()
+        tree.onEject = { _ in Issue.record("Refreshing the tree should not eject a disk") }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 260, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = tree.view
         tree.isActive = true
-        defer { tree.isActive = false }
+        defer { tree.isActive = false; window.close() }
         let outline = try #require(tree.focusView as? NSOutlineView)
+        func ejectButton(for item: FolderNode) throws -> NSButton {
+            tree.view.layoutSubtreeIfNeeded()
+            let row = outline.row(forItem: item)
+            try #require(row >= 0)
+            let cell = try #require(outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarCellView)
+            return try #require(cell.subviews.compactMap { $0 as? NSButton }.first)
+        }
         let original = try #require(outline.item(atRow: 0) as? FolderNode)
         tree.reveal(home)
 
@@ -43,9 +54,11 @@ import Testing
         #expect(roots.filter { $0.kind == .folder }.map(\.url) == [home, backup])
         #expect(original.symbol == "house")
         #expect(!original.isEjectable)
-        #expect(roots.first { $0.url == backup }?.isEjectable == true)
+        let backupRow = try #require(roots.first { $0.url == backup })
+        try #require(backupRow.isEjectable)
+        try #require(try !ejectButton(for: backupRow).isHidden)
 
-        tree.cloudFolders = [CloudFolder(url: backup, title: "Backup")]
+        tree.cloudFolders = [CloudFolder(url: backup, title: "Cloud Backup")]
         #expect(outline.numberOfChildren(ofItem: nil) == roots.count)
         for disks in [[], volumes] {
             mounted = disks
@@ -53,7 +66,10 @@ import Testing
             await services.places.task?.value
             #expect(outline.numberOfChildren(ofItem: nil) == roots.count)
             #expect(outline.item(atRow: outline.selectedRow) as? FolderNode === original)
-            #expect(roots.first { $0.url == backup }?.isEjectable == !disks.isEmpty)
+            #expect(backupRow.isEjectable == !disks.isEmpty)
+            #expect(backupRow.title == (disks.isEmpty ? "Cloud Backup" : "Backup"))
+            #expect(backupRow.symbol == (disks.isEmpty ? "icloud" : "externaldrive"))
+            #expect(try ejectButton(for: backupRow).isHidden == disks.isEmpty)
         }
         #expect(files.snapshot() == before)
         withExtendedLifetime(environment) {}
@@ -107,6 +123,30 @@ import Testing
             #expect(outline.item(atRow: outline.selectedRow) as? FolderNode === child)
         }
         #expect(files.snapshot() == before)
+    }
+
+    @Test func similarlySpelledLocationsHaveIndependentRowsAndSelections() throws {
+        let files = try TestTree("Home/", "untouched")
+        let environment = try IndependentEnvironment(homeFolder: files.url("Home").lexicallyStandardized)
+        let tree = makeTree(environment.services)
+        tree.loadViewIfNeeded()
+        let first = CloudFolder(url: files.url("\u{212B}").lexicallyStandardized, title: "First")
+        let second = CloudFolder(url: files.url("\u{00C5}").lexicallyStandardized, title: "Second")
+        try #require(first.url != second.url && first.url.path == second.url.path)
+        tree.cloudFolders = [first, second]
+        tree.isActive = true
+        defer { tree.isActive = false; withExtendedLifetime(environment) {} }
+        let outline = try #require(tree.focusView as? NSOutlineView)
+        let a = try #require(tree.currentRoots().first { $0.url == first.url })
+        let b = try #require(tree.currentRoots().first { $0.url == second.url })
+        try #require(a !== b)
+        tree.reveal(second.url)
+        #expect(outline.item(atRow: outline.selectedRow) as? FolderNode === b)
+        tree.cloudFolders = [second, first]
+        #expect(outline.item(atRow: outline.selectedRow) as? FolderNode === b)
+        tree.reveal(first.url)
+        #expect(outline.item(atRow: outline.selectedRow) as? FolderNode === a)
+        #expect(files.snapshot() == ["Home/", "untouched"])
     }
 
     @Test func trashStaysLastWhetherOrNotContainersAreAvailable() throws {

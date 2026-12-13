@@ -140,6 +140,34 @@ private actor DiskList {
         try #require(!ejector.isEjecting(disk.url))
     }
 
+    @Test func canonicallyEquivalentMountNamesChooseOnlyTheRequestedVolume() async throws {
+        let urls = Self.volumes("/Volumes/\u{212B}", "/Volumes/\u{00C5}")
+        let a = Self.disk(urls[0], named: "First"), b = Self.disk(urls[1], named: "Second")
+        try #require(a.url != b.url && a.url.path == b.url.path)
+        let both = VolumeEjector.ejectable([a, b], except: [])
+        #expect(VolumeEjector.volume(a.url, in: both)?.url == a.url)
+        #expect(VolumeEjector.volume(b.url, in: both)?.url == b.url)
+        let remaining = VolumeEjector.ejectable([a, b], except: [VolumeEjector.key(a.url)])
+        #expect(VolumeEjector.volume(a.url, in: remaining) == nil)
+        #expect(VolumeEjector.volume(b.url, in: remaining)?.url == b.url)
+        #expect(VolumeEjector.isOnVolume(a.url.appending(path: "child"), a.url))
+        #expect(!VolumeEjector.isOnVolume(a.url.appending(path: "child"), b.url))
+
+        let files = try TestTree("Home/", "untouched")
+        let unmounts = HeldUnmounts()
+        let environment = try await Self.environment(DiskList([a, b]), unmounts: unmounts, home: files.url("Home"))
+        let ejector = environment.services.volumeEjector
+        let request = try #require(ejector.eject(b.url, from: nil))
+        await unmounts.waitForAsks(1)
+        #expect(await unmounts.asked == [b.url])
+        #expect(ejector.ejectable([a.url, b.url]) == [a.url])
+        await unmounts.answer(b.url, throwing: CocoaError(.fileWriteNoPermission))
+        await request.value
+        #expect(ejector.ejectable([a.url, b.url]) == [a.url, b.url])
+        #expect(files.snapshot() == ["Home/", "untouched"])
+        withExtendedLifetime(environment) {}
+    }
+
     @Test func onlyTheRootOfAnEjectableDiskInTheLatestReadCanBeEjected() throws {
         let urls = Self.volumes("/Volumes/a", "/Volumes/ab", "/Volumes/a 1", "/Volumes/Data")
         let a = Self.disk(urls[0], named: "a"), ab = Self.disk(urls[1], named: "ab"), a1 = Self.disk(urls[2], named: "a 1")
@@ -147,7 +175,7 @@ private actor DiskList {
         // Even listed as ejectable, the startup disk never is.
         let startup = Self.disk(URL(filePath: "/", directoryHint: .isDirectory), named: "Macintosh HD")
         let disks = [startup, data, a, ab, a1]
-        func decided(_ path: String, refused: Set<String> = []) -> Place? {
+        func decided(_ path: String, refused: Set<FilePathKey> = []) -> Place? {
             VolumeEjector.volume(URL(filePath: path), in: VolumeEjector.ejectable(disks, except: refused))
         }
         #expect(decided("/Volumes/a") == a)
@@ -163,7 +191,7 @@ private actor DiskList {
         let web = try #require(URL(string: "https://example.com/Volumes/a"))
         #expect(VolumeEjector.volume(web, in: VolumeEjector.ejectable(disks, except: [])) == nil)
         // A disk already ejecting, or ejected and not yet read again, is refused; its look-alikes aren't.
-        let refused: Set<String> = [VolumeEjector.key(a.url)]
+        let refused: Set<FilePathKey> = [VolumeEjector.key(a.url)]
         #expect(decided("/Volumes/a", refused: refused) == nil)
         #expect(decided("/Volumes/ab", refused: refused) == ab)
         #expect(decided("/Volumes/a 1", refused: refused) == a1)

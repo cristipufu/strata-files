@@ -39,8 +39,8 @@ import Foundation
     private let budget: Budget
     private let limit: Int
     private let directories: ApplicationsFolders
-    private var sources: [String: Registration] = [:]
-    private var order: [String] = []
+    private var sources: [FilePathKey: Registration] = [:]
+    private var order: [FilePathKey] = []
 
     init(budget: Budget, limit: Int = 48, directories: ApplicationsFolders = .standard) {
         self.budget = budget
@@ -84,12 +84,12 @@ import Foundation
     func remove(under url: URL) {
         let roots = directories.directories(for: url).map(\.fileViewKey)
         let removed = sources.keys.filter { path in
-            roots.contains { path == $0 || path.hasPrefix($0 == "/" ? "/" : $0 + "/") }
+            roots.contains { $0.contains(path) }
         }
         for key in removed { remove(key) }
     }
 
-    func keepOnly(_ visible: Set<String>) {
+    func keepOnly(_ visible: Set<FilePathKey>) {
         for key in order where !visible.contains(key) { remove(key) }
     }
 
@@ -107,7 +107,7 @@ import Foundation
     }
 
     /// A folder removed, or asked for again, while it opened has given its share back already: what opened is dropped.
-    private func opened(_ watchers: [DirectoryWatcher], for key: String, token: UUID) {
+    private func opened(_ watchers: [DirectoryWatcher], for key: FilePathKey, token: UUID) {
         guard case .opening(let current, _, let reserved) = sources[key], current == token else { return }
         budget.count -= reserved - watchers.count
         if watchers.isEmpty {
@@ -118,7 +118,7 @@ import Foundation
         }
     }
 
-    private func remove(_ key: String) {
+    private func remove(_ key: FilePathKey) {
         guard let removed = sources.removeValue(forKey: key) else { return }
         order.removeAll { $0 == key }
         if case .opening(_, let task, _) = removed { task.cancel() }

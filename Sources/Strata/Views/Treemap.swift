@@ -39,9 +39,9 @@ extension TreemapItem {
 
 /// A laid-out tile: one item, or the "Other" tile holding everything too small to draw.
 nonisolated struct TreemapTile: Sendable {
-    static let otherKey = "\u{0}other"
+    static let otherKey = FilePathKey("\u{0}other")
 
-    let key: String
+    let key: FilePathKey
     let item: TreemapItem?
     let bytes: Int64
     /// Items folded into "Other".

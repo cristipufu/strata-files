@@ -60,7 +60,7 @@ nonisolated struct DirectoryReader: Sendable {
 /// the underlying reader cannot stop its I/O when cancelled. The view owns presentation state and applying entries.
 @MainActor final class DirectoryReadSession {
     private let reader: DirectoryReader
-    private var pendingFileEdits: [String: FileEntry] = [:]
+    private var pendingFileEdits: [FilePathKey: FileEntry] = [:]
     private var readAgain: (() -> Void)?
     private(set) var generation = 0
     private(set) var task: Task<Void, Never>?
@@ -87,11 +87,11 @@ nonisolated struct DirectoryReader: Sendable {
 
     /// Compare edits with the rows actually displayed. Edits received during a read or a held inline
     /// edit are coalesced until the completed listing is applied. Replacing the read discards them.
-    func needsReload(for edits: [FileEntry], awaitingDisplay: Bool, listed: (String) -> FileEntry?) -> Bool {
-        for file in edits { pendingFileEdits[file.locationKey] = file }
+    func needsReload(for edits: [FileEntry], awaitingDisplay: Bool, listed: (FilePathKey) -> FileEntry?) -> Bool {
+        for file in edits { pendingFileEdits[file.fileViewKey] = file }
         guard task == nil, !awaitingDisplay, !pendingFileEdits.isEmpty else { return false }
         defer { pendingFileEdits.removeAll(keepingCapacity: true) }
-        return pendingFileEdits.values.contains { ListingWatch.differs(listed($0.locationKey), from: $0) }
+        return pendingFileEdits.values.contains { ListingWatch.differs(listed($0.fileViewKey), from: $0) }
     }
 
     @discardableResult
@@ -135,6 +135,8 @@ nonisolated struct DirectoryReader: Sendable {
     @concurrent private static func read(_ reader: DirectoryReader, folder: URL, showHidden: Bool,
                                          applications: ApplicationsFolders, sortedBy: BrowserOrdering.Snapshot?) async throws -> Listing {
         let listing = try await reader.load(folder, showHidden: showHidden, applications: applications)
+        // A refresh reuses one outline item per path. Reject an ambiguous listing before changing any rows.
+        _ = try DirectoryReadAccumulator.uniqueKeys(in: listing.entries, excluding: [])
         if let sortedBy {
             return Listing(folder: listing.folder, entries: try await BrowserOrdering.sorted(listing.entries, by: sortedBy))
         }
@@ -163,17 +165,25 @@ private actor DirectoryReadAccumulator {
     private let sortedBy: BrowserOrdering.Snapshot
     private var folder: URL?
     private var entries: [FileEntry] = []
-    private var keys: Set<String> = []
+    private var keys: Set<FilePathKey> = []
     private var complete = false
     init(sortedBy: BrowserOrdering.Snapshot) { self.sortedBy = sortedBy }
+
+    nonisolated static func uniqueKeys(in entries: [FileEntry], excluding keys: Set<FilePathKey>) throws -> Set<FilePathKey> {
+        try Task.checkCancellation()
+        var incoming: Set<FilePathKey> = []
+        incoming.reserveCapacity(entries.count)
+        for entry in entries {
+            let key = entry.fileViewKey
+            guard !keys.contains(key), incoming.insert(key).inserted else { throw CocoaError(.coderReadCorrupt) }
+        }
+        return incoming
+    }
 
     func append(_ batch: DirectoryLoader.Batch) throws -> Listing {
         try Task.checkCancellation()
         guard !complete, folder == nil || folder == batch.folder else { throw CocoaError(.coderReadCorrupt) }
-        var incoming: Set<String> = []
-        for entry in batch.entries {
-            guard !keys.contains(entry.locationKey), incoming.insert(entry.locationKey).inserted else { throw CocoaError(.coderReadCorrupt) }
-        }
+        let incoming = try Self.uniqueKeys(in: batch.entries, excluding: keys)
         let merged = BrowserOrdering.merged(entries, adding: batch.entries, by: sortedBy)
         try Task.checkCancellation()
         folder = batch.folder; entries = merged; complete = batch.complete

@@ -129,10 +129,10 @@ extension BrowserViewController {
         for node in shown where !node.matchIndices.isEmpty { matches[node.url] = node.matchIndices }
         var details: FileCollectionDetails?
         if isShowingResults {
-            var groups: [String: String] = [:]
+            var groups: [FilePathKey: String] = [:]
             for group in visibleRows where group.groupTitle != nil {
                 let title = [group.groupTitle, group.groupDetail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                for child in group.children ?? [] { groups[child.entry.locationKey] = title }
+                for child in group.children ?? [] { groups[child.entry.fileViewKey] = title }
             }
             details = FileCollectionDetails(groups: groups, copies: services.copies)
         }

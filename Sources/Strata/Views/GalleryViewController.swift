@@ -28,7 +28,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
 
     private(set) var entries: [FileEntry] = []
     private var details: FileCollectionDetails?
-    private var indexByKey: [String: Int] = [:]
+    private var indexByKey: [FilePathKey: Int] = [:]
     let strip: GalleryStripView
     private let stripScroll = NSScrollView()
     private let layout = NSCollectionViewFlowLayout()
@@ -258,12 +258,12 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
             return
         }
         let selection = Set(selectedURLs)
-        let viewport = CollectionViewport.capture(strip) { entryIndex(at: $0).map { self.entries[$0].url.fileViewKey } }
+        let viewport = CollectionViewport.capture(strip) { entryIndex(at: $0).map { self.entries[$0].fileViewKey } }
         let leadURL = lead.flatMap { $0 < self.entries.count ? self.entries[$0].url : nil }
         strip.applySnapshot(from: self.entries, to: entries, incremental: incremental) {
             self.entries = entries
             indexByKey.removeAll(keepingCapacity: true)
-            for (i, entry) in entries.enumerated() { indexByKey[entry.url.fileViewKey] = i }
+            for (i, entry) in entries.enumerated() { indexByKey[entry.fileViewKey] = i }
         }
         var kept = selection.compactMap { indexByKey[$0.fileViewKey] }
         if kept.isEmpty, !entries.isEmpty { kept = [0] }
