@@ -1,7 +1,7 @@
 # Website checks and publishing
 
 The public site is built from `site/` and the real app screenshots in `docs/screenshots/`.
-The themes stack is composed from actual Strata windows with demo files, including native System Light.
+The themes stack is composed from actual Strata Files windows with demo files, including native System Light.
 Its PNG is shared by the README and the website; the build creates responsive lossless WebP versions
 at 800, 1100, 1400, 2360 and the original 3960 pixels. The homepage preload and image use the same
 responsive candidates so only the appropriate size is downloaded.
@@ -11,7 +11,7 @@ It shows System and the original fourteen themes in the actual settings window, 
 The portrait image is displayed at up to 632 CSS pixels; lossless WebP delivery preserves palette colors and alpha at
 480, 800, 1100 and the original 1264 pixels. The README shares the primary `appearance.webp` export.
 
-The Quick Look image uses live Strata windows with Acme Studio demo files. Native window captures retain the real
+The Quick Look image uses live Strata Files windows with Acme Studio demo files. Native window captures retain the real
 controls, materials, borders and shadows at their screen positions; the selected Brand Assets folder stays visible
 above the preview. Its PNG master is `docs/screenshots/quicklook.png`. The README uses the matching WebP export;
 the website serves 480, 800, 1100, 1400 and 2120-pixel versions. Keep it immediately after Disk Usage in both the README

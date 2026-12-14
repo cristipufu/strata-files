@@ -2,6 +2,7 @@ import AppKit
 import Testing
 @testable import Strata
 @testable import StrataModel
+@testable import StrataSupport
 
 @MainActor struct ExternalNavigationTests {
     @Test(arguments: [BrowserViewMode.list, .grid, .columns, .gallery, .treemap])
@@ -146,7 +147,7 @@ import Testing
         let tree = fixture.tree
         let window = fixture.delegate.openWindow(at: tree.url("last"))
         var link = URLComponents()
-        link.scheme = "strata"
+        link.scheme = "stratafiles"
         link.host = "open"
         link.queryItems = [URLQueryItem(name: "path", value: tree.url("one/file.txt").path)]
         fixture.delegate.application(NSApp, open: [try #require(link.url), tree.url("one/second.txt")])
@@ -155,6 +156,52 @@ import Testing
         #expect(fixture.controllers.count == 1)
         #expect(Set(window.browser.selectedURLs.map(\.lastPathComponent)) == ["file.txt", "second.txt"])
         #expect(fixture.windows.activations == 1)
+    }
+
+    @Test func linksForOtherAppsCannotNavigateOrChangeTheSelection() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let tree = fixture.tree
+        let window = fixture.delegate.openWindow(at: tree.url("last"))
+        await fixture.settle()
+        var link = URLComponents()
+        link.scheme = "strata"
+        link.host = "open"
+        link.queryItems = [URLQueryItem(name: "path", value: tree.url("one/file.txt").path)]
+        let old = try #require(link.url)
+        #expect(StrataLink.files(in: old).isEmpty)
+        link.host = "recents"
+        fixture.delegate.application(NSApp, open: [old, try #require(link.url)])
+        await fixture.settle()
+        #expect(fixture.windows.activations == 0)
+        #expect(window.pane.location.path == tree.url("last").lexicallyStandardized.path)
+
+        fixture.delegate.application(NSApp, open: [old, tree.url("one/second.txt")])
+        await window.pane.opening.task?.value
+        await fixture.settle()
+        #expect(window.browser.selectedURLs.map(\.lastPathComponent) == ["second.txt"])
+        #expect(fixture.tree.snapshot() == fixture.before)
+    }
+
+    @Test func commandLineLinksPreserveSearchScopeAndWorkspaceNames() throws {
+        let name = "Photos #2 + 日本語 & 50%"
+        let scope = URL(filePath: "/tmp/\(name)", directoryHint: .isDirectory)
+        let search = try #require(StrataLink.search(name, in: scope))
+        let global = try #require(StrataLink.search(name, in: nil))
+        let workspace = try #require(StrataLink.workspace(named: name))
+        for link in [search, global, workspace] {
+            #expect(link.scheme == "stratafiles" && StrataLink.accepts(link))
+            #expect(StrataLink.files(in: link).isEmpty)
+        }
+        #expect(search.host == "search" && global.host == "search" && workspace.host == "workspace")
+        let query = URLQueryItem(name: "q", value: name)
+        #expect(URLComponents(url: global, resolvingAgainstBaseURL: false)?.queryItems == [query])
+        #expect(URLComponents(url: search, resolvingAgainstBaseURL: false)?.queryItems == [
+            query, URLQueryItem(name: "in", value: scope.path)
+        ])
+        #expect(URLComponents(url: workspace, resolvingAgainstBaseURL: false)?.queryItems == [
+            URLQueryItem(name: "name", value: name)
+        ])
     }
 
     @Test func aRevealMatchesTheFolderReachedThroughALinkBeforeDotDot() async throws {

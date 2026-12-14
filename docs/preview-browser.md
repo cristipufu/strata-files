@@ -21,7 +21,7 @@ commands remain with that owner. `PreviewCoordinator` owns the window and sessio
 navigating or closing the source pane, or closing the preview cancels its work and rejects late completions.
 Pending work keeps the source pane weakly.
 
-Preview navigation is read-only. Open, Show in Strata, Copy, Copy Path and extraction are explicit actions on
+Preview navigation is read-only. Open, Show in Strata Files, Copy, Copy Path and extraction are explicit actions on
 captured items. File-editing commands and file Undo cannot fall through to the browser behind the panel; normal
 text selection and Copy remain available. Deferred commands verify their session and file identity before acting.
 A preview never starts a recursive index scan or changes browser view settings.

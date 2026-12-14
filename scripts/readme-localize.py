@@ -138,7 +138,7 @@ def read_catalogs(root, keys):
                 raise ValueError(f'{code}: empty translation or unexpected line break: {key}')
             if re.search(r'__\w*\d\w*__|ZXQ|\[S\d{4}', value):
                 raise ValueError(f'{code}: unexpected draft marker: {key}')
-            if 'Strata' in key and 'Strata' not in value:
+            if 'Strata Files' in key and 'Strata Files' not in value:
                 raise ValueError(f'{code}: changed the product name: {key}')
             if signature(key) != signature(value):
                 raise ValueError(f'{code}: changed markup, link, command or emphasis: {key}')

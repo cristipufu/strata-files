@@ -51,7 +51,7 @@ class SiteLocalizationTests(unittest.TestCase):
                 self.assertIn(f'href="{localize.route(locale, "releases")}"', source)
                 if page == 'releases':
                     self.assertIn('id="v0.8.5"', source)
-                    self.assertIn('Strata 0.8.5', source)
+                    self.assertIn('Strata Files 0.8.5', source)
                     self.assertIn(locale['strings']['Latest'], source)
                 if page == 'home':
                     data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', source, re.S)[1])

@@ -10,7 +10,7 @@ import Testing
 @testable import StrataSearch
 
 /// What deletes everything in a folder, or replaces what's at a path, must only ever reach the folder or path it's for:
-/// Empty Trash only Trash folders, the bucket never as a whole, the `strata` command only its own link.
+/// Empty Trash only Trash folders, the bucket never as a whole, the command installer only its own link.
 struct DeleteScopeTests {
     @Test func emptyTrashOnlyEverEmptiesTrashFolders() {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -140,16 +140,37 @@ struct DeleteScopeTests {
         }
     }
 
-    @Test func theCommandReplacesOnlyItsOwnLink() throws {
-        let tree = try TestTree("tool", "folder/", "old -> /Applications/Strata.app/Contents/Helpers/strata",
-                                "moved -> /Users/someone/Apps/Strata Beta.app/Contents/Helpers/strata",
-                                "other -> /opt/homebrew/bin/strata", "lookalike -> /Applications/Strata.app/Contents/Helpers/strata-old")
-        #expect(CommandLineTool.mayReplace(tree.url("nothing here").path))
-        #expect(CommandLineTool.mayReplace(tree.url("old").path))
-        #expect(CommandLineTool.mayReplace(tree.url("moved").path))
-        for path in ["tool", "folder", "other", "lookalike"] {
-            #expect(!CommandLineTool.mayReplace(tree.url(path).path), "\(path)")
-        }
+    @Test func theCommandCreatesOneLinkAndLeavesTheOtherStrataAlone() throws {
+        let tool = "Strata Files.app/Contents/Helpers/stratafiles"
+        let tree = try TestTree(tool, "other", "bin/strata -> other", "bin/stratafiles-old", "elsewhere/stratafiles")
+        let before = tree.snapshot()
+        let installation = CommandLineInstallation(app: tree.url("Strata Files.app"), directory: tree.url("bin"))
+        #expect(try installation.install() == .installed)
+        #expect(try installation.install() == .alreadyInstalled)
+        #expect(tree.snapshot() == (before + ["bin/stratafiles -> \(tool)"]).sorted())
+    }
+
+    @Test(arguments: ["", "/", " -> other", " -> folder", " -> missing", " -> Another.app/Contents/Helpers/stratafiles"])
+    func theCommandNeverReplacesAnExistingItem(_ suffix: String) throws {
+        let tree = try TestTree("Strata Files.app/Contents/Helpers/stratafiles", "other", "folder/contents", "bin/strata",
+                                "Another.app/Contents/Helpers/stratafiles", "bin/stratafiles" + suffix)
+        let before = tree.snapshot()
+        let installation = CommandLineInstallation(app: tree.url("Strata Files.app"), directory: tree.url("bin"))
+        #expect(try installation.install() == .occupied)
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func theCommandQuotesTheAppAndNeverForcesAnAdministratorToReplaceAnotherTool() throws {
+        let tree = try TestTree("Sam's Apps/Strata Files.app/Contents/Helpers/stratafiles", "file")
+        let before = tree.snapshot()
+        let app = tree.url("Sam's Apps/Strata Files.app")
+        let missing = CommandLineInstallation(app: app, directory: tree.url("missing bin"))
+        let bin = "'\(tree.root.path)/missing bin'"
+        let tool = "'\(tree.root.path)/Sam'\\''s Apps/Strata Files.app/Contents/Helpers/stratafiles'"
+        #expect(try missing.install() == .administratorCommand("sudo /bin/mkdir -p \(bin) && sudo /bin/ln -s \(tool) \(bin)/"))
+        let invalid = CommandLineInstallation(app: app, directory: tree.url("file"))
+        #expect(throws: (any Error).self) { try invalid.install() }
+        #expect(tree.snapshot() == before)
     }
 }
 

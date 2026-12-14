@@ -172,16 +172,16 @@ struct PreviewArchiveTests {
     }
 
     @Test func theAppReadsThroughTheServiceInItsOwnBundleAndOtherBuildsThroughTheHarness() throws {
-        let tree = try TestTree("Strata.app/Contents/XPCServices/StrataArchiveService.xpc/Contents/", "Bare.app/Contents/",
+        let tree = try TestTree("Strata Files.app/Contents/XPCServices/StrataArchiveService.xpc/Contents/", "Bare.app/Contents/",
                                 "Tests.xctest/")
         let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "dev.strata.tests.Route"],
                                                       format: .xml, options: 0)
-        try info.write(to: tree.url("Strata.app/Contents/XPCServices/StrataArchiveService.xpc/Contents/Info.plist"))
-        #expect(ReadWorker.route(for: tree.url("Strata.app")) == .service("dev.strata.tests.Route"))
+        try info.write(to: tree.url("Strata Files.app/Contents/XPCServices/StrataArchiveService.xpc/Contents/Info.plist"))
+        #expect(ReadWorker.route(for: tree.url("Strata Files.app")) == .service("dev.strata.tests.Route"))
         #expect(ReadWorker.route(for: tree.url("Bare.app")) == .missingService)
         #expect(ReadWorker.route(for: tree.url("Tests.xctest")) == .harness)
-        let service = "Strata.app/Contents/XPCServices/StrataArchiveService.xpc"
-        #expect(Set(tree.snapshot()) == ["Strata.app/", "Strata.app/Contents/", "Strata.app/Contents/XPCServices/", service + "/",
+        let service = "Strata Files.app/Contents/XPCServices/StrataArchiveService.xpc"
+        #expect(Set(tree.snapshot()) == ["Strata Files.app/", "Strata Files.app/Contents/", "Strata Files.app/Contents/XPCServices/", service + "/",
                                          service + "/Contents/", service + "/Contents/Info.plist", "Bare.app/",
                                          "Bare.app/Contents/", "Tests.xctest/"])
     }

@@ -4,7 +4,7 @@ Run `python3 scripts/benchmark-browser.py` from the checkout. The default is an 
 entries (5% folders, 95% small text files), three runs each of List and Icons, a 1000 × 700 point viewport, and generic
 icons. `--entries 100000`, `--runs 5` and `--configuration debug` change those conditions. `--output /path/to/new-folder`
 keeps the JSON, test log and crash diagnostics at a chosen location. Otherwise the script prints a temporary result
-directory. It does not activate, drive or restart an installed Strata.
+directory. It does not activate, drive or restart an installed Strata Files.
 
 `--scenario resort` measures the metadata-driven native row-reordering path separately. It loads the same synthetic
 folder in List, draws it, selects an item, then reverses name ordering through `resortAfterMetadata` and draws again.

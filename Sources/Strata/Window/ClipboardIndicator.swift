@@ -33,7 +33,7 @@ final class ClipboardIndicator: NSButton {
         guard let contents = clipboard.contents else { return }
         title = Self.title(contents)
         image = NSImage(systemSymbolName: contents.isCut ? "scissors" : "doc.on.clipboard", accessibilityDescription: nil)
-        toolTip = String(localized: "Clipboard", comment: "Files copied or cut in Strata")
+        toolTip = String(localized: "Clipboard", comment: "Files copied or cut in Strata Files")
         setAccessibilityLabel(toolTip)
         setAccessibilityValue(title)
     }

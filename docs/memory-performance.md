@@ -3,7 +3,7 @@
 The benchmarks below compare the original policies at `8cad325` with the optimized implementations, using the
 same fixtures and compiler settings. Measurements from 19 October 2026 are medians of three fresh processes on an
 Apple silicon Mac (macOS 26.7.1, Apple Swift 6.4 / Xcode 27.1, build 27A9275), in MiB (1,048,576 bytes).
-They describe the measured workloads, not a promised reduction for every running Strata instance.
+They describe the measured workloads, not a promised reduction for every running Strata Files instance.
 
 Run `scripts/benchmark-memory.sh semantic 50000`. The benchmark compiles production code with optimization and
 `DEBUG` storage isolation, uses an encrypted synthetic version-3 index, and checks an exact content-search result.

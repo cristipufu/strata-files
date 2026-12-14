@@ -1,8 +1,8 @@
 # Third-party notices
 
-Strata is open source under the [MIT License](LICENSE). Strata.app also includes or builds on the third-party software
+Strata Files is open source under the [MIT License](LICENSE). Strata Files.app also includes or builds on the third-party software
 below, under the licenses that follow. This file ships inside the app as
-`Strata.app/Contents/Resources/THIRD_PARTY_NOTICES.md`.
+`Strata Files.app/Contents/Resources/THIRD_PARTY_NOTICES.md`.
 
 ## SQLCipher.swift 4.21.0
 
@@ -37,7 +37,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Sparkle 2.10.0
 
-Updates: Check for Updates… and automatic checks. Bundled as `Strata.app/Contents/Frameworks/Sparkle.framework`.
+Updates: Check for Updates… and automatic checks. Bundled as `Strata Files.app/Contents/Frameworks/Sparkle.framework`.
 <https://github.com/sparkle-project/Sparkle>
 
 ```text
@@ -179,7 +179,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 ## libarchive
 
-Archive previews use the libarchive library that ships with macOS; Strata does not bundle it. The declarations in
+Archive previews use the libarchive library that ships with macOS; Strata Files does not bundle it. The declarations in
 `Sources/CArchivePreview/ArchiveAPI.h` follow libarchive 3.7.4's `archive.h` and `archive_entry.h`, and the
 encrypted-header 7z and the cabinet test fixtures come from libarchive's tests.
 <https://github.com/libarchive/libarchive/tree/v3.7.4/libarchive>

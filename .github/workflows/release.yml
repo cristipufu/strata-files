@@ -1,7 +1,7 @@
 name: Release
 run-name: Release ${{ inputs.release_tag || github.ref_name }}
 
-# Builds Strata.app on a Mac, signs it with the Developer ID certificate, notarizes and staples it, and wraps it in a
+# Builds Strata Files.app on a Mac, signs it with the Developer ID certificate, notarizes and staples it, and wraps it in a
 # signed, notarized disk image.
 #
 #   git tag v0.2.0 && git push origin v0.2.0
@@ -81,6 +81,8 @@ jobs:
     runs-on: xcode-27
     # The three serial test suites share this job's deadline with signing and notarization.
     timeout-minutes: 360
+    env:
+      APP: build/Strata Files.app
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       source_sha: ${{ steps.version.outputs.source_sha }}
@@ -175,7 +177,7 @@ jobs:
             echo "prerelease=$PRERELEASE"
             echo "artifact=$ARTIFACT"
           } >> "$GITHUB_OUTPUT"
-          echo "building Strata $VERSION (build $RUN_NUMBER)"
+          echo "building Strata Files $VERSION (build $RUN_NUMBER)"
 
       - name: Import the Developer ID certificate into a temporary keychain
         if: env.HAS_APPLE_SIGNING == 'true'
@@ -200,7 +202,7 @@ jobs:
           echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           echo "SIGN_KEYCHAIN=$KC" >> "$GITHUB_ENV"
 
-      - name: Build Strata.app
+      - name: Build Strata Files.app
         run: |
           set -euo pipefail
           STRATA_SIGNING_IDENTITY="${SIGN_IDENTITY:-}" STRATA_KEYCHAIN="${SIGN_KEYCHAIN:-}" STRATA_TIMESTAMP=1 \
@@ -209,14 +211,13 @@ jobs:
       - name: Check the app
         run: |
           set -euo pipefail
-          APP=build/Strata.app
           codesign --verify --strict --deep --verbose=2 "$APP"
           codesign -dvv "$APP" 2>&1 | grep -E "^(Authority|TeamIdentifier|Timestamp|Runtime Version)" || true
           echo "version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" \
                "build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
-          echo "architectures: $(lipo -archs "$APP/Contents/MacOS/Strata")"
+          echo "architectures: $(lipo -archs "$APP/Contents/MacOS/Strata Files")"
           # The command-line tool runs without starting the app: a cheap check that the binaries load.
-          "$APP/Contents/Helpers/strata" --help >/dev/null
+          "$APP/Contents/Helpers/stratafiles" --help | grep -F 'usage: stratafiles '
 
       - name: Notarize, staple and package
         env:
@@ -226,7 +227,6 @@ jobs:
           TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
         run: |
           set -euo pipefail
-          APP=build/Strata.app
           mkdir -p dist
           signed=false
           if [ "$HAS_APPLE_SIGNING" = true ]; then signed=true; fi
@@ -263,9 +263,9 @@ jobs:
           # 2. The disk image: the app next to a link to Applications.
           stage="$RUNNER_TEMP/dmg"
           rm -rf "$stage" && mkdir -p "$stage"
-          ditto "$APP" "$stage/Strata.app"
+          ditto "$APP" "$stage/${APP##*/}"
           ln -s /Applications "$stage/Applications"
-          hdiutil create -volname Strata -srcfolder "$stage" -fs HFS+ -format UDZO -ov dist/Strata.dmg
+          hdiutil create -volname "Strata Files" -srcfolder "$stage" -fs HFS+ -format UDZO -ov dist/Strata.dmg
           if [ "$signed" = true ]; then
             codesign --force --timestamp --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" dist/Strata.dmg
             notarize dist/Strata.dmg
@@ -316,8 +316,8 @@ jobs:
           # The zip: its signature and length go into the appcast.
           attributes=$("$tools/bin/sign_update" --ed-key-file "$key" dist/Strata.zip)
           [[ "$attributes" =~ ^sparkle:edSignature=\"[A-Za-z0-9+/=]+\"\ length=\"[0-9]+\"$ ]] || { echo "::error::unexpected sign_update output"; exit 1; }
-          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' build/Strata.app/Contents/Info.plist)
-          minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' build/Strata.app/Contents/Info.plist)
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")
+          minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")
           date=$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')
           # The notes in the update window, or else a link to the release page.
           if [ -s "$RUNNER_TEMP/notes.html" ]; then
@@ -329,9 +329,9 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
             <channel>
-              <title>Strata</title>
+              <title>Strata Files</title>
               <item>
-                <title>Strata $VERSION</title>
+                <title>Strata Files $VERSION</title>
                 <pubDate>$date</pubDate>
                 <sparkle:version>$build</sparkle:version>
                 <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
@@ -404,4 +404,4 @@ jobs:
           if [ -f "$notes" ]; then flags+=(--notes-file "$notes"); else flags+=(--generate-notes); fi
           assets=(dist/Strata.dmg dist/Strata.zip dist/SHA256SUMS.txt)
           if [ -f dist/appcast.xml ]; then assets+=(dist/appcast.xml); fi
-          gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --title "Strata $VERSION" --verify-tag "${flags[@]}"
+          gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --title "Strata Files $VERSION" --verify-tag "${flags[@]}"

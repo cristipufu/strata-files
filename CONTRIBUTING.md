@@ -1,16 +1,16 @@
-# Contributing to Strata
+# Contributing to Strata Files
 
-Thanks for helping make Strata better. Bug reports, ideas, translations, themes and code are all welcome.
+Thanks for helping make Strata Files better. Bug reports, ideas, translations, themes and code are all welcome.
 
 Found a security problem? Please don't open an issue: [SECURITY.md](SECURITY.md) explains how to report it privately.
 
 ## Report a bug or suggest an idea
 
-[Open an issue](https://github.com/cristipufu/strata-files/issues/new) with the Strata and macOS versions, the steps to
+[Open an issue](https://github.com/cristipufu/strata-files/issues/new) with the Strata Files and macOS versions, the steps to
 reproduce it, and what you expected instead. Say which view you were in (Icons, List, Columns, Gallery or Disk Usage),
 whether Dual Pane was on, and what was selected: some bugs only happen in one of them.
 
-If Strata disappeared without a crash report, [collect the exit details](docs/diagnosing-exits.md) as soon as possible.
+If Strata Files disappeared without a crash report, [collect the exit details](docs/diagnosing-exits.md) as soon as possible.
 
 ## Translate
 
@@ -26,11 +26,11 @@ Catppuccin, and the checks to run.
 
 ## Change the code
 
-Strata is a native macOS app in Swift and AppKit, built with Swift Package Manager. You need an Apple silicon Mac
+Strata Files is a native macOS app in Swift and AppKit, built with Swift Package Manager. You need an Apple silicon Mac
 running macOS 26, and Xcode for the tests.
 
 ```sh
-scripts/build.sh debug --open    # builds build/Strata.app and opens it
+scripts/build.sh debug --open    # builds build/Strata Files.app and opens it
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 

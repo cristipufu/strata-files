@@ -10,14 +10,14 @@ The saved index records how far its events had got and which journal that positi
 journal per volume and gives it a new identity whenever it starts over, as after an unclean shutdown, a restore or
 an erased disk. What changed since a position can only be asked of the journal that recorded it. A volume without a
 journal answers with nothing, and a journal that replaced another holds nothing from before it; either way the
-system says the history is complete. So at launch the index replays what changed while Strata was not running only
+system says the history is complete. So at launch the index replays what changed while Strata Files was not running only
 when every watched folder's volume still keeps the journal the index was saved with, and compares the watched roots with the saved index otherwise. Recovering lost events makes the same check before it replays.
 
 ## How changes reach disk
 
 Search and folder-size lookups read the live columns in memory. SQLCipher keeps a base snapshot in 16 KiB
 blocks. Each ordinary save records the latest values of changed entries and the filesystem event position
-in one encrypted transaction. Repeated changes to the same entry share a write. On restart Strata loads
+in one encrypted transaction. Repeated changes to the same entry share a write. On restart Strata Files loads
 the base, replays its committed changes, validates the index and resumes filesystem events from that position.
 A rewind updates the checkpoint alone. A repeated checkpoint with identical data writes nothing.
 Ordinary edits share a one-minute save timer. Sleep, quit and event loss can trigger an earlier save.
@@ -36,7 +36,7 @@ updates differences and trims obsolete blocks. The replacement and its checkpoin
 SQLite connection is busy, the worker schedules a retry. A directory lock coordinates loading, publishing,
 and removing the database and its recovery files across running copies.
 
-On upgrade, Strata imports the v9 database, preserving entry IDs and its filesystem checkpoint, and writes the
+On upgrade, Strata Files imports the v9 database, preserving entry IDs and its filesystem checkpoint, and writes the
 v10 base once. The older copy keeps its v9 database. A direct upgrade from v8 can import its sealed snapshot.
 A missing or unusable index or a change of roots requires a new scan. Turning indexing off and on starts a fresh scan.
 
@@ -46,7 +46,7 @@ When macOS reports that events were lost, what was delivered is not everything t
 treated as an ordinary file change. The reports come while a burst of changes is still going, and recovering then
 would compete with whatever is making the changes and be out of date as soon as it ended. So recovery waits until
 ten seconds pass without another report, and is forced ten minutes after the first when they never stop. Meanwhile
-the events that do arrive are applied as usual, the index reports itself as updating, and a durable marker tells the next launch to verify the roots if Strata quits during that wait. Trees that wait for quiet are left alone, since the
+the events that do arrive are applied as usual, the index reports itself as updating, and a durable marker tells the next launch to verify the roots if Strata Files quits during that wait. Trees that wait for quiet are left alone, since the
 recovery covers them.
 
 Recovery replays the system's journal. The event stream starts over from a point the index had reached at least a
@@ -58,7 +58,7 @@ the whole index costs to rebuild. Until the replay has been applied the index co
 replay started, and it is saved that way as the replay starts, even when nothing else changed. A report that
 arrived while the index was busy is dealt with before recovery is decided, so it starts the wait again.
 
-When the kernel dropped events, the journal changed, or replay itself fails, Strata keeps the searchable
+When the kernel dropped events, the journal changed, or replay itself fails, Strata Files keeps the searchable
 index and compares the watched roots with disk. A drop during launch replay starts this comparison
 immediately. A burst of ordinary events can only schedule work under the paths those events name.
 
@@ -123,7 +123,7 @@ list is the index's own to size, and no view walks it beside the index's read.
 
 Chosen folders are kept by their real paths; a volume that does not answer within two seconds leaves them as they
 were spelled, so it never keeps the index from starting. A saved index that names more than 1,024 excluded folders,
-or one longer than a path can be, is not one Strata wrote: it is not used, and the folders are scanned again.
+or one longer than a path can be, is not one Strata Files wrote: it is not used, and the folders are scanned again.
 Content search keeps its own index and does not follow this list.
 
 ## Other volumes
@@ -148,14 +148,14 @@ measure those. With the index off no worker has looked, so a search of a folder 
 Settings ▸ Search & Index ▸ Index files turns the whole index off: nothing is indexed, watched or kept. Its worker
 ends for good, the way it stops at quit: a scan or refresh under way gives up, the event stream ends, the index is
 let go from memory, and last the saved index is removed with its stale temporaries, on the worker's own queue, so no
-save of that worker's can bring it back. Only that file goes: the previous format's stays for an older copy of Strata,
+save of that worker's can bring it back. Only that file goes: the previous format's stays for an older copy of Strata Files,
 and the content index keeps its own, though its background gathering stops while the index is off, since nothing
 shows its matches. What a retired worker still reports is not taken: each worker's results are told apart by the
 run they belong to. Turning the index on again starts a new worker only once the old one has ended, so the two are
 never held together and the new one never loads the file the old one is about to remove; it then scans everything.
 A folder that does not answer holds none of this up (see below). Launching with the index off removes an index
 saved by a run in which it was on, and starts no worker. The switch acts even when the preference already says so,
-as one changed by another copy of Strata does.
+as one changed by another copy of Strata Files does.
 
 With the index off, browsing, sorting and the Inspector show known sizes and leave unknown folders unmeasured on
 every drive. Calculate Size in the Inspector or the context menu measures the selected folders, or the current
@@ -166,7 +166,7 @@ including project artifact sizing. A folder that holds one macOS guards
 and you haven't opened, as your home folder does without Full Disk Access, is not walked for the size views show
 (the list, icons, Disk Usage, the Inspector), with the index on or off: the index sizes it without opening those
 folders, and a walk could not. A search of a folder reads
-the folder, leaving out what the index would: the folders macOS guards until you open them, Strata's own, and those
+the folder, leaving out what the index would: the folders macOS guards until you open them, Strata Files’ own, and those
 you excluded, unless the search is inside one. Search across the Mac, Recents and Duplicates say that they need the
 index, with a button that opens the setting. When the switch changes, every pane's search starts over at once, and a
 folder read on the other side of the switch is let go, still reading or not. The search field searches the folder
@@ -183,7 +183,7 @@ read. Files that are only in the cloud are listed like any other, by the folder 
 that is on the Mac fetches nothing.
 
 A folder never read is read whole at its first change, whatever the change names, since everything else in it is as
-new to the index: so a folder that is on the Mac at last, because you opened it in Strata or elsewhere, is read by
+new to the index: so a folder that is on the Mac at last, because you opened it in Strata Files or elsewhere, is read by
 the change that says so. If it still cannot be listed, the items the change names are read by themselves, and it
 stays unread. A folder the index did read, and which is later only in the cloud again, keeps what was read of it.
 A listing of a folder tries the folders in it that were never read, so each folder there that is only in the cloud
@@ -211,7 +211,7 @@ whoever asked still wants it: the Inspector until it shows something else or is 
 it, and both until you leave the folder. What it measured stands for as long as the index's own total leaves part
 of the folder out, in the row and where rows are sorted by size; once the index has read all of it, the index's
 total is the one. Rows sorted by size are ordered by what they show: a row that shows none, as one left until asked
-does though the Inspector has measured its folder, is ordered as one that has none. Like every size a walk measured, it is measured again after Strata changes the folder or you
+does though the Inspector has measured its folder, is ordered as one that has none. Like every size a walk measured, it is measured again after Strata Files changes the folder or you
 reload. Only a folder the index has not read, or does not hold, is walked: one it has read, and which holds folders
 that are only in the cloud, shows the index's total of what is on the Mac, also where you ask.
 

@@ -1,6 +1,6 @@
 # Pointer navigation
 
-Strata uses mouse side buttons 3 and 4 for Back and Forward. They act on the pane under the pointer and give that
+Strata Files uses mouse side buttons 3 and 4 for Back and Forward. They act on the pane under the pointer and give that
 pane keyboard focus. Primary, secondary and middle clicks keep their normal behavior. Events stay within the
 browser window; the app installs no global event monitor and needs no Accessibility permission for this feature.
 

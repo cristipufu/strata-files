@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import StrataSupport
 import SwiftUI
 
 /// ⌘, — the standard toolbar-tabbed settings window, each pane a SwiftUI form.
@@ -184,7 +185,7 @@ private struct GeneralSettings: View {
                 PrefToggle(title: "Open new tabs in each pane",
                            caption: "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.",
                            get: { preferences.tabsInPanes }, set: { preferences.tabsInPanes = $0 }).settingAnchor(.tabsInPanes)
-                PrefToggle(title: "Reopen windows from last time", caption: "Windows, tabs and panes come back when Strata starts.",
+                PrefToggle(title: "Reopen windows from last time", caption: "Windows, tabs and panes come back when Strata Files starts.",
                            get: { preferences.reopenWindows }, set: { preferences.reopenWindows = $0 }).settingAnchor(.reopenWindows)
                 PrefToggle(title: "Open archives like folders",
                            caption: "Opening a zip (or tar, 7z, rar…) shows what's inside; copy things out from there. Extract unpacks it.",
@@ -192,7 +193,7 @@ private struct GeneralSettings: View {
                 PrefToggle(title: "Use macOS Quick Look",
                            caption: "Press Space to preview items with macOS and your installed Quick Look extensions.",
                            get: { preferences.useSystemQuickLook }, set: { preferences.useSystemQuickLook = $0 }).settingAnchor(.quickLook)
-                PrefToggle(title: "Autoplay videos in Strata Quick Look", caption: nil,
+                PrefToggle(title: "Autoplay videos in Strata Files Quick Look", caption: nil,
                            get: { preferences.autoplayVideoPreviews }, set: { preferences.autoplayVideoPreviews = $0 }).settingAnchor(.autoplayVideoPreviews)
                 Picker("Return key", selection: Binding(get: { returnOpens }, set: { returnOpens = $0; preferences.returnOpens = $0 })) {
                     Text("Renames the selection (like Finder)").tag(false)
@@ -215,12 +216,12 @@ private struct GeneralSettings: View {
             }
             Section("Git") {
                 PrefToggle(title: "Git integration",
-                           caption: "Shows each file’s status, the branch in the path bar and the Git card in the inspector. Turned off, Strata never runs git, and project cleanup offers nothing, since it can’t tell what git tracks.",
+                           caption: "Shows each file’s status, the branch in the path bar and the Git card in the inspector. Turned off, Strata Files never runs git, and project cleanup offers nothing, since it can’t tell what git tracks.",
                            get: { preferences.gitIntegration }, set: { preferences.gitIntegration = $0 }).settingAnchor(.gitIntegration)
             }
             Section("Dock") {
                 PrefToggle(title: "Search box in the Dock",
-                           caption: "A search box next to Strata in the Dock finds apps, files and folders as you type. Strata needs Accessibility access to place it, and keeps a few empty tiles in the Dock for it.",
+                           caption: "A search box next to Strata Files in the Dock finds apps, files and folders as you type. Strata Files needs Accessibility access to place it, and keeps a few empty tiles in the Dock for it.",
                            get: { preferences.dockSearch }, set: {
                                preferences.dockSearch = $0
                                DockSearch.shared.apply(enabled: $0)
@@ -228,8 +229,8 @@ private struct GeneralSettings: View {
             }
             Section {
                 Toggle(isOn: Binding(get: { isFileViewer }, set: { isFileViewer = $0; FileViewer.setStrata($0) })) {
-                    Text("Open “Reveal in Finder” in Strata")
-                    Text("Apps that show files in Finder (Show in Finder, Reveal) open Strata instead. Applies to apps launched after the change.")
+                    Text("Open “Reveal in Finder” in Strata Files")
+                    Text("Apps that show files in Finder (Show in Finder, Reveal) open Strata Files instead. Applies to apps launched after the change.")
                 }.settingAnchor(.defaultFileBrowser)
             } header: {
                 Text("Default File Browser")
@@ -239,9 +240,9 @@ private struct GeneralSettings: View {
                 LabeledContent {
                     Button("Install…") { CommandLineTool.install() }.settingAnchor(.commandLine)
                 } label: {
-                    Text(verbatim: "strata")
+                    Text(verbatim: StrataCommandLine.name)
                 }
-                Text("Then `strata .` opens the current folder in Strata, and `strata -s \"ext:pdf invoice\"` searches.")
+                Text("Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -311,7 +312,7 @@ private struct IndexSettings: View {
                 }
                 .settingAnchor(.fullDiskAccess)
                 if !hasAccess {
-                    Text("Without it, Desktop, Documents and Downloads are indexed only after you open them in Strata, and other apps’ data is skipped.")
+                    Text("Without it, Desktop, Documents and Downloads are indexed only after you open them in Strata Files, and other apps’ data is skipped.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -380,52 +381,37 @@ enum FileViewer {
     }
 }
 
-/// Installs the `strata` command (shipped inside the app) by linking it into /usr/local/bin.
-enum CommandLineTool {
+private enum CommandLineTool {
     static func install() {
-        let tool = Bundle.main.bundleURL.appending(path: "Contents/Helpers/strata").path
-        let link = "/usr/local/bin/strata"
-        // /usr/local/bin may not exist yet; the app's path is quoted for the shell ("'" becomes '\'').
-        let quoted = "'" + tool.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let command = "sudo mkdir -p /usr/local/bin && sudo ln -sf \(quoted) \(link)"
+        let directory = URL(filePath: "/usr/local/bin", directoryHint: .isDirectory)
+        let installation = CommandLineInstallation(app: Bundle.main.bundleURL, directory: directory)
         let alert = NSAlert()
-        if (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) == tool {
-            alert.messageText = String(localized: "The strata command is already installed.")
-        } else if !mayReplace(link) {
-            alert.messageText = String(localized: "Another “strata” is installed.")
-            alert.informativeText = String(localized: "/usr/local/bin/strata isn’t Strata’s command, so it was left as it is. Remove or rename it, then install again.")
-        } else if FileManager.default.isWritableFile(atPath: "/usr/local/bin") {
-            _ = unlink(link)
-            do {
-                try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: tool)
-                alert.messageText = String(localized: "Installed the strata command.")
-                alert.informativeText = String(localized: "Try “strata .” in a terminal.")
-            } catch {
-                alert.messageText = String(localized: "Couldn’t install the strata command.")
-                alert.informativeText = error.localizedDescription
+        do {
+            switch try installation.install() {
+            case .installed:
+                alert.messageText = String(localized: "Installed the stratafiles command.")
+                alert.informativeText = String(localized: "Try “stratafiles .” in a terminal.")
+            case .alreadyInstalled:
+                alert.messageText = String(localized: "The stratafiles command is already installed.")
+            case .occupied:
+                alert.messageText = String(localized: "The name “stratafiles” is already in use.")
+                alert.informativeText = String(localized: "/usr/local/bin/stratafiles was left unchanged.")
+            case .administratorCommand(let command):
+                alert.messageText = String(localized: "Install the stratafiles command")
+                alert.informativeText = String(localized: "/usr/local/bin isn’t writable without an administrator password. Run this in a terminal:\n\n\(command)",
+                                               comment: "The last part is a shell command")
+                alert.addButton(withTitle: String(localized: "Copy Command"))
+                alert.addButton(withTitle: String(localized: "Close", comment: "Alert button: close this message"))
+                if alert.runModal() == .alertFirstButtonReturn {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                }
+                return
             }
-        } else {
-            alert.messageText = String(localized: "Install the strata command")
-            alert.informativeText = String(localized: "/usr/local/bin isn’t writable without an administrator password. Run this in a terminal:\n\n\(command)",
-                                           comment: "The last part is a shell command")
-            alert.addButton(withTitle: String(localized: "Copy Command"))
-            alert.addButton(withTitle: String(localized: "Close", comment: "Alert button: close this message"))
-            if alert.runModal() == .alertFirstButtonReturn {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command, forType: .string)
-            }
-            return
+        } catch {
+            alert.messageText = String(localized: "Couldn’t install the stratafiles command.")
+            alert.informativeText = error.localizedDescription
         }
         alert.runModal()
-    }
-
-    /// Whether what's at `link` may make way for the command: nothing, or a link to the command inside an app (an
-    /// older or moved copy of Strata). Anything else belongs to someone else and is never removed.
-    static func mayReplace(_ link: String) -> Bool {
-        if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: link) {
-            return target.hasSuffix(".app/Contents/Helpers/strata")
-        }
-        var info = stat()
-        return lstat(link, &info) != 0 && errno == ENOENT
     }
 }

@@ -1,7 +1,7 @@
-# When Strata quits unexpectedly
+# When Strata Files quits unexpectedly
 
-Note the time and time zone, your macOS version, and the version and build in **Strata → About Strata**. Include
-the view, what was selected, whether file indexing was enabled, and whether Strata was in the background.
+Note the time and time zone, your macOS version, and the version and build in **Strata Files → About Strata Files**. Include
+the view, what was selected, whether file indexing was enabled, and whether Strata Files was in the background.
 
 If Terminal says `zsh: killed`, the process received [SIGKILL](https://developer.apple.com/documentation/xcode/sigkill).
 The app cannot handle that signal to write a final message. A PDF or sandbox warning just before the exit can help
@@ -20,7 +20,7 @@ Within five minutes of the exit, run this in Terminal. If more time has passed, 
     eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "invalid page"))'
 ```
 
-Look for the Strata process ID and any exit reason at that time. The app entries cover startup, AppKit shutdown,
+Look for the Strata Files process ID and any exit reason at that time. The app entries cover startup, AppKit shutdown,
 system memory pressure, PDF reads that reached a resource limit and read service errors. Older builds may show only macOS entries.
 An empty result is possible. Check **Console → Crash Reports** and **Diagnostic Reports** for a matching report
 as well. If one exists, include its exception type and termination reason.
@@ -32,13 +32,13 @@ AppKit exception may help explain the crash. Within five minutes, run this in Te
 
 ```sh
 /usr/bin/log show --last 5m --style compact --predicate '
-  process == "Strata" AND
+  process == "Strata Files" AND
   (category == "HIExceptions" OR
    (subsystem == "com.apple.AppKit" AND category == "General" AND (messageType == error OR messageType == fault)) OR
    eventMessage CONTAINS[c] "uncaught exception" OR eventMessage CONTAINS[c] "assertion failure")'
 ```
 
-Match the process ID to the crash report, especially if you launched Strata several times. Include the first
+Match the process ID to the crash report, especially if you launched Strata Files several times. Include the first
 exception, its reason and the call stack that follows it, if available. The full crash report can also contain
 `SOME_OTHER_THREAD_SWALLOWED_AT_LEAST_ONE_EXCEPTION` on a different thread. That line alone cannot identify
 what threw the exception. Note the starting view, sidebar mode, approximate folder size and whether you saw
@@ -46,15 +46,15 @@ the first window. Review the log and report for private information before shari
 
 ## If you can reproduce it
 
-Quit Strata normally first. Launch it from Terminal using the path to your copy. For a Homebrew installation,
+Quit Strata Files normally first. Launch it from Terminal using the path to your copy. For a Homebrew installation,
 you may need to change `/Applications` to `/Applications/Casks`.
 
 ```sh
-/usr/bin/time -l /Applications/Strata.app/Contents/MacOS/Strata
+/usr/bin/time -l "/Applications/Strata Files.app/Contents/MacOS/Strata Files"
 ```
 
-When Strata exits, copy the signal or exit message, maximum resident set size and peak memory footprint. These
-measurements cover the app process. A resource limit in a separate PDF worker can skip a document while Strata
+When Strata Files exits, copy the signal or exit message, maximum resident set size and peak memory footprint. These
+measurements cover the app process. A resource limit in a separate PDF worker can skip a document while Strata Files
 keeps running.
 
 **Review everything before posting.** Share just the lines around the exit in the

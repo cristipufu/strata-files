@@ -12,7 +12,7 @@ import time
 
 
 TEST_REPORT_PREFIXES = ("StrataPackageTests", "StrataTests", "swiftpm-testing-helper", "xctest", "swift-frontend")
-APP_REPORT_PREFIXES = ("Strata-", "Strata_")
+APP_REPORT_PREFIXES = ("Strata Files-", "Strata Files_")
 OUTPUT_CHUNK_BYTES = 64 * 1024
 DIAGNOSTIC_OVERLAP_BYTES = 256
 NATIVE_EXCEPTIONS = (
@@ -114,7 +114,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-directory", required=True, type=Path)
     parser.add_argument("--report-wait-seconds", type=float, default=10)
-    parser.add_argument("--packaged-app", action="store_true", help="Collect crash reports for the packaged Strata app instead of test processes")
+    parser.add_argument("--packaged-app", action="store_true", help="Collect crash reports for the packaged Strata Files app instead of test processes")
     parser.add_argument("--require-test-summary", action="store_true", help="Require a completed Swift Testing run (automatic for swift test)")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()

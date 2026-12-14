@@ -1,4 +1,4 @@
-// Run only on a fresh hosted Mac. Strata uses the login session's preferences and keychain.
+// Run only on a fresh hosted Mac. Strata Files uses the login session's preferences and keychain.
 import AppKit
 import CoreServices
 
@@ -15,8 +15,10 @@ guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hoste
       CommandLine.arguments.count == 2 else { fail("requires a GitHub-hosted Mac and an unpacked app") }
 
 let url = URL(filePath: CommandLine.arguments[1], directoryHint: .isDirectory)
-guard let bundle = Bundle(url: url), bundle.bundleIdentifier == "dev.strata.app", let executable = bundle.executableURL else {
-    fail("expected Strata.app")
+guard let bundle = Bundle(url: url), bundle.bundleIdentifier == "dev.strata.app",
+      bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Strata Files",
+      let executable = bundle.executableURL, executable.lastPathComponent == "Strata Files" else {
+    fail("expected Strata Files.app")
 }
 
 func wait(until condition: () -> Bool, timeout: TimeInterval) -> Bool {
@@ -44,7 +46,7 @@ func reportNativeDiagnostics(for pid: pid_t, since start: TimeInterval) throws {
     try log.run()
     log.waitUntilExit()
     guard log.terminationReason == .exit, log.terminationStatus == 0 else {
-        throw LaunchFailure(description: "could not read the launch log for Strata[\(pid)]")
+        throw LaunchFailure(description: "could not read the launch log for Strata Files[\(pid)]")
     }
 }
 
@@ -74,7 +76,7 @@ func checkLaunch(of executable: URL, scenario: String, arguments: [String] = [])
     process.arguments = ["-welcomeShown", "YES", "-reopenWindows", "NO", "-SUEnableAutomaticChecks", "NO"] + arguments
     let start = ProcessInfo.processInfo.systemUptime
     try process.run()
-    let context = "\(scenario) in Strata[\(process.processIdentifier)]"
+    let context = "\(scenario) in Strata Files[\(process.processIdentifier)]"
     print("Checking \(context)")
     let problem = launchProblem(process)
     if process.isRunning { process.terminate() }
@@ -106,24 +108,34 @@ func checkFolderPresentations(of executable: URL) throws {
 }
 
 // Query this bundle directly. Launch Services can leave apps in a temporary directory out of its global list.
+func accepts(_ item: URL, in app: URL, roles: LSRolesMask) throws -> Bool {
+    var supported: DarwinBoolean = false
+    let status = LSCanURLAcceptURL(item as CFURL, app as CFURL, roles, .acceptDefault, &supported)
+    guard status == noErr else { throw LaunchFailure(description: "Launch Services query failed (\(status))") }
+    return supported.boolValue
+}
+
 func acceptsArchive(_ suffix: String, in app: URL) throws -> Bool {
     let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).\(suffix)")
     try Data().write(to: file, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: file) }
-    var accepts: DarwinBoolean = false
-    let status = LSCanURLAcceptURL(file as CFURL, app as CFURL, .viewer, .acceptDefault, &accepts)
-    return status == noErr && accepts.boolValue
+    return try accepts(file, in: app, roles: .viewer)
 }
 
 do {
     NSApplication.shared.setActivationPolicy(.prohibited)
+    for (scheme, expected) in [("stratafiles", true), ("strata", false)] {
+        guard let link = URL(string: "\(scheme)://recents"), try accepts(link, in: url, roles: .all) == expected else {
+            fail("unexpected Launch Services registration for \(scheme) links")
+        }
+    }
     for suffix in ["zip", "rar", "7z", "tar", "tgz", "tbz", "tbz2", "txz", "tlz",
                    "tar.gz", "tar.bz2", "tar.xz", "tar.lz", "tar.lzma", "tar.Z"] {
-        guard try acceptsArchive(suffix, in: url) else { fail("Launch Services did not accept Strata as a viewer for .\(suffix)") }
+        guard try acceptsArchive(suffix, in: url) else { fail("Launch Services did not accept Strata Files as a viewer for .\(suffix)") }
     }
     try checkLaunch(of: executable, scenario: "the default window")
     try checkFolderPresentations(of: executable)
-    print("Strata launched and quit normally on \(ProcessInfo.processInfo.operatingSystemVersionString).")
+    print("Strata Files launched and quit normally on \(ProcessInfo.processInfo.operatingSystemVersionString).")
 } catch {
     fail(String(describing: error))
 }

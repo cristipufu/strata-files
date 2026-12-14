@@ -1,6 +1,6 @@
 # Strata Files
 
-> Strata is a free, open-source (MIT) file manager for macOS, built natively in Swift and AppKit. It indexes your home folder for instant search (by name, with filters, or in plain English), shows live folder sizes and a disk-usage map, and adds Quick Look for folders and archives, a command palette, dual pane, a copy queue with conflict previews, undoable history, Finder tags, archives you can browse like folders, batch rename, git-aware developer features and on-device document summaries, in 26 languages, with signed automatic updates. Everything runs on the Mac: no accounts, no tracking, no servers.
+> Strata Files is a free, open-source (MIT) file manager for macOS, built natively in Swift and AppKit. It indexes your home folder for instant search (by name, with filters, or in plain English), shows live folder sizes and a disk-usage map, and adds Quick Look for folders and archives, a command palette, dual pane, a copy queue with conflict previews, undoable history, Finder tags, archives you can browse like folders, batch rename, git-aware developer features and on-device document summaries, in 26 languages, with signed automatic updates. Everything runs on the Mac: no accounts, no tracking, no servers.
 
 - Website: https://stratafiles.app
 - Download: https://github.com/cristipufu/strata-files/releases/latest (Strata.dmg, signed with a Developer ID and notarized by Apple)

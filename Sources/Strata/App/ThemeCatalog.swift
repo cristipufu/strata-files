@@ -152,7 +152,7 @@ nonisolated package enum ThemeCatalog {
     package static let bundled: [ColorTheme] = {
         do { return try loadBundled() }
         catch {
-            NSLog("Strata could not load its color themes: %@", String(describing: error))
+            NSLog("Strata Files could not load its color themes: %@", String(describing: error))
             return []
         }
     }()
@@ -198,14 +198,14 @@ nonisolated package enum ThemeCatalog {
     /// one that could not be read is logged and named as unread.
     package static func read(folder: URL) -> FolderRead? {
         guard let files = themeFiles(in: folder) else {
-            NSLog("Strata could not read its themes folder")
+            NSLog("Strata Files could not read its themes folder")
             return nil
         }
         var found = FolderRead()
         for url in files {
             do { found.files.append((url.lastPathComponent, try read(url))) }
             catch {
-                NSLog("Strata skipped the theme %@: %@", url.lastPathComponent, String(describing: error))
+                NSLog("Strata Files skipped the theme %@: %@", url.lastPathComponent, String(describing: error))
                 if error is Unread { found.unread.append(url.lastPathComponent) }
             }
         }
@@ -232,7 +232,7 @@ nonisolated package enum ThemeCatalog {
             let name = DirectoryEntryName.read(entry)
             if name == "." || name == ".." { continue }
             guard seen < limit else {
-                NSLog("Strata looked at the first %d items of its themes folder only", limit)
+                NSLog("Strata Files looked at the first %d items of its themes folder only", limit)
                 break
             }
             seen += 1
@@ -281,13 +281,13 @@ nonisolated package enum ThemeCatalog {
                 guard definitions.count < maximumThemes else { throw Invalid("More than 128 user themes") }
                 let definition = try definition(in: file)
                 guard !taken.contains(where: { $0.rawValue == definition.id || $0.name == definition.name || $0.title == definition.name }) else {
-                    throw Invalid("A theme of Strata's already uses this ID or name")
+                    throw Invalid("A built-in theme already uses this ID or name")
                 }
                 guard used.take(definition) else { throw Invalid("Another of your themes already uses this ID, name or order") }
                 definitions.append(definition)
                 kept[file.name] = file.data
             } catch {
-                NSLog("Strata skipped the theme %@: %@", file.name, String(describing: error))
+                NSLog("Strata Files skipped the theme %@: %@", file.name, String(describing: error))
             }
         }
         return (definitions.sorted { $0.order < $1.order }.map { ColorTheme(definition: $0, translatesName: false) }, kept)

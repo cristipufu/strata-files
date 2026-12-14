@@ -1,3 +1,4 @@
+import CoreServices
 import CryptoKit
 import Foundation
 import Testing
@@ -342,11 +343,13 @@ struct ContainerTests {
             let count = getxattr(folder.appending(path: name).path, "com.apple.quarantine", &value, value.count, 0, XATTR_NOFOLLOW)
             return count > 0 ? String(decoding: value.prefix(count), as: UTF8.self) : nil
         }
-        // The mark macOS gives a download by Strata: "downloaded", not "already approved", named Strata.
         let mark = String(decoding: CopyWriter.quarantine, as: UTF8.self)
         let flags = UInt32(mark.prefix(4), radix: 16) ?? 0
-        #expect(flags & 0x0001 != 0 && flags & 0x0040 == 0 && mark.split(separator: ";")[2] == "Strata")
+        #expect(flags & 0x0001 != 0 && flags & 0x0040 == 0)
         #expect(quarantine("hosts") == mark && quarantine("apt") == mark)
+        // macOS may escape the space in the raw attribute. Check the name it reports for the download.
+        let download = try folder.appending(path: "hosts").resourceValues(forKeys: [.quarantinePropertiesKey])
+        #expect(download.quarantineProperties?[kLSQuarantineAgentNameKey as String] as? String == "Strata Files")
         // Only its owner may read it: not fetched until it's opened.
         #expect(!CopyWriter.fetchesEagerly(size: 10, mode: 0o600, bytes: 0, count: 0))
         #expect(CopyWriter.fetchesEagerly(size: 10, mode: 0o644, bytes: 0, count: 0))
@@ -549,6 +552,7 @@ struct ContainerTests {
         let ok = try Self.serve(Array("HTTP/1.1 204 No Content\r\n\r\n".utf8))
         try ContainerAPI.perform(.stop, engine(ok.path), id: id)
         #expect(ok.request().hasPrefix("POST /v1.41/containers/\(id)/stop?t=10 HTTP/1.1\r\n"))
+        #expect(ok.request().contains("\r\nUser-Agent: StrataFiles\r\n"))
         #expect(ok.request().contains("Content-Length: 0\r\n"))
         let body = #"{"message":"port is already allocated: 5432"}"#
         let refused = try Self.serve(Array("HTTP/1.1 500 Internal Server Error\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8))
@@ -611,7 +615,7 @@ struct ContainerTests {
         #expect(ProjectActions.sanitize("shop-db — Terminal") == "shop-db - Terminal")
         #expect(ProjectActions.sanitize("Café — npm run dev") == "Cafe - npm run dev")
         #expect(ProjectActions.sanitize("../../etc — passwd") == "etc - passwd")
-        #expect(ProjectActions.sanitize("日本語") == "Strata")
+        #expect(ProjectActions.sanitize("日本語") == "Strata Files")
         #expect(ProjectActions.sanitize("a/b:c") == "a-b-c")
     }
 

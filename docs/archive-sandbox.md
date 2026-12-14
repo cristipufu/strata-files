@@ -1,14 +1,14 @@
 # Reading archives in a sandbox
 
-Strata lets you look inside archives without extracting them: open a ZIP, a tar, a 7z or RAR, a Windows cabinet or
+Strata Files lets you look inside archives without extracting them: open a ZIP, a tar, a 7z or RAR, a Windows cabinet or
 OneNote package, an EPUB or a comic book, preview what's in it, and copy just the parts you want. Those archives come
 from anywhere, and the code that reads them, macOS's libarchive, is a large C library. If a crafted archive ever found a
 bug in it, that bug must not be able to reach your files.
 
-So Strata doesn't read archives itself. Listing one in the preview pane, looking inside it with Space, copying items
+So Strata Files doesn't read archives itself. Listing one in the preview pane, looking inside it with Space, copying items
 out of it, checking it before Extract and Extract itself all happen in a separate worker process that runs in an App
 Sandbox, lives for exactly one read, and can be stopped the moment it isn't needed. The worker can't write a file, so
-for Extract it sends what it read and Strata writes the files, checking everything it's sent. This page explains how
+for Extract it sends what it read and Strata Files writes the files, checking everything it's sent. This page explains how
 that works and why it ended up this way.
 
 The service also starts separate workers for [SQLite previews](#sqlite-previews), [media analysis](#media-analysis)
@@ -17,7 +17,7 @@ differ from the archive worker's.
 
 ## Where we started
 
-Space previews already ran each read in its own process. Strata started a small worker for it, handed it the archive
+Space previews already ran each read in its own process. Strata Files started a small worker for it, handed it the archive
 as an open file, and read its output through a pipe. The worker locked itself down at startup with `sandbox_init` and
 a profile that denied almost everything: no files, no network, no other programs. The preview pane's listing and the
 check before Extract were another story: they ran macOS's `tar` and `zipinfo` with your access and parsed their text
@@ -43,12 +43,12 @@ else.
 
 ## The design
 
-Strata combines the two. The archive service is an XPC service inside the app, with an App Sandbox of its own. It never
+Strata Files combines the two. The archive service is an XPC service inside the app, with an App Sandbox of its own. It never
 reads an archive. For each read it starts a worker, a small helper inside its bundle that inherits the service's
 sandbox, reads one archive and exits.
 
 ```
-Strata.app
+Strata Files.app
 └── Contents/XPCServices/StrataArchiveService.xpc      the archive service (App Sandbox)
     └── Contents/Helpers/StrataArchiveWorker           one worker per read (inherits the sandbox)
 ```
@@ -95,13 +95,13 @@ never prompt for credentials.
 **Extracting.** For Extract, and for opening an archive as a folder, the worker sends every entry `tar` would write: its
 name, contents, permissions, times and Mac metadata, which goes back on its items, including the metadata a zip keeps in
 its `__MACOSX` folder. Only a zip's directory tells that metadata from the zip's own items: a damaged zip that can be
-read only from the start comes with the folder as entries, as `tar` writes it, and nothing is left out. Strata writes
+read only from the start comes with the folder as entries, as `tar` writes it, and nothing is left out. Strata Files writes
 the entries into a private folder on the destination's disk, and trusts none of it, as if the worker had been
 compromised:
 
 - each record is checked before anything is made from it: a name that climbs out, an empty or overlong one, one more
   than 128 folders deep (as in previews), an unknown kind or a malformed field ends the extraction;
-- every item is made relative to a folder Strata opened, one name at a time, never following a link, so nothing is
+- every item is made relative to a folder Strata Files opened, one name at a time, never following a link, so nothing is
   ever written through one, and never over another item: a second entry with a taken name, file or folder, gets a
   number, the way Finder numbers a copy, and what's inside a numbered folder follows it;
 - on a disk that keeps an item's extended attributes in "._name" beside it (exFAT, FAT, some shares), no item meets
@@ -113,7 +113,7 @@ compromised:
 - permissions stay within what a new folder gets there, without setuid, setgid or sticky bits, as `tar` restores them
   for you; times come back as `tar` sets them;
 - Mac metadata (resource forks, Finder info, extended attributes) goes back as `copyfile` puts it back, except access
-  lists. The worker reads it from the AppleDouble form archives keep it in, refusing what `copyfile` refuses, so Strata
+  lists. The worker reads it from the AppleDouble form archives keep it in, refusing what `copyfile` refuses, so Strata Files
   never parses it;
 - it stops when the disk runs low on space, as the watchdog around `tar` did: it counts every item it makes, the
   folders an entry implies included, as at least a block of that disk, reads the free space again before what it
@@ -129,7 +129,7 @@ ends it like any other read.
 Stopping a read is just as direct. When you close a preview or move on, when the app's 20-second timeout passes, or
 when the output grows past its limit, the app stops reading and asks the service to end the worker, which it does on
 the spot. The app waits for the service to confirm before it starts another read, so a stopped read never leaves a
-worker running, and Strata's two reads at a time are two workers at most.
+worker running, and Strata Files’ two reads at a time are two workers at most.
 
 ## What keeps a read contained
 
@@ -166,7 +166,7 @@ every read.
 **One process per read.** If an archive did find a bug in the parser, whatever it achieved ends with that read's
 process: the next archive gets a fresh worker, with no memory, open file or process of the last one. The one thing all
 workers share is the service's container, where a compromised worker could leave small traces (empty files, links,
-extended attributes) for a later compromised one; nothing outside the container. Strata runs up to two reads at once,
+extended attributes) for a later compromised one; nothing outside the container. Strata Files runs up to two reads at once,
 each in its own worker.
 
 **Refusing to run unconfined.** The service and the worker both check their own signature for the App Sandbox
@@ -204,9 +204,9 @@ milliseconds. The first read after the service starts takes about 300.
 OpenSSH builds without its macOS sandbox, and mandoc removed its own. For us it would have meant living with a warning
 until the SDK broke it.
 
-**A helper with an App Sandbox of its own,** started by Strata directly. Apple's support engineers describe it: sign the
+**A helper with an App Sandbox of its own,** started by Strata Files directly. Apple's support engineers describe it: sign the
 helper with App Sandbox but without `inherit`, and it gets a sandbox of its own. It worked, except that on our
-development Mac the helper died at launch whenever Strata itself was inside `~/Documents` ("Failed to create a code
+development Mac the helper died at launch whenever Strata Files itself was inside `~/Documents` ("Failed to create a code
 identity", `EPERM`). The XPC service and its workers start from `~/Documents` like anywhere else.
 
 ## Signing
@@ -218,9 +218,9 @@ identity", `EPERM`). The XPC service and its workers start from `~/Documents` li
 2. the service, with `ArchiveService.entitlements`: App Sandbox only.
 
 It fails unless each signature carries exactly those entitlements. `scripts/build.sh` runs it, then signs the app
-around it. The service's bundle identifier is `dev.strata.app.ArchiveService` in the builds Strata distributes, and
+around it. The service's bundle identifier is `dev.strata.app.ArchiveService` in the builds Strata Files distributes, and
 `dev.strata.app.local.ArchiveService` in any other: macOS ties a sandbox container to the signature that made it, and
-a build signed another way, such as a contributor's ad hoc build, could take over an installed Strata's container.
+a build signed another way, such as a contributor's ad hoc build, could take over an installed Strata Files’ container.
 
 ## Testing
 
@@ -250,18 +250,18 @@ services, start other programs or put data into a file, and no process it runs o
 made for building on the mechanism Apple supports.
 
 For Extract, a compromised worker could still decide what the extracted files hold, as the archive itself could, and
-make Strata refuse the archive. It can't make Strata write anywhere but the extraction's private folder, through a
+make Strata Files refuse the archive. It can't make Strata Files write anywhere but the extraction's private folder, through a
 link or over anything, and what it sends is checked again before it's put in place.
 
 ## How this compares with Apple's tools
 
 Apple moves archive work out of the apps that ask for it too, but not the same way.
 
-| | Strata | Apple |
+| | Strata Files | Apple |
 |---|---|---|
 | Previews | Space reads each member through a fresh sandboxed worker | Quick Look preview extensions run in a sandbox with no network, by design [1, 2] |
 | Looking inside an archive | The preview pane, Space and copying out all read through a fresh worker per read, which can't look up system services | Finder doesn't look inside archives: double-clicking one hands it to Archive Utility to unpack [3] |
-| Unpacking | Extract reads through a fresh worker too, and Strata writes what it sends, checking every item | Archive Utility hands the unpacking to separate helper processes, an ArchiveService and a SandboxedServiceRunner [3] |
+| Unpacking | Extract reads through a fresh worker too, and Strata Files writes what it sends, checking every item | Archive Utility hands the unpacking to separate helper processes, an ArchiveService and a SandboxedServiceRunner [3] |
 
 We couldn't find how tightly Archive Utility's helpers are confined, but its history shows where unpacking goes wrong:
 quarantine lost on long paths, which let an unsigned app skip Gatekeeper (CVE-2021-1810) [3, 4]; a helper holding Full
@@ -270,7 +270,7 @@ until macOS 26.4 (CVE-2026-28910) [6]. None of those were bugs in reading the ar
 it, the permissions of the process doing the work and the attributes of what it writes.
 
 So the parsing side here follows what Apple does for Quick Look, and adds a fresh process for every read and no system
-services at all. The writing side is where Archive Utility's bugs were, and it gets its own care: Strata, never the
+services at all. The writing side is where Archive Utility's bugs were, and it gets its own care: Strata Files, never the
 worker, writes what an archive holds, never through a link or over another item, keeps the archive's quarantine on all
 of it, and refuses links that lead out, special files and unsafe paths.
 
@@ -294,7 +294,7 @@ of it, and refuses links that lead out, special files and unsafe paths.
 
 SQLite previews use the same service and descriptor transport, with a separate `StrataTableWorker` built from
 `CTablePreview`. The service can only select its bundled archive, table, media and PDF workers.
-The app and service do not link this reader. SQLite used by Strata's own search indexes stays separate.
+The app and service do not link this reader. SQLite used by Strata Files’ own search indexes stays separate.
 
 The worker registers a read-only SQLite VFS over the supplied descriptor. It cannot open another database, journal,
 WAL, extension or temporary file. As before, previews show the main database's saved contents; uncheckpointed WAL
@@ -334,7 +334,7 @@ does not stop playback.
 
 Content indexing and summaries send each PDF to a fresh `StrataPDFWorker`. PDFKit can expand a whole page before
 returning its first character, even for a small input or a short excerpt. The worker reads a pinned regular-file
-descriptor with cloud downloads disabled. Strata checks the file's identity and timestamps again before accepting
+descriptor with cloud downloads disabled. Strata Files checks the file's identity and timestamps again before accepting
 the result. The request names only the approved byte count and text, page and OCR budgets.
 
 At most two reads run at once. Each worker accepts up to 80 MiB of input and returns at most 120,000 UTF-16 units
@@ -342,9 +342,9 @@ from the first 30 pages. If the caller requests OCR and none of those pages has 
 three scanned pages. PDFKit and Vision use the same sandboxed framework services and cache allowance as the media
 worker. The worker has ten seconds of CPU time and a sampled 384 MiB resident-memory limit for text extraction.
 Only after that read succeeds can a requested OCR pass use up to 768 MiB for Vision and its retained models.
-A lower caller limit still applies to both stages. Strata cancels a read after 20 seconds and the service also
+A lower caller limit still applies to both stages. Strata Files cancels a read after 20 seconds and the service also
 enforces its 25-second deadline.
 
-Strata accepts only a successful, complete reply of at most 1 MiB and validates the text and page offsets against
+Strata Files accepts only a successful, complete reply of at most 1 MiB and validates the text and page offsets against
 the request. A failed read skips that document without retrying PDFKit in the app. A later document gets a new
 worker. Interactive PDF previews and Markup use their own readers.

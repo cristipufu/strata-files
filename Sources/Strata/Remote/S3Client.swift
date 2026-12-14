@@ -38,9 +38,9 @@ package nonisolated enum S3Error: Error, Equatable, LocalizedError {
             default: message.isEmpty ? String(localized: "The storage service answered \(status) (\(code)).", comment: "An HTTP status and an error code")
                 : String(message.prefix(300))
             }
-        case .badResponse: String(localized: "The storage service sent something Strata doesn’t understand.")
+        case .badResponse: String(localized: "The storage service sent something Strata Files doesn’t understand.")
         case .tooLarge: CocoaError(.fileReadTooLarge).localizedDescription
-        case .insecure: String(localized: "Strata only sends credentials over a secure (https) connection.")
+        case .insecure: String(localized: "Strata Files only sends credentials over a secure (https) connection.")
         case .changed: String(localized: "It changed in the bucket while it was being read. Reload the folder and try again.")
         }
     }

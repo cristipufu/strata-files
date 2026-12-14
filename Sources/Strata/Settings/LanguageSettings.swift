@@ -33,7 +33,7 @@ struct LanguageSection: View {
                     Text(Self.name(code)).tag(code)
                 }
             }
-            Text("Translations are made by people who use Strata. Yours is welcome: see Localization/README.md in the source.")
+            Text("Translations are made by people who use Strata Files. Yours is welcome: see Localization/README.md in the source.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -44,10 +44,10 @@ struct LanguageSection: View {
         chosen = code
         Prefs.shared.language = code
         let alert = NSAlert()
-        alert.messageText = String(localized: "Restart Strata to switch languages?")
-        alert.informativeText = String(localized: "The new language is used when Strata starts again.")
+        alert.messageText = String(localized: "Restart Strata Files to switch languages?")
+        alert.informativeText = String(localized: "The new language is used when Strata Files starts again.")
         alert.addButton(withTitle: String(localized: "Restart Now"))
-        alert.addButton(withTitle: String(localized: "Later", comment: "Alert button: restart Strata later"))
+        alert.addButton(withTitle: String(localized: "Later", comment: "Alert button: restart Strata Files later"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Self.relaunch()
     }

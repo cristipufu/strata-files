@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds build/Strata.app.
+# Builds build/Strata Files.app.
 #
 # Signs with $STRATA_SIGNING_IDENTITY, else the first "Developer ID Application" identity in your keychain, else ad-hoc.
 # A stable signature matters: macOS ties privacy grants (Desktop, Documents, Full Disk Access) to it, so ad-hoc builds
@@ -43,10 +43,11 @@ for product in "${products[@]}"; do
 done
 echo "Verified macOS SDK $expected_sdk and deployment target $minimum for all executables."
 
-app=build/Strata.app
+app="build/Strata Files.app"
+command_line_tool="$app/Contents/Helpers/stratafiles"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
-cp "$bins/Strata" "$app/Contents/MacOS/Strata"
+cp "$bins/Strata" "$app/Contents/MacOS/Strata Files"
 # The encrypted index uses SQLCipher in both the build tree and the signed application.
 mkdir -p "$app/Contents/Frameworks"
 ditto "$bins/SQLCipher.framework" "$app/Contents/Frameworks/SQLCipher.framework"
@@ -58,8 +59,7 @@ if [[ -n "$sparkle" ]]; then
   # The XPC services are for sandboxed apps; Strata isn't one.
   rm -rf "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$app/Contents/Frameworks/Sparkle.framework/XPCServices"
 fi
-# The command-line tool lives in Helpers: "strata" would clash with "Strata" in MacOS on a case-insensitive disk.
-cp "$bins/StrataCLI" "$app/Contents/Helpers/strata"
+cp "$bins/StrataCLI" "$command_line_tool"
 # SwiftPM resources are shipped with the app, so theme discovery also works away from the checkout.
 cp -R "$bins/Strata_StrataTheme.bundle" "$app/Contents/Resources/Strata_StrataTheme.bundle"
 cp -R "$bins/Strata_StrataPreviews.bundle" "$app/Contents/Resources/Strata_StrataPreviews.bundle"
@@ -114,7 +114,7 @@ if [[ -d "$framework" ]]; then
   codesign "${sign[@]}" "$framework/Versions/B/Updater.app" >/dev/null
   codesign "${sign[@]}" "$framework" >/dev/null
 fi
-codesign "${sign[@]}" "$app/Contents/Helpers/strata" >/dev/null
+codesign "${sign[@]}" "$command_line_tool" >/dev/null
 # Archives are read in an XPC service with an App Sandbox of its own, by a worker per read that inherits it: neither can
 # reach your files, the network or devices, and both refuse to read without their entitlements. macOS ties a sandbox
 # container to the signature that made it, and a build signed another way can take it over: only distribution builds
@@ -128,10 +128,19 @@ codesign "${sign[@]}" "$app" >/dev/null
 echo "Built $app ($config, signed $signer)"
 
 if [[ "${2:-}" == "--open" ]]; then
-  # Quit the running copy and wait for it to exit, so `open` launches this build instead of reactivating the old one.
-  osascript -e 'tell application id "dev.strata.app" to quit' >/dev/null 2>&1 || true
-  for _ in $(seq 1 50); do pgrep -x Strata >/dev/null || break; sleep 0.1; done
-  pkill -x Strata 2>/dev/null || true
-  while pgrep -x Strata >/dev/null; do sleep 0.1; done
+  # Older builds have a different process name, shared by unrelated apps. Respect a refused Quit.
+  xcrun swift - <<'SWIFT'
+import AppKit
+let copies = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.strata.app")
+for copy in copies { copy.terminate() }
+let deadline = ProcessInfo.processInfo.systemUptime + 5
+while copies.contains(where: { !$0.isTerminated }) {
+    guard ProcessInfo.processInfo.systemUptime < deadline else {
+        fputs("Quit Strata Files before opening this build.\n", stderr)
+        exit(1)
+    }
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+}
+SWIFT
   open "$app"
 fi

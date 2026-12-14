@@ -321,7 +321,7 @@ struct ArchiveWriterTests {
         #expect(throws: ArchiveReadError.password) {
             try Archiver.requireComplete(false, status: .password, archive: archive)
         }
-        #expect(throws: Archiver.Failure(message: "“photos.zip” goes past the limits Strata sets for reading archives, so it wasn’t extracted.")) {
+        #expect(throws: Archiver.Failure(message: "“photos.zip” goes past the limits Strata Files sets for reading archives, so it wasn’t extracted.")) {
             try Archiver.requireComplete(false, status: .limit, archive: archive)
         }
         #expect(throws: Archiver.Failure(message: ArchiveReadError.unsafe.localizedDescription)) {

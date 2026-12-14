@@ -13,7 +13,7 @@ package nonisolated enum RemoteError: Error, LocalizedError, Equatable {
 
     package var errorDescription: String? {
         switch self {
-        case .unknownServer: String(localized: "That server isn’t saved in Strata anymore.")
+        case .unknownServer: String(localized: "That server isn’t saved in Strata Files anymore.")
         case .noSecret: String(localized: "There’s no secret key for this bucket in your keychain. Edit the server to add it.")
         case .exists(let name): String(localized: "“\(name)” is already there.")
         case .refused(let message): message
@@ -81,7 +81,7 @@ package nonisolated enum RemotePath {
 // MARK: - SFTP
 
 /// An SFTP server through `ssh -s host sftp`: your SSH setup logs in; a password or a new host's fingerprint is asked
-/// in a dialog (the `strata` helper as SSH_ASKPASS). Its blocking calls run on a queue of their own; cancelling the
+/// in a dialog (the `stratafiles` helper as SSH_ASKPASS). Its blocking calls run on a queue of their own; cancelling the
 /// task stops a transfer between chunks.
 package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, RemoteRelayDestination {
     private let client: SFTPClient
@@ -277,7 +277,7 @@ package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, R
                 try client.removeFolder(path)
                 continue
             }
-            guard depth < maxDepth else { throw RemoteError.refused(String(localized: "That folder goes too deep to delete from Strata.")) }
+            guard depth < maxDepth else { throw RemoteError.refused(String(localized: "That folder goes too deep to delete from Strata Files.")) }
             stack.append((path, depth, true))
             for entry in try client.list(path) {
                 // A name that can't be one isn't followed anywhere; the folder then can't be emptied, and says so.
@@ -368,7 +368,7 @@ package nonisolated final class ObjectBucketBackend: ObjectStorageBackend, Remot
     /// A key to change: never "", which would be the bucket itself.
     private static func changeable(_ path: String) throws -> String {
         let key = key(path)
-        guard !key.isEmpty else { throw RemoteError.refused(String(localized: "The bucket itself can’t be changed from Strata.")) }
+        guard !key.isEmpty else { throw RemoteError.refused(String(localized: "The bucket itself can’t be changed from Strata Files.")) }
         return key
     }
 
@@ -737,9 +737,9 @@ package nonisolated struct RemoteConnector: Sendable {
         }
     }
 
-    /// ssh asks for passwords and new hosts' fingerprints through the `strata` helper, in your language.
+    /// ssh asks for passwords and new hosts' fingerprints through the `stratafiles` helper, in your language.
     @MainActor private static func askpassEnvironment(for server: RemoteServer) -> [String: String] {
-        let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/strata")
+        let helper = StrataCommandLine.executable(in: Bundle.main.bundleURL)
         guard FileManager.default.isExecutableFile(atPath: helper.path) else { return [:] }
         return [
             "SSH_ASKPASS": helper.path, "SSH_ASKPASS_REQUIRE": "force", "STRATA_ASKPASS": "1",

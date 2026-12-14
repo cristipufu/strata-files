@@ -121,7 +121,7 @@ import Testing
         defer { ArchiveCache.remove(firstCopy.deletingLastPathComponent()) }
         let secondCopy = try cachedCopy(of: second)
         defer { ArchiveCache.remove(secondCopy.deletingLastPathComponent()) }
-        let link = try #require(StrataPathLink.make([first, tree.url("one/file.txt")]))
+        let link = try #require(StrataLink.open([first, tree.url("one/file.txt")]))
         let event = [first, link, second, tree.url("one/plain.gz"), first, tree.url("one/second.txt")]
         fixture.delegate.application(NSApp, open: event)
         await fixture.delegate.openFirstWindows()
@@ -150,8 +150,9 @@ import Testing
         try tree.add(["one/写真 #1? & 50%+extra.rar"])
         let archive = tree.url("one/写真 #1? & 50%+extra.rar")
         let window = fixture.delegate.openWindow(at: tree.url("last"))
-        let link = try #require(StrataPathLink.make([tree.url("one/"), archive]))
-        let paths = StrataPathLink.files(in: link)
+        let link = try #require(StrataLink.open([tree.url("one/"), archive]))
+        #expect(link.scheme == "stratafiles" && link.host == "open")
+        let paths = StrataLink.files(in: link)
         #expect(paths.map(\.path) == [tree.url("one").path, archive.path])
         #expect(paths.first?.hasDirectoryPath == true)
         fixture.delegate.application(NSApp, open: [link])

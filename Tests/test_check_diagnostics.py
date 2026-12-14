@@ -99,13 +99,13 @@ class CheckDiagnosticsTests(unittest.TestCase):
             root = Path(temporary)
             reports = root / "Library/Logs/DiagnosticReports"
             reports.mkdir(parents=True)
-            (reports / "Strata-previous.ips").write_text("previous")
+            (reports / "Strata Files-previous.ips").write_text("previous")
             for launch in (True, False):
                 with self.subTest(launch=launch):
                     output = root / ("launch" if launch else "tests")
-                    app = f"Strata-{output.name}.ips"
+                    app = f"Strata Files-{output.name}.ips"
                     tests = f"StrataTests-{output.name}.ips"
-                    names = [app, tests, f"Other-{output.name}.ips"]
+                    names = [app, tests, f"Strata-{output.name}.ips", f"Other-{output.name}.ips"]
                     code = (
                         f"from pathlib import Path\nfolder = Path({str(reports)!r})\n"
                         f"for name in {names!r}: (folder / name).write_text(name)\n"

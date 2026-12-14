@@ -7,6 +7,15 @@ INFO = plistlib.loads((Path(__file__).resolve().parents[1] / "Resources" / "Info
 
 
 class DocumentTypeTests(unittest.TestCase):
+    def test_strata_files_keeps_its_identity_and_claims_only_its_new_links(self):
+        self.assertEqual(INFO["CFBundleIdentifier"], "dev.strata.app")
+        for key in ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"]:
+            self.assertEqual(INFO[key], "Strata Files", key)
+        self.assertEqual(INFO["CFBundleURLTypes"], [{
+            "CFBundleURLName": "dev.strata.app",
+            "CFBundleURLSchemes": ["stratafiles"],
+        }])
+
     def test_strata_is_an_alternate_viewer_for_folders_and_archive_formats(self):
         types = set()
         extensions = set()
@@ -25,7 +34,6 @@ class DocumentTypeTests(unittest.TestCase):
             "org.tukaani.xz-archive", "public.z-archive",
         })
         self.assertEqual(extensions, {"rar", "tlz", "lz", "lzma"})
-        self.assertIn("strata", [scheme for item in INFO["CFBundleURLTypes"] for scheme in item["CFBundleURLSchemes"]])
 
     def test_rar_is_imported_for_macs_without_a_declared_type(self):
         imported = {item["UTTypeIdentifier"]: item for item in INFO["UTImportedTypeDeclarations"]}

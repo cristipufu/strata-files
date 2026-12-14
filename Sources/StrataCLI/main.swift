@@ -1,14 +1,6 @@
 import AppKit
 import StrataSupport
 
-// strata — open folders and searches in Strata from a terminal.
-//
-//   strata                 open the current folder
-//   strata <path>…         open folders, or reveal files
-//   strata -s <query>      search everywhere (same syntax as the search field)
-//   strata -s <query> -i <folder>   search inside a folder
-//   strata -w <name>       open a saved workspace
-
 // Started by ssh as SSH_ASKPASS while Strata connects to a server: a dialog, not the command line.
 let environment = ProcessInfo.processInfo.environment
 if environment["STRATA_ASKPASS"] == "1" {
@@ -17,10 +9,11 @@ if environment["STRATA_ASKPASS"] == "1" {
     }
 }
 
+let command = StrataCommandLine.name
 let usage = """
-usage: strata [path …]
-       strata -s <query> [-i <folder>]
-       strata -w <workspace>
+usage: \(command) [path …]
+       \(command) -s <query> [-i <folder>]
+       \(command) -w <workspace>
 
   path             folders open in a window; files are shown selected in their folder
   -s, --search     search the index (ext:pdf, kind:image, size:>10mb, modified:<7d, in:~/Documents …)
@@ -76,47 +69,37 @@ let cwd = URL(fileURLWithPath: currentDirectory.isEmpty ? "/" : currentDirectory
 func absolute(_ path: String) -> URL {
     let expanded = (path as NSString).expandingTildeInPath
     guard !expanded.isEmpty else {
-        writeError("strata: : no such file or directory\n")
+        writeError("\(command): : no such file or directory\n")
         exit(1)
     }
     return TypedPath.location(of: expanded, in: cwd)
 }
 
 guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-    writeError("strata: Strata.app isn't installed\n")
+    writeError("\(command): Strata Files.app isn't installed\n")
     exit(1)
 }
 
-var targets: [URL]
+let link: URL?
 if let workspace {
-    var components = URLComponents()
-    components.scheme = "strata"
-    components.host = "workspace"
-    components.queryItems = [URLQueryItem(name: "name", value: workspace)]
-    guard let url = components.url else { writeError(usage); exit(2) }
-    targets = [url]
+    link = StrataLink.workspace(named: workspace)
 } else if let query {
-    var components = URLComponents()
-    components.scheme = "strata"
-    components.host = "search"
-    components.queryItems = [URLQueryItem(name: "q", value: query)] + (scope.map { [URLQueryItem(name: "in", value: absolute($0).path)] } ?? [])
-    guard let url = components.url else { writeError(usage); exit(2) }
-    targets = [url]
+    link = StrataLink.search(query, in: scope.map(absolute))
 } else {
     let files = (paths.isEmpty ? ["."] : paths).map(absolute)
     for url in files where !FileManager.default.fileExists(atPath: url.path) {
-        writeError("strata: \(url.path): no such file or directory\n")
+        writeError("\(command): \(url.path): no such file or directory\n")
         exit(1)
     }
-    guard let link = StrataPathLink.make(files) else { writeError(usage); exit(2) }
-    targets = [link]
+    link = StrataLink.open(files)
 }
+guard let target = link else { writeError(usage); exit(2) }
 
 let configuration = NSWorkspace.OpenConfiguration()
 configuration.activates = true
-NSWorkspace.shared.open(targets, withApplicationAt: app, configuration: configuration) { _, error in
+NSWorkspace.shared.open([target], withApplicationAt: app, configuration: configuration) { _, error in
     if let error {
-        writeError("strata: \(error.localizedDescription)\n")
+        writeError("\(command): \(error.localizedDescription)\n")
         exit(1)
     }
     exit(0)

@@ -138,7 +138,7 @@ package final class ConflictSheetController: NSWindowController {
         title.preferredMaxLayoutWidth = Self.width - 48
         let detail = switch conflict.replacementChoices {
         case .standard: String(localized: "Replace the existing item with the incoming one?")
-        case .replaceWithoutUndo: String(localized: "Strata can’t keep a recovery copy here. Replacing this file can’t be undone.")
+        case .replaceWithoutUndo: String(localized: "Strata Files can’t keep a recovery copy here. Replacing this file can’t be undone.")
         case .keepBothOrSkip: String(localized: "This volume can’t safely replace this file. Keep both files or skip this item.")
         }
         let subtitle = NSTextField(wrappingLabelWithString: detail)

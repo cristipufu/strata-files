@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
-<dictionary title="Strata">
-    <suite name="Strata" code="StFl" description="Browse local folders and inspect the panes on show.">
+<dictionary title="Strata Files">
+    <suite name="Strata Files" code="StFl" description="Browse local folders and inspect the panes on show.">
         <command name="front pane" code="StFlFrPn" description="Read the active pane of the front browser window.">
             <result type="browser pane" description="The active pane, or missing value if no browser is open."/>
         </command>
@@ -13,9 +13,9 @@
                 <type type="text"/>
                 <type type="text" list="yes"/>
             </direct-parameter>
-            <parameter name="new window" code="NwWn" type="boolean" optional="yes" description="Open a separate window. By default Strata uses the active pane."/>
+            <parameter name="new window" code="NwWn" type="boolean" optional="yes" description="Open a separate window. By default Strata Files uses the active pane."/>
         </command>
-        <command name="reveal path" code="StFlRvPa" description="Select an item in its enclosing folder. By default Strata prefers a pane already showing that folder.">
+        <command name="reveal path" code="StFlRvPa" description="Select an item in its enclosing folder. By default Strata Files prefers a pane already showing that folder.">
             <direct-parameter description="An absolute POSIX path or a list of paths.">
                 <type type="text"/>
                 <type type="text" list="yes"/>

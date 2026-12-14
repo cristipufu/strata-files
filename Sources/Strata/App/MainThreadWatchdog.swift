@@ -23,7 +23,7 @@ nonisolated enum MainThreadWatchdog {
                 Thread.sleep(forTimeInterval: 0.05)
             }
         }
-        thread.name = "Strata main-thread watchdog"
+        thread.name = "Strata Files main-thread watchdog"
         thread.qualityOfService = .utility
         thread.start()
     }

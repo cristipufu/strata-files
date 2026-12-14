@@ -375,7 +375,7 @@ def render_releases_html(releases, locale):
             f'      <article class="release-card" id="{tag}">\n'
             f'        <header class="release-card__head">\n'
             f'          <div class="release-card__meta">\n'
-            f'            <h2 class="release-card__title"><a href="#{tag}">Strata {html.escape(version)}</a></h2>{badge}{date_html}\n'
+            f'            <h2 class="release-card__title"><a href="#{tag}">Strata Files {html.escape(version)}</a></h2>{badge}{date_html}\n'
             f'          </div>\n'
             f'          <a class="btn btn--ghost btn--sm release-card__link" href="{url}" lang="{locale["code"]}">{github_label} <span aria-hidden="true">↗</span></a>\n'
             f'        </header>\n'

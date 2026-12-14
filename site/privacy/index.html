@@ -44,32 +44,32 @@
       <h1>Privacy Policy</h1>
       <p class="policy__date">Last updated <time datetime="2026-10-19">October 19, 2026</time></p>
       <p class="policy__intro">This policy explains how the Strata Files macOS app handles your data. Your files,
-        search indexes and AI requests are processed on your Mac. There is no Strata account, advertising,
+        search indexes and AI requests are processed on your Mac. There is no Strata Files account, advertising,
         in-app analytics or telemetry.</p>
     </header>
 
     <article class="policy__content" aria-label="App privacy details">
       <section aria-labelledby="local-data">
-        <h2 id="local-data">What Strata processes on your Mac</h2>
-        <p>Strata reads files and metadata to provide the file manager’s features:</p>
+        <h2 id="local-data">What Strata Files processes on your Mac</h2>
+        <p>Strata Files reads files and metadata to provide the file manager’s features:</p>
         <ul>
           <li><strong>File search and folder sizes:</strong> names, paths, sizes, dates and other file metadata are
             indexed locally so searches and size calculations can stay current.</li>
           <li><strong>Content search, previews and summaries:</strong> supported documents are read locally. The
             content index can store extracted text and search data derived from it.</li>
           <li><strong>History and undo:</strong> file operations record details such as source and destination paths,
-            dates and file identities so Strata can show past operations and undo them safely.</li>
+            dates and file identities so Strata Files can show past operations and undo them safely.</li>
           <li><strong>Preferences:</strong> settings, favorite and frequently visited folders, saved searches,
             workspaces, window locations and saved server details are kept locally.</li>
         </ul>
-        <p>Strata does not upload your local files, search queries, document text or AI prompts to the developer.</p>
+        <p>Strata Files does not upload your local files, search queries, document text or AI prompts to the developer.</p>
       </section>
 
       <section aria-labelledby="ai">
         <h2 id="ai">AI stays on your Mac</h2>
-        <p>Ask Strata, document summaries and natural-language search use built-in rules and local processing.
+        <p>Ask Strata Files, document summaries and natural-language search use built-in rules and local processing.
           When available, Apple Intelligence runs through Apple’s on-device Foundation Models framework.
-          Strata does not send these requests to a cloud AI provider.</p>
+          Strata Files does not send these requests to a cloud AI provider.</p>
       </section>
 
       <section aria-labelledby="storage">
@@ -82,29 +82,29 @@
           password you enter for the connection.</p>
         <p>Browsing archives, containers and remote files can create local working copies under
           <code>~/Library/Caches/dev.strata.app</code>. These working copies are separate from the encrypted
-          indexes. Strata clears containers’ and servers’ copies at quit and cleans up copies left by an interrupted
+          indexes. Strata Files clears containers’ and servers’ copies at quit and cleans up copies left by an interrupted
           session on a later launch.</p>
       </section>
 
       <section aria-labelledby="permissions">
         <h2 id="permissions">Permissions are controlled by macOS</h2>
-        <p><strong>Full Disk Access</strong> lets Strata browse protected folders and include more of your Mac in
-          search and folder-size calculations. Without it, macOS limits which folders Strata can read.</p>
-        <p><strong>Accessibility</strong> is requested if you enable the optional search box in the Dock, so Strata
+        <p><strong>Full Disk Access</strong> lets Strata Files browse protected folders and include more of your Mac in
+          search and folder-size calculations. Without it, macOS limits which folders Strata Files can read.</p>
+        <p><strong>Accessibility</strong> is requested if you enable the optional search box in the Dock, so Strata Files
           can read the Dock’s layout and position the box alongside it.</p>
         <p>You can review or revoke these permissions in System Settings → Privacy &amp; Security.</p>
       </section>
 
       <section aria-labelledby="network">
         <h2 id="network">When the app connects to the internet</h2>
-        <p>Strata’s core file browsing, indexing, search and AI processing do not require a Strata server.
+        <p>Strata Files’ core file browsing, indexing, search and AI processing do not require a Strata Files server.
           Network connections support the following features:</p>
         <ul>
-          <li><strong>Strata updates:</strong> checking for an update contacts GitHub through the Sparkle updater;
+          <li><strong>Strata Files updates:</strong> checking for an update contacts GitHub through the Sparkle updater;
             downloading an update also contacts the download host. Automatic checks are optional and can be changed
             in Settings → General. Update requests can include app or system information and normal connection
             metadata, such as your IP address. They do not include your files or search queries.</li>
-          <li><strong>Checking other apps for updates:</strong> when you ask Strata to check installed apps, it
+          <li><strong>Checking other apps for updates:</strong> when you ask Strata Files to check installed apps, it
             contacts their publishers’ update feeds or Apple’s App Store lookup service. App Store requests include
             the relevant app identifiers and store region.</li>
           <li><strong>Servers, network shares and cloud folders:</strong> browsing, transferring or changing files
@@ -113,7 +113,7 @@
             software.</li>
         </ul>
         <p>Those services handle connection information and data you send under their own privacy policies.
-          Strata does not route your file transfers through a developer-operated service.</p>
+          Strata Files does not route your file transfers through a developer-operated service.</p>
       </section>
 
       <section aria-labelledby="retention">
@@ -122,25 +122,25 @@
           500 operations; you can clear it with Clear History in the History window. Settings → Search &amp; Index
           provides Rebuild Index for the file index. Removing a saved S3 server also removes its saved secret key
           from Keychain.</p>
-        <p>Removing the app alone does not remove all saved data. After quitting Strata, its application-support
-          data and caches can be removed from the locations listed above. Preferences and any remaining Strata
+        <p>Removing the app alone does not remove all saved data. After quitting Strata Files, its application-support
+          data and caches can be removed from the locations listed above. Preferences and any remaining Strata Files
           Keychain items are stored separately and can also be removed from your Mac.</p>
       </section>
 
       <section aria-labelledby="diagnostics">
         <h2 id="diagnostics">Diagnostics and information you share</h2>
-        <p>Strata writes local diagnostic messages through macOS logging. It does not automatically upload
+        <p>Strata Files writes local diagnostic messages through macOS logging. It does not automatically upload
           diagnostics or crash reports to the developer. If you open a GitHub issue or send a report yourself,
           the information you choose to include is shared through that service.</p>
       </section>
 
       <section aria-labelledby="contact">
         <h2 id="contact">Questions and changes</h2>
-        <p>For questions about Strata’s privacy practices, contact the maintainer through the
+        <p>For questions about Strata Files’ privacy practices, contact the maintainer through the
           <a href="https://github.com/cristipufu/strata-files/issues">Strata Files GitHub repository</a>.
           GitHub issues are public, so leave out private file contents and credentials.</p>
         <p>If the app’s data handling changes, this policy will be updated and the date above will change.
-          Strata’s <a href="https://github.com/cristipufu/strata-files">source code is available on GitHub</a>.</p>
+          Strata Files’ <a href="https://github.com/cristipufu/strata-files">source code is available on GitHub</a>.</p>
       </section>
     </article>
   </main>
@@ -155,7 +155,7 @@
         <a href="/privacy/" aria-current="page">Privacy Policy</a>
         <a href="https://github.com/cristipufu/strata-files/blob/main/LICENSE">MIT License</a>
       </nav>
-      <p class="footer__fine">© 2026 Strata Files. Strata is not affiliated with Apple Inc. Mac, macOS, Finder and Apple Intelligence are trademarks of Apple Inc.</p>
+      <p class="footer__fine">© 2026 Strata Files. Strata Files is not affiliated with Apple Inc. Mac, macOS, Finder and Apple Intelligence are trademarks of Apple Inc.</p>
     </div>
   </footer>
 </body>

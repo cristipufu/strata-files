@@ -1,20 +1,21 @@
 # Strata Files
 
-> Strata is a free, open-source (MIT) file manager for macOS, built natively in Swift and AppKit. It keeps what people know from Finder (the look, the shortcuts, drag and drop, Quick Look, tabs) and adds instant search, live folder sizes, a disk-usage map, Quick Look browsing for folders and archives, a command palette, dual pane with folder compare and sync, a copy queue, undoable history, Finder tags, archives you can browse like folders, batch rename, developer features and on-device summaries. It comes in 26 languages and runs entirely on the Mac.
+> Strata Files is a free, open-source (MIT) file manager for macOS, built natively in Swift and AppKit. It keeps what people know from Finder (the look, the shortcuts, drag and drop, Quick Look, tabs) and adds instant search, live folder sizes, a disk-usage map, Quick Look browsing for folders and archives, a command palette, dual pane with folder compare and sync, a copy queue, undoable history, Finder tags, archives you can browse like folders, batch rename, developer features and on-device summaries. It comes in 26 languages and runs entirely on the Mac.
 
 - Website: https://stratafiles.app
+- Homebrew: `brew install --cask cristipufu/tap/strata-files`
 - Download: https://github.com/cristipufu/strata-files/releases/latest (Strata.dmg or Strata.zip, signed with a Developer ID and notarized by Apple; SHA256SUMS.txt lists checksums)
 - Source: https://github.com/cristipufu/strata-files
-- Requirements: macOS 26 Tahoe on a Mac with Apple silicon. Apple Intelligence is optional; without it, summaries use a document's key sentences and Ask Strata uses built-in rules.
+- Requirements: macOS 26 Tahoe on a Mac with Apple silicon. Apple Intelligence is optional; without it, summaries use a document's key sentences and Ask Strata Files uses built-in rules.
 - Price: free. License: MIT.
-- Updates: Strata updates itself (Strata ▸ Check for Updates…, or automatically if allowed in Settings ▸ General). Updates and the update feed are signed with Strata's key and verified before anything is installed. New versions are published on GitHub Releases.
+- Updates: Strata Files updates itself (Strata Files ▸ Check for Updates…, or automatically if allowed in Settings ▸ General). Updates and the update feed are signed with Strata Files’ key and verified before anything is installed. New versions are published on GitHub Releases.
 - Languages: English, German, French, Spanish, Italian, Portuguese (Brazil and Portugal), Dutch, Swedish, Danish, Norwegian, Polish, Czech, Hungarian, Romanian, Russian, Ukrainian, Turkish, Japanese, Korean, Chinese (Simplified and Traditional). It follows the Mac's language or the one picked in Settings ▸ General; translations are plain JSON files, one per language, open to contributions.
 
 ## Search
 
-Strata indexes every file in the home folder and Applications. Once the index is built, results arrive in milliseconds as you type, even across millions of files. Searches can be saved to the sidebar and stay live as files change.
+Strata Files indexes every file in the home folder and Applications. Once the index is built, results arrive in milliseconds as you type, even across millions of files. Searches can be saved to the sidebar and stay live as files change.
 
-Plain English works: "videos bigger than 500 MB", "pdfs from last month". Strata shows how it read the query (for example "Movies · Over 500 MB").
+Plain English works: "videos bigger than 500 MB", "pdfs from last month". Strata Files shows how it read the query (for example "Movies · Over 500 MB").
 
 Filters can be combined with words:
 
@@ -33,21 +34,21 @@ Filters can be combined with words:
 ## Navigation
 
 - Command palette (⌘K): the most-used folders first, files from the index (plain English understood, such as "pdfs from last week"), and every command by name. Typing a path such as `acme-web/` lists that folder's contents.
-- Search box in the Dock (Settings ▸ General, off by default): a search box in the Dock next to Strata's icon, like the one on the Windows taskbar. It finds what ⌘K finds, plus apps and documents by their content, from any app. Strata keeps a few empty tiles in the Dock for it and needs Accessibility access to place it.
+- Search box in the Dock (Settings ▸ General, off by default): a search box in the Dock next to Strata Files’ icon, like the one on the Windows taskbar. It finds what ⌘K finds, plus apps and documents by their content, from any app. Strata Files keeps a few empty tiles in the Dock for it and needs Accessibility access to place it.
 - Type a path (⌘L) with Tab completion and folder suggestions as you type (a path, `github/acme`, or a folder's name anywhere); Go to Folder (⇧⌘G).
 - Type in any folder to filter it (fuzzy); Return opens the top match, Esc clears the filter.
 - Five views, one keystroke apart like Finder: Icons (⌘1), List (⌘2), Columns (⌘3), Gallery (⌘4), Disk Usage (⌘5).
 - Dual Pane (⌘\): two folders side by side; copy or move between them with a keystroke. Compare with Other Pane lists what's only on one side, newer or different, then syncs both ways, one way or as a mirror (verified and undoable).
 - Spring-loaded folders: hold a drag over a folder and it opens.
 - Connect to Server (⌥⌘K): SMB, AFP, NFS and WebDAV shares, with macOS's own login and the Keychain.
-- Servers: SFTP servers (through the Mac's own ssh and ~/.ssh/config: keys, agent, ProxyJump) and S3 buckets (Amazon S3 or S3-compatible, the secret key in the Keychain) browse like folders: every view, Quick Look, copy or drag out, drop or paste files in, new files and folders, rename, delete (asks first), moves within a server, Open in Terminal over ssh. Files are read as you browse and cleared when Strata quits.
+- Servers: SFTP servers (through the Mac's own ssh and ~/.ssh/config: keys, agent, ProxyJump) and S3 buckets (Amazon S3 or S3-compatible, the secret key in the Keychain) browse like folders: every view, Quick Look, copy or drag out, drop or paste files in, new files and folders, rename, delete (asks first), moves within a server, Open in Terminal over ssh. Files are read as you browse and cleared when Strata Files quits.
 - iCloud Drive and cloud folders (Dropbox, OneDrive, Google Drive…): see what's only in the cloud or still syncing, with Download Now and Remove Download.
-- Tabs, Workspaces (a saved set of tabs and panes with their views; in the sidebar, ⌘K and `strata -w <name>`; folders on shares and servers connect again), and windows that reopen where you left them.
+- Tabs, Workspaces (a saved set of tabs and panes with their views; in the sidebar, ⌘K and `stratafiles -w <name>`; folders on shares and servers connect again), and windows that reopen where you left them.
 - Sidebar: Favorites you can drag in and reorder, frequent folders, workspaces, servers, Large Files, Duplicates, disks with Eject, the Trash and Finder tags; or a folder tree (Home, disks, servers, containers, then the Trash) that follows the folder you're in.
 - ⌘+ and ⌘− change icon size in Icons and the text size in List and Columns.
 - Recents: files changed in the last 7 days across the home folder.
 - Shelf: collect files from anywhere, then drop them all at once.
-- Settings ▸ "Open Reveal in Finder in Strata": apps that show files in Finder open Strata instead.
+- Settings ▸ "Open Reveal in Finder in Strata Files": apps that show files in Finder open Strata Files instead.
 
 ## Color themes
 
@@ -65,9 +66,9 @@ Settings ▸ Appearance ▸ Color theme offers System (the Mac’s own colors) a
 - Use List with expandable folders or Icons with thumbnails and an icon-size slider. Filter the loaded contents, sort by Name, Kind, Date Modified or Size, and browse nested folders without navigating the main window.
 - Archives list their contents without extracting the whole archive. Selecting a supported member previews just that file; Open and Copy are explicit actions. Encrypted archives ask for a password when needed.
 - Preview photos, documents, code, Markdown, HTML, JSON, CSV and SQLite databases. HTML has Preview and Source modes; scripts and online content are blocked. Open in Browser explicitly opens the original HTML file externally.
-- Open, Show in Strata, Copy and Copy Path act on the chosen item. Size reporting distinguishes logical bytes from allocated disk space; Calculate Size explicitly starts a cancellable folder measurement.
+- Open, Show in Strata Files, Copy and Copy Path act on the chosen item. Size reporting distinguishes logical bytes from allocated disk space; Calculate Size explicitly starts a cancellable folder measurement.
 - Server and container folders use metadata-only listings. Supported files are fetched individually when selected, rather than downloading a whole folder to open its preview.
-- The window remembers manual resizing, divider proportions and metadata column widths, fits the current display, and follows Strata's theme. Single-file previews use the full window while keeping the folder split for later.
+- The window remembers manual resizing, divider proportions and metadata column widths, fits the current display, and follows Strata Files’ theme. Single-file previews use the full window while keeping the folder split for later.
 
 - Books and comics: EPUB and CBZ/CBR/CB7/CBT cover thumbnails; Space browses comic pages in a contact sheet; EPUB chapters preview offline in Quick Look and the inspector. Search kinds: `kind:book` / `kind:ebook`, `kind:comic`. MOBI, AZW3 and DjVu are searchable by kind; their reading previews are not included.
 
@@ -81,9 +82,9 @@ Settings ▸ Appearance ▸ Color theme offers System (the Mac’s own colors) a
 - Trash: Put Back (also for items Finder trashed), Delete Immediately and Empty Trash.
 - Archives: compress the selection to zip; extract zip, tar, 7z, rar and more safely (nothing is written outside the folder, links can't escape, archive bombs stop early, downloads stay quarantined); or double-click a zip to browse it like a folder and copy things out.
 - Batch rename: replace text or a regular expression, add text, number with a format, or change case, with a live preview and one undo.
-- Finder tags: colored dots in every view, the seven colors in the context menu, a tag picker that finds or creates tags as you type, and a Tags section in the sidebar. Strata and Finder share the same tags.
+- Finder tags: colored dots in every view, the seven colors in the context menu, a tag picker that finds or creates tags as you type, and a Tags section in the sidebar. Strata Files and Finder share the same tags.
 - Get Info in the inspector: Spotlight comments, the app a file opens with (or all like it), Locked, and permissions.
-- Check for Updates… on apps (right-click one or several): newer versions from each app's Sparkle update feed or the App Store, with Software Update for Apple's own apps. Strata doesn't install other apps' updates; each app installs its own.
+- Check for Updates… on apps (right-click one or several): newer versions from each app's Sparkle update feed or the App Store, with Software Update for Apple's own apps. Strata Files doesn't install other apps' updates; each app installs its own.
 - Share: AirDrop, Messages, Mail and more from the selection.
 
 ## For developers
@@ -91,20 +92,20 @@ Settings ▸ Appearance ▸ Color theme offers System (the Mac’s own colors) a
 - Git status on every file in every view, and the current branch in the path bar.
 - The project inspector recognizes Node, Rust, Swift, .NET, Python, Go and more, lists the project's scripts, and cleans build folders such as node_modules (they go to the Trash).
 - Previews for code (syntax highlighted, with line numbers), Markdown, HTML, JSON, CSV, SQLite databases and archives.
-- Containers: with Docker Desktop, OrbStack, Colima, Podman, Rancher Desktop or Lima running, Containers in the sidebar shows the containers as folders. Each one's files can be browsed from `/` (read-only copies, read from the container as you browse, cleared when Strata quits), previewed, and copied or dragged out. Containers can be started, stopped, restarted, paused and resumed, and Open in Terminal opens a shell in one. The inspector shows a container's image, ports and mounts, and a project's Compose services with Start All and Stop All. A Compose project's containers are grouped as a stack, which starts, stops and restarts at once and opens its project folder in the terminal or a code editor.
-- Command line: install from Settings, then `strata .` opens the current folder and `strata -s "invoice pdf"` searches. URL scheme: `strata://open?path=…`, `strata://search?q=…&in=…`, `strata://recents`, `strata://duplicates`.
+- Containers: with Docker Desktop, OrbStack, Colima, Podman, Rancher Desktop or Lima running, Containers in the sidebar shows the containers as folders. Each one's files can be browsed from `/` (read-only copies, read from the container as you browse, cleared when Strata Files quits), previewed, and copied or dragged out. Containers can be started, stopped, restarted, paused and resumed, and Open in Terminal opens a shell in one. The inspector shows a container's image, ports and mounts, and a project's Compose services with Start All and Stop All. A Compose project's containers are grouped as a stack, which starts, stops and restarts at once and opens its project folder in the terminal or a code editor.
+- Command line: install from Settings, then `stratafiles .` opens the current folder and `stratafiles -s "invoice pdf"` searches. URL scheme: `stratafiles://open?path=…`, `stratafiles://search?q=…&in=…`, `stratafiles://workspace?name=…`, `stratafiles://recents`, `stratafiles://duplicates`, `stratafiles://shortcuts`.
 
 ## On-device intelligence
 
 - Summaries: the gist of a PDF or document in the inspector, written by Apple Intelligence on the Mac, or its key sentences without it.
-- Ask Strata: describe a bulk change ("rename these photos by date taken") and review the plan before anything happens.
+- Ask Strata Files: describe a bulk change ("rename these photos by date taken") and review the plan before anything happens.
 
 ## Privacy and security
 
-- No accounts, no analytics, no servers of Strata's own. Files and searches never leave the Mac unless you copy them to a server you added. The only network requests are update checks (Strata's own via GitHub Releases, if allowed, and, when you choose Check for Updates on apps, those apps' own update feeds or the App Store's lookup) and connections to the SFTP servers, S3 buckets and network shares you add yourself. Nothing about your files is sent. Containers are reached through the container engine's socket on the Mac, never over the network.
+- No accounts, no analytics, no servers of Strata Files’ own. Files and searches never leave the Mac unless you copy them to a server you added. The only network requests are update checks (Strata Files’ own via GitHub Releases, if allowed, and, when you choose Check for Updates on apps, those apps' own update feeds or the App Store's lookup) and connections to the SFTP servers, S3 buckets and network shares you add yourself. Nothing about your files is sent. Containers are reached through the container engine's socket on the Mac, never over the network.
 - The file index, content index and history are encrypted on disk (AES-GCM) with a key kept in the login keychain.
-- Browsing a folder can't run code from it: Strata switches off the git features a downloaded repository could use for that (fsmonitor, hooks, filters, lazy fetches).
-- Full Disk Access is optional; it lets Strata search and measure everything without macOS asking folder by folder.
+- Browsing a folder can't run code from it: Strata Files switches off the git features a downloaded repository could use for that (fsmonitor, hooks, filters, lazy fetches).
+- Full Disk Access is optional; it lets Strata Files search and measure everything without macOS asking folder by folder.
 
 ## Keyboard shortcuts (a selection)
 
@@ -117,8 +118,8 @@ Settings ▸ Appearance ▸ Color theme offers System (the Mac’s own colors) a
 
 ## FAQ
 
-- Does it replace Finder? It works alongside Finder. Turning on "Open Reveal in Finder in Strata" makes other apps open Strata.
+- Does it replace Finder? It works alongside Finder. Turning on "Open Reveal in Finder in Strata Files" makes other apps open Strata Files.
 - Is it safe to download? Releases are signed with a Developer ID and notarized by Apple, and each release lists SHA-256 checksums.
 - Does it collect data? No. It only checks for updates: its own on GitHub, if allowed, and other apps' when you ask.
-- How do I update? Strata ▸ Check for Updates…, or automatically if allowed in Settings ▸ General.
+- How do I update? Strata Files ▸ Check for Updates…, or automatically if allowed in Settings ▸ General.
 - Can I build it myself? Yes: `git clone https://github.com/cristipufu/strata-files.git && cd strata-files && scripts/build.sh release --open` (needs the Swift toolchain).

@@ -20,7 +20,7 @@
         @"operation": operation, @"exceptionName": exception.name,
         NSLocalizedDescriptionKey: exception.reason ?: exception.name
     }];
-    os_log_error(OS_LOG_DEFAULT, "Strata web preview stopped during %{public}@: %{private}@", operation, _failure);
+    os_log_error(OS_LOG_DEFAULT, "Strata Files web preview stopped during %{public}@: %{private}@", operation, _failure);
 }
 
 - (BOOL)receiveResponse:(NSURLResponse *)response {

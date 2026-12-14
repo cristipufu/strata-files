@@ -979,8 +979,8 @@
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
-    "find": "        guard !key.isEmpty else { throw RemoteError.refused(String(localized: \"The bucket itself can’t be changed from Strata.\")) }",
-    "replace": "        guard true else { throw RemoteError.refused(String(localized: \"The bucket itself can’t be changed from Strata.\")) }",
+    "find": "        guard !key.isEmpty else { throw RemoteError.refused(String(localized: \"The bucket itself can’t be changed from Strata Files.\")) }",
+    "replace": "        guard true else { throw RemoteError.refused(String(localized: \"The bucket itself can’t be changed from Strata Files.\")) }",
     "rule": "The bucket's top is deleted or written to",
     "tests": "S3Tests/theBucketItself|S3Tests/uploadsAndFolders"
   },
@@ -1062,11 +1062,32 @@
     "tests": "DeleteScopeTests/removeDownload"
   },
   {
-    "file": "Strata/Settings/SettingsWindowController.swift",
-    "find": "        return lstat(link, &info) != 0 && errno == ENOENT",
-    "replace": "        return true",
-    "rule": "Installing the command replaces whatever is at its path",
-    "tests": "DeleteScopeTests/theCommand"
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "private static let downloadAgent = \"Strata Files\"",
+    "replace": "private static let downloadAgent = \"Strata\"",
+    "rule": "Download attribution names a different application",
+    "tests": "ContainerTests/listingsAreWrittenWithoutEscapingTheFolder"
+  },
+  {
+    "file": "Strata/Settings/CommandLineInstallation.swift",
+    "find": "directory.appending(path: StrataCommandLine.name,",
+    "replace": "directory.appending(path: \"strata\",",
+    "rule": "Command installation uses the name owned by another app",
+    "tests": "DeleteScopeTests/theCommandCreatesOneLink"
+  },
+  {
+    "file": "Strata/Settings/CommandLineInstallation.swift",
+    "find": "return existing == tool ? .alreadyInstalled : .occupied",
+    "replace": "return existing == tool ? .alreadyInstalled : .installed",
+    "rule": "Command installation reports a conflicting item as its own",
+    "tests": "DeleteScopeTests/theCommandNeverReplaces"
+  },
+  {
+    "file": "Strata/Settings/CommandLineInstallation.swift",
+    "find": "sudo /bin/ln -s ",
+    "replace": "sudo /bin/ln -sf ",
+    "rule": "Command installation forces a replacement when run as an administrator",
+    "tests": "DeleteScopeTests/theCommandQuotesTheApp"
   },
   {
     "file": "Strata/Model/ArchiveCache.swift",
@@ -8875,7 +8896,7 @@
     "file": "Strata/Support/TypedPath.swift",
     "find": "        location(of: path.hasPrefix(\"/\") ? URL(fileURLWithPath: path) : folder.appending(path: path, directoryHint: .checkFileSystem))",
     "replace": "        location(of: URL(fileURLWithPath: path, relativeTo: folder))",
-    "rule": "The strata command takes a relative path's .. off its letters, not after the links on the way",
+    "rule": "The stratafiles command takes a relative path's .. off its letters, not after the links on the way",
     "tests": "PathSpellingTests/aTypedPathsDotDotIsTakenAfterTheLinksOnTheWay"
   },
   {
@@ -8903,7 +8924,7 @@
     "file": "Strata/Support/TypedPath.swift",
     "find": "folder.appending(path: path, directoryHint: .checkFileSystem))",
     "replace": "folder.appending(path: path))",
-    "rule": "The strata command hands a folder typed relative to the shell's folder over without its slash",
+    "rule": "The stratafiles command hands a folder typed relative to the shell's folder over without its slash",
     "tests": "PathSpellingTests/aTypedPathsDotDotIsTakenAfterTheLinksOnTheWay"
   },
   {

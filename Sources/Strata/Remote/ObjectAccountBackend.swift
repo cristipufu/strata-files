@@ -43,7 +43,7 @@ nonisolated struct ObjectAccountPath {
         path = "/" + parts.dropFirst(2).joined(separator: "/")
     }
 
-    static var protected: RemoteError { .refused(String(localized: "The bucket itself can’t be changed from Strata.")) }
+    static var protected: RemoteError { .refused(String(localized: "The bucket itself can’t be changed from Strata Files.")) }
 
     func requireSameBucket(as other: Self) throws {
         guard bucket == other.bucket else {

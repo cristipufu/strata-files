@@ -77,7 +77,7 @@ package nonisolated enum UnixHTTP {
 
     /// The request's bytes. `target` is an origin-form path with its query, already percent-encoded.
     package static func request(_ method: String, _ target: String, json: Data?) -> Data {
-        var text = "\(method) \(target) HTTP/1.1\r\nHost: docker\r\nUser-Agent: Strata\r\nAccept: */*\r\nConnection: close\r\n"
+        var text = "\(method) \(target) HTTP/1.1\r\nHost: docker\r\nUser-Agent: StrataFiles\r\nAccept: */*\r\nConnection: close\r\n"
         if let json {
             text += "Content-Type: application/json\r\nContent-Length: \(json.count)\r\n"
         } else if method == "POST" {

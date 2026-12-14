@@ -280,7 +280,7 @@ package enum ProjectActions {
         // Runs of replaced characters become one dash; no leading dot (a hidden file) or dash.
         let text = String(kept).replacingOccurrences(of: "-{2,}", with: "-", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: " .-"))
-        return text.isEmpty ? "Strata" : String(text.prefix(80))
+        return text.isEmpty ? "Strata Files" : String(text.prefix(80))
     }
 
     /// The files delete themselves when they run; this catches any that never ran (each in a folder of its own, left

@@ -122,7 +122,7 @@ package nonisolated struct Plan: Sendable {
         /// For the review sheet's badge.
         package var title: String {
             switch self {
-            case .rules: String(localized: "Built-in rules", comment: "Badge: the plan was made by Strata’s rules, not by AI")
+            case .rules: String(localized: "Built-in rules", comment: "Badge: the plan was made by Strata Files’ rules, not by AI")
             case .model: "Apple Intelligence"
             }
         }

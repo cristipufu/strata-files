@@ -20,6 +20,8 @@ class ScriptingTests(unittest.TestCase):
         self.assertIs(INFO["NSAppleScriptEnabled"], True)
         dictionary = ET.parse(RESOURCES / INFO["OSAScriptingDefinition"])
         suite = dictionary.find("suite")
+        self.assertEqual(dictionary.getroot().get("title"), INFO["CFBundleDisplayName"])
+        self.assertEqual(suite.get("name"), INFO["CFBundleDisplayName"])
         self.assertEqual(suite.get("code"), "StFl")
         commands = {entry.get("name"): entry.get("code") for entry in suite.findall("command")}
         self.assertEqual(commands, {"front pane": "StFlFrPn", "list browser windows": "StFlLsBW",
@@ -56,6 +58,8 @@ class ScriptingTests(unittest.TestCase):
             self.assertGreaterEqual(len(examples), 3)
             for index, example in enumerate(examples):
                 with self.subTest(example=example):
-                    body = example.replace('tell application "Strata"', "tell current application")
+                    target = f'tell application id "{INFO["CFBundleIdentifier"]}"'
+                    self.assertIn(target, example)
+                    body = example.replace(target, "tell current application")
                     script = f'using terms from application "{bundle}"\n{body}\nend using terms from'
                     subprocess.run(["osacompile", "-o", Path(folder) / f"example{index}.scpt", "-e", script], check=True)

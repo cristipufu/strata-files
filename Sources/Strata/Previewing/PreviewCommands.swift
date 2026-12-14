@@ -11,7 +11,7 @@ nonisolated enum PreviewAction: CaseIterable, Sendable {
         case .systemQuickLook: StrataCommand.previewWithMacOS.title
         case .compareImages: StrataCommand.compareImages.title
         case .open: String(localized: "Open")
-        case .showInStrata: String(localized: "Show in Strata", comment: "Preview action: reveal the chosen item in its originating Strata pane")
+        case .showInStrata: String(localized: "Show in Strata Files", comment: "Preview action: reveal the chosen item in its originating Strata Files pane")
         case .copy: String(localized: "Copy")
         case .copyPath: String(localized: "Copy Path")
         }

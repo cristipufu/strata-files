@@ -1,6 +1,6 @@
-# Strata: notes for coding agents
+# Strata Files: notes for coding agents
 
-Strata is a native macOS file manager (Swift, AppKit, SwiftPM; macOS 26, Apple silicon). People trust it with their
+Strata Files is a native macOS file manager (Swift, AppKit, SwiftPM; macOS 26, Apple silicon). People trust it with their
 files: a bug that deletes, trashes, moves or overwrites the wrong thing is the worst bug it can have. Read
 [Changes that touch files](#changes-that-touch-files) before changing anything that does.
 
@@ -9,7 +9,7 @@ files: a bug that deletes, trashes, moves or overwrites the wrong thing is the w
 - `Sources/Strata/` — the app, one folder per area: `Browser` (the file list and its commands), `Views` (Icons, Columns,
   Gallery, Disk Usage), `Window` (windows, panes, sidebar wiring, Compare & Sync, the transfers panel and conflict
   sheet), `Transfers` (the copy engine, archives), `Queue` (the transfer queue, its jobs and journal, the file command
-  owner), `Model` (FileOps, Trash, History in `OperationLog`, SecureStorage), `AI` (Ask Strata plans), `Remote` (server
+  owner), `Model` (FileOps, Trash, History in `OperationLog`, SecureStorage), `AI` (Ask Strata Files plans), `Remote` (server
   copies and sessions), `Connections` (SFTP, the Docker engine API, tar, server definitions and credentials),
   `Containers`, `Dev` (git, project cleanup), `Inspector`, `Toolbar` (path bar, suggestions), `Palette` (command
   palette), `Previews` (file previews), `Previewing` (Space previews of folders and archives), `Index`, `Sidebar`,
@@ -28,7 +28,7 @@ files: a bug that deletes, trashes, moves or overwrites the wrong thing is the w
   holds what the service and workers share (statuses, the sandbox check), so the service never links the parser;
   `Sources/StrataArchiveClient/` sends it requests, and `Sources/StrataArchiveHarness/` hosts it for tests and
   development builds.
-- `Sources/StrataCLI/` — the `strata` command.
+- `Sources/StrataCLI/` — the `stratafiles` command.
 - `Tests/StrataTests/` — Swift Testing. Shared helpers in `Support/`: `TestTree`, `Prefs.isolated()`, and the injected
   clocks, readers and volumes the principles below ask for (`TestClock`, `ControlledDirectoryReads`, `TestWork`,
   `ScratchVolume`).
@@ -41,7 +41,7 @@ files: a bug that deletes, trashes, moves or overwrites the wrong thing is the w
 ## Build, test and CI
 
 ```sh
-scripts/build.sh debug                  # build/Strata.app; no argument builds release (see "--open" below)
+scripts/build.sh debug                  # build/Strata Files.app; no argument builds release (see "--open" below)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/swift-macos.sh test --no-parallel
 python3 scripts/localize.py extract     # after editing Swift files: regenerates Localization/en.json
 python3 scripts/localize.py check --all --complete  # every supported language must be complete
@@ -58,8 +58,8 @@ python3 -m unittest discover -s Tests -p 'test_*.py'  # checkers and generated r
   bundle's minimum system version.
 - Run the debug and sanitizer suites one after the other, never together: both use the real Trash, and a second
   runner can reuse a pending Redo's old Trash path and correctly trigger a refusal.
-- `scripts/build.sh debug --open` quits every running Strata, the user's installed copy included, before launching
-  the build. To try a build next to the user's copy, run `open -n build/Strata.app` instead.
+- `scripts/build.sh debug --open` asks all running copies of Strata Files to quit, including the installed copy.
+  It stops if any copy stays open. To try a build next to the user's copy, run `open -n "build/Strata Files.app"` instead.
 
 ### Localization
 
@@ -160,7 +160,7 @@ test guards its rule: break the rule once, watch the test fail, restore it.
   record whose Undo has started, whose action has been replayed, or which History has cleared. History buttons
   resolve the current saved entry ID before acting, since a captured row can predate a retry.
 - File commands use `BrowserServices.files` (`FileCommands`), which keeps the transfer queue's History, preferences and
-  providers. New File, New Folder, Rename, Trash, project cleanup and Ask Strata keep that owner through native
+  providers. New File, New Folder, Rename, Trash, project cleanup and Ask Strata Files keep that owner through native
   Undo/Redo and sheets. Capture creation identities before History notifications can replace an item.
   `BrowserRename.decision` is separate from its native confirmation; commits recheck navigation and item identity.
 - History panels receive their store and native Undo manager from the application owner, observe only that store, and
@@ -693,7 +693,7 @@ mode, sidebar mode, last location).
 
 - Subject: `Area: what changed, in the user's terms` (e.g. "Transfers: two items with one name never replace each
   other"). Body: what was wrong, what changed, and what the tests cover.
-- Release: write `docs/release-notes/X.Y.Z.md` ("Strata X.Y.Z adds … and fixes …", then `## New` / `## Fixed` items
+- Release: write `docs/release-notes/X.Y.Z.md` ("Strata Files X.Y.Z adds … and fixes …", then `## New` / `## Fixed` items
   with a bold first sentence), commit "Release notes X.Y.Z", push `main`, then
   `git tag vX.Y.Z && git push origin vX.Y.Z`. Watch the Release, CI and Translations workflows.
 

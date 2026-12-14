@@ -684,12 +684,13 @@ package nonisolated enum CopyWriter {
     /// be lost at the next listing); no set-ID bits.
     package static func readable(_ mode: UInt32) -> UInt32 { (mode & 0o555) | 0o400 }
 
+    private static let downloadAgent = "Strata Files"
+
     /// A container's or a server's files come from another machine, so they're marked as downloaded: Gatekeeper checks
     /// an app, script or `.command` from one before it runs, and copies keep the mark, as Finder's do. The mark is the one
-    /// macOS itself gives a download made by Strata (asked once, through its quarantine API), so it's always what this
-    /// macOS expects; "0281;…;Strata;…" on macOS 26, and that as a fallback.
+    /// macOS itself gives a download made by Strata Files, with the macOS 26 format as a fallback.
     package static let quarantine: [UInt8] = systemQuarantine()
-        ?? Array("0281;\(String(Int(Date().timeIntervalSince1970), radix: 16));Strata;\(UUID().uuidString)".utf8)
+        ?? Array("0281;\(String(Int(Date().timeIntervalSince1970), radix: 16));\(downloadAgent);\(UUID().uuidString)".utf8)
 
     /// The mark macOS writes for a download by this app, read back from a scratch file. Nil unless it's one that says
     /// "downloaded" and not "already approved".
@@ -698,7 +699,7 @@ package nonisolated enum CopyWriter {
         guard FileManager.default.createFile(atPath: probe.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return nil }
         defer { unlink(probe.path) }
         var values = URLResourceValues()
-        values.quarantineProperties = [kLSQuarantineAgentNameKey as String: "Strata",
+        values.quarantineProperties = [kLSQuarantineAgentNameKey as String: downloadAgent,
                                        kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String]
         var url = probe
         guard (try? url.setResourceValues(values)) != nil else { return nil }
@@ -711,7 +712,7 @@ package nonisolated enum CopyWriter {
         // Flags; time; the app that downloaded it; the download's ID. The app is named when macOS left it out.
         var fields = String(decoding: mark, as: UTF8.self).split(separator: ";", omittingEmptySubsequences: false).map(String.init)
         guard fields.count >= 4 else { return nil }
-        if fields[2].isEmpty { fields[2] = "Strata" }
+        if fields[2].isEmpty { fields[2] = downloadAgent }
         return Array(fields.joined(separator: ";").utf8)
     }
 

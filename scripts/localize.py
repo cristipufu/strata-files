@@ -199,7 +199,7 @@ def extract():
         note["comments"].update(info["comments"])
         note["places"].extend(info["places"])
     for name, text in info_plist_strings().items():
-        found[PLIST_PREFIX + name] = {"comments": {"macOS permission prompt (Info.plist), shown the first time Strata opens that place"},
+        found[PLIST_PREFIX + name] = {"comments": {"macOS permission prompt (Info.plist), shown the first time Strata Files opens that place"},
                                       "places": [f"Info.plist {name}"], "value": text}
     old = load(SOURCE) if SOURCE.exists() else {"language": "English", "english": "English", "code": "en", "maintainers": []}
     strings = {}

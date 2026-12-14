@@ -105,7 +105,7 @@ final class ConnectionsController: NSViewController, NSTableViewDataSource, NSTa
 
     static func confirmRemoval(of server: RemoteServer, in window: NSWindow, remote: RemoteServices) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "Remove “\(server.name)” from Strata?", comment: "A saved server's name")
+        alert.messageText = String(localized: "Remove “\(server.name)” from Strata Files?", comment: "A saved server's name")
         alert.informativeText = server.kind.isObjectStorage
             ? String(localized: "Its secret key is deleted from your keychain. Nothing in the bucket changes.")
             : String(localized: "Nothing on the server changes.")

@@ -22,8 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        lifecycle.notice("Starting Strata \(Bundle.main.shortVersion, privacy: .public) (\(build, privacy: .public)).")
-        // Before anything opens (a strata:// link or `strata -w` arrives before launching finishes): saved servers are
+        lifecycle.notice("Starting Strata Files \(Bundle.main.shortVersion, privacy: .public) (\(build, privacy: .public)).")
+        // Before anything opens (a stratafiles:// link or `stratafiles -w` arrives before launching finishes): saved servers are
         // known, and copies a crash left are set aside (removed once launched).
         RemoteServerStore.shared.load()
         RemoteCopyStore.shared.setAsideForRemoval()
@@ -290,9 +290,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if url.isFileURL {
                 documents.insert(files.count)
                 files.append(url)
-            } else if url.scheme == "strata" {
+            } else if StrataLink.accepts(url) {
                 if url.host != "open" { handle(url); continue }
-                files.append(contentsOf: StrataPathLink.files(in: url))
+                files.append(contentsOf: StrataLink.files(in: url))
             }
         }
         if !files.isEmpty { navigate(files, action: .openDocuments(at: documents)) }

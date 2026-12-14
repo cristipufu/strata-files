@@ -2,7 +2,7 @@
 
 Themes live in `Sources/Strata/App/Themes/`, one JSON file per palette. The app discovers them automatically and
 shows their previews in Settings ▸ Appearance. No Swift cases, settings rows or build-file lists need editing.
-These are bundled contributions: adding a file and rebuilding makes it available. Strata does not run theme code.
+These are bundled contributions: adding a file and rebuilding makes it available. Strata Files does not run theme code.
 The catalog accepts up to 128 themes, each at most 16 KiB. To use a palette without rebuilding, see
 [Your own themes](#your-own-themes).
 
@@ -48,12 +48,12 @@ light and Mocha when dark):
 
 - `content` is the file list and toolbar, `sidebar` and `inspector` the side panels, `preview` text fields and file
   previews, `chrome` the selection of an unfocused list, and `alternatingRow` striped rows.
-- Strata keeps black text on light colors and white text on dark ones: every light surface and selection needs a
+- Strata Files keeps black text on light colors and white text on dark ones: every light surface and selection needs a
   relative luminance of at least 0.4, every dark one at most 0.12. The accent needs 4.5:1 contrast with every
   surface; a published accent may need a deeper shade (Catppuccin Latte's Mauve is deepened to read on Surface 0).
 - `seed` is still required: switches, checkboxes and other filled controls draw white on a deep shade of it.
 
-Strata derives coordinated content, sidebar, inspector, preview, toolbar and alternating-row surfaces. macOS owns
+Strata Files derives coordinated content, sidebar, inspector, preview, toolbar and alternating-row surfaces. macOS owns
 controls, focus and materials. Every theme supports System, Light and Dark appearance, Window tint off, Reduce
 Transparency and Increase Contrast. Increase Contrast restores native colors.
 
@@ -75,23 +75,23 @@ appearance as well: headless rendering cannot verify the live full-screen compos
 
 ## Your own themes
 
-To use a palette without rebuilding Strata, save its file as `<id>.json` in
-`~/Library/Application Support/Strata/Themes/`. It appears in Settings ▸ Appearance after the bundled themes: Strata
+To use a palette without rebuilding Strata Files, save its file as `<id>.json` in
+`~/Library/Application Support/Strata/Themes/`. It appears in Settings ▸ Appearance after the bundled themes: Strata Files
 reads the folder when it launches and each time Settings comes forward, so trying a file, or a change to it, needs no
 relaunch. A terminal or editor scheme can be carried over with a `light` and a `dark` object as in
 [Published color schemes](#published-color-schemes): its background becomes `content`, its selection `selection`, and
 one of its colors the `accent`.
 
 These files follow the same format and checks as bundled ones. A theme only colors surfaces, the selection and the
-accent; text, dimmed hidden files, tags and file-type colors keep Strata's own colors. Strata checks each file as
+accent; text, dimmed hidden files, tags and file-type colors keep Strata Files’ own colors. Strata Files checks each file as
 it reads the folder and skips one that is invalid, repeats the ID or name of System or of a bundled theme, or repeats
-another of your themes' ID, name or order. It logs the reason in Console, under Strata. Your theme's name is shown
+another of your themes' ID, name or order. It logs the reason in Console, under Strata Files. Your theme's name is shown
 as its file says, and isn't translated.
 
-The folder is yours, so Strata takes nothing in it on trust: only regular files are read, none further than the
+The folder is yours, so Strata Files takes nothing in it on trust: only regular files are read, none further than the
 16 KiB a theme may be long, and no more than the folder's first 1,024 items are looked at. It is read away from the
 main thread (`UserThemes`), on a thread that may wait on its disk, one read at a time, so a folder that is slow to
-answer never holds a window, and one that stopped answering holds one thread. The first window is drawn in the theme you chose last time all the same: Strata keeps
+answer never holds a window, and one that stopped answering holds one thread. The first window is drawn in the theme you chose last time all the same: Strata Files keeps
 a copy of that theme's file with the choice, checks it like a file of the folder, and draws from it until the folder
 has been read. A theme whose file has changed is redrawn then, and one whose file is gone is drawn in the system's
 colors, and comes back with its file unless you chose another theme meanwhile.

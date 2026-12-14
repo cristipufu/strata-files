@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 nonisolated struct ExternalLocation: Sendable, Equatable {
     enum Action: Sendable, Equatable {
         case open, reveal, showFolder
-        // AppKit can deliver file URLs and strata://open links together. Only the former open archive contents.
+        // AppKit can deliver file URLs and stratafiles://open links together. Only the former open archive contents.
         case openDocuments(at: IndexSet)
 
         var checksKind: Bool {

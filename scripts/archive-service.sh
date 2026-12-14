@@ -1,6 +1,6 @@
 #!/bin/bash
 # Lays out the archive service inside an app, with its per-read workers, and signs them inside out:
-# scripts/build.sh does it for Strata.app, and the archive tests for the app they read through. Each signature must then
+# scripts/build.sh does it for Strata Files.app, and the archive tests for the app they read through. Each signature must then
 # carry exactly the entitlements given (none when none is given: the tests show each part refusing to read without
 # them), or this fails.
 #

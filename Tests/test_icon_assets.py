@@ -22,7 +22,7 @@ class IconBuildTests(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory(prefix="strata-icon-test-")
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
-        self.resources = self.root / "Strata.app" / "Contents" / "Resources"
+        self.resources = self.root / "Strata Files.app" / "Contents" / "Resources"
         self.resources.mkdir(parents=True)
         self.info = self.resources.parent / "Info.plist"
         self.original_info = (ROOT / "Resources" / "Info.plist").read_bytes()

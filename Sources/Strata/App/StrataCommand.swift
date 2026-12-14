@@ -75,7 +75,7 @@ struct StrataCommand {
     static let copyDownloadLink = Self(String(localized: "Copy Download Link…"), #selector(BrowserViewController.copyDownloadLink(_:)), .browser, symbol: "link")
     static let editRemoteFile = Self(String(localized: "Edit in Local Editor…", comment: "Edit an SFTP file with an editor on this Mac"), #selector(BrowserViewController.editRemoteFile(_:)), .browser, symbol: "square.and.pencil")
     static let openInTerminal = Self(String(localized: "Open in Terminal"), #selector(BrowserViewController.openInTerminal(_:)), .browser, "t", [.command, .control], symbol: "terminal")
-    static let askStrata = Self(String(localized: "Ask Strata…"), #selector(BrowserWindowController.askStrata(_:)), .window, "a", [.command, .option], symbol: "sparkles")
+    static let askStrata = Self(String(localized: "Ask Strata Files…"), #selector(BrowserWindowController.askStrata(_:)), .window, "a", [.command, .option], symbol: "sparkles")
     static let showInFinder = Self(String(localized: "Show in Finder"), #selector(BrowserViewController.showInFinder(_:)), .browser, symbol: "macwindow")
     static let addToSidebar = Self(String(localized: "Add to Sidebar"), #selector(BrowserViewController.addToSidebar(_:)), .browser, symbol: "sidebar.left")
     static let previewWithMacOS = Self(String(localized: "Open in macOS Quick Look"), #selector(BrowserViewController.previewWithMacOS(_:)), .browser, symbol: "eye")

@@ -62,7 +62,7 @@ final class ShortcutsWindowController: NSWindowController, NSSearchFieldDelegate
             Shortcut(keys: ["⌘", "Z"], action: "Undo"),
             Shortcut(keys: ["⇧", "⌘", "Z"], action: "Redo"),
             Shortcut(keys: ["⌥", "⌘", "Z"], action: "History: undo past operations, even after quitting"),
-            Shortcut(keys: ["⌥", "⌘", "A"], action: "Ask Strata: describe a bulk change"),
+            Shortcut(keys: ["⌥", "⌘", "A"], action: "Ask Strata Files: describe a bulk change"),
             Shortcut(keys: ["⌃", "⌘", "T"], action: "Open in Terminal"),
             Shortcut(keys: ["⌘", "E"], action: "Eject"),
             Shortcut(keys: ["⌥", "drag"], action: "Copy instead of move"),
@@ -292,7 +292,7 @@ final class SidebarFooterController: NSSplitViewItemAccessoryViewController {
         button.imagePosition = .imageLeading
         button.contentTintColor = .secondaryLabelColor
         button.font = .systemFont(ofSize: 12)
-        button.toolTip = String(localized: "Every shortcut in Strata (⌘/)")
+        button.toolTip = String(localized: "Every shortcut in Strata Files (⌘/)")
         button.translatesAutoresizingMaskIntoConstraints = false
         let container = ThemeAccessoryView(role: .sidebar)
         container.addSubview(button)

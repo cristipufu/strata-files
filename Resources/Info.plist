@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>Strata</string>
+	<string>Strata Files</string>
 	<key>CFBundleDisplayName</key>
-	<string>Strata</string>
+	<string>Strata Files</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.strata.app</string>
 	<key>CFBundleExecutable</key>
-	<string>Strata</string>
+	<string>Strata Files</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -33,7 +33,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 Strata</string>
+	<string>© 2026 Strata Files</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -120,20 +120,20 @@
 			<string>dev.strata.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>strata</string>
+				<string>stratafiles</string>
 			</array>
 		</dict>
 	</array>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Strata shows the files on your Desktop.</string>
+	<string>Strata Files shows the files on your Desktop.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Strata shows the files in your Documents folder.</string>
+	<string>Strata Files shows the files in your Documents folder.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Strata shows the files in your Downloads folder.</string>
+	<string>Strata Files shows the files in your Downloads folder.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Strata shows the files on external drives.</string>
+	<string>Strata Files shows the files on external drives.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Strata discovers nearby file servers when you browse the local network.</string>
+	<string>Strata Files discovers nearby file servers when you browse the local network.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_smb._tcp</string>
@@ -142,7 +142,7 @@
 		<string>_ftps._tcp</string>
 	</array>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>Strata shows the files on network volumes.</string>
+	<string>Strata Files shows the files on network volumes.</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/cristipufu/strata-files/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

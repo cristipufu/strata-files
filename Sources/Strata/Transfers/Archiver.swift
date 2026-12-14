@@ -285,7 +285,7 @@ package nonisolated enum Archiver {
     }
 
     private static func pastLimits(_ archive: URL) -> Failure {
-        Failure(message: String(localized: "“\(archive.lastPathComponent)” goes past the limits Strata sets for reading archives, so it wasn’t extracted."))
+        Failure(message: String(localized: "“\(archive.lastPathComponent)” goes past the limits Strata Files sets for reading archives, so it wasn’t extracted."))
     }
 
     /// Everything in `boundary` (a folder, or a single file) must stay inside it: a link may only point within it,

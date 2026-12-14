@@ -23,9 +23,9 @@ class ReadmeLocalizationTests(unittest.TestCase):
 <!-- readme-languages:start -->
 <!-- readme-languages:end -->
 
-## Get Strata
+## Get Strata Files
 
-Open **files** with `strata .` and [help](docs/help.md).
+Open **files** with `stratafiles .` and [help](docs/help.md).
 
 Read [docs/help.md](docs/help.md) and [privacy](https://stratafiles.app/privacy/).
 
@@ -48,7 +48,7 @@ git clone https://example.com/repo
         (self.root / 'README.md').write_text(self.source)
         self.keys = {unit.key for unit in readme.messages(self.source)}
         self.catalog('en', 'English')
-        self.catalog('ja', '日本語', {'Get Strata': 'Strata を入手', 'A preview': 'プレビュー'})
+        self.catalog('ja', '日本語', {'Get Strata Files': 'Strata Files を入手', 'A preview': 'プレビュー'})
 
     def catalog(self, code, name, changes=None):
         (self.root / f'Localization/{code}.json').write_text(json.dumps({'language': name}))
@@ -63,7 +63,7 @@ git clone https://example.com/repo
         self.assertNotIn('git clone https://example.com/repo', self.keys)
         generated = readme.outputs(self.root)
         japanese = generated[Path('docs/readme/README.ja.md')]
-        self.assertIn('## Strata を入手', japanese)
+        self.assertIn('## Strata Files を入手', japanese)
         self.assertIn('src="../image.png" alt="プレビュー"', japanese)
         self.assertIn('[help](../help.md)', japanese)
         self.assertIn('[docs/help.md](../help.md)', japanese)
@@ -76,10 +76,10 @@ git clone https://example.com/repo
         self.assertIn('href="docs/readme/README.ja.md">日本語</a>', generated[Path('README.md')])
 
     def test_a_new_catalog_automatically_gets_its_file_and_reciprocal_language_links(self):
-        self.catalog('ru', 'Русский', {'Get Strata': 'Скачать Strata'})
+        self.catalog('ru', 'Русский', {'Get Strata Files': 'Скачать Strata Files'})
         generated = readme.outputs(self.root)
         russian = generated[Path('docs/readme/README.ru.md')]
-        self.assertIn('## Скачать Strata', russian)
+        self.assertIn('## Скачать Strata Files', russian)
         self.assertIn('href="README.ja.md">日本語</a>', russian)
         self.assertIn('href="README.ru.md">Русский</a>', generated[Path('docs/readme/README.ja.md')])
         self.assertIn('href="docs/readme/README.ru.md">Русский</a>', generated[Path('README.md')])
@@ -113,10 +113,10 @@ git clone https://example.com/repo
                 self.assertEqual(nav.count('<a href='), 10)
 
     def test_missing_blank_stale_unsafe_or_command_changing_translations_are_refused(self):
-        key = 'Open **files** with `strata .` and [help](docs/help.md).'
+        key = 'Open **files** with `stratafiles .` and [help](docs/help.md).'
         for bad in ['', '  ', 'Open **files** with `rm -rf .` and [help](docs/help.md).',
-                    'Open **files** with `strata .` and [help](https://evil.example).',
-                    '<script>alert(1)</script>', 'Open files with `strata .` and [help](docs/help.md).']:
+                    'Open **files** with `stratafiles .` and [help](https://evil.example).',
+                    '<script>alert(1)</script>', 'Open files with `stratafiles .` and [help](docs/help.md).']:
             self.catalog('ja', '日本語', {key: bad})
             with self.subTest(value=bad), self.assertRaises(ValueError):
                 readme.outputs(self.root)

@@ -37,7 +37,7 @@ func runAskpass(prompt: String, environment: [String: String]) -> Never {
     if kind == "confirm" || isHostKeyQuestion {
         alert.messageText = isHostKeyQuestion ? text("TRUST_TITLE", "Connect to this server?") : text("LOGIN_TITLE", "Log in")
         if isHostKeyQuestion {
-            alert.informativeText = text("TRUST_NOTE", "Strata hasn’t connected to this server from this Mac before.") + "\n\n" + shown
+            alert.informativeText = text("TRUST_NOTE", "Strata Files hasn’t connected to this server from this Mac before.") + "\n\n" + shown
         }
         alert.addButton(withTitle: text("CONNECT", "Connect"))
         alert.addButton(withTitle: text("CANCEL", "Cancel"))

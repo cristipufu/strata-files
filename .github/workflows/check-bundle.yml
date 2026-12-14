@@ -39,8 +39,9 @@ jobs:
         run: |
           set -euo pipefail
           ditto -x -k "$RUNNER_TEMP/download/Strata.zip" "$RUNNER_TEMP/unpacked"
-          app="$RUNNER_TEMP/unpacked/Strata.app"
+          app="$RUNNER_TEMP/unpacked/Strata Files.app"
           codesign --verify --deep --strict "$app"
+          "$app/Contents/Helpers/stratafiles" --help | grep -F 'usage: stratafiles '
           sdef "$app" | xmllint --noout --dtdvalid /System/Library/DTDs/sdef.dtd -
           python3 scripts/run-test-check.py --packaged-app --output-directory "$RUNNER_TEMP/strata-test-diagnostics/launch" -- swift scripts/check-launch.swift "$app"
 
