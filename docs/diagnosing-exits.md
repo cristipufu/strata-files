@@ -28,7 +28,8 @@ as well. If one exists, include its exception type and termination reason.
 ## If a crash report mentions the Swift executor
 
 If the crashing thread includes `swift_task_isCurrentExecutor` or `swift_task_isMainExecutor`, an earlier
-AppKit exception may help explain the crash. Within five minutes, run this in Terminal.
+AppKit exception may help explain the crash. Within five minutes, run this in Terminal. If the crash report names
+the process `Strata`, replace `process == "Strata Files"` with `process == "Strata"` before you run it.
 
 ```sh
 /usr/bin/log show --last 5m --style compact --predicate '
@@ -46,8 +47,9 @@ the first window. Review the log and report for private information before shari
 
 ## If you can reproduce it
 
-Quit Strata Files normally first. Launch it from Terminal using the path to your copy. For a Homebrew installation,
-you may need to change `/Applications` to `/Applications/Casks`.
+Quit Strata Files normally first. Launch it from Terminal using the path to your copy. For the older `Strata.app`, use
+`/Applications/Strata.app/Contents/MacOS/Strata`. For either version, a Homebrew installation may require
+`/Applications/Casks` in place of `/Applications`.
 
 ```sh
 /usr/bin/time -l "/Applications/Strata Files.app/Contents/MacOS/Strata Files"
