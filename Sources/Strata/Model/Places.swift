@@ -36,7 +36,7 @@ package enum Places {
             guard isFolder(path) != false else { return nil }
             let url = URL(filePath: path, directoryHint: .isDirectory)
             return defaults.first { FilePathKey($0.url) == FilePathKey(url) }
-                ?? Place(title: name(url), url: url, symbol: "folder")
+                ?? Place(title: name(url), url: url, symbol: mediaSymbol(url) ?? "folder")
         }
     }
 
@@ -80,6 +80,13 @@ package enum Places {
     private static let standardPlaces: [(path: String, symbol: String)] = [
         ("", "house"), ("Desktop", "menubar.dock.rectangle"), ("Documents", "doc"), ("Downloads", "arrow.down.circle"),
     ]
+    /// Not favorites until you add them, then shown with the glyphs macOS gives them in Finder's sidebar.
+    private static let mediaFolders: [(path: String, symbol: String)] = [("Movies", "film"), ("Music", "music.note"), ("Pictures", "camera")]
+
+    private static func mediaSymbol(_ url: URL) -> String? {
+        mediaFolders.first { FilePathKey(home.appending(path: $0.path)) == FilePathKey(url) }?.symbol
+    }
+
     /// Common homes for source code get a spot without any setup.
     private static let codeFolders = ["Developer", "Projects", "Code", "code", "src", "repos", "Documents/GitHub", "GitHub"]
     private static var iCloud: URL { home.appending(path: "Library/Mobile Documents/com~apple~CloudDocs") }
