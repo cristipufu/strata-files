@@ -37,6 +37,23 @@ struct PreferencesTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    @Test func launchOptionsHonorCommandLineValuesAndDefaultToEnabled() throws {
+        let prefs = try Prefs.isolated()
+        #expect(prefs.reopenWindows && prefs.indexesFiles)
+
+        // The argument domain supplies strings for -reopenWindows NO and -indexesFiles NO.
+        prefs.defaults.set("NO", forKey: "reopenWindows")
+        prefs.defaults.set("YES", forKey: "indexesFiles")
+        #expect(!prefs.reopenWindows && prefs.indexesFiles)
+        prefs.defaults.set("YES", forKey: "reopenWindows")
+        prefs.defaults.set("NO", forKey: "indexesFiles")
+        #expect(prefs.reopenWindows && !prefs.indexesFiles)
+
+        prefs.reopenWindows = false
+        prefs.indexesFiles = true
+        #expect(!prefs.reopenWindows && prefs.indexesFiles)
+    }
+
     @Test(arguments: [false, true])
     func paneDefaultsHonorExistingChoicesIndependently(_ usePaneTabs: Bool) throws {
         let prefs = try Prefs.isolated()

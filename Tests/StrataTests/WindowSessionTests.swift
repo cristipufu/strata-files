@@ -56,6 +56,74 @@ import Testing
         try #require(SessionStorage.encode([workspace]))
     }
 
+    private func launchPreferences(in tree: TestTree, mode: BrowserViewMode, folders: Bool) throws -> Prefs {
+        let prefs = try Prefs.isolated()
+        let saved = Workspace(name: "", tabs: [[tree.url("saved").path]])
+        prefs.defaults.set(try encodedSession(saved), forKey: "lastSession")
+        prefs.defaults.set("NO", forKey: "reopenWindows")
+        prefs.defaults.set("NO", forKey: "indexesFiles")
+        prefs.defaults.set("YES", forKey: "welcomeShown")
+        prefs.defaults.set(String(mode.rawValue), forKey: "viewMode")
+        prefs.defaults.set(folders ? "YES" : "NO", forKey: "sidebarShowsTree")
+        prefs.newWindowLocation = .custom
+        prefs.customWindowFolder = tree.url("requested")
+        return prefs
+    }
+
+    private func checkFirstWindowCallbacks(_ owner: BrowserWindowController) throws {
+        let window = try #require(owner.window)
+        try #require(!window.isVisible)
+        window.updateConstraintsIfNeeded()
+        let frame = try #require(window.contentView?.superview)
+        frame.layoutSubtreeIfNeeded()
+        let toolbar = try #require(window.toolbar)
+        toolbar.validateVisibleItems()
+        let back = try #require(toolbar.items.first { $0.itemIdentifier == .back })
+        #expect(!owner.validateToolbarItem(back))
+        let crumb = try #require(owner.pathBar.crumbButtons.last)
+        let cell = try #require(crumb.cell)
+        let rect = cell.drawingRect(forBounds: crumb.bounds)
+        #expect(rect.size.width.isFinite && rect.size.width >= 0)
+        let move = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 24, y: 24),
+                                                   modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                   context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+        window.sendEvent(move)
+    }
+
+    @Test(arguments: BrowserViewMode.allCases, [false, true])
+    func firstWindowLoadsTheRequestedFolderAcrossBatchesWhenRestorationIsOff(_ mode: BrowserViewMode, folders: Bool) async throws {
+        let firstBatchSize = 256
+        let files = (0...firstBatchSize).map { "requested/item-\($0).txt" }
+        let tree = try TestTree(["saved/"] + files)
+        let before = tree.snapshot()
+        let prefs = try launchPreferences(in: tree, mode: mode, folders: folders)
+        let windows = RecordingWindows()
+        let environment = try IndependentEnvironment(preferences: prefs, windows: windows.boundary,
+                                                     readPlaces: { _ in .init() }, homeFolder: tree.root)
+        defer { windows.detach(); withExtendedLifetime(environment) {} }
+
+        let delegate = AppDelegate(browserServices: environment.services)
+        await delegate.openFirstWindows()
+        try #require(windows.opened.count == 1)
+        let owner = try #require(windows.opened.first)
+        let browser = owner.browser
+        #expect(!environment.services.index.isOn)
+        try #require(browser.directory?.fileViewKey == tree.url("requested").fileViewKey)
+        #expect(owner.split.sidebar.outline.enclosingScrollView?.isHidden == folders)
+        try #require(browser.effectiveMode == mode)
+        let read = browser.directoryReads.task
+        try checkFirstWindowCallbacks(owner)
+        await read?.value
+        try checkFirstWindowCallbacks(owner)
+        #expect(prefs.lastLocation?.fileViewKey == tree.url("requested").fileViewKey)
+        #expect(browser.outlineView.numberOfRows == files.count)
+        let selection = [tree.url(files[0]), tree.url(files[firstBatchSize])]
+        browser.select(selection, scroll: false)
+        #expect(Set(browser.selectedURLs) == Set(selection))
+        #expect(owner.window?.isVisible == false)
+        #expect(tree.snapshot() == before)
+    }
+
     @Test func dockReopenShowsAnExistingHiddenBrowserAndKeepsItsPanes() throws {
         let tree = try TestTree("left/", "right/"), windows = RecordingWindows()
         let environment = try PreviewEnvironment(tree, reader: DirectoryReader { _, _, _ in [] }, windows: windows.boundary)

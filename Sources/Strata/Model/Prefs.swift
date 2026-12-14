@@ -224,7 +224,7 @@ package final class Prefs: PreviewTextSettings {
 
     /// Whether Strata keeps its file index (Settings ▸ Search & Index): on until you turn it off.
     package var indexesFiles: Bool {
-        get { defaults.object(forKey: Key.indexesFiles) as? Bool ?? true }
+        get { bool(forKey: Key.indexesFiles, default: true) }
         set {
             guard newValue != indexesFiles else { return }
             defaults.set(newValue, forKey: Key.indexesFiles)
@@ -386,7 +386,7 @@ package final class Prefs: PreviewTextSettings {
 
     /// Open the windows and tabs of the last session at launch.
     package var reopenWindows: Bool {
-        get { defaults.object(forKey: Key.reopenWindows) as? Bool ?? true }
+        get { bool(forKey: Key.reopenWindows, default: true) }
         set { defaults.set(newValue, forKey: Key.reopenWindows) }
     }
 

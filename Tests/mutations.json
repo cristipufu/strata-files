@@ -11476,8 +11476,8 @@
   },
   {
     "file": "Strata/Model/Prefs.swift",
-    "find": "        get { defaults.object(forKey: Key.indexesFiles) as? Bool ?? true }",
-    "replace": "        get { defaults.object(forKey: Key.indexesFiles) as? Bool ?? false }",
+    "find": "        get { bool(forKey: Key.indexesFiles, default: true) }",
+    "replace": "        get { bool(forKey: Key.indexesFiles, default: false) }",
     "rule": "The index switch: the index is on until you turn it off",
     "tests": "IndexSwitchTests/theSwitchStartsOnPersistsAndTellsOnceForAChange"
   },
