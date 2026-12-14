@@ -32,6 +32,10 @@ on:
       - ".github/workflows/pages.yml"
   release:
     types: [published, edited]
+  # GitHub suppresses release events created by the Release workflow's own token.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -44,6 +48,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -70,9 +75,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          if gh api "repos/$REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/github-releases.json" 2>/dev/null; then
-            echo "SITE_GITHUB_RELEASES=$RUNNER_TEMP/github-releases.json" >> "$GITHUB_ENV"
-          fi
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$REPOSITORY/releases?per_page=100" | jq 'add' > "$RUNNER_TEMP/github-releases.json"
+          echo "SITE_GITHUB_RELEASES=$RUNNER_TEMP/github-releases.json" >> "$GITHUB_ENV"
 
       - name: Assemble the site
         env:

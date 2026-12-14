@@ -135,20 +135,44 @@ class SiteLocalizationTests(unittest.TestCase):
         source = '<p translate="no">ext:swift</p><div aria-hidden="true">Invoice.pdf</div><a class="brand">Strata <em>Files</em></a><p>Search</p>'
         self.assertEqual([u[2] for u in localize.Document(source).messages()], ['Search'])
 
-    def test_github_releases_json_merges_dates_and_skips_drafts_and_prereleases(self):
+    def test_only_published_stable_versions_appear_on_the_live_releases_page(self):
         notes = self.root / 'notes'
         notes.mkdir()
         (notes / '0.8.5.md').write_text('Strata 0.8.5 from the repository.')
         (notes / '0.8.4.md').write_text('Strata 0.8.4 from the repository.')
+        for version in ['0.9.0', '0.9.1', '0.9.2', '0.9.3']:
+            (notes / f'{version}.md').write_text('Unpublished notes.')
         gh_json = self.root / 'releases.json'
         gh_json.write_text(json.dumps([
-            {'tag_name': 'v0.9.0-beta.1', 'prerelease': True, 'body': 'Beta'},
             {'tag_name': 'v0.9.1', 'draft': True, 'body': 'Draft'},
+            {'tag_name': 'v0.9.2', 'prerelease': True, 'published_at': '2026-11-12T12:00:00Z'},
+            {'tag_name': 'v0.9.3', 'published_at': None},
             {'tag_name': 'v0.8.5', 'published_at': '2026-11-09T12:00:00Z', 'body': 'Strata 0.8.5 from GitHub.\n\n## New\n\n- **Live item.** Details.'},
+            {'tag_name': 'v0.8.4', 'published_at': '2026-11-08T12:00:00Z'},
+            {'tag_name': 'v0.8.3', 'published_at': '2026-11-07T12:00:00Z', 'body': 'GitHub only.'},
         ]))
         releases = localize.load_releases(notes, gh_json)
-        self.assertEqual([release['version'] for release in releases], ['0.8.5', '0.8.4'])
+        self.assertEqual([release['version'] for release in releases], ['0.8.5', '0.8.4', '0.8.3'])
         self.assertEqual(releases[0]['date'], '2026-11-09')
         self.assertIn('Strata 0.8.5 from GitHub.', releases[0]['body'])
         self.assertEqual(releases[1]['body'], 'Strata 0.8.4 from the repository.')
+        self.assertEqual(releases[2]['body'], 'GitHub only.')
+
+        published = json.loads(gh_json.read_text())
+        published.append({'tag_name': 'v0.9.0', 'published_at': '2026-11-13T12:00:00Z'})
+        gh_json.write_text(json.dumps(published))
+        latest = localize.load_releases(notes, gh_json)[0]
+        self.assertEqual(latest['version'], '0.9.0')
+        self.assertEqual(latest['date'], '2026-11-13')
+
+    def test_missing_or_invalid_github_metadata_cannot_publish_local_drafts(self):
+        (self.root / '0.9.0.md').write_text('Unpublished notes.')
+        gh_json = self.root / 'releases.json'
+        with self.assertRaises(FileNotFoundError):
+            localize.load_releases(self.root, gh_json)
+        gh_json.write_text('{"message": "Unavailable"}')
+        with self.assertRaises(ValueError):
+            localize.load_releases(self.root, gh_json)
+        gh_json.write_text('[]')
+        self.assertEqual(localize.load_releases(self.root, gh_json), [])
 

@@ -77,8 +77,13 @@ through HTTP headers. Do not claim those protections are active until live respo
 The English templates in `site/index.html`, `site/privacy/index.html`, `site/releases/index.html` and `site/404.html` are shared by every
 language. `scripts/site-localize.py` builds complete HTML pages before asset packaging. English stays at `/`;
 other languages use their lower-case language code, for example `/fr/`, `/pt-br/` and `/zh-hant/`. Each has its own
-privacy page, release notes page (`/releases/`, populated from `docs/release-notes/*.md` and live GitHub release metadata in CI) and a translated `404.html`. GitHub Pages uses the root English `404.html` for unknown URLs; its
-language links let readers switch explicitly.
+privacy page, release notes page (`/releases/`) and a translated `404.html`. GitHub Pages uses the root English
+`404.html` for unknown URLs. Its language links let readers switch explicitly.
+
+Local builds preview every file in `docs/release-notes/`. Published pages list only stable releases that GitHub
+has published. They use the matching Markdown file when the release has no body. A failed API fetch stops deployment
+so a draft cannot get the Latest badge. The Website workflow rebuilds after a successful Release run and when
+someone publishes or edits a release on GitHub.
 
 A page has its own canonical URL, translated title, description, social metadata and structured data, plus reciprocal
 `hreflang` links to every language and an English `x-default`. The FAQ's structured data reuses the visible answers.

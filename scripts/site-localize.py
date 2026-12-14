@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = 'https://stratafiles.app'
+RELEASE_VERSION = re.compile(r'\d+(?:\.\d+)+')
 PAGES = {'home': 'index.html', 'privacy': 'privacy/index.html', 'releases': 'releases/index.html', '404': '404.html'}
 UI = ['Language', 'Languages', 'This website is also available in {language}.',
       'Continue in {language}', 'Dismiss', 'Version {version} · {size} · Free', 'Star · {count}',
@@ -309,7 +310,7 @@ def render_markdown(source):
     return '\n        '.join(blocks)
 
 
-def load_releases(notes_dir=ROOT / 'docs/release-notes', github_releases=None):
+def local_tag_dates():
     tag_dates = {}
     try:
         proc = subprocess.run(['git', 'for-each-ref', '--format=%(refname:short) %(creatordate:short)', 'refs/tags/v*'],
@@ -320,43 +321,49 @@ def load_releases(notes_dir=ROOT / 'docs/release-notes', github_releases=None):
                 tag_dates[parts[0][1:]] = parts[1]
     except OSError:
         pass
+    return tag_dates
+
+
+def published_releases(path):
+    payload = json.loads(path.read_text())
+    if not isinstance(payload, list):
+        raise ValueError('Expected a list of GitHub releases')
     entries = {}
-    if notes_dir and notes_dir.is_dir():
-        for path in notes_dir.glob('*.md'):
-            if re.fullmatch(r'\d+(?:\.\d+)+', path.stem):
-                entries[path.stem] = {
-                    'version': path.stem,
-                    'body': path.read_text(),
-                    'date': tag_dates.get(path.stem),
-                    'url': f'https://github.com/cristipufu/strata-files/releases/tag/v{path.stem}',
-                }
-    gh_path = Path(github_releases) if github_releases else (Path(os.environ['SITE_GITHUB_RELEASES']) if os.environ.get('SITE_GITHUB_RELEASES') else None)
-    if gh_path and gh_path.is_file():
-        payload = json.loads(gh_path.read_text())
-        if isinstance(payload, list):
-            for release in payload:
-                if not isinstance(release, dict) or release.get('draft') or release.get('prerelease'):
-                    continue
-                tag = str(release.get('tag_name', '')).strip()
-                version = tag[1:] if tag.startswith('v') else tag
-                if not re.fullmatch(r'\d+(?:\.\d+)+', version):
-                    continue
-                entry = entries.setdefault(version, {
-                    'version': version,
-                    'body': '',
-                    'date': None,
-                    'url': f'https://github.com/cristipufu/strata-files/releases/tag/v{version}',
-                })
-                body = str(release.get('body') or '').strip()
-                if body:
-                    entry['body'] = body
-                published = str(release.get('published_at') or '')
-                if re.match(r'^\d{4}-\d{2}-\d{2}', published):
-                    entry['date'] = published[:10]
-                html_url = str(release.get('html_url') or '')
-                if html_url.startswith('https://github.com/'):
-                    entry['url'] = html_url
-    return sorted(entries.values(), key=lambda item: tuple(int(part) for part in item['version'].split('.')), reverse=True)
+    for release in payload:
+        if not isinstance(release, dict) or release.get('draft') or release.get('prerelease'):
+            continue
+        version = str(release.get('tag_name', '')).strip().removeprefix('v')
+        published = str(release.get('published_at') or '')
+        if not RELEASE_VERSION.fullmatch(version) or not re.match(r'^\d{4}-\d{2}-\d{2}', published):
+            continue
+        entries[version] = {
+            'date': published[:10],
+            'body': str(release.get('body') or '').strip(),
+            'url': str(release.get('html_url') or ''),
+        }
+    return entries
+
+
+def load_releases(notes_dir=ROOT / 'docs/release-notes', github_releases=None):
+    paths = notes_dir.glob('*.md') if notes_dir else ()
+    notes = {path.stem: path for path in paths if RELEASE_VERSION.fullmatch(path.stem)}
+    metadata = github_releases or os.environ.get('SITE_GITHUB_RELEASES')
+    if metadata:
+        entries = published_releases(Path(metadata))
+    else:
+        # Local previews include notes being prepared before the tag exists.
+        dates = local_tag_dates()
+        entries = {version: {'date': dates.get(version)} for version in notes}
+
+    releases = []
+    for version in sorted(entries, key=lambda v: tuple(map(int, v.split('.'))), reverse=True):
+        entry = entries[version]
+        body = entry.get('body') or (notes[version].read_text() if version in notes else '')
+        url = entry.get('url', '')
+        if not url.startswith('https://github.com/'):
+            url = f'https://github.com/cristipufu/strata-files/releases/tag/v{version}'
+        releases.append({'version': version, 'date': entry['date'], 'body': body, 'url': url})
+    return releases
 
 
 def render_releases_html(releases, locale):
