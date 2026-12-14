@@ -11,12 +11,14 @@ import sys
 import time
 
 
-REPORT_PREFIXES = ("StrataPackageTests", "StrataTests", "swiftpm-testing-helper", "xctest", "swift-frontend")
+TEST_REPORT_PREFIXES = ("StrataPackageTests", "StrataTests", "swiftpm-testing-helper", "xctest", "swift-frontend")
+APP_REPORT_PREFIXES = ("Strata-", "Strata_")
 OUTPUT_CHUNK_BYTES = 64 * 1024
 DIAGNOSTIC_OVERLAP_BYTES = 256
 NATIVE_EXCEPTIONS = (
     (re.compile(rb"HIExceptions[^\r\n]{0,128}FAULT:"), "AppKit reported an unhandled native exception"),
-    (re.compile(rb"SOME_OTHER_THREAD_SWALLOWED_AT_LEAST_ONE_EXCEPTION"), "A native exception crossed the Swift runtime"),
+    (re.compile(rb"SOME_OTHER_THREAD_SWALLOWED_AT_LEAST_ONE_EXCEPTION"), "macOS reported a swallowed native exception"),
+    (re.compile(rb"An uncaught exception was raised"), "AppKit reported an uncaught native exception"),
     (re.compile(rb"Terminating app due to uncaught exception"), "A process reported an uncaught native exception"),
 )
 TEST_RUN_MARKERS = re.compile(rb"Test run started\.|Test run with (\d+) tests? in \d+ suites? (passed|failed)")
@@ -64,7 +66,7 @@ def test_run_diagnostics(path, required=False):
     return problems
 
 
-def report_files(directories):
+def report_files(directories, prefixes=TEST_REPORT_PREFIXES):
     reports = {}
     for directory in directories:
         for folder in (directory, directory / "Retired"):
@@ -73,7 +75,7 @@ def report_files(directories):
             except OSError:
                 continue
             for path in paths:
-                if path.suffix not in (".ips", ".crash") or not path.name.startswith(REPORT_PREFIXES):
+                if path.suffix not in (".ips", ".crash") or not path.name.startswith(prefixes):
                     continue
                 try:
                     info = path.stat()
@@ -84,12 +86,12 @@ def report_files(directories):
     return reports
 
 
-def collect_reports(directories, previous, started_ns, output, wait_seconds):
+def collect_reports(directories, previous, started_ns, output, wait_seconds, prefixes=TEST_REPORT_PREFIXES):
     deadline = time.monotonic() + wait_seconds
     last = {}
     while True:
         current = {
-            path: info for path, info in report_files(directories).items()
+            path: info for path, info in report_files(directories, prefixes).items()
             if info != previous.get(path) and info[0] >= started_ns
         }
         # CrashReporter writes asynchronously. Wait for files to settle, without delaying a failed check forever.
@@ -112,6 +114,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-directory", required=True, type=Path)
     parser.add_argument("--report-wait-seconds", type=float, default=10)
+    parser.add_argument("--packaged-app", action="store_true", help="Collect crash reports for the packaged Strata app instead of test processes")
     parser.add_argument("--require-test-summary", action="store_true", help="Require a completed Swift Testing run (automatic for swift test)")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -121,7 +124,8 @@ def main():
     output = args.output_directory
     output.mkdir(parents=True, exist_ok=True)
     directories = [Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports")]
-    previous = report_files(directories)
+    prefixes = APP_REPORT_PREFIXES if args.packaged_app else TEST_REPORT_PREFIXES
+    previous = report_files(directories, prefixes)
     started_ns = time.time_ns()
     with (output / "output.log").open("wb") as log:
         try:
@@ -150,8 +154,8 @@ def main():
             print("Test result diagnostics: " + "; ".join(test_problems), file=sys.stderr)
             check_returncode = returncode or 1
         if check_returncode:
-            count = collect_reports(directories, previous, started_ns, output / "crash-reports", args.report_wait_seconds)
-            print(f"Check exited with {check_returncode}; process exited with {returncode}; preserved {count} new test crash report(s).", flush=True)
+            count = collect_reports(directories, previous, started_ns, output / "crash-reports", args.report_wait_seconds, prefixes)
+            print(f"Check exited with {check_returncode}; process exited with {returncode}; preserved {count} new crash report(s).", flush=True)
         (output / "result.json").write_text(json.dumps({
             "command": command, "returncode": returncode, "crash_reports": count,
             "native_exceptions": native_exceptions, "test_problems": test_problems, "check_returncode": check_returncode,

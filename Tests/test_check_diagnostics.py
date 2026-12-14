@@ -16,12 +16,13 @@ SPEC.loader.exec_module(DIAGNOSTICS)
 
 
 class CheckDiagnosticsTests(unittest.TestCase):
-    def run_check(self, code, output, require_tests=False):
+    def run_check(self, code, output, require_tests=False, packaged_app=False, home=None):
         return subprocess.run([
             sys.executable, str(SCRIPT), "--output-directory", str(output),
             "--report-wait-seconds", "0", *(["--require-test-summary"] if require_tests else []),
+            *(["--packaged-app"] if packaged_app else []),
             "--", sys.executable, "-c", code,
-        ], capture_output=True, timeout=10)
+        ], capture_output=True, timeout=10, env={**os.environ, "HOME": str(home)} if home else None)
 
     def test_success_and_failure_keep_output_and_exit_status(self):
         for status in (0, 7):
@@ -93,9 +94,32 @@ class CheckDiagnosticsTests(unittest.TestCase):
             result = self.run_check("import sys; print('✘ Test run with 1 test in 1 suite failed'); sys.exit(7)", Path(temporary))
             self.assertEqual(result.returncode, 7)
 
+    def test_launch_check_keeps_only_new_packaged_app_reports(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            reports = root / "Library/Logs/DiagnosticReports"
+            reports.mkdir(parents=True)
+            (reports / "Strata-previous.ips").write_text("previous")
+            for launch in (True, False):
+                with self.subTest(launch=launch):
+                    output = root / ("launch" if launch else "tests")
+                    app = f"Strata-{output.name}.ips"
+                    tests = f"StrataTests-{output.name}.ips"
+                    names = [app, tests, f"Other-{output.name}.ips"]
+                    code = (
+                        f"from pathlib import Path\nfolder = Path({str(reports)!r})\n"
+                        f"for name in {names!r}: (folder / name).write_text(name)\n"
+                        "raise SystemExit(1)"
+                    )
+                    result = self.run_check(code, output, packaged_app=launch, home=root)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    copied = [report.read_text() for report in (output / "crash-reports").iterdir()]
+                    self.assertEqual(copied, [app if launch else tests])
+
     def test_swallowed_native_exception_diagnostics_fail_a_successful_process(self):
         messages = [
             "[com.apple.hiservices:HIExceptions] FAULT: NSInternalInconsistencyException: invalid column",
+            "[com.apple.AppKit:General] An uncaught exception was raised",
             "SOME_OTHER_THREAD_SWALLOWED_AT_LEAST_ONE_EXCEPTION",
             "*** Terminating app due to uncaught exception 'NSRangeException'",
         ]

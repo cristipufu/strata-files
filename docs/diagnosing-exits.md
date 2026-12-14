@@ -25,6 +25,25 @@ system memory pressure, PDF reads that reached a resource limit and read service
 An empty result is possible. Check **Console → Crash Reports** and **Diagnostic Reports** for a matching report
 as well. If one exists, include its exception type and termination reason.
 
+## If a crash report mentions the Swift executor
+
+If the crashing thread includes `swift_task_isCurrentExecutor` or `swift_task_isMainExecutor`, an earlier
+AppKit exception may help explain the crash. Within five minutes, run this in Terminal.
+
+```sh
+/usr/bin/log show --last 5m --style compact --predicate '
+  process == "Strata" AND
+  (category == "HIExceptions" OR
+   (subsystem == "com.apple.AppKit" AND category == "General" AND (messageType == error OR messageType == fault)) OR
+   eventMessage CONTAINS[c] "uncaught exception" OR eventMessage CONTAINS[c] "assertion failure")'
+```
+
+Match the process ID to the crash report, especially if you launched Strata several times. Include the first
+exception, its reason and the call stack that follows it, if available. The full crash report can also contain
+`SOME_OTHER_THREAD_SWALLOWED_AT_LEAST_ONE_EXCEPTION` on a different thread. That line alone cannot identify
+what threw the exception. Note the starting view, sidebar mode, approximate folder size and whether you saw
+the first window. Review the log and report for private information before sharing them.
+
 ## If you can reproduce it
 
 Quit Strata normally first. Launch it from Terminal using the path to your copy. For a Homebrew installation,

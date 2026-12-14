@@ -42,4 +42,13 @@ jobs:
           app="$RUNNER_TEMP/unpacked/Strata.app"
           codesign --verify --deep --strict "$app"
           sdef "$app" | xmllint --noout --dtdvalid /System/Library/DTDs/sdef.dtd -
-          swift scripts/check-launch.swift "$app"
+          python3 scripts/run-test-check.py --packaged-app --output-directory "$RUNNER_TEMP/strata-test-diagnostics/launch" -- swift scripts/check-launch.swift "$app"
+
+      - name: Preserve launch diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-diagnostics-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/strata-test-diagnostics/launch/
+          retention-days: 3
+          if-no-files-found: ignore
