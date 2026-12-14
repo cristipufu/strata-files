@@ -8,6 +8,10 @@ import Synchronization
 package nonisolated enum CopyWriter {
     private static let tempPrefix = ".strata-fetch-"
 
+    static func acceptsName(_ name: String) -> Bool {
+        ContainerCopies.isSafeName(name) && !name.hasPrefix(tempPrefix)
+    }
+
     /// Whether a listed file is fetched with its listing: small, world-readable (a secret only its owner may read waits
     /// until it's opened), and within the folder's budget.
     package static func fetchesEagerly(size: Int64, mode: UInt32, bytes: Int64, count: Int) -> Bool {
@@ -183,7 +187,7 @@ package nonisolated enum CopyWriter {
         var eager: [URL] = []
         var eagerBytes: Int64 = 0
         let base = containerPath == "/" ? "" : containerPath
-        for entry in entries where ContainerCopies.isSafeName(entry.name) && !entry.name.hasPrefix(tempPrefix) {
+        for entry in entries where acceptsName(entry.name) {
             let name = entry.name
             guard entry.kind != .other, listed.insert(folded(name)).inserted else { continue }
             var info = stat()

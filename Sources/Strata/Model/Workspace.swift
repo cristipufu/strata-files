@@ -212,7 +212,7 @@ package nonisolated struct WaitingFolder: Equatable, Sendable {
     /// Where its share was mounted and the address that mounts it again; nil for a disk that isn't connected.
     package var mountPoint: String?
     package var address: String?
-    /// A saved SFTP server's or bucket's ID, for a folder of its files (connected again, then listed down to it).
+    /// The saved server or bucket to reconnect before opening this folder.
     package var server: String? = nil
 
     package init(path: String, mode: Int? = nil, mountPoint: String? = nil, address: String? = nil, server: String? = nil) {

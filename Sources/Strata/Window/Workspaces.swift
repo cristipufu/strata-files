@@ -541,17 +541,20 @@ final class Workspaces {
                 connected.insert(id)
             } catch {
                 if !sheet.isCancelled {
-                    problems.append(String(localized: "\(server.name): \(RemoteFiles.message(for: error))", comment: "A server's name, then why it didn't connect"))
+                    problems.append(Self.serverProblem(error, on: server))
                 }
             }
         }
         return (connected, problems)
     }
 
-    /// Each pane waiting for a `connected` server shows its folder there, listed down to it; what isn't there anymore
-    /// is said (the problems returned), and its pane keeps waiting, so the workspace keeps it.
-    private func showServerFolders(of controllers: [BrowserWindowController], connected: Set<String>,
-                                   using browsing: RemoteBrowsing) async -> [String] {
+    private static func serverProblem(_ error: Error, on server: RemoteServer) -> String {
+        String(localized: "\(server.name): \(RemoteFiles.message(for: error))", comment: "A server's name, then why it didn't connect")
+    }
+
+    /// A folder that can't be opened stays in the workspace so it can be tried again.
+    func showServerFolders(of controllers: [BrowserWindowController], connected: Set<String>,
+                           using browsing: RemoteBrowsing) async -> [String] {
         var problems: [String] = []
         for controller in controllers where !controller.isClosed {
             let waiting = controller.waitingPanes.map {
@@ -561,13 +564,20 @@ final class Workspaces {
                 let folder = record.folder
                 guard let id = folder.server, connected.contains(id) else { continue }
                 let url = URL(filePath: folder.path, directoryHint: .isDirectory)
-                let found = await browsing.reveal(url)
+                let result: Result<Bool, Error>
+                do { result = .success(try await browsing.reveal(url)) }
+                catch is CancellationError { continue }
+                catch { result = .failure(error) }
                 // Moved elsewhere (or closed) while that was read: left where it is now.
-                guard let pane = record.pane, Self.isWaiting(pane, in: controller, for: folder) else { continue }
-                if found {
+                guard let pane = record.pane, Self.isWaiting(pane, in: controller, for: folder),
+                      let server = remote.servers.server(id: id) else { continue }
+                switch result {
+                case .success(true):
                     controller.navigatePane(pane, to: url, mode: folder.mode)
-                } else {
-                    problems.append(String(localized: "\(remote.servers.server(id: id)?.name ?? ""): “\(url.lastPathComponent)” isn’t there.",
+                case .failure(let error):
+                    problems.append(Self.serverProblem(error, on: server))
+                case .success(false):
+                    problems.append(String(localized: "\(server.name): “\(url.lastPathComponent)” isn’t there.",
                                            comment: "A server's name, then a folder that wasn't found on it"))
                 }
             }

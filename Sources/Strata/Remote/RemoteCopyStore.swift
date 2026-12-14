@@ -48,22 +48,36 @@ package nonisolated struct RemoteCopyStore: Sendable {
     /// Only visiting a bucket creates its cache directory.
     func prepareBucket(_ name: String, on server: RemoteServer) throws -> URL {
         guard server.browsesBuckets, server.kind.acceptsBucket(name) else { throw RemoteError.unknownServer }
-        try withServerDirectory(server) { parent in
-            let bucket = try Self.openDirectory(name, in: parent)
-            close(bucket)
-        }
+        try withServerDirectory(server, subfolders: [name]) { _ in }
         return top(of: server.id).appending(path: name, directoryHint: .isDirectory)
     }
 
-    private func withServerDirectory(_ server: RemoteServer, perform: (Int32) throws -> Void) throws {
+    /// A directly opened folder may have no cached parents. Create only the path the server just listed,
+    /// and bind the writer to the directory we reached without following a replacement link.
+    func prepareListing(_ path: String, on server: RemoteServer) throws -> FileIdentity {
+        let parts = ContainerCopies.normalized(path)
+        guard parts.allSatisfy(CopyWriter.acceptsName) else { throw CocoaError(.fileReadInvalidFileName) }
+        return try withServerDirectory(server, subfolders: parts) { directory in
+            var info = stat()
+            guard fstat(directory, &info) == 0 else { throw CocoaError(.fileReadUnknown) }
+            return FileIdentity.from(info)
+        }
+    }
+
+    private func withServerDirectory<T>(_ server: RemoteServer, subfolders: [String] = [], perform: (Int32) throws -> T) throws -> T {
         guard RemoteServer.isValidID(server.id) else { throw RemoteError.unknownServer }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let parent = open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard parent >= 0 else { throw CocoaError(.fileWriteNoPermission) }
         defer { close(parent) }
-        let directory = try Self.openDirectory(server.id, in: parent)
+        var directory = try Self.openDirectory(server.id, in: parent)
         defer { close(directory) }
-        try perform(directory)
+        for part in subfolders {
+            let next = try Self.openDirectory(part, in: directory)
+            close(directory)
+            directory = next
+        }
+        return try perform(directory)
     }
 
     private static func openDirectory(_ name: String, in parent: Int32) throws -> Int32 {

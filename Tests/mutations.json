@@ -1204,7 +1204,7 @@
   },
   {
     "file": "Strata/Containers/CopyWriter.swift",
-    "find": "        for entry in entries where ContainerCopies.isSafeName(entry.name) && !entry.name.hasPrefix(tempPrefix) {",
+    "find": "        for entry in entries where acceptsName(entry.name) {",
     "replace": "        for entry in entries where !entry.name.hasPrefix(tempPrefix) {",
     "rule": "A container's listing writes a name that escapes the folder",
     "tests": "ContainerTests/listingsAreWritten"
@@ -1835,6 +1835,13 @@
     "replace": "if false, let current = running[key] { return current.request }",
     "rule": "Copy listing coordination starts a second read for an already running folder",
     "tests": "CopyListingsTests/callersShareOneReadAndFreshnessExpiresAtItsBoundary"
+  },
+  {
+    "file": "Strata/Connections/CopyListings.swift",
+    "find": "now < until, canReuse()",
+    "replace": "now < until",
+    "rule": "Copy listing coordination reuses a fresh listing whose folder has disappeared",
+    "tests": "RemoteEnvironmentTests/reopeningAnSFTPFolderAfterItsParentListingRemovedTheCopy"
   },
   {
     "file": "Strata/Connections/CopyListings.swift",
@@ -3187,7 +3194,7 @@
     "find": "openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)",
     "replace": "openat(parent, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC)",
     "rule": "Remote copy ownership preparation follows a replacement child link",
-    "tests": "RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks|ObjectAccountBrowserTests/openingABucketRefusesAReplacedCacheDirectory"
+    "tests": "RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks|ObjectAccountBrowserTests/openingABucketRefusesAReplacedCacheDirectory|RemoteEnvironmentTests/anSFTPListingCannotCreateItsCacheThroughAReplacedParent"
   },
   {
     "file": "Strata/Remote/RemoteCopyStore.swift",
@@ -3216,6 +3223,27 @@
     "replace": "        // Accept escaping child names.",
     "rule": "Remote copy ownership descriptor cleanup accepts escaping child names",
     "tests": "RemoteCopyOwnershipTests/descriptorCleanupStaysWithTheOpenedFolderAndRejectsEscapingNames"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "copies.server(containing: folder), !closing.contains(server.id)",
+    "replace": "copies.server(containing: folder.resolvingSymlinksInPath()), !closing.contains(server.id)",
+    "rule": "Remote copy ownership a redirected starting folder selects another server",
+    "tests": "RemoteCopyOwnershipTests/anSFTPStartFolderCannotRedirectAListingToAnotherServersCopy"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "if server.kind == .sftp {",
+    "replace": "if false {",
+    "rule": "SFTP starting folders require a readable parent listing",
+    "tests": "RemoteEnvironmentTests/sftpOpensTheStartingFolderWithoutListingItsParents|RemoteEnvironmentTests/aWorkspaceOpensItsSFTPFolderAndKeepsADeniedFolderWaiting"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "catch SFTPError.status(SFTPError.noSuchFile, _) where path != \"/\"",
+    "replace": "catch SFTPError.status(_, _) where path != \"/\"",
+    "rule": "SFTP starting folders treat permission denied as a missing folder",
+    "tests": "RemoteEnvironmentTests/onlyAMissingSFTPStartFolderFallsBackToTheServerRoot|RemoteEnvironmentTests/aWorkspaceOpensItsSFTPFolderAndKeepsADeniedFolderWaiting"
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
@@ -3408,8 +3436,8 @@
   },
   {
     "file": "Strata/Remote/RemoteBrowsing.swift",
-    "find": "let found = await reveal(folder)\n        try Task.checkCancellation()",
-    "replace": "let found = await reveal(folder)",
+    "find": "let found = try await reveal(folder)\n        try Task.checkCancellation()",
+    "replace": "let found = try await reveal(folder)",
     "rule": "Server reader cancellation refuses a folder resolved after Cancel",
     "tests": "RemoteSessionOwnershipTests/cancellingServerResolutionDoesNotReturnALateFolder"
   },

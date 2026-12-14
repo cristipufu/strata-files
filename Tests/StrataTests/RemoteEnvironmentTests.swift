@@ -14,11 +14,28 @@ import Testing
 struct RemoteEnvironmentTests {
     nonisolated private final class Backend: RemoteBackend {
         private let closes = Mutex(0)
+        private let reads = Mutex<[String]>([])
+        private let homeFolder: @Sendable () async throws -> String
+        private let listing: @Sendable (String) async throws -> [ListedEntry]
+
+        init(home: @escaping @Sendable () async throws -> String = { "/" },
+             listing: @escaping @Sendable (String) async throws -> [ListedEntry] = { _ in [] }) {
+            homeFolder = home
+            self.listing = listing
+        }
+
+        var requests: [String] { reads.withLock { $0 } }
         var closeCount: Int { closes.withLock { $0 } }
         var isAlive: Bool { closeCount == 0 }
         func close() { closes.withLock { $0 += 1 } }
-        func home() async throws -> String { "/" }
-        func list(_ path: String) async throws -> [ListedEntry] { [] }
+        func home() async throws -> String {
+            reads.withLock { $0.append(".") }
+            return try await homeFolder()
+        }
+        func list(_ path: String) async throws -> [ListedEntry] {
+            reads.withLock { $0.append(path) }
+            return try await listing(path)
+        }
         func kind(of path: String) async throws -> RemoteItemKind? { nil }
         func download(_ path: String, to destination: URL, limit: Int64, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { throw RemoteError.unknownServer }
         func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { throw RemoteError.unknownServer }
@@ -82,6 +99,207 @@ struct RemoteEnvironmentTests {
         RemoteServer(id: id, kind: .s3, name: name, host: "fixture.invalid", bucket: "fixture",
                      region: "eu-west-1", accessKeyID: "FIXTUREKEY", pathStyle: false)
     }
+
+    // MARK: - SFTP starting folders
+
+    private func withConnectedServer(_ server: RemoteServer, using backend: Backend,
+                                     check: @MainActor (BrowserServices) async throws -> Void) async throws {
+        let environment = try IndependentEnvironment(connector: RemoteConnector { proposed, secret in
+            #expect(proposed == server && secret == nil)
+            return backend
+        })
+        defer { withExtendedLifetime(environment) {} }
+        let remote = environment.services.remote
+        let result: Result<Void, Error>
+        do {
+            let saved = try await remote.connections.connect(server).value
+            try #require(saved == server)
+            try await check(environment.services)
+            #expect(backend.isAlive)
+            result = .success(())
+        } catch { result = .failure(error) }
+        await remote.sessions.disconnect(server.id)
+        try result.get()
+        #expect(backend.closeCount == 1)
+    }
+
+    private func withTwoPanes(on server: RemoteServer, using backend: Backend,
+                              check: @MainActor (BrowserWindowController, Pane, Pane) async throws -> Void) async throws {
+        _ = NSApplication.shared
+        try await withConnectedServer(server, using: backend) { services in
+            let tree = try TestTree("left/", "right/")
+            let window = BrowserWindowController(location: tree.url("left"), secondPane: tree.url("right"), services: services)
+            defer { window.window?.close(); withExtendedLifetime(tree) {} }
+            try #require(window.panes.count == 2)
+            try await check(window, window.panes[0], window.panes[1])
+        }
+    }
+
+    @Test(arguments: ["storagebox", "sftp://reader@127.0.0.1:2223"], ["", "/", "/home", "/home/project/files"])
+    func sftpOpensTheStartingFolderWithoutListingItsParents(_ address: String, start: String) async throws {
+        let server = try RemoteServer.sftpProfile(address: address, name: "", startFolder: start, editing: nil, saved: [])
+        let path = start.isEmpty ? "/home" : start
+        let backend = Backend(home: { "/home" }) { requested in
+            guard requested == path else { throw SFTPError.status(SFTPError.permissionDenied, "Cannot list parent") }
+            return [ListedEntry(name: "report.txt", kind: .file, size: 23, mode: 0o600, modified: nil, linkTarget: "")]
+        }
+        try await withConnectedServer(server, using: backend) { services in
+            let remote = services.remote
+            let opened = try await remote.browsing.open(server)
+            let expected = RemoteCopies.url(forRemotePath: path, top: remote.copies.top(of: server.id))
+            #expect(backend.requests.allSatisfy { $0 == "." || $0 == path })
+            try #require(opened.fileViewKey == expected.fileViewKey)
+            let listing = try await DirectoryLoader.load(opened, showHidden: false, copies: services.copies)
+            #expect(listing.entries.map(\.name) == ["report.txt"])
+            #expect(services.copies.isPlaceholder(expected.appending(path: "report.txt")))
+            #expect(backend.requests == (start.isEmpty ? [".", path] : [path]))
+        }
+    }
+
+    @Test func sftpUsesTheLoginDirectoryBelowASearchOnlyParent() async throws {
+        let tree = try TestTree("parent/Team files/Reports/", "parent/neighbour.txt")
+        defer { withExtendedLifetime(tree) {} }
+        let parent = tree.url("parent"), home = tree.url("parent/Team files")
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0o111], ofItemAtPath: parent.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path) }
+        let client = try SFTPClient(executable: URL(fileURLWithPath: "/usr/libexec/sftp-server"),
+                                    arguments: ["-R", "-d", home.path])
+        defer { client.close() }
+        let local = SFTPBackend(client: client)
+        do {
+            _ = try await local.list(parent.path)
+            Issue.record("The fixture must deny listing the parent.")
+        } catch let SFTPError.status(code, _) {
+            try #require(code == SFTPError.permissionDenied)
+        }
+
+        // The system SFTP server is not confined. Pass only the fixture's directory through to it.
+        let backend = Backend(home: { try await local.home() }) { path in
+            guard path == home.path else { throw SFTPError.status(SFTPError.permissionDenied, "Outside the fixture") }
+            return try await local.list(path)
+        }
+        let server = try RemoteServer.sftp(from: "storagebox").get()
+        try await withConnectedServer(server, using: backend) { services in
+            let remote = services.remote
+            let opened = try await remote.browsing.open(server)
+            #expect(RemoteCopies.remotePath(of: opened, top: remote.copies.top(of: server.id)) == home.path)
+            let listing = try await DirectoryLoader.load(opened, showHidden: false, copies: services.copies)
+            #expect(listing.entries.map(\.name) == ["Reports"])
+            #expect(backend.requests == [".", home.path])
+        }
+    }
+
+    @Test func reopeningAnSFTPFolderAfterItsParentListingRemovedTheCopy() async throws {
+        let server = try RemoteServer.sftp(from: "storagebox/Team%20files").get()
+        let backend = Backend()
+        try await withConnectedServer(server, using: backend) { services in
+            let remote = services.remote
+            let opened = try await remote.browsing.open(server)
+            // A server can omit a folder from its parent's listing but still let us open it by name.
+            await remote.files.refresh(remote.copies.top(of: server.id))
+            try #require(!FileManager.default.fileExists(atPath: opened.path))
+            let reopened = try await remote.browsing.open(server)
+            #expect(reopened == opened)
+            #expect(FileManager.default.fileExists(atPath: reopened.path))
+            #expect(backend.requests == ["/Team files", "/", "/Team files"])
+        }
+    }
+
+    @Test func cancellingOnePaneLeavesTheOtherFreeToOpenTheSameSFTPFolder() async throws {
+        let server = try RemoteServer.sftp(from: "storagebox/home").get()
+        let held = PreviewReadGate<[ListedEntry]>()
+        let backend = Backend(listing: { _ in try await held.read() })
+        try await withTwoPanes(on: server, using: backend) { window, left, right in
+            let original = left.location
+            let first = window.openServer(server, in: left)
+            await held.waitUntilStarted()
+            let second = window.openServer(server, in: right)
+            left.opening.cancel()
+            held.finish(.success([]))
+            await first.value
+            await second.value
+            await right.browser.directoryReads.task?.value
+            let remote = window.services.remote
+            #expect(left.location.fileViewKey == original.fileViewKey)
+            #expect(RemoteCopies.remotePath(of: right.location, top: remote.copies.top(of: server.id)) == "/home")
+            #expect(backend.requests == ["/home"])
+        }
+    }
+
+    @Test func aWorkspaceOpensItsSFTPFolderAndKeepsADeniedFolderWaiting() async throws {
+        let server = try RemoteServer.sftp(from: "storagebox").get()
+        let denied = SFTPError.status(SFTPError.permissionDenied, "Cannot list this folder")
+        let backend = Backend(listing: { path in
+            guard path == "/home/reports" else { throw denied }
+            return []
+        })
+        try await withTwoPanes(on: server, using: backend) { window, left, right in
+            let services = window.services, original = right.location
+            let home = services.remote.copies.top(of: server.id).appending(path: "home")
+            let reports = home.appending(path: "reports")
+            let restricted = WaitingFolder(path: home.appending(path: "private").path, server: server.id)
+            window.wait(left, for: WaitingFolder(path: reports.path, server: server.id))
+            window.wait(right, for: restricted)
+            let problems = await services.workspaces.showServerFolders(of: [window], connected: [server.id], using: services.remoteBrowsing)
+            await left.browser.directoryReads.task?.value
+            #expect(left.location.fileViewKey == reports.fileViewKey && left.waiting == nil)
+            #expect(right.location.fileViewKey == original.fileViewKey && right.waiting == restricted)
+            let problem = try #require(problems.first)
+            #expect(problems.count == 1 && problem.contains(server.name) && problem.contains(RemoteFiles.message(for: denied)))
+            #expect(backend.requests == ["/home/reports", "/home/private"])
+        }
+    }
+
+    @Test(arguments: [SFTPError.noSuchFile, SFTPError.permissionDenied])
+    func onlyAMissingSFTPStartFolderFallsBackToTheServerRoot(_ code: UInt32) async throws {
+        let server = try RemoteServer.sftpProfile(address: "storagebox", name: "", startFolder: "/home/project",
+                                                  editing: nil, saved: [])
+        let failure = SFTPError.status(code, "Cannot open project")
+        let backend = Backend(listing: { _ in throw failure })
+        try await withConnectedServer(server, using: backend) { services in
+            let remote = services.remote
+            let top = remote.copies.top(of: server.id)
+            if code == SFTPError.noSuchFile {
+                let opened = try await remote.browsing.open(server)
+                #expect(opened == top)
+            } else {
+                await #expect(throws: failure) { try await remote.browsing.open(server) }
+            }
+            #expect(backend.requests == ["/home/project"])
+            let cachedNames = try FileManager.default.contentsOfDirectory(atPath: top.path)
+            #expect(cachedNames.isEmpty)
+        }
+    }
+
+    @Test func anSFTPListingCannotCreateItsCacheThroughAReplacedParent() async throws {
+        let server = try RemoteServer.sftpProfile(address: "storagebox", name: "", startFolder: "/home/project",
+                                                  editing: nil, saved: [])
+        let held = PreviewReadGate<[ListedEntry]>()
+        let backend = Backend(listing: { _ in try await held.read() })
+        try await withConnectedServer(server, using: backend) { services in
+            let remote = services.remote
+            let outside = try TestTree("home/keep.txt")
+            let before = outside.snapshot()
+            let opening = Task { try await remote.browsing.open(server) }
+            await held.waitUntilStarted()
+            let parent = remote.copies.top(of: server.id).appending(path: "home")
+            do {
+                try FileManager.default.createSymbolicLink(at: parent, withDestinationURL: outside.url("home"))
+            } catch {
+                held.finish(.failure(error))
+                _ = await opening.result
+                throw error
+            }
+            held.finish(.success([]))
+            await #expect(throws: CocoaError.self) { try await opening.value }
+            #expect(outside.snapshot() == before)
+            #expect(outside.text("home/keep.txt") == "home/keep.txt")
+            #expect(backend.requests == ["/home/project"])
+        }
+    }
+
+    // MARK: - Environment ownership
 
     private func views<T: NSView>(_ view: NSView, of type: T.Type) -> [T] {
         (view as? T).map { [$0] } ?? view.subviews.flatMap { views($0, of: type) }

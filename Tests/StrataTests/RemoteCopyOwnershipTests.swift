@@ -95,6 +95,23 @@ struct RemoteCopyOwnershipTests {
         #expect(tree.snapshot() == ["first/", "first/.fetching/", "first/keep.txt", "outside.txt", "second/", "second/.fetching/", "second/keep.txt"])
     }
 
+    @Test func anSFTPStartFolderCannotRedirectAListingToAnotherServersCopy() async throws {
+        let a = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "First", host: "first.invalid")
+        let b = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Second", host: "second.invalid")
+        let servers = [a.id: a, b.id: b]
+        let tree = try TestTree("cache/\(a.id)/", "cache/\(b.id)/home/keep.txt")
+        let copies = RemoteCopyStore(root: tree.url("cache"), server: { servers[$0] })
+        let folder = copies.top(of: a.id).appending(path: "home")
+        try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: copies.top(of: b.id).appending(path: "home"))
+        let before = tree.snapshot()
+        let files = RemoteFiles(copies: copies, backends: { _ in
+            Issue.record("A redirected copy must be refused before connecting.")
+            return Backend("unexpected")
+        })
+        await #expect(throws: CocoaError(.fileReadNoPermission)) { try await files.reveal(folder) }
+        #expect(tree.snapshot() == before)
+    }
+
     @Test func batchWritesValidateEverySourceOwnerBeforeChangingAnything() async throws {
         let id = UUID().uuidString, otherID = UUID().uuidString
         let tree = try TestTree("cache/\(id)/chosen.txt", "cache/\(id)/destination/", "cache/\(otherID)/other.txt", "foreign/item.txt")

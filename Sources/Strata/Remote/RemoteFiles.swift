@@ -78,13 +78,14 @@ package actor RemoteFiles {
 
     private func update(_ folder: URL) async throws {
         try Task.checkCancellation()
+        guard let (server, top) = copies.server(containing: folder), !closing.contains(server.id) else { throw CancellationError() }
         let real = folder.resolvingSymlinksInPath().lexicallyStandardized
-        guard let (server, top) = copies.server(containing: real), let path = RemoteCopies.remotePath(of: real, top: top),
-              !closing.contains(server.id) else { throw CancellationError() }
+        guard let path = RemoteCopies.remotePath(of: real, top: top) else { throw CocoaError(.fileReadNoPermission) }
         let key = real.path
-        while !closing.contains(server.id), let request = listings.request(for: key, now: now(), start: {
-            Task { try await self.list(real, path: path, server: server, top: top) }
-        }) {
+        while !closing.contains(server.id),
+              let request = listings.request(for: key, now: now(), canReuse: { Self.isCachedFolder(real) }, start: {
+                  Task { try await self.list(real, path: path, server: server, top: top) }
+              }) {
             let result = await request.task.result
             let repeatRead = listings.finish(request, for: key, freshFor: try? result.get(), now: now())
             try Task.checkCancellation()
@@ -92,6 +93,12 @@ package actor RemoteFiles {
             if !repeatRead { _ = try result.get(); return }
         }
         try ensureCurrent(server, top: top)
+    }
+
+    /// A parent listing may have removed the folder from the copy while its own listing was still fresh.
+    private static func isCachedFolder(_ folder: URL) -> Bool {
+        var info = stat()
+        return stat(folder.path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
     }
 
     /// The next `refresh` of `folder` (and of folders in it) lists it again, even one under way.
@@ -128,10 +135,16 @@ package actor RemoteFiles {
         return try copies.prepareBucket(name, on: server)
     }
 
-    /// Makes `url`, a path in a server's copy, exist by listing the folders on the way to it from the top. False when
-    /// it isn't on the server.
-    package func reveal(_ url: URL) async -> Bool {
+    /// SFTP can open a known path even when none of its parents can be listed. Let the server answer for that
+    /// folder and share its listing with the browser. Only a missing folder warrants falling back to the root.
+    package func reveal(_ url: URL) async throws -> Bool {
         guard let (server, top) = copies.server(containing: url), let path = RemoteCopies.remotePath(of: url, top: top) else { return false }
+        if server.kind == .sftp {
+            do { try await update(url) }
+            catch SFTPError.status(SFTPError.noSuchFile, _) where path != "/" { return false }
+            try ensureCurrent(server, top: top)
+            return true
+        }
         var current = top
         var parts = ContainerCopies.normalized(path)[...]
         if server.browsesBuckets, let bucket = parts.popFirst() {
@@ -141,8 +154,7 @@ package actor RemoteFiles {
         for part in parts {
             await refresh(current)
             current = current.appending(path: part)
-            var info = stat()
-            guard stat(current.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return false }
+            guard Self.isCachedFolder(current) else { return false }
         }
         return true
     }
@@ -156,12 +168,12 @@ package actor RemoteFiles {
             acquired = backend
             let entries = try await backend.list(path)
             try ensureCurrent(server, top: top)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            _ = try CopyWriter.apply(entries, contents: [:], to: folder, containerPath: path, top: top)
+            let identity = try copies.prepareListing(path, on: server)
+            _ = try CopyWriter.apply(entries, contents: [:], to: folder, containerPath: path, top: top, expected: identity)
             if modes.count > 200_000 { modes.removeAll() }
             var eager: [URL] = []
             var bytes: Int64 = 0
-            for entry in entries where entry.kind == .file && ContainerCopies.isSafeName(entry.name) {
+            for entry in entries where entry.kind == .file && CopyWriter.acceptsName(entry.name) {
                 let url = folder.appending(path: entry.name)
                 modes[url.lexicallyStandardized.path] = entry.mode
                 // Only what everyone on the server may read comes by itself (a key or a .env waits until it's opened);
@@ -811,7 +823,7 @@ extension RemoteFiles {
                     guard entries.count <= CopyProviders.previewEntryLimit else { throw CocoaError(.fileReadTooLarge) }
                     try await Self.place(entries, in: real, chosen: chosen, path: path, top: top)
                     if self.modes.count > 200_000 { self.modes.removeAll() }
-                    for entry in entries where entry.kind == .file && ContainerCopies.isSafeName(entry.name) {
+                    for entry in entries where entry.kind == .file && CopyWriter.acceptsName(entry.name) {
                         self.modes[real.appendingPathComponent(entry.name).path] = entry.mode
                     }
                 } catch {

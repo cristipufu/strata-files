@@ -21,10 +21,11 @@ package nonisolated struct CopyListings: Sendable {
 
     package init() {}
 
-    /// Nil for a fresh listing. Otherwise every caller gets the same request until it finishes.
-    package mutating func request(for key: String, now: Date = Date(), start: () -> Task<TimeInterval?, Error>) -> Request? {
+    /// Reuse a fresh listing while its copy is still available. Concurrent callers share one read.
+    package mutating func request(for key: String, now: Date = Date(), canReuse: () -> Bool = { true },
+                                  start: () -> Task<TimeInterval?, Error>) -> Request? {
         if let current = running[key] { return current.request }
-        if let until = freshUntil[key], now < until { return nil }
+        if let until = freshUntil[key], now < until, canReuse() { return nil }
         let request = Request(task: start())
         running[key] = Running(request: request)
         return request

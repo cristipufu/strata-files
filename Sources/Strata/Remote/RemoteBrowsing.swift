@@ -7,13 +7,13 @@ package nonisolated struct RemoteBrowsing: Sendable {
     package let backend: @Sendable (String) async throws -> any RemoteBackend
     package let serverBackend: @Sendable (RemoteServer) async throws -> any RemoteBackend
     package let isCurrent: @Sendable (RemoteServer, URL) -> Bool
-    package let reveal: @Sendable (URL) async -> Bool
+    package let reveal: @Sendable (URL) async throws -> Bool
 
     @MainActor package static let live = RemoteBrowsing(sessions: .shared, files: .shared)
 
     package init(prepare: @escaping @Sendable (RemoteServer) throws -> URL,
          backend: @escaping @Sendable (String) async throws -> any RemoteBackend,
-         reveal: @escaping @Sendable (URL) async -> Bool) {
+         reveal: @escaping @Sendable (URL) async throws -> Bool) {
         self.prepare = prepare
         self.backend = backend
         serverBackend = { try await backend($0.id) }
@@ -25,7 +25,7 @@ package nonisolated struct RemoteBrowsing: Sendable {
          backend: @escaping @Sendable (String) async throws -> any RemoteBackend,
          serverBackend: @escaping @Sendable (RemoteServer) async throws -> any RemoteBackend,
          isCurrent: @escaping @Sendable (RemoteServer, URL) -> Bool,
-         reveal: @escaping @Sendable (URL) async -> Bool) {
+         reveal: @escaping @Sendable (URL) async throws -> Bool) {
         self.prepare = prepare
         self.backend = backend
         self.serverBackend = serverBackend
@@ -44,7 +44,7 @@ package nonisolated struct RemoteBrowsing: Sendable {
         try Task.checkCancellation()
         guard isCurrent(server, top) else { throw CancellationError() }
         let folder = RemoteCopies.url(forRemotePath: start, top: top)
-        let found = await reveal(folder)
+        let found = try await reveal(folder)
         try Task.checkCancellation()
         guard isCurrent(server, top) else { throw CancellationError() }
         return found ? folder : top
@@ -67,6 +67,6 @@ extension RemoteBrowsing {
         self.init(prepare: { try copies.prepare($0) }, backend: { try await sessions.backend(for: $0) },
                   serverBackend: { try await sessions.backend(for: $0) },
                   isCurrent: { server, top in copies.server(containing: top)?.server == server },
-                  reveal: { await files.reveal($0) })
+                  reveal: { try await files.reveal($0) })
     }
 }

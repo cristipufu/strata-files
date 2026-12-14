@@ -149,7 +149,7 @@ package nonisolated struct ServerCopyProvider: CopyProvider {
     package func previewFolder(_ folder: URL) async throws { try await files.previewFolder(folder) }
     package func refresh(_ folder: URL) async { await files.refresh(folder) }
     package func invalidate(_ folder: URL) async { await files.invalidate(folder) }
-    package func reveal(_ url: URL) async -> Bool { await files.reveal(url) }
+    package func reveal(_ url: URL) async -> Bool { (try? await files.reveal(url)) ?? false }
     package func fetch(_ urls: [URL]) async throws { try await files.fetch(urls) }
     package func fetchSelection(_ urls: [URL], limit: Int64) async { await files.fetchSelection(urls, limit: limit) }
     package func prepareForCopying(_ urls: [URL]) async throws { try await files.prepareForCopying(urls) }
