@@ -382,6 +382,7 @@
     "and %lld more": {
       "other": "以及另外%lld個"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "另一個 Strata Files 正在更新此檔案夾。請等到更新完成後再試一次。",
     "Any": "任何",
     "Any Kind": "所有類型",
     "Anyone with the link can download this file until it expires.": "在連結到期前，任何擁有連結的人都可以下載此檔案。",
@@ -1652,6 +1653,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files無法判斷此App的更新方式。",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files可連接SMB、AFP、NFS和WebDAV（https://）伺服器，但不支援「%@://」。",
     "Strata Files couldn’t list the containers on %@.": "Strata Files 無法列出%@上的容器。",
+    "Strata Files couldn’t open its data folder.": "Strata Files 無法打開其資料檔案夾。",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files 無法從「%@」讀取此檔案夾。",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files無法將此要求轉換為檔案操作。請嘗試換個說法。",
     "Strata Files doesn’t know where %lld of these items came from.": {

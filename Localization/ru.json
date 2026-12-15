@@ -648,6 +648,7 @@
       "many": "и еще %lld",
       "other": "и еще %lld"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "Другой экземпляр Strata Files обновляет папку. Дождитесь завершения обновления и повторите попытку.",
     "Any": "Любые",
     "Any Kind": "Любой тип",
     "Anyone with the link can download this file until it expires.": "Любой, у кого есть ссылка, может скачать этот файл до истечения срока её действия.",
@@ -2041,6 +2042,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files не может определить, как обновляется эта программа.",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files подключается к серверам SMB, AFP, NFS и WebDAV (https://), но не «%@://».",
     "Strata Files couldn’t list the containers on %@.": "Strata Files не удалось получить список контейнеров (%@).",
+    "Strata Files couldn’t open its data folder.": "Не удалось открыть папку данных Strata Files.",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files не удалось прочитать эту папку из «%@».",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files не удалось превратить этот запрос в операции с файлами. Попробуйте сформулировать его иначе.",
     "Strata Files doesn’t know where %lld of these items came from.": {

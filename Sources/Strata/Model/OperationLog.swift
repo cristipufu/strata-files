@@ -37,16 +37,16 @@ package final class OperationLog {
 
     package static let changedEntryKey = "changedEntry"
     package nonisolated static let fileName = "history.sealed"
-    package static let shared = OperationLog(storage: .shared, copies: .live)
+    package nonisolated static let shared = OperationLog(storage: .shared, copies: .live)
 
     package private(set) var entries: [Entry] = []
     private let file: URL
     package let recovery: ReplacementRecovery
     package let storage: SecureStorage.Context
-    private let limit = 500
+    private nonisolated static let entryLimit = 500
     private var undoing: Set<UUID> = []
     private var retiredTransfers: Set<UUID> = []
-    package typealias Mover = ([FileOps.Move], String) async throws -> Void
+    package typealias Mover = @MainActor ([FileOps.Move], String) async throws -> Void
     private let moveItems: Mover
     private let unsaved = Unsaved()
 
@@ -80,7 +80,7 @@ package final class OperationLog {
     /// The environment's server and container copies: undo and redo refuse to change what's inside them.
     private let copies: CopyProviders
 
-    package init(storage: SecureStorage.Context, copies: CopyProviders, moveItems: Mover? = nil) {
+    package nonisolated init(storage: SecureStorage.Context, copies: CopyProviders, moveItems: Mover? = nil) {
         recovery = ReplacementRecovery(storage: storage)
         self.storage = storage
         self.copies = copies
@@ -100,16 +100,27 @@ package final class OperationLog {
     }
 
     package nonisolated static func decodedEntries(_ data: Data) -> [Entry]? {
-        guard let decoded = try? JSONDecoder().decode([SavedEntry].self, from: data) else { return nil }
-        let entries = decoded.compactMap(\.entry)
-        return decoded.isEmpty || !entries.isEmpty ? entries : nil
+        try? JSONDecoder().decode(SavedHistory.self, from: data).entries
     }
 
-    private nonisolated struct SavedEntry: Decodable {
-        let entry: Entry?
+    private nonisolated struct SavedHistory: Decodable {
+        let entries: [Entry]
 
         init(from decoder: Decoder) throws {
-            entry = try? Entry(from: decoder)
+            var records = try decoder.unkeyedContainer()
+            // Check the writer's bound before allocating one Entry per element of a damaged array.
+            guard let count = records.count, count <= OperationLog.entryLimit else {
+                throw DecodingError.dataCorruptedError(in: records, debugDescription: "Too many History records.")
+            }
+            var valid: [Entry] = []
+            while !records.isAtEnd {
+                let record = try records.superDecoder()
+                if let entry = try? Entry(from: record) { valid.append(entry) }
+            }
+            guard count == 0 || !valid.isEmpty else {
+                throw DecodingError.dataCorruptedError(in: records, debugDescription: "No recognized History records.")
+            }
+            entries = valid
         }
     }
 
@@ -342,8 +353,8 @@ package final class OperationLog {
 
     private func append(_ entry: Entry) -> UUID {
         entries.append(entry)
-        if entries.count > limit {
-            entries.removeFirst(entries.count - limit)
+        if entries.count > Self.entryLimit {
+            entries.removeFirst(entries.count - Self.entryLimit)
             retiredTransfers.formIntersection(Set(entries.map(\.id)))
         }
         save(changed: entry)

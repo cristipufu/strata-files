@@ -17,11 +17,13 @@ nonisolated package enum SecureStorage {
 
     /// The executable opts into the user's stores before creating any services. Importing the module, including in
     /// optimized tests, instead gets a private temporary context. Once resolved, the process context never changes.
-    package static func useApplicationStorage() -> Context {
+    package static func useApplicationStorage(preparing prepare: (Context) throws -> Void) throws -> Context {
         let storage = Context(applicationSupport: .applicationSupportDirectory, cacheRoot: .cachesDirectory,
                               keyProvider: loadOrCreateKey)
-        selected.withLock { context in
-            precondition(context == nil, "Configure storage before creating app services")
+        // A failed attempt can be retried. No service may see a partially prepared context.
+        try prepare(storage)
+        try selected.withLock { context in
+            guard context == nil else { throw POSIXError(.EBUSY) }
             context = storage
         }
         return storage
@@ -354,11 +356,12 @@ nonisolated package enum SecureStorage {
         package let maximumLength: Int
 
         package convenience init(url: URL, storage: Context) throws {
-            guard let key = storage.key else { throw Failure() }
+            // A fresh install has no History to decrypt. Don't ask the Keychain for a missing store.
             let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
             guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ENOENT) }
-            try self.init(handle: FileHandle(fileDescriptor: fd, closeOnDealloc: true),
-                          name: storeName(url, directory: storage.directory), key: key)
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            guard let key = storage.key else { throw Failure() }
+            try self.init(handle: handle, name: storeName(url, directory: storage.directory), key: key)
         }
 
         fileprivate init(handle: FileHandle, name: Data, key: SymmetricKey) throws {

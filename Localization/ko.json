@@ -382,6 +382,7 @@
     "and %lld more": {
       "other": "외 %lld개"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "다른 Strata Files가 폴더를 업데이트하고 있습니다. 업데이트가 끝날 때까지 기다린 후 다시 시도하세요.",
     "Any": "모두",
     "Any Kind": "모든 종류",
     "Anyone with the link can download this file until it expires.": "링크가 있는 사람은 누구나 만료 전까지 이 파일을 다운로드할 수 있습니다.",
@@ -1652,6 +1653,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files가 이 앱의 업데이트 방식을 알 수 없습니다.",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files는 SMB, AFP, NFS 및 WebDAV(https://) 서버에 연결하며, ‘%@://’에는 연결하지 않습니다.",
     "Strata Files couldn’t list the containers on %@.": "Strata Files가 %@의 컨테이너 목록을 가져올 수 없습니다.",
+    "Strata Files couldn’t open its data folder.": "Strata Files에서 데이터 폴더를 열 수 없습니다.",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files가 ‘%@’에서 이 폴더를 읽을 수 없습니다.",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files가 이 요청을 파일 작업으로 변환할 수 없습니다. 다르게 표현해 보십시오.",
     "Strata Files doesn’t know where %lld of these items came from.": {

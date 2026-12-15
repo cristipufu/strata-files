@@ -13,32 +13,52 @@ nonisolated struct StorageMigration {
     private let storage: SecureStorage.Context
     private let current: MigrationFolder
 
-    static func prepare(_ storage: SecureStorage.Context) throws -> SecureStorage.Context {
+    static func prepare(_ storage: SecureStorage.Context) throws {
         let migration = try StorageMigration(storage: storage)
-        do { try migration.run() }
-        catch { NSLog("Strata Files will retry the storage upgrade at the next launch (error %ld).", (error as NSError).code) }
-        return storage
+        try migration.run { error in
+            NSLog("Strata Files will retry the storage upgrade at the next launch (error %ld).", (error as NSError).code)
+        }
     }
 
     init(storage: SecureStorage.Context) throws {
         self.storage = storage
         current = try MigrationFolder(storage.directory)
-        // A bad destination must not redirect normal writes after a refused migration.
-        try current.checkStorageFolders(["UploadJobs", "Uploads", "Replacements", "Remote Edits", "semantic"])
+        try checkDestination()
     }
 
-    func run() throws {
+    // The open descriptor survives a rename, but services will reopen the folder by path.
+    // Recheck both before publishing a record and before handing the store to those services.
+    private func checkDestination() throws {
+        try current.checkStorageFolders(at: storage.directory,
+                                        children: ["UploadJobs", "Uploads", "Replacements", "Remote Edits", "semantic"])
+    }
+
+    private func destinationFolder(_ name: String) throws -> MigrationFolder {
+        try checkDestination()
+        return try current.makeFolder(name)
+    }
+
+    func run(onIncomplete: (Error) throws -> Void = { throw $0 }) throws {
         guard let legacy = storage.legacyDirectory else { return }
         guard try !current.contains(Self.completed) else { return }
+        // Never start services against a store another instance is still populating.
         try current.lock()
         defer { current.unlock() }
         guard try !current.contains(Self.completed) else { return }
+        let imported = Result { try importRecords(from: legacy) }
+        try checkDestination()
+        do {
+            try imported.get()
+            try current.publish(Data(), named: Self.completed)
+        } catch { try onIncomplete(error) }
+    }
+
+    private func importRecords(from legacy: URL) throws {
         if let old = try MigrationFolder.existing(legacy) {
             try independently([history, uploads, replacements, themes]) { migrate in
                 try migrate(old)
             }
         }
-        try current.publish(Data(), named: Self.completed)
     }
 
     /// A busy transfer or unreadable folder leaves the upgrade pending without hiding unrelated records.
@@ -56,6 +76,7 @@ nonisolated struct StorageMigration {
         guard try !current.contains(name), let file = try old.file(name, limit: Self.historyLimit),
               let data = try storage.authenticatedContents(of: file.handle, named: name),
               OperationLog.decodedEntries(data) != nil else { return }
+        try checkDestination()
         try file.move(to: current)
     }
 
@@ -69,7 +90,7 @@ nonisolated struct StorageMigration {
             try job.lock()
             guard let data = try storage.authenticatedContents(of: job.handle, named: "UploadJobs/" + name),
                   let ticket = UploadTicket.decode(data, id: id) else { return }
-            let target = try current.makeFolder("UploadJobs")
+            let target = try destinationFolder("UploadJobs")
             guard try !target.contains(name) else { return }
 
             // A missing receipt is an unstarted upload. An unreadable one must never look unstarted.
@@ -77,7 +98,7 @@ nonisolated struct StorageMigration {
                 guard let receipt = try receipts.file(name, limit: UploadJournal.receiptSizeLimit),
                       let data = try storage.authenticatedContents(of: receipt.handle, named: "Uploads/" + name),
                       UploadJournal.matches(data, source: ticket.fingerprint) else { return }
-                try receipt.withCompanion(in: current.makeFolder("Uploads")) { try job.move(to: target) }
+                try receipt.withCompanion(in: destinationFolder("Uploads")) { try job.move(to: target) }
             } else if try current.folder("Uploads")?.contains(name) != true {
                 try job.move(to: target)
             }
@@ -94,7 +115,7 @@ nonisolated struct StorageMigration {
             guard let receipt = try records.file(name, limit: Self.recordLimit),
                   let data = try storage.authenticatedContents(of: receipt.handle, named: "Replacements/" + name),
                   ReplacementRecovery.recognizes(data, id: id) else { return }
-            let target = try current.makeFolder("Replacements")
+            let target = try destinationFolder("Replacements")
             guard try !target.contains(name) else { return }
             try lease.withCompanion(in: target) { try receipt.move(to: target) }
         }
@@ -118,7 +139,7 @@ nonisolated struct StorageMigration {
         let existing = try current.folder("Themes").map(palettes) ?? []
         let accepted = ThemeCatalog.accepted(existing + legacy, besides: [.system] + ThemeCatalog.bundled)
         guard !accepted.files.isEmpty else { return }
-        let target = try current.makeFolder("Themes")
+        let target = try destinationFolder("Themes")
         for (name, data) in legacy where try accepted.files[name] == data && !target.contains(name) {
             try target.publish(data, named: name)
         }

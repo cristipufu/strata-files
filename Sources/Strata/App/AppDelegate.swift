@@ -98,8 +98,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ContainerStore.shared.start()
         ProjectEditors.warm()
         browserServices.startContentIndexing()
-        // Loads history now, so a plain copy left by an earlier build is removed right away.
-        _ = OperationLog.shared
         // Archives opened as folders and not looked at for a day; containers' and servers' files left by a crash.
         ContainerCopyStore.shared.setAsideForRemoval()
         DispatchQueue.global(qos: .utility).async {

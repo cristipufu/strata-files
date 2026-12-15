@@ -67,6 +67,9 @@ struct StorageContextTests {
     @Test func keyProviderRunsOnceAndUnavailableKeysNeverReplaceFiles() async throws {
         for available in [false, true] {
             let tree = try TestTree("store/", "outside.txt", "store/history.sealed -> ../outside.txt")
+            let saved = tree.url("store/existing.sealed")
+            let content = Data("existing".utf8)
+            try context(tree, "store", key: key).write(content, to: saved)
             let calls = Mutex(0)
             let suppliedKey = key
             let storage = SecureStorage.Context(directory: tree.url("store"), caches: tree.url("store/Caches")) {
@@ -75,25 +78,29 @@ struct StorageContextTests {
             }
             #expect(calls.withLock { $0 } == 0)
             let url = tree.url("store/history.sealed")
+            #expect(storage.read(url) == nil)
+            #expect(calls.withLock { $0 } == 0)
             await withTaskGroup(of: Void.self) { group in
-                for _ in 0..<16 { group.addTask { await Self.attemptRead(storage, url) } }
+                for _ in 0..<16 {
+                    group.addTask { await Self.attemptRead(storage, saved, expecting: available ? content : nil) }
+                }
             }
             #expect(calls.withLock { $0 } == 1)
             if available {
                 try storage.write(Data("saved".utf8), to: url)
                 #expect(storage.read(url) == Data("saved".utf8))
-                #expect(tree.snapshot() == ["outside.txt", "store/", "store/Caches/", "store/history.sealed"])
+                #expect(tree.snapshot() == ["outside.txt", "store/", "store/Caches/", "store/existing.sealed", "store/history.sealed"])
             } else {
                 #expect(throws: SecureStorage.Failure.self) { try storage.write(Data("saved".utf8), to: url) }
-                #expect(tree.snapshot() == ["outside.txt", "store/", "store/Caches/", "store/history.sealed -> ../outside.txt"])
+                #expect(tree.snapshot() == ["outside.txt", "store/", "store/Caches/", "store/existing.sealed", "store/history.sealed -> ../outside.txt"])
             }
             #expect(calls.withLock { $0 } == 1)
             #expect(tree.text("outside.txt") == "outside.txt")
         }
     }
 
-    @concurrent private static func attemptRead(_ storage: SecureStorage.Context, _ url: URL) async {
-        #expect(storage.read(url) == nil)
+    @concurrent private static func attemptRead(_ storage: SecureStorage.Context, _ url: URL, expecting expected: Data?) async {
+        #expect(storage.read(url) == expected)
     }
 
     @Test func contextsReadTheLegacyEncryptedFormat() throws {

@@ -1,3 +1,4 @@
+import AppKit
 import CryptoKit
 import Foundation
 import Synchronization
@@ -24,7 +25,66 @@ struct StorageMigrationTests {
         try StorageMigration(storage: storage).run()
     }
 
-    @Test func freshInstallUsesTheBundleIDAndNeverAdoptsLaterLegacyFiles() throws {
+    @Test func aConcurrentUpgradeRefusesStartupUntilItCanSafelyRetry() async throws {
+        let tree = try TestTree("Strata/neighbor")
+        let old = legacy(tree), storage = current(tree)
+        try old.write(Data("[]".utf8), to: old.url("history.sealed"))
+        let original = try Data(contentsOf: old.url("history.sealed"))
+        let other = try MigrationFolder(storage.directory)
+        try other.lock()
+        let before = tree.snapshot()
+        let launch = Task {
+            await OwnThread.run { Result { try StorageMigration.prepare(storage) } }
+        }
+        // Release the other process's lock even if a regression makes startup wait on it.
+        let result = await OwnThread.value(within: .seconds(5), otherwise: nil) { await launch.value }
+        other.unlock()
+        _ = await launch.value
+        let attempt = try #require(result)
+        #expect(throws: POSIXError(.EAGAIN)) { _ = try attempt.get() }
+        #expect(tree.snapshot() == before)
+
+        let ready = current(tree)
+        try StorageMigration.prepare(ready)
+        #expect(try Data(contentsOf: ready.url("history.sealed")) == original)
+        #expect(!tree.snapshot().contains("Strata/history.sealed"))
+        #expect(tree.text("Strata/neighbor") == "Strata/neighbor")
+    }
+
+    @Test(arguments: [false, true])
+    func aFailedStartupOnlyOpensTheStoreAfterAnExplicitRetry(_ retry: Bool) throws {
+        _ = NSApplication.shared
+        let tree = try TestTree("dev.strata.app", "Strata/neighbor", "Caches/dev.strata.app/thumbnail")
+        let before = tree.snapshot()
+        var attempts = 0, prompts = 0
+        let storage = StorageStartup.open {
+            attempts += 1
+            let candidate = current(tree)
+            try StorageMigration.prepare(candidate)
+            return candidate
+        } retry: { error in
+            prompts += 1
+            let alert = StorageStartup.alert(for: error)
+            #expect(alert.informativeText == error.localizedDescription)
+            #expect(alert.buttons.count == 2 && alert.buttons.last?.keyEquivalent == "\u{1B}")
+            #expect(tree.snapshot() == before)
+            guard retry, prompts == 1 else { return false }
+            // The user moved the file that occupied the data folder's name.
+            do { try FileManager.default.moveItem(at: tree.url("dev.strata.app"), to: tree.url("parked")) }
+            catch { Issue.record(error); return false }
+            return true
+        }
+        #expect(prompts == 1 && attempts == (retry ? 2 : 1))
+        if retry {
+            #expect(storage?.directory.path == tree.url("dev.strata.app").path)
+            #expect(tree.text("parked") == "dev.strata.app")
+            #expect(tree.text("Strata/neighbor") == "Strata/neighbor")
+        } else {
+            #expect(storage == nil && tree.snapshot() == before)
+        }
+    }
+
+    @Test func freshInstallUsesTheBundleIDAndNeverAdoptsLaterLegacyFiles() async throws {
         let tree = try TestTree("Caches/dev.strata.app/thumbnail")
         let calls = Mutex(0)
         let storage = SecureStorage.Context(applicationSupport: tree.root, cacheRoot: tree.url("Caches")) {
@@ -36,6 +96,10 @@ struct StorageMigrationTests {
         #expect(storage.themes.path == tree.url("dev.strata.app/Themes").path)
         #expect(storage.caches.path == tree.url("Caches/dev.strata.app").path)
         #expect(!tree.snapshot().contains("Strata/"))
+        let copies = try IndependentEnvironment().services.copies
+        let history = await OwnThread.run { OperationLog(storage: storage, copies: copies) }
+        #expect(history.storage === storage && history.entries.isEmpty)
+        #expect(calls.withLock { $0 } == 0)
         let old = legacy(tree)
         try old.write(Data("[]".utf8), to: old.url("history.sealed"))
         try migrate(current(tree))
@@ -55,7 +119,7 @@ struct StorageMigrationTests {
         let original = try Data(contentsOf: old.url("history.sealed"))
         let locked = SecureStorage.Context(applicationSupport: tree.root, cacheRoot: tree.url("Caches")) { nil }
         #expect(throws: SecureStorage.Failure.self) { try migrate(locked) }
-        #expect(try StorageMigration.prepare(locked) === locked)
+        try StorageMigration.prepare(locked)
         #expect(try Data(contentsOf: old.url("history.sealed")) == original)
         #expect(!tree.snapshot().contains("dev.strata.app/history.sealed"))
 
@@ -73,6 +137,34 @@ struct StorageMigrationTests {
         #expect(OperationLog(storage: storage, copies: env.services.copies).entries.isEmpty)
         #expect(tree.text("kept") == "kept" && tree.text("Strata/history.sealed.bak") == "Strata/history.sealed.bak")
         #expect(tree.text("another/Strata/history.sealed") == "another/Strata/history.sealed")
+    }
+
+    @Test func historyAcceptsAFullLogButLeavesOversizedArraysInPlace() throws {
+        let tree = try TestTree("kept")
+        let old = legacy(tree), storage = current(tree)
+        let history = old.url("history.sealed")
+        // Both 0.8.16 and 0.9.0 keep at most 500 entries, even for large transfers.
+        let entries = (0..<500).map { _ in
+            OperationLog.Entry(name: "Copy", kind: .create, moves: [], created: [tree.url("kept").path], fileIdentities: [:])
+        }
+        let full = try JSONEncoder().encode(entries)
+        var oversized = Data(full.dropLast())
+        oversized.append(Data(",null]".utf8))
+        try old.write(oversized, to: history)
+        let original = try Data(contentsOf: history)
+        let count = OperationLog.readEntries(from: history, storage: old).count
+        #expect(count == 0)
+        try StorageMigration.prepare(storage)
+        #expect(!tree.snapshot().contains("dev.strata.app/history.sealed"))
+        #expect(try Data(contentsOf: history) == original)
+
+        let upgrade = try TestTree()
+        let source = legacy(upgrade), destination = current(upgrade)
+        try source.write(full, to: source.url("history.sealed"))
+        try StorageMigration.prepare(destination)
+        let imported = OperationLog.readEntries(from: destination.url("history.sealed"), storage: destination)
+        #expect(imported.map(\.id) == entries.map(\.id))
+        #expect(tree.text("kept") == "kept")
     }
 
     @Test func customThemesAreCopiedOnceAndAnOpenEditKeepsItsPath() async throws {
@@ -240,6 +332,7 @@ extension StorageMigrationTests {
         let active = UploadTickets(storage: old).journal(for: busy)
         _ = try withExtendedLifetime(active.lease(for: ["object"])) {
             #expect(throws: POSIXError.self) { try migrate(storage) }
+            try StorageMigration.prepare(storage)
         }
         let pending = UploadTickets(storage: storage)
         #expect(try await pending.pending().map(\.id) == [ready.id])
@@ -417,10 +510,32 @@ extension StorageMigrationTests {
             try migrate(current(tree))
             try tree.add(["dev.strata.app/" + name + " -> outside"])
             let before = tree.snapshot()
-            #expect(throws: POSIXError.self) { _ = try StorageMigration.prepare(current(tree)) }
+            #expect(throws: POSIXError.self) { try StorageMigration.prepare(current(tree)) }
             #expect(tree.text("outside/neighbor") == "outside/neighbor")
             #expect(tree.snapshot() == before)
         }
+    }
+
+    @Test(arguments: ["dev.strata.app", "dev.strata.app/UploadJobs"])
+    func startupRefusesARedirectionDuringKeychainAccess(_ folder: String) throws {
+        let tree = try TestTree("outside/neighbor", folder + "/")
+        let old = legacy(tree)
+        try old.write(Data("[]".utf8), to: old.url("history.sealed"))
+        let original = try Data(contentsOf: old.url("history.sealed"))
+        let destination = tree.url(folder), parked = tree.url("parked"), outside = tree.url("outside")
+        let storage = SecureStorage.Context(applicationSupport: tree.root, cacheRoot: tree.url("Caches")) { [key] in
+            // A Keychain prompt can outlive the folder the app checked before asking.
+            do {
+                try FileManager.default.moveItem(at: destination, to: parked)
+                try FileManager.default.createSymbolicLink(at: destination, withDestinationURL: outside)
+                return key
+            } catch { Issue.record(error); return nil }
+        }
+        #expect(throws: POSIXError.self) { try StorageMigration.prepare(storage) }
+        #expect(TestTree.listing(of: outside) == ["neighbor"])
+        #expect(tree.text("outside/neighbor") == "outside/neighbor")
+        #expect(TestTree.listing(of: parked).isEmpty)
+        #expect(try Data(contentsOf: old.url("history.sealed")) == original)
     }
 
     @Test func aFailedPublicationLeavesTheOldPairIntactForRetry() throws {

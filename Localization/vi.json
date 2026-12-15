@@ -474,6 +474,7 @@
       "one": "và %lld mục khác",
       "other": "và %lld mục khác"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "Một bản Strata Files khác đang cập nhật thư mục này. Hãy đợi đến khi cập nhật xong, rồi thử lại.",
     "Any": "Bất kỳ",
     "Any Kind": "Mọi loại",
     "Anyone with the link can download this file until it expires.": "Bất kỳ ai có liên kết đều có thể tải tệp này về cho đến khi liên kết hết hạn.",
@@ -1785,6 +1786,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files không xác định được cách cập nhật ứng dụng này.",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files hỗ trợ máy chủ SMB, AFP, NFS và WebDAV (https://), không hỗ trợ “%@://”.",
     "Strata Files couldn’t list the containers on %@.": "Strata Files không thể liệt kê các bộ chứa trên %@.",
+    "Strata Files couldn’t open its data folder.": "Strata Files không thể mở thư mục dữ liệu của ứng dụng.",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files không thể đọc thư mục này từ “%@”.",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files không thể chuyển yêu cầu này thành thao tác tệp. Hãy thử diễn đạt theo cách khác.",
     "Strata Files doesn’t know where %lld of these items came from.": {

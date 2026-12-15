@@ -558,6 +558,7 @@
       "few": "a %lld další",
       "other": "a %lld dalších"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "Jiná instance aplikace Strata Files aktualizuje tuto složku. Počkejte na dokončení aktualizace a zkuste to znovu.",
     "Any": "Všechny",
     "Any Kind": "Všechny druhy",
     "Anyone with the link can download this file until it expires.": "Kdokoli s odkazem může tento soubor stáhnout, dokud platnost odkazu nevyprší.",
@@ -1910,6 +1911,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files nedokáže zjistit, jak se tato aplikace aktualizuje.",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files se připojuje k serverům SMB, AFP, NFS a WebDAV (https://), ne „%@://“.",
     "Strata Files couldn’t list the containers on %@.": "Strata Files nemohla vypsat kontejnery (%@).",
+    "Strata Files couldn’t open its data folder.": "Aplikaci Strata Files se nepodařilo otevřít složku s daty.",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files nemohla načíst tuto složku z „%@“.",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files nedokázala tento požadavek převést na operace se soubory. Zkuste jej přeformulovat.",
     "Strata Files doesn’t know where %lld of these items came from.": {

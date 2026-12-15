@@ -32,6 +32,7 @@ let appOnlySources = [
     "RecoveryMaintenance.swift",
     "ShortcutStore.swift",
     "StorageMigration.swift",
+    "StorageStartup.swift",
     "StrataCommand.swift",
     "Updates.swift",
 ]

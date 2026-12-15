@@ -558,6 +558,7 @@
       "few": "și încă %lld",
       "other": "și încă %lld"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "O altă instanță a aplicației Strata Files actualizează dosarul. Așteaptă să se termine actualizarea, apoi încearcă din nou.",
     "Any": "Oricare",
     "Any Kind": "Orice tip",
     "Anyone with the link can download this file until it expires.": "Oricine are linkul poate descărca acest fișier până la expirarea linkului.",
@@ -1910,6 +1911,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files nu poate determina cum se actualizează aplicația.",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files se conectează la servere SMB, AFP, NFS și WebDAV (https://), nu „%@://”.",
     "Strata Files couldn’t list the containers on %@.": "Strata Files nu a putut lista containerele (%@).",
+    "Strata Files couldn’t open its data folder.": "Strata Files nu și-a putut deschide dosarul de date.",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files nu a putut citi acest dosar din „%@”.",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files nu a putut transforma această cerere în operațiuni cu fișiere. Încearcă să o reformulezi.",
     "Strata Files doesn’t know where %lld of these items came from.": {

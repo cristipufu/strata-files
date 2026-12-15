@@ -21,15 +21,18 @@ nonisolated final class MigrationFolder {
     }
 
     func lock() throws {
-        guard flock(fd, LOCK_EX) == 0 else { throw ioError() }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw ioError() }
     }
 
     func unlock() { flock(fd, LOCK_UN) }
 
-    func checkStorageFolders(_ names: [String]) throws {
+    func checkStorageFolders(at url: URL, children names: [String]) throws {
         var root = stat()
         guard fstat(fd, &root) == 0, root.st_uid == geteuid(), root.st_mode & 0o077 == 0 else {
             throw POSIXError(.EACCES)
+        }
+        guard try ChosenFile(url, resolveParent: false).identity == FileIdentity.from(root) else {
+            throw POSIXError(.ESTALE)
         }
         for name in names {
             if let child = try info(name), child.st_mode & S_IFMT == S_IFLNK { throw POSIXError(.ELOOP) }

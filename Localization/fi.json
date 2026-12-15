@@ -474,6 +474,7 @@
       "one": "ja %lld muu",
       "other": "ja %lld muuta"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "Toinen Strata Files -sovelluksen kopio päivittää kansiota. Odota, kunnes päivitys on valmis, ja yritä uudelleen.",
     "Any": "Kaikki",
     "Any Kind": "Kaikki lajit",
     "Anyone with the link can download this file until it expires.": "Kaikki linkin saaneet voivat ladata tämän tiedoston linkin vanhenemiseen asti.",
@@ -1785,6 +1786,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files ei tunnista apin päivitystapaa.",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files tukee SMB-, AFP-, NFS- ja WebDAV-palvelimia (https://). ”%@://” ei ole tuettu.",
     "Strata Files couldn’t list the containers on %@.": "Strata Files ei voinut luetella kohteen %@ kontteja.",
+    "Strata Files couldn’t open its data folder.": "Strata Files ei voinut avata datakansiotaan.",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files ei voinut lukea tätä kansiota kohteesta ”%@”.",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files ei voinut muuntaa pyyntöä tiedostotoiminnoiksi. Kokeile toista sanamuotoa.",
     "Strata Files doesn’t know where %lld of these items came from.": {

@@ -385,6 +385,7 @@
     "and %lld more": {
       "other": "dan %lld lainnya"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "Salinan Strata Files lainnya sedang memperbarui folder ini. Tunggu hingga selesai, lalu coba lagi.",
     "Any": "Semua",
     "Any Kind": "Semua Jenis",
     "Anyone with the link can download this file until it expires.": "Siapa pun yang memiliki tautan dapat mengunduh file ini hingga tautan kedaluwarsa.",
@@ -1655,6 +1656,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files tidak dapat menentukan cara memperbarui app ini.",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files mendukung server SMB, AFP, NFS, dan WebDAV (https://). “%@://” tidak didukung.",
     "Strata Files couldn’t list the containers on %@.": "Strata Files tidak dapat menampilkan daftar kontainer di %@.",
+    "Strata Files couldn’t open its data folder.": "Strata Files tidak dapat membuka folder datanya.",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files tidak dapat membaca folder ini dari “%@”.",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files tidak dapat mengubah permintaan ini menjadi operasi file. Coba gunakan kata-kata lain.",
     "Strata Files doesn’t know where %lld of these items came from.": {

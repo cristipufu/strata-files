@@ -470,6 +470,7 @@
       "one": "y %lld más",
       "other": "y %lld más"
     },
+    "Another copy of Strata Files is updating the folder. Wait for it to finish, then try again.": "Otra instancia de Strata Files está actualizando la carpeta. Espera a que termine y vuelve a intentarlo.",
     "Any": "Todas",
     "Any Kind": "Cualquier tipo",
     "Anyone with the link can download this file until it expires.": "Cualquier persona con el enlace puede descargar este archivo hasta que caduque.",
@@ -1781,6 +1782,7 @@
     "Strata Files can’t tell how it’s updated.": "Strata Files no puede saber cómo se actualiza esta app.",
     "Strata Files connects to SMB, AFP, NFS and WebDAV (https://) servers, not “%@://”.": "Strata Files se conecta a servidores SMB, AFP, NFS y WebDAV (https://), no a «%@://».",
     "Strata Files couldn’t list the containers on %@.": "Strata Files no ha podido mostrar los contenedores de %@.",
+    "Strata Files couldn’t open its data folder.": "Strata Files no ha podido abrir su carpeta de datos.",
     "Strata Files couldn’t read this folder from “%@”.": "Strata Files no ha podido leer esta carpeta de «%@».",
     "Strata Files couldn’t turn this request into file operations. Try rephrasing it.": "Strata Files no ha podido convertir esta petición en operaciones con archivos. Prueba a expresarla de otra forma.",
     "Strata Files doesn’t know where %lld of these items came from.": {

@@ -1717,6 +1717,41 @@
     "tests": "StorageContextTests/keyProvider"
   },
   {
+    "file": "Strata/Model/OperationLog.swift",
+    "find": "count <= OperationLog.entryLimit",
+    "replace": "count <= Int.max",
+    "rule": "Storage upgrade expands an oversized History array into records",
+    "tests": "StorageMigrationTests/historyAcceptsAFullLog"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "try ChosenFile(url, resolveParent: false).identity == FileIdentity.from(root)",
+    "replace": "root.st_uid == geteuid()",
+    "rule": "Storage upgrade publishes History in a folder moved during Keychain access",
+    "tests": "StorageMigrationTests/startupRefusesARedirection"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "let imported = Result { try importRecords(from: legacy) }\n        try checkDestination()",
+    "replace": "let imported = Result { try importRecords(from: legacy) }",
+    "rule": "Storage upgrade starts services on a redirected store after a failed import",
+    "tests": "StorageMigrationTests/startupRefusesARedirection"
+  },
+  {
+    "file": "Strata/Model/SecureStorage.swift",
+    "find": "package convenience init(url: URL, storage: Context) throws {",
+    "replace": "package convenience init(url: URL, storage: Context) throws {\n            _ = storage.key",
+    "rule": "Storage upgrade asks the Keychain for History on a fresh install without a saved file",
+    "tests": "StorageMigrationTests/freshInstallUsesTheBundleID"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "flock(fd, LOCK_EX | LOCK_NB)",
+    "replace": "flock(fd, LOCK_EX)",
+    "rule": "Storage upgrade waits forever for another instance before opening the first window",
+    "tests": "StorageMigrationTests/aConcurrentUpgradeRefusesStartup"
+  },
+  {
     "file": "Strata/App/StorageMigration.swift",
     "find": "try current.publish(Data(), named: Self.completed)",
     "replace": "return",
@@ -1767,7 +1802,7 @@
   },
   {
     "file": "Strata/App/StorageMigration.swift",
-    "find": "try receipt.withCompanion(in: current.makeFolder(\"Uploads\")) { try job.move(to: target) }",
+    "find": "try receipt.withCompanion(in: destinationFolder(\"Uploads\")) { try job.move(to: target) }",
     "replace": "try job.move(to: target)",
     "rule": "Storage upgrade makes a paused upload visible without its original receipt",
     "tests": "StorageMigrationTests/restartKeepsTheOriginalUpload"
@@ -9489,8 +9524,8 @@
   },
   {
     "file": "Strata/Model/OperationLog.swift",
-    "find": "entry = try? Entry(from: decoder)",
-    "replace": "entry = (try? Entry(from: decoder)) ?? Entry(name: \"Unsupported\", kind: .create, moves: [], fileIdentities: [:])",
+    "find": "if let entry = try? Entry(from: record) { valid.append(entry) }",
+    "replace": "valid.append((try? Entry(from: record)) ?? Entry(name: \"Unsupported\", kind: .create, moves: [], fileIdentities: [:]))",
     "rule": "Typed History ignores unsupported records safely on upgrade",
     "tests": "HistoryRecordTests/unsupportedHistoryIsIgnoredOnUpgradeWithoutChangingFiles|HistoryDecodingSafetyTests/invalidRecordsDoNotHideValidNeighborsOrRewriteHistory"
   },

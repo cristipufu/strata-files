@@ -12,22 +12,27 @@ import AppKit
 
 // AppKit's event loop must start outside a main-queue callback. Running it from the continuation
 // of a top-level await can prevent the main queue from ever delivering the first window.
-@MainActor private func prepareStorage() -> Result<SecureStorage.Context, Error> {
+@MainActor private func prepareStorage() throws -> SecureStorage.Context {
     var prepared: Result<SecureStorage.Context, Error>?
     Task {
         prepared = await OwnThread.run {
-            Result { try StorageMigration.prepare(SecureStorage.useApplicationStorage()) }
+            Result {
+                let storage = try SecureStorage.useApplicationStorage(preparing: StorageMigration.prepare)
+                // Open History here. Its first read can require both the Keychain and a large file.
+                _ = OperationLog.shared
+                return storage
+            }
         }
         CFRunLoopStop(CFRunLoopGetMain())
     }
     while true {
-        if let prepared { return prepared }
+        if let prepared { return try prepared.get() }
         CFRunLoopRun()
     }
 }
-switch prepareStorage() {
-case .success(let context): runApplication(storage: context)
-case .failure(let error): NSApplication.shared.presentError(error)
+
+if let storage = StorageStartup.open(prepare: prepareStorage, retry: StorageStartup.askToRetry) {
+    runApplication(storage: storage)
 }
 
 @MainActor private func runApplication(storage: SecureStorage.Context) {
