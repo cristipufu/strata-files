@@ -171,4 +171,14 @@ import Testing
         #expect(reopened.ranked().map(\.lastPathComponent) == ["also"])
         #expect(tree.snapshot().filter { !$0.hasPrefix("environment/") } == ["also/", "often/"])
     }
+
+    /// Movies, Music and Pictures keep the glyphs macOS gives them in Finder's sidebar; any other folder you add,
+    /// even a look-alike name, is a folder.
+    @Test func mediaFoldersAddedToFavoritesShowTheirOwnSymbols() async throws {
+        let preferences = try Prefs.isolated()
+        preferences.favoritePaths = ["Movies", "Music", "Pictures", "Public", "Pictures 2"].map { Places.home.appending(path: $0).path }
+        let favorites = Places.favorites(preferences: preferences, checks: await checks(preferences, missing: []))
+        #expect(favorites.map(\.symbol) == ["film", "music.note", "camera", "folder", "folder"])
+        #expect(favorites.allSatisfy { NSImage(systemSymbolName: $0.symbol, accessibilityDescription: nil) != nil })
+    }
 }

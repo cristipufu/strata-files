@@ -3780,7 +3780,7 @@
     "Transfers": "Toolbar item and popover title: copies, moves and archives in progress · TransfersToolbarItem.swift:26",
     "Transfers — some items failed": "TransfersToolbarItem.swift:69",
     "Translations are made by people who use Strata Files. Yours is welcome: see Localization/README.md in the source.": "LanguageSettings.swift:36",
-    "Trash": "Path bar: a Trash folder · Plan step: where an item goes (the Trash) · Sidebar item: the Trash · The Trash folder · FolderTreeController.swift:225, PathBar.swift:296, Places.swift:125",
+    "Trash": "Path bar: a Trash folder · Plan step: where an item goes (the Trash) · Sidebar item: the Trash · The Trash folder · FolderTreeController.swift:225, PathBar.swift:296, Places.swift:132",
     "Trash on the left": "Compare Folders: move the left item to the Trash · FolderCompare.swift:369",
     "Trash on the right": "Compare Folders: move the right item to the Trash · FolderCompare.swift:370",
     "Triangles": "3D mesh triangle count · ModelPreviewView.swift:41",
