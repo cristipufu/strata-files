@@ -15,11 +15,20 @@ nonisolated struct UploadReceipt: Codable, Sendable {
 }
 
 package nonisolated final class UploadJournal: Sendable {
+    package static let receiptSizeLimit = 65_536
     private let storage: SecureStorage.Context
     private let owner: UUID
     let expectedSource: UploadFingerprint?
     let mayReplace: Bool
     private let requiresTicket: Bool
+
+    package static func matches(_ data: Data, source: UploadFingerprint) -> Bool {
+        guard let entry = try? JSONDecoder().decode(Lease.Entry.self, from: data) else { return false }
+        return entry.receipt.fingerprint == source && entry.receipt.partSize > 0 &&
+            !entry.receipt.uploadID.isEmpty && entry.identity.utf8.count == SHA256.Digest.byteCount * 2 &&
+            entry.identity.allSatisfy(\.isHexDigit)
+    }
+
     package static func ticketURL(_ id: UUID, in storage: SecureStorage.Context) -> URL {
         storage.url("UploadJobs/" + id.uuidString)
     }
@@ -54,7 +63,7 @@ package nonisolated final class UploadJournal: Sendable {
     /// A queue ticket is immutable until retirement. Its descriptor locks exactly that transfer across app
     /// instances. Standalone journals share a bounded set of locks. The OS releases either lock after a crash.
     final class Lease: Sendable {
-        private struct Entry: Codable {
+        fileprivate struct Entry: Codable {
             let identity: String
             let receipt: UploadReceipt
         }
@@ -104,7 +113,7 @@ package nonisolated final class UploadJournal: Sendable {
                 guard errno == ENOENT else { throw CocoaError(.fileReadUnknown) }
                 return nil
             }
-            guard info.st_mode & S_IFMT == S_IFREG, info.st_size <= 65536, let data = storage.read(url) else {
+            guard info.st_mode & S_IFMT == S_IFREG, info.st_size <= receiptSizeLimit, let data = storage.read(url) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             let entry = try JSONDecoder().decode(Entry.self, from: data)

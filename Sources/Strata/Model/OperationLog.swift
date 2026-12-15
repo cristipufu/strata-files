@@ -36,6 +36,7 @@ package final class OperationLog {
     }
 
     package static let changedEntryKey = "changedEntry"
+    package nonisolated static let fileName = "history.sealed"
     package static let shared = OperationLog(storage: .shared, copies: .live)
 
     package private(set) var entries: [Entry] = []
@@ -86,7 +87,7 @@ package final class OperationLog {
         self.moveItems = moveItems ?? { pairs, name in
             try await FileOps.moveAsPart(pairs, copies: copies)
         }
-        file = storage.url("history.sealed")
+        file = storage.url(Self.fileName)
         Self.waitForWrites()
         entries = Self.readEntries(from: file, storage: storage)
     }
@@ -94,9 +95,14 @@ package final class OperationLog {
     // A bad record must not hide valid neighbors. Authentication and the JSON array itself still have to be
     // intact; loading never repairs or overwrites the saved file.
     package nonisolated static func readEntries(from file: URL, storage: SecureStorage.Context) -> [Entry] {
-        guard let data = storage.read(file),
-              let decoded = try? JSONDecoder().decode([SavedEntry].self, from: data) else { return [] }
-        return decoded.compactMap(\.entry)
+        guard let data = storage.read(file) else { return [] }
+        return decodedEntries(data) ?? []
+    }
+
+    package nonisolated static func decodedEntries(_ data: Data) -> [Entry]? {
+        guard let decoded = try? JSONDecoder().decode([SavedEntry].self, from: data) else { return nil }
+        let entries = decoded.compactMap(\.entry)
+        return decoded.isEmpty || !entries.isEmpty ? entries : nil
     }
 
     private nonisolated struct SavedEntry: Decodable {

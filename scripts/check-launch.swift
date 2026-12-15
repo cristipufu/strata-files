@@ -58,6 +58,15 @@ func launchProblem(_ process: Process) -> String? {
         return "the packaged app did not finish launching"
     }
 
+    // AppKit can report a completed launch while Swift tasks on the main queue are stuck.
+    // On a fresh runner only the upload restoration task creates this folder.
+    let jobs = URL.applicationSupportDirectory.appending(path: "dev.strata.app/UploadJobs", directoryHint: .isDirectory)
+    let restored = wait(until: {
+        var info = stat()
+        return !process.isRunning || (lstat(jobs.path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR)
+    }, timeout: 20)
+    guard restored, process.isRunning else { return "the launch task did not open the upload queue in Application Support" }
+
     // Let AppKit complete the first window layout and toolbar validation.
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 3))
     guard process.isRunning, app.terminate(), wait(until: { !process.isRunning }, timeout: 20) else {

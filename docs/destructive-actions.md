@@ -156,6 +156,8 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 | Action | Code | Tests |
 |---|---|---|
 | Installing the command | `CommandLineInstallation.install` | `DeleteScopeTests/theCommand` |
+| Upgrade from `Application Support/Strata` to `dev.strata.app`. Only authenticated History, upload tickets and replacement receipts move. A ticket or receipt becomes visible after its companion, under its original lock. Existing destinations win. | `StorageMigration`, `MigrationFolder`, `MigrationFile` | `StorageMigrationTests/*`, including retries, held leases, interrupted publication and History Undo |
+| Copy valid custom palettes once. Leave the old folder, unrelated files, indexes and open editor drafts in place. New indexes exclude both stores. | `StorageMigration.themes`, `ThemeCatalog.accepted`, `FileIndex.config` | `StorageMigrationTests/customThemesAreCopiedOnce`, `anExistingPaletteKeepsItsName`, `existingFilesWin`, `migrationNeverFollowsRedirectedRoots` |
 | Archives' copies (remove, replace, prune) | `ArchiveCache`, `Archiver.removeTree` | `CacheRemovalTests/aCopyIsRemovedOnlyAsAWholeEntryOfTheCache`, `aNewCopyReplacesOnlyOlderCopiesOfTheSameArchive`, `pruningTakesOnlyStaleCopies`, `removingATreeNeverFollowsALinkOut`, `aCopyShownOnlyByABackgroundTabIsKept` |
 | Containers' and servers' copies (remove, set aside at quit) | `ContainerCopyStore.remove`, `RemoteCopyStore.remove`, `setAsideForRemoval`, `removeSetAside` | `CacheRemovalTests/aContainersOwnFilesAreNeverRemovedAsAFolder`, `settingCopiesAsideRemovesOnlyThemAtQuit` |
 | Server copies stay with their owning cache and registry. Preparation and removal reject replacement links and escaping names | `RemoteCopyStore.prepare`, `prepareListing`, `remove`, `Archiver.removeTree(_:in:)`, `hasEntry(_:in:)`, `RemoteFiles`, `RemoteWriter.place`, `ServerCopyProvider` | `RemoteCopyOwnershipTests/*`, `RemoteEnvironmentTests/anSFTPListingCannotCreateItsCacheThroughAReplacedParent` |
@@ -288,6 +290,7 @@ belong to.
 | `AI/PlanExecutor :: perform`, `moveBack`, `trash` | `PlanSafetyTests/runningAPlanDoesOnlyItsCheckedSteps`, `aPlanHoldingADiskChangesNothing`, `undoKeepsAFolderThePlanMadeOnceSomethingElseIsInIt`, `undoAndRedoOfAPlanTouchOnlyItsOwnItems`, `TransferTests/aCaseOnlyRenameThatCantFinishNeverLeavesTheItemHidden` |
 | `AI/PlanGenerator :: (top level)`, `renameAction`, `init`, `expand`; `AI/PlanModel :: init`, `exif`; `AI/PlanValidator :: validate`, `add`, `rename`, `needFolder`, `strandChains`; `AI/RenameRules :: plan` (`rename` here is a plan step's name, not a file call) | `PlanSafetyTests/*`, `RenameTests/*` |
 | `AI/SemanticIndex :: reset` | `CacheRemovalTests/resettingTheContentIndexRemovesOnlyItsStore` |
+| `App/MigrationFolder :: makeFolder`, `publish`, `withCompanion`, `move` | `StorageMigrationTests/*` |
 | `Model/Prefs :: registerTestCleanup` (a test run's own settings suite, at exit) | `PreferencesTests/processPreferencesAreIsolatedFromTheAppInEveryConfiguration` checks the suite's place; the exit itself is untested |
 | `App/StrataCommand :: init`; `App/MainMenu :: fileMenu`, `menuNeedsUpdate`, `rename` (menu items; `rename` is a workspace's name) | `WorkspaceTests/*` |
 | `Queue/FileCommands :: rename` | `FileCommandOwnershipTests/*` |

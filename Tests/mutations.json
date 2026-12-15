@@ -1507,6 +1507,153 @@
     "tests": "StorageContextTests/keyProvider"
   },
   {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "try current.publish(Data(), named: Self.completed)",
+    "replace": "return",
+    "rule": "Storage upgrade imports old records after a fresh install has already finished",
+    "tests": "StorageMigrationTests/freshInstallUsesTheBundleID"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "try file.move(to: current)",
+    "replace": "return",
+    "rule": "Storage upgrade abandons verified History after a Keychain retry",
+    "tests": "StorageMigrationTests/historySurvivesAKeychainFailure"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "OperationLog.decodedEntries(data) != nil",
+    "replace": "!data.isEmpty",
+    "rule": "Storage upgrade claims an authenticated document that is not History",
+    "tests": "StorageMigrationTests/invalidHistoryCannotBlock"
+  },
+  {
+    "file": "Strata/Index/FileIndex.swift",
+    "find": "if let legacy = storage.legacyDirectory { excluded.insert(PathSpelling.system(legacy.path)) }",
+    "replace": "",
+    "rule": "Storage upgrade exposes drafts left in the original folder to indexing",
+    "tests": "StorageMigrationTests/existingFilesWin"
+  },
+  {
+    "file": "Strata/Index/FileIndex.swift",
+    "find": "excluded.insert(PathSpelling.system(legacy.path))",
+    "replace": "excluded.insert(RealPath.of(legacy.path))",
+    "rule": "Storage upgrade hides the target of an unrelated link from search",
+    "tests": "StorageMigrationTests/migrationNeverFollowsRedirectedRoots"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "existing + legacy, besides:",
+    "replace": "legacy + existing, besides:",
+    "rule": "Storage upgrade lets an old palette hide a newer one by display name",
+    "tests": "StorageMigrationTests/anExistingPaletteKeepsItsName"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "try !current.contains(Self.themesCopied), let folder = try old.folder(\"Themes\")",
+    "replace": "let folder = try old.folder(\"Themes\")",
+    "rule": "Storage upgrade brings a deleted palette back when another record needs a retry",
+    "tests": "StorageMigrationTests/aBusyUploadWaits"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "try receipt.withCompanion(in: current.makeFolder(\"Uploads\")) { try job.move(to: target) }",
+    "replace": "try job.move(to: target)",
+    "rule": "Storage upgrade makes a paused upload visible without its original receipt",
+    "tests": "StorageMigrationTests/restartKeepsTheOriginalUpload"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "            try job.lock()\n",
+    "replace": "",
+    "rule": "Storage upgrade takes a ticket from a running upload",
+    "tests": "StorageMigrationTests/aBusyUploadWaits"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "UploadJournal.matches(data, source: ticket.fingerprint)",
+    "replace": "!data.isEmpty",
+    "rule": "Storage upgrade trusts an upload receipt for a different source revision",
+    "tests": "StorageMigrationTests/invalidOrUnrelatedReceipts"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "            try lease.lock()\n",
+    "replace": "",
+    "rule": "Storage upgrade moves a replacement receipt during Undo",
+    "tests": "StorageMigrationTests/aLeasedReplacementCanStill"
+  },
+  {
+    "file": "Strata/App/StorageMigration.swift",
+    "find": "ReplacementRecovery.recognizes(data, id: id)",
+    "replace": "!data.isEmpty",
+    "rule": "Storage upgrade moves a recovery receipt belonging to another replacement",
+    "tests": "StorageMigrationTests/interruptedReplacementKeepsTheOriginal"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "child.st_mode & S_IFMT == S_IFLNK",
+    "replace": "child.st_mode & S_IFMT == S_IFSOCK",
+    "rule": "Storage upgrade allows later writes through a redirected folder",
+    "tests": "StorageMigrationTests/aLaterLaunchRefusesAStore"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "openat(fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)",
+    "replace": "openat(fd, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC)",
+    "rule": "Storage upgrade follows a link to another application’s themes",
+    "tests": "StorageMigrationTests/migrationNeverFollowsRedirectedRoots"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "        return child\n",
+    "replace": "        return self\n",
+    "rule": "Storage upgrade installs a palette in the parent folder",
+    "tests": "StorageMigrationTests/customThemesAreCopiedOnce"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "guard (0...limit).contains(Int(opened.st_size)) else { return nil }",
+    "replace": "",
+    "rule": "Storage upgrade accepts records above the size limit",
+    "tests": "StorageMigrationTests/noMigrationThroughASpecialFile"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "renameatx_np(fd, temporary, fd, name, UInt32(RENAME_EXCL))",
+    "replace": "renameatx_np(fd, temporary, fd, name, 0)",
+    "rule": "Storage upgrade overwrites a palette that appeared during publication",
+    "tests": "StorageMigrationTests/replacedSourcesAndLateDestinations"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "        try publish()\n",
+    "replace": "        try? publish()\n",
+    "rule": "Storage upgrade loses the old receipt after a failed ticket publication",
+    "tests": "StorageMigrationTests/aFailedPublicationLeavesTheOldPair"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "guard try target.holds(name, identity) else { throw POSIXError(.EEXIST) }",
+    "replace": "",
+    "rule": "Storage upgrade pairs a record with an unrelated existing file",
+    "tests": "StorageMigrationTests/replacedSourcesAndLateDestinations"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "    func move(to target: MigrationFolder) throws {\n        guard try folder.holds(name, identity) else { throw POSIXError(.ESTALE) }",
+    "replace": "    func move(to target: MigrationFolder) throws {",
+    "rule": "Storage upgrade moves a file that took the verified record’s name",
+    "tests": "StorageMigrationTests/replacedSourcesAndLateDestinations"
+  },
+  {
+    "file": "Strata/App/MigrationFolder.swift",
+    "find": "renameatx_np(folder.fd, name, target.fd, name, UInt32(RENAME_EXCL))",
+    "replace": "renameatx_np(folder.fd, name, target.fd, name, 0)",
+    "rule": "Storage upgrade overwrites a record that arrived after verification",
+    "tests": "StorageMigrationTests/replacedSourcesAndLateDestinations"
+  },
+  {
     "file": "Strata/Model/Prefs.swift",
     "find": "guard let defaults = UserDefaults(suiteName: testDomain) else {",
     "replace": "guard let defaults = Optional(UserDefaults.standard) else {",

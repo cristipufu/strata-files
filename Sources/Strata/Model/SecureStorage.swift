@@ -17,13 +17,14 @@ nonisolated package enum SecureStorage {
 
     /// The executable opts into the user's stores before creating any services. Importing the module, including in
     /// optimized tests, instead gets a private temporary context. Once resolved, the process context never changes.
-    package static func useApplicationStorage() {
+    package static func useApplicationStorage() -> Context {
+        let storage = Context(applicationSupport: .applicationSupportDirectory, cacheRoot: .cachesDirectory,
+                              keyProvider: loadOrCreateKey)
         selected.withLock { context in
             precondition(context == nil, "Configure storage before creating app services")
-            context = Context(directory: URL.applicationSupportDirectory.appending(path: "Strata", directoryHint: .isDirectory),
-                              caches: URL.cachesDirectory.appending(path: "dev.strata.app", directoryHint: .isDirectory),
-                              keyProvider: loadOrCreateKey)
+            context = storage
         }
+        return storage
     }
 
     /// An immutable storage dependency. Separate contexts can coexist without changing the process defaults or
@@ -46,24 +47,34 @@ nonisolated package enum SecureStorage {
 
         package let directory: URL
         package let caches: URL
+        package let legacyDirectory: URL?
+        package var themes: URL { directory.appending(path: "Themes", directoryHint: .isDirectory) }
         let temporary: Bool
         private enum KeyState { case pending, resolved(SymmetricKey?) }
         private let keyState = Mutex<KeyState>(.pending)
         private let keyProvider: @Sendable () -> SymmetricKey?
 
-        package init(directory: URL, caches: URL, keyProvider: @escaping @Sendable () -> SymmetricKey?) {
-            self.directory = directory
-            self.caches = caches
-            self.keyProvider = keyProvider
-            temporary = false
-            Self.prepare(directory)
-            Self.prepare(caches)
+        package convenience init(applicationSupport: URL, cacheRoot: URL, keyProvider: @escaping @Sendable () -> SymmetricKey?) {
+            self.init(directory: applicationSupport.appending(path: bundleID, directoryHint: .isDirectory),
+                      caches: cacheRoot.appending(path: bundleID, directoryHint: .isDirectory),
+                      legacyDirectory: applicationSupport.appending(path: "Strata", directoryHint: .isDirectory),
+                      keyProvider: keyProvider)
         }
 
-        package init(directory: URL, caches: URL, key: SymmetricKey?, temporary: Bool = false) {
+        package convenience init(directory: URL, caches: URL, keyProvider: @escaping @Sendable () -> SymmetricKey?) {
+            self.init(directory: directory, caches: caches, legacyDirectory: nil, keyProvider: keyProvider)
+        }
+
+        package convenience init(directory: URL, caches: URL, key: SymmetricKey?, temporary: Bool = false) {
+            self.init(directory: directory, caches: caches, legacyDirectory: nil, temporary: temporary) { key }
+        }
+
+        private init(directory: URL, caches: URL, legacyDirectory: URL?, temporary: Bool = false,
+                     keyProvider: @escaping @Sendable () -> SymmetricKey?) {
             self.directory = directory
             self.caches = caches
-            keyProvider = { key }
+            self.legacyDirectory = legacyDirectory
+            self.keyProvider = keyProvider
             self.temporary = temporary
             Self.prepare(directory)
             Self.prepare(caches)
@@ -127,6 +138,15 @@ nonisolated package enum SecureStorage {
             guard let reader = try? Reader(url: url, storage: self) else { return nil }
             return try? reader.readToEnd()
         }
+
+        /// A shared folder can hold unrelated files. Only a valid seal establishes ownership.
+        /// Keychain and I/O failures must leave the upgrade pending.
+        package func authenticatedContents(of file: FileHandle, named relative: String) throws -> Data? {
+            guard let key else { throw Failure() }
+            let url = directory.appending(path: relative, directoryHint: .notDirectory)
+            do { return try Reader(handle: file, name: storeName(url, directory: directory), key: key).readToEnd() }
+            catch is Failure, is CryptoKitError { return nil }
+        }
     }
 
     /// Deletes a store Strata no longer reads (and its stray `.tmp` file).
@@ -139,11 +159,11 @@ nonisolated package enum SecureStorage {
     // MARK: Key
 
     private static let service = "Strata Safe Storage"
-    private static let account = "dev.strata.app"
+    private static let bundleID = "dev.strata.app"
 
     private static func loadOrCreateKey() -> SymmetricKey? {
         let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: bundleID,
             kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne,
         ]
         var result: CFTypeRef?
@@ -157,7 +177,7 @@ nonisolated package enum SecureStorage {
         }
         let key = SymmetricKey(size: .bits256)
         let item: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: bundleID,
             kSecAttrLabel: service,
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             kSecAttrSynchronizable: false,
@@ -333,16 +353,18 @@ nonisolated package enum SecureStorage {
         /// Upper bound on the plaintext, for sanity-checking lengths before allocating.
         package let maximumLength: Int
 
-        package init(url: URL, storage: Context) throws {
+        package convenience init(url: URL, storage: Context) throws {
             guard let key = storage.key else { throw Failure() }
             let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
             guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ENOENT) }
+            try self.init(handle: FileHandle(fileDescriptor: fd, closeOnDealloc: true),
+                          name: storeName(url, directory: storage.directory), key: key)
+        }
+
+        fileprivate init(handle: FileHandle, name: Data, key: SymmetricKey) throws {
             var info = stat()
-            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else {
-                close(fd)
-                throw Failure()
-            }
-            handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            guard fstat(handle.fileDescriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else { throw Failure() }
+            self.handle = handle
             self.key = key
             maximumLength = Int(info.st_size)
             guard let header = try FileRead.chunk(handle, upToCount: 8), header.count == 8,
@@ -360,7 +382,7 @@ nonisolated package enum SecureStorage {
             default:
                 throw Failure()
             }
-            name = storeName(url, directory: storage.directory)
+            self.name = name
         }
 
         /// Fills `destination` completely, or throws.
@@ -383,6 +405,7 @@ nonisolated package enum SecureStorage {
             var data = Data()
             while true {
                 if position < chunk.count {
+                    guard chunk.count - position <= maximumLength - data.count else { throw Failure() }
                     data.append(chunk[position...])
                     position = chunk.count
                 }

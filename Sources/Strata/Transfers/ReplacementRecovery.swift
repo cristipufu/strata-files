@@ -192,8 +192,15 @@ package nonisolated final class ReplacementRecovery: Sendable {
         guard fsync(fd) == 0, fsync(directory.fd) == 0 else { throw RecoveryDirectory.error() }
     }
     private func load(_ id: UUID) -> Receipt? {
-        guard let data = storage.read(ticket(id)), let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
-              receipt.id == id else { return nil }
+        guard let data = storage.read(ticket(id)) else { return nil }
+        return Self.decode(data, id: id)
+    }
+
+    package static func recognizes(_ data: Data, id: UUID) -> Bool { decode(data, id: id) != nil }
+
+    private static func decode(_ data: Data, id: UUID) -> Receipt? {
+        guard let receipt = try? JSONDecoder().decode(Receipt.self, from: data), receipt.id == id,
+              receipt.destination.isFileURL, !receipt.parentKey.isEmpty, !receipt.directoryKey.isEmpty else { return nil }
         return receipt
     }
     static func id(for backup: URL) -> UUID? {

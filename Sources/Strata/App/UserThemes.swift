@@ -39,10 +39,8 @@ nonisolated package final class UserThemes: Sendable {
         self.reader = reader
     }
 
-    package func useApplicationFolder() {
-        state.withLock {
-            $0.folder = URL.applicationSupportDirectory.appending(path: "Strata/Themes", directoryHint: .isDirectory)
-        }
+    package func useApplicationFolder(_ folder: URL) {
+        state.withLock { $0.folder = folder }
     }
 
     /// The themes as last read, in their order. Until the folder has been read: the one kept with the choice of it.

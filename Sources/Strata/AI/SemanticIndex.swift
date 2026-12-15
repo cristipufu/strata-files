@@ -36,7 +36,7 @@ package nonisolated struct SemanticIndexProgress: Sendable {
 /// On-device semantic search over the text of documents in a few root folders (Documents, Desktop, Downloads…).
 ///
 /// Indexing extracts text (`TextExtractor`), splits it into overlapping ~1,000-character passages and stores, per passage,
-/// Float16 embeddings plus keyword statistics under `~/Library/Application Support/Strata/semantic/`. Passes are incremental
+/// Float16 embeddings plus keyword statistics under `~/Library/Application Support/dev.strata.app/semantic/`. Passes are incremental
 /// (path, size, modification date), notice deletions, run at utility priority with a pause between files, and stop when their
 /// task is cancelled.
 ///

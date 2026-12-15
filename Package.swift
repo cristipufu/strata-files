@@ -28,8 +28,10 @@ let appOnlySources = [
     "BrowserScript.swift",
     "MainMenu.swift",
     "MainThreadWatchdog.swift",
+    "MigrationFolder.swift",
     "RecoveryMaintenance.swift",
     "ShortcutStore.swift",
+    "StorageMigration.swift",
     "StrataCommand.swift",
     "Updates.swift",
 ]

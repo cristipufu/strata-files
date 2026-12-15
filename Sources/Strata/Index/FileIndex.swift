@@ -833,6 +833,7 @@ extension Notification.Name {
             copies.remoteCopies.root.lexicallyStandardized.path,
             copies.clipboardRoot.lexicallyStandardized.path,
         ]
+        if let legacy = storage.legacyDirectory { seeded.insert(legacy.lexicallyStandardized.path) }
         if !Privacy.hasFullDiskAccess {
             for relative in Self.guardedRelatives {
                 let path = home + "/" + relative
@@ -874,6 +875,8 @@ extension Notification.Name {
         var excluded = chosenOrGuarded
         // Saving the index must not index that save and trigger another full rewrite of the index.
         excluded.insert(RealPath.of(storage.directory.path))
+        // Editors may still have old drafts open. A link in place of that directory owns none of its target.
+        if let legacy = storage.legacyDirectory { excluded.insert(PathSpelling.system(legacy.path)) }
         excluded.insert(RealPath.of(storage.caches.path))
         // Containers' files aren't this Mac's: their not-yet-fetched placeholders would count as their full size.
         excluded.insert(RealPath.of(copies.containerCopies.root.path))

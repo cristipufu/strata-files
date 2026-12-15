@@ -7,7 +7,14 @@ package nonisolated struct UploadTicket: Codable, Sendable {
     let folder: URL
     let server: RemoteServer
     let mayReplace: Bool
-    let fingerprint: UploadFingerprint
+    package let fingerprint: UploadFingerprint
+
+    package static func decode(_ data: Data, id: UUID) -> Self? {
+        guard let ticket = try? JSONDecoder().decode(Self.self, from: data), ticket.id == id,
+              ticket.source.isFileURL, ticket.folder.isFileURL,
+              ticket.server.kind.isObjectStorage, ticket.server.validate() == nil else { return nil }
+        return ticket
+    }
 }
 
 package actor UploadTickets {
@@ -43,10 +50,8 @@ package actor UploadTickets {
     func pending() throws -> [UploadTicket] {
         let directory = storage.url("UploadJobs", isDirectory: true)
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).compactMap { file in
-            guard let id = UUID(uuidString: file.lastPathComponent), let data = storage.read(file),
-                  let ticket = try? JSONDecoder().decode(UploadTicket.self, from: data), ticket.id == id,
-                  ticket.source.isFileURL, ticket.folder.isFileURL, ticket.server.validate() == nil else { return nil }
-            return ticket
+            guard let id = UUID(uuidString: file.lastPathComponent), let data = storage.read(file) else { return nil }
+            return UploadTicket.decode(data, id: id)
         }
     }
 }
