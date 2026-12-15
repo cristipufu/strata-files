@@ -353,9 +353,9 @@ struct TransferContextTests {
         #expect(!sidebar.outlineView(outline, acceptDrop: drags[0], item: trash, childIndex: NSOutlineViewDropOnItemIndex))
         #expect(!folderTree.outlineView(outline, acceptDrop: drags[1], item: trashNode, childIndex: NSOutlineViewDropOnItemIndex))
         for drag in drags[0...1] {
-            for _ in 0..<500 where PromiseStaging.readyFolder(for: drag.draggingSequenceNumber) == nil { try await Task.sleep(for: .milliseconds(20)) }
+            for _ in 0..<500 where env.services.copies.promisedDrops.readyFolder(for: drag.draggingSequenceNumber) == nil { try await Task.sleep(for: .milliseconds(20)) }
         }
-        let staged = try drags[0...1].map { try #require(PromiseStaging.readyFolder(for: $0.draggingSequenceNumber)) }
+        let staged = try drags[0...1].map { try #require(env.services.copies.promisedDrops.readyFolder(for: $0.draggingSequenceNumber)) }
         defer { for folder in staged { try? FileManager.default.removeItem(at: folder) } }
         #expect(sidebar.outlineView(outline, acceptDrop: drags[0], item: place, childIndex: NSOutlineViewDropOnItemIndex))
         #expect(folderTree.outlineView(outline, acceptDrop: drags[1], item: node, childIndex: NSOutlineViewDropOnItemIndex))
@@ -400,6 +400,35 @@ struct TransferContextTests {
 
     /// What an app drags without having written it yet (BetterZip's archive items) lands in exactly the folder it was
     /// dropped on, in every view, as a copy through the window's queue.
+    @Test func aRefusedPromisedDropNeverFallsBackToTheParentFolder() async throws {
+        let env = try IndependentEnvironment()
+        try env.state.add(["containers/"])
+        let browser = BrowserViewController(services: env.services)
+        defer { browser.stopBackgroundWork(); withExtendedLifetime(env) {} }
+        browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        browser.load(env.state.root)
+        try await waitForBrowser(browser)
+        let target = env.services.copies.containerCopies.root
+        let drag = FileDrag(promising: ["a.txt": "promised"])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        let copies = env.services.copies
+        try #require(FileDrop.promisedOperation(into: target, mask: .copy, copies: copies).isEmpty)
+        try #require(FileDrop.promisedOperation(into: env.state.root, mask: .copy, copies: copies) == .copy)
+        browser.setMode(.grid, remember: false)
+        let grid = try #require(browser.presentations.gridController)
+        let index = try #require(grid.entries.firstIndex { $0.name == "containers" })
+        var proposed = IndexPath(item: index, section: 0) as NSIndexPath
+        var operation = NSCollectionView.DropOperation.on
+        #expect(grid.validateDrop(drag, proposedIndexPath: &proposed, dropOperation: &operation).isEmpty)
+        #expect(operation == .on)
+        browser.setMode(.columns, remember: false)
+        let columns = try #require(browser.presentations.columnController)
+        let root = try #require(Self.views(of: ColumnPane.self, in: columns.view).first { $0.isRoot })
+        let row = try #require(root.entries.firstIndex { $0.name == "containers" })
+        #expect(root.tableView(root.tableView, validateDrop: drag, proposedRow: row, proposedDropOperation: .on).isEmpty)
+        #expect(env.services.transfers.jobs.isEmpty)
+    }
+
     @Test func everyViewDropsPromisedFilesIntoExactlyTheFolderItLandedOn() async throws {
         for mode in [BrowserViewMode.list, .grid, .columns, .gallery] {
             let tree = try TestTree("shown/", "shown/inner/", "shown/inner b/", "state/")
@@ -414,10 +443,10 @@ struct TransferContextTests {
                 defer { drag.draggingPasteboard.releaseGlobally() }
                 // What the drag's moves over the folder start, so the folder is there when it's dropped.
                 #expect(FileDrop.operation([], into: tree.url("shown"), info: drag, copies: env.services.copies) == .copy, "\(mode)")
-                for _ in 0..<500 where PromiseStaging.readyFolder(for: drag.draggingSequenceNumber) == nil {
+                for _ in 0..<500 where env.services.copies.promisedDrops.readyFolder(for: drag.draggingSequenceNumber) == nil {
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                let staged = try #require(PromiseStaging.readyFolder(for: drag.draggingSequenceNumber), "\(mode)")
+                let staged = try #require(env.services.copies.promisedDrops.readyFolder(for: drag.draggingSequenceNumber), "\(mode)")
                 defer { try? FileManager.default.removeItem(at: staged) }
                 #expect(try drop(drag, onto: onto, in: browser, mode: mode), "\(mode)")
                 for _ in 0..<500 where env.queue.jobs.count < landed { try await Task.sleep(for: .milliseconds(20)) }

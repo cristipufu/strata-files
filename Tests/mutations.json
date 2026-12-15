@@ -13621,25 +13621,109 @@
     "tests": "PromisedDropTests/aDragIsPromisedOnlyWhenItNamesNoFiles"
   },
   {
-    "file": "Strata/Views/FileDrop+Promises.swift",
-    "rule": "Promised files are received before the drag's folder is made",
-    "find": "        preparations.first { $0.sequence == sequence && $0.ready }?.folder",
-    "replace": "        preparations.first { $0.sequence == sequence }?.folder",
-    "tests": "PromisedDropTests/aDropWaitsForItsFolderAndNeverUsesAnotherDragsFolder"
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop receives files before a directory is ready",
+    "find": "preparations.first { $0.sequence == sequence }?.folder",
+    "replace": "preparations.first { $0.sequence == sequence }?.folder ?? root",
+    "tests": "PromisedDropTests/aDropWaitsForItsFolder"
   },
   {
-    "file": "Strata/Views/FileDrop+Promises.swift",
-    "rule": "A sweep removes folders that aren't old",
-    "find": "                  now.timeIntervalSince(modified) > lifetime else { continue }",
-    "replace": "                  modified != nil else { continue }",
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop reuses another drag's prepared folder",
+    "find": "preparations.first { $0.sequence == sequence }?.folder",
+    "replace": "preparations.first?.folder",
+    "tests": "PromisedDropTests/aDropWaitsForItsFolder"
+  },
+  {
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop folder is reused after acceptance",
+    "find": "        preparations.removeAll { $0.sequence == sequence }\n",
+    "replace": "",
+    "tests": "PromisedDropTests/aDropWaitsForItsFolder"
+  },
+  {
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop receives files in its parent",
+    "find": "return (lease, root.appending(path: name, directoryHint: .isDirectory))",
+    "replace": "return (lease, root)",
+    "tests": "PromisedDropTests/receivedFilesLand"
+  },
+  {
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop follows a redirected staging root",
+    "find": "ChosenFile.openDirectory(root.path)",
+    "replace": "ChosenFile.openDirectory(root.resolvingSymlinksInPath().path)",
+    "tests": "PromisedDropTests/aRedirectedStagingRoot"
+  },
+  {
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop sweep removes an active source",
+    "find": "Self.lock(root, mode: LOCK_EX)",
+    "replace": "Self.lock(root, mode: LOCK_SH)",
+    "tests": "PromisedDropTests/aLaterDragAndAnotherInstance"
+  },
+  {
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop sweep removes folders before the retention period",
+    "find": "now.timeIntervalSince1970 - modified > Self.lifetime",
+    "replace": "now.timeIntervalSince1970 - modified > -Self.lifetime",
     "tests": "PromisedDropTests/aSweepRemovesOnlyOldDropFoldersOfItsOwn"
   },
   {
-    "file": "Strata/Views/FileDrop+Promises.swift",
-    "rule": "A sweep removes a link named like a drop's folder",
-    "find": "values.isDirectory == true,\n",
-    "replace": "true,\n",
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop sweep removes a link named like a drop folder",
+    "find": "info.st_mode & S_IFMT == S_IFDIR,",
+    "replace": "info.st_mode & S_IFMT != S_IFREG,",
     "tests": "PromisedDropTests/aSweepRemovesOnlyOldDropFoldersOfItsOwn"
+  },
+  {
+    "file": "Strata/Remote/PromisedDropFolders.swift",
+    "rule": "A promised drop sweep removes a paused upload",
+    "find": "!kept.contains(id)",
+    "replace": "!kept.contains(UUID())",
+    "tests": "UploadQueueRecoveryTests/restoringUploadsKeeps"
+  },
+  {
+    "file": "Strata/Queue/UploadTickets.swift",
+    "rule": "A promised drop sweep trusts an incomplete list of paused uploads",
+    "find": "if complete { sweep?.removeExpired",
+    "replace": "if !complete { sweep?.removeExpired",
+    "tests": "UploadQueueRecoveryTests/restoringUploadsKeeps"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "A promised drop loses files from a receiver that promises several names",
+    "find": "expected += max(receiver.fileNames.count, 1)",
+    "replace": "expected += 1",
+    "tests": "PromisedDropTests/aReceiverCanReportSeveralFiles"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "A promised drop is offered in an open Trash folder",
+    "find": "        guard !Trash.isTrash(target) else { return [] }\n",
+    "replace": "",
+    "tests": "PromisedDropTests/anOpenTrashAndABucketList"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "A promised drop is offered on a bucket list",
+    "find": ", remoteCopies.account(at: target) == nil",
+    "replace": "",
+    "tests": "PromisedDropTests/anOpenTrashAndABucketList"
+  },
+  {
+    "file": "Strata/Views/ColumnPane.swift",
+    "rule": "A promised drop refused in a column goes to its parent",
+    "find": "if !operation.isEmpty || urls.isEmpty { return operation }",
+    "replace": "if !operation.isEmpty { return operation }",
+    "tests": "TransferContextTests/aRefusedPromisedDrop"
+  },
+  {
+    "file": "Strata/Views/FileCollectionView.swift",
+    "rule": "A promised drop refused in a grid goes to its parent",
+    "find": "            if urls.isEmpty { return hideDropHighlight() }\n",
+    "replace": "",
+    "tests": "TransferContextTests/aRefusedPromisedDrop"
   },
   {
     "file": "Strata/Browser/BrowserViewController+Modes.swift",
@@ -13665,7 +13749,7 @@
   {
     "file": "Strata/Views/FileDrop+Promises.swift",
     "rule": "A promised file that landed outside the drag's folder is copied",
-    "find": "                let landed = error == nil && url.deletingLastPathComponent().lexicallyStandardized == inside",
+    "find": "                let landed = error == nil && url.isFileURL && url.deletingLastPathComponent().lexicallyStandardized.path == inside",
     "replace": "                let landed = error == nil",
     "tests": "PromisedDropTests/aFileThatLandedOutsideTheDragsFolderIsNeverTaken"
   }

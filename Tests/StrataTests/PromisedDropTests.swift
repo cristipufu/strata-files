@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import Strata
+@testable import StrataConnections
 @testable import StrataFiles
 
 /// Files another app promises to write (BetterZip's archive contents, Mail's attachments): received into a folder of
@@ -32,6 +33,29 @@ struct PromisedDropTests {
         let gone = RemoteCopyStore.shared.root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         #expect(FileDrop.promisedOperation(into: gone, mask: every, copies: .live) == [])
         #expect(tree.snapshot() == ["to/"])
+    }
+
+    @Test func anOpenTrashAndABucketListRefusePromisesBeforeRequestingFiles() throws {
+        let tree = try TestTree()
+        let server = RemoteServer(id: UUID().uuidString, kind: .s3, name: "Buckets", host: "storage.example",
+                                  bucket: "", region: "auto", accessKeyID: "test12345")
+        let servers = RemoteCopyStore(root: tree.url("servers"), server: { $0 == server.id ? server : nil })
+        let copies = CopyProviders([], remoteCopies: servers, containerCopies: ContainerCopyStore(root: tree.url("containers")),
+                                   clipboardRoot: tree.url("clipboard"))
+        let account = servers.top(of: server.id)
+        #expect(FileDrop.promisedOperation(into: Trash.home, mask: every, copies: copies) == [])
+        #expect(FileDrop.promisedOperation(into: account, mask: every, copies: copies) == [])
+        #expect(FileDrop.promisedOperation(into: account.appending(path: "bucket"), mask: every, copies: copies) == .copy)
+        #expect(tree.snapshot().isEmpty)
+    }
+
+    @Test func aReceiverCanReportSeveralFilesAfterTheDropStarts() async throws {
+        let tree = try TestTree("staging/a", "staging/b", "staging/c")
+        let batch = PromisedBatch(names: ["b", "missing", "a"])
+        let final = PromisedBatch(names: ["c"])
+        #expect(batch.fileNames.isEmpty && final.fileNames.isEmpty)
+        let files = try await received([batch, final], into: tree.url("staging/"))
+        #expect(files.map(\.lastPathComponent) == ["a", "b", "c"])
     }
 
     @Test func aDragIsPromisedOnlyWhenItNamesNoFiles() throws {
@@ -65,8 +89,8 @@ struct PromisedDropTests {
         let tree = try TestTree("to/", "staging/", "staging/keep.txt")
         let drag = FileDrag(promising: ["a.txt": "first", "ab.txt": "second"])
         defer { drag.draggingPasteboard.releaseGlobally() }
-        let folder = try await prepared(drag, in: tree.url("staging"))
-        let files = await received(drag, into: folder)
+        let folder = try await prepared(drag, in: PromisedDropFolders(root: tree.url("staging")))
+        let files = try await received(drag.promised, into: folder)
         #expect(files.map(\.lastPathComponent) == ["a.txt", "ab.txt"])
         #expect(try files.map { try String(contentsOf: $0, encoding: .utf8) } == ["first", "second"])
         #expect(Set(files.map { $0.deletingLastPathComponent() }) == [folder])
@@ -77,18 +101,25 @@ struct PromisedDropTests {
 
     @Test func aDropWaitsForItsFolderAndNeverUsesAnotherDragsFolder() async throws {
         let tree = try TestTree("to/", "staging/")
+        let env = try IndependentEnvironment()
+        let copies = env.services.copies
+        let folders = copies.promisedDrops
         let first = FileDrag(promising: ["a.txt": "a"]), second = FileDrag(promising: ["b.txt": "b"])
         defer { for drag in [first, second] { drag.draggingPasteboard.releaseGlobally() } }
-        #expect(PromiseStaging.readyFolder(for: first.draggingSequenceNumber) == nil)
-        #expect(!FileDrop.dropPromised(first, into: tree.url("to"), copies: .live) { _ in })
+        #expect(folders.readyFolder(for: first.draggingSequenceNumber) == nil)
+        #expect(!FileDrop.dropPromised(first, into: tree.url("to"), copies: copies) { _ in })
         // Dropped the moment the drag arrives, before its folder has been made: refused, nothing received.
-        PromiseStaging.prepare(for: first.draggingSequenceNumber, in: tree.url("staging"))
-        #expect(PromiseStaging.readyFolder(for: first.draggingSequenceNumber) == nil)
-        #expect(!FileDrop.dropPromised(first, into: tree.url("to"), copies: .live) { _ in })
-        let firstFolder = try await prepared(first, in: tree.url("staging"))
-        let secondFolder = try await prepared(second, in: tree.url("staging"))
+        folders.prepare(for: first.draggingSequenceNumber)
+        #expect(folders.readyFolder(for: first.draggingSequenceNumber) == nil)
+        #expect(!FileDrop.dropPromised(first, into: tree.url("to"), copies: copies) { _ in })
+        let firstFolder = try await prepared(first, in: folders)
+        let secondFolder = try await prepared(second, in: folders)
         #expect(firstFolder != secondFolder)
-        #expect(PromiseStaging.readyFolder(for: first.draggingSequenceNumber) == firstFolder)
+        #expect(folders.readyFolder(for: first.draggingSequenceNumber) == firstFolder)
+        #expect(folders.takeFolder(for: first.draggingSequenceNumber) == firstFolder)
+        #expect(folders.takeFolder(for: first.draggingSequenceNumber) == nil)
+        #expect(folders.readyFolder(for: second.draggingSequenceNumber) == secondFolder)
+        withExtendedLifetime(env) {}
         #expect(tree.snapshot().filter { $0.hasPrefix("to") } == ["to/"])
     }
 
@@ -96,9 +127,9 @@ struct PromisedDropTests {
         let tree = try TestTree("staging/")
         let drag = FileDrag(promising: ["bad.txt": "x", "good.txt": "fine"], failing: ["bad.txt"])
         defer { drag.draggingPasteboard.releaseGlobally() }
-        let folder = try await prepared(drag, in: tree.url("staging"))
-        let files = await received(drag, into: folder)
-        #expect(files.map(\.lastPathComponent) == ["good.txt"])
+        let folder = try await prepared(drag, in: PromisedDropFolders(root: tree.url("staging")))
+        let files = try await received(drag.promised, into: folder)
+        try #require(files.map(\.lastPathComponent) == ["good.txt"])
         #expect(try String(contentsOf: files[0], encoding: .utf8) == "fine")
     }
 
@@ -106,8 +137,8 @@ struct PromisedDropTests {
         let tree = try TestTree("staging/")
         let drag = FileDrag(promising: ["../outside.txt": "x", "inside.txt": "fine"])
         defer { drag.draggingPasteboard.releaseGlobally() }
-        let folder = try await prepared(drag, in: tree.url("staging"))
-        let files = await received(drag, into: folder)
+        let folder = try await prepared(drag, in: PromisedDropFolders(root: tree.url("staging")))
+        let files = try await received(drag.promised, into: folder)
         #expect(files.map(\.lastPathComponent) == ["inside.txt"])
     }
 
@@ -116,30 +147,82 @@ struct PromisedDropTests {
         let tree = try TestTree("root/", "root/\(old)/", "root/\(old)/a.txt", "root/\(fresh)/", "root/\(fresh)/b.txt",
                                 "root/\(old.lowercased()) copy/", "root/\(old.lowercased()) copy/c.txt",
                                 "root/\(file)", "keep/", "keep/precious.txt", "root/\(target) -> keep")
-        let now = Date()
-        for name in [old, "\(old.lowercased()) copy"] {
-            try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: tree.url("root/\(name)").path)
-        }
-        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: tree.url("root/\(file)").path)
-        // A link is a link, however old what it points at is (its dates are that item's).
-        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: tree.url("root/\(target)").path)
-        PromiseStaging.sweep(tree.url("root"), olderThan: 86_400, now: now)
+        // Age the link itself as well as its target, without writing through it.
+        let now = Date().addingTimeInterval(3 * 86_400)
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: tree.url("root/\(fresh)").path)
+        let sweep = try #require(PromisedDropFolders(root: tree.url("root")).beginSweep())
+        sweep.removeExpired(keeping: [], now: now)
         let kept = ["keep/", "keep/precious.txt", "root/", "root/\(old.lowercased()) copy/", "root/\(old.lowercased()) copy/c.txt",
                     "root/\(file)", "root/\(fresh)/", "root/\(fresh)/b.txt", "root/\(target) -> keep"]
         #expect(tree.snapshot().sorted() == kept.sorted())
     }
 
-    private func prepared(_ drag: FileDrag, in root: URL) async throws -> URL {
-        PromiseStaging.prepare(for: drag.draggingSequenceNumber, in: root)
-        for _ in 0..<500 where PromiseStaging.readyFolder(for: drag.draggingSequenceNumber) == nil {
-            try await Task.sleep(for: .milliseconds(20))
+    @Test func aLaterDragAndAnotherInstanceLeaveAnActiveSourceAvailableForRetry() async throws {
+        let tree = try TestTree("neighbor")
+        let root = tree.url("drops")
+        let other = PromisedDropFolders(root: root)
+        let first = FileDrag(promising: ["paused.txt": "original"])
+        let next = FileDrag(promising: ["new.txt": "new"])
+        defer { for drag in [first, next] { drag.draggingPasteboard.releaseGlobally() } }
+        let source: URL
+        do {
+            let active = PromisedDropFolders(root: root)
+            let folder = try await prepared(first, in: active)
+            let files = try await received(first.promised, into: folder)
+            source = try #require(files.first)
+            try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: folder.path)
+            _ = try await prepared(next, in: active)
+            #expect(active.beginSweep() == nil)
+            #expect(other.beginSweep() == nil)
+            #expect(try String(contentsOf: source, encoding: .utf8) == "original")
+            withExtendedLifetime(active) {}
         }
-        return try #require(PromiseStaging.readyFolder(for: drag.draggingSequenceNumber))
+        let sweep = try #require(other.beginSweep())
+        sweep.removeExpired(keeping: [])
+        #expect(!FileManager.default.fileExists(atPath: source.path))
+        #expect(tree.text("neighbor") == "neighbor")
     }
 
-    private func received(_ drag: FileDrag, into folder: URL) async -> [URL] {
-        await withCheckedContinuation { continuation in
-            PromiseStaging.receive(drag.promised, into: folder) { continuation.resume(returning: $0) }
+    @Test func aRedirectedStagingRootReceivesAndRemovesNothing() async throws {
+        let name = UUID().uuidString
+        let tree = try TestTree("other/\(name)/keep", "drops -> other")
+        let folders = PromisedDropFolders(root: tree.url("drops"))
+        let before = tree.snapshot()
+        await folders.prepare(for: 17).value
+        #expect(folders.readyFolder(for: 17) == nil)
+        #expect(folders.beginSweep() == nil)
+        #expect(tree.snapshot() == before)
+        #expect(tree.text("other/\(name)/keep") == "other/\(name)/keep")
+    }
+
+    private func prepared(_ drag: FileDrag, in folders: PromisedDropFolders) async throws -> URL {
+        await folders.prepare(for: drag.draggingSequenceNumber).value
+        return try #require(folders.readyFolder(for: drag.draggingSequenceNumber))
+    }
+
+    private func received(_ receivers: [any PromisedFileReceiving], into folder: URL) async throws -> [URL] {
+        var delivered: [URL]?
+        PromiseStaging.receive(receivers, into: folder) { urls in
+            #expect(delivered == nil)
+            delivered = urls
+        }
+        for _ in 0..<500 where delivered == nil { try await Task.sleep(for: .milliseconds(20)) }
+        return try #require(delivered)
+    }
+}
+
+/// AppKit exposes a receiver's names only after it has been asked for its files.
+private final class PromisedBatch: PromisedFileReceiving {
+    let names: [String]
+    private(set) var fileNames: [String] = []
+
+    init(names: [String]) { self.names = names }
+
+    func receivePromisedFiles(atDestination folder: URL, options: [AnyHashable: Any], operationQueue: OperationQueue,
+                              reader: @escaping (URL, (any Error)?) -> Void) {
+        fileNames = names
+        for name in names {
+            reader(folder.appending(path: name), name == "missing" ? CocoaError(.fileWriteUnknown) : nil)
         }
     }
 }

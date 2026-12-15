@@ -47,14 +47,24 @@ package actor UploadTickets {
         try journal(for: ticket).retire()
     }
 
-    func pending() throws -> [UploadTicket] {
+    func pending(pruning folders: PromisedDropFolders? = nil) throws -> [UploadTicket] {
+        let sweep = folders?.beginSweep()
         let directory = storage.url("UploadJobs", isDirectory: true)
         // A listing can spell the parent differently (for example, /private/var for /var).
         // Keep the storage root's spelling so the seal authenticates the same relative name.
-        return try FileManager.default.contentsOfDirectory(atPath: directory.path).compactMap { name in
-            guard let id = UUID(uuidString: name), name == id.uuidString,
-                  let data = storage.read(directory.appending(path: name, directoryHint: .notDirectory)) else { return nil }
-            return UploadTicket.decode(data, id: id)
+        var tickets: [UploadTicket] = []
+        var complete = true
+        for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) {
+            guard let id = UUID(uuidString: name), name == id.uuidString else { continue }
+            guard let data = storage.read(directory.appending(path: name, directoryHint: .notDirectory)),
+                  let ticket = UploadTicket.decode(data, id: id) else {
+                // A missing key or unreadable ticket may still own a staged source.
+                complete = false
+                continue
+            }
+            tickets.append(ticket)
         }
+        if complete { sweep?.removeExpired(keeping: tickets.map(\.source)) }
+        return tickets
     }
 }

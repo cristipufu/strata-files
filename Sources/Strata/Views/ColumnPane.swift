@@ -535,7 +535,8 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard carriesFiles else { return [] }
         if let destination {
             let operation = FileDrop.operation(urls, into: destination, info: info, copies: copies)
-            if !operation.isEmpty { return operation }
+            // A refused promise must not ask the source to write into a different folder.
+            if !operation.isEmpty || urls.isEmpty { return operation }
         }
         tableView.setDropRow(-1, dropOperation: .on)
         return FileDrop.operation(urls, into: folder, info: info, copies: copies)

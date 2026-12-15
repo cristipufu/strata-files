@@ -31,6 +31,7 @@ package nonisolated struct CopyProviders: Sendable {
     package let remoteCopies: RemoteCopyStore
     package let containerCopies: ContainerCopyStore
     package let clipboardRoot: URL
+    package let promisedDrops: PromisedDropFolders
 
     package init(_ providers: [any CopyProvider], remoteCopies: RemoteCopyStore, containerCopies: ContainerCopyStore,
                  clipboardRoot: URL,
@@ -42,6 +43,8 @@ package nonisolated struct CopyProviders: Sendable {
         self.remoteCopies = remoteCopies
         self.containerCopies = containerCopies
         self.clipboardRoot = clipboardRoot
+        promisedDrops = PromisedDropFolders(root: clipboardRoot.deletingLastPathComponent()
+            .appending(path: "Promised Files.noindex", directoryHint: .isDirectory))
     }
 
     /// Items copied to the clipboard from a copy are staged beside the server copies unless `clipboardRoot` says where.

@@ -100,7 +100,7 @@ package final class TransferQueue {
     }
 
     package func restoreUploads(files: RemoteFiles) async throws {
-        let pending = try await uploadTickets.pending()
+        let pending = try await uploadTickets.pending(pruning: copies.promisedDrops)
         for ticket in pending {
             guard !jobs.contains(where: { ($0 as? RemoteUploadJob)?.ticket?.id == ticket.id }) else { continue }
             let job = RemoteUploadJob([ticket.source], into: ticket.folder, skipping: [], expected: ticket.server, files: files, copies: copies)

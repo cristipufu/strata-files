@@ -183,6 +183,8 @@ extension FileItemCollection {
                 dropHighlight.isHidden = true
                 return operation
             }
+            // Do not turn a refused promise into a drop on the background.
+            if urls.isEmpty { return hideDropHighlight() }
         }
         // Anywhere else drops into the folder being shown.
         guard directory != nil else { return hideDropHighlight() }

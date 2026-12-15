@@ -64,4 +64,41 @@ struct UploadQueueRecoveryTests {
         let staleJournal = original.journal(for: ticket)
         #expect(throws: CancellationError.self) { _ = try staleJournal.lease(for: ["stale worker"]) }
     }
+
+    @Test func restoringUploadsKeepsTheirStagedFilesAndSkipsCleanupIfATicketIsUnreadable() async throws {
+        let env = try IndependentEnvironment()
+        let folders = env.services.copies.promisedDrops
+        let saved = folders.root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let expired = folders.root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        for folder in [saved, expired] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("staged".utf8).write(to: folder.appending(path: "source"))
+            try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: folder.path)
+        }
+        let source = saved.appending(path: "source")
+        let handle = try FileHandle(forWritingTo: source)
+        try handle.truncate(atOffset: UInt64(S3Client.multipartThreshold))
+        try handle.close()
+        let server = RemoteServer(id: UUID().uuidString, kind: .s3, name: "test", host: "storage.example", bucket: "bucket",
+                                  region: "auto", accessKeyID: "test12345")
+        let tickets = UploadTickets(storage: env.storage)
+        let ticket = try #require(try await tickets.create(source: source, folder: env.services.copies.remoteCopies.top(of: server.id),
+                                                          server: server, mayReplace: false))
+        let damaged = UploadJournal.ticketURL(UUID(), in: env.storage)
+        try Data("unreadable".utf8).write(to: damaged)
+        let queue = env.services.transfers
+        try await queue.restoreUploads(files: env.services.remote.files)
+        #expect(queue.jobs.count == 1 && queue.jobs.first?.canResume == true)
+        #expect(try String(contentsOf: expired.appending(path: "source"), encoding: .utf8) == "staged")
+        try FileManager.default.removeItem(at: damaged)
+        try await queue.restoreUploads(files: env.services.remote.files)
+        #expect(!FileManager.default.fileExists(atPath: expired.path))
+        try await tickets.validate(ticket)
+        let job = try #require(queue.jobs.first as? RemoteUploadJob)
+        job.cancel()
+        await job.finished()
+        #expect(job.state == .cancelled)
+        try await queue.restoreUploads(files: env.services.remote.files)
+        #expect(!FileManager.default.fileExists(atPath: saved.path))
+    }
 }
