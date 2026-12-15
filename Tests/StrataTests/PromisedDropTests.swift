@@ -81,6 +81,10 @@ struct PromisedDropTests {
         defer { for drag in [first, second] { drag.draggingPasteboard.releaseGlobally() } }
         #expect(PromiseStaging.readyFolder(for: first.draggingSequenceNumber) == nil)
         #expect(!FileDrop.dropPromised(first, into: tree.url("to"), copies: .live) { _ in })
+        // Dropped the moment the drag arrives, before its folder has been made: refused, nothing received.
+        PromiseStaging.prepare(for: first.draggingSequenceNumber, in: tree.url("staging"))
+        #expect(PromiseStaging.readyFolder(for: first.draggingSequenceNumber) == nil)
+        #expect(!FileDrop.dropPromised(first, into: tree.url("to"), copies: .live) { _ in })
         let firstFolder = try await prepared(first, in: tree.url("staging"))
         let secondFolder = try await prepared(second, in: tree.url("staging"))
         #expect(firstFolder != secondFolder)
@@ -108,9 +112,8 @@ struct PromisedDropTests {
             try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: tree.url("root/\(name)").path)
         }
         try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: tree.url("root/\(file)").path)
-        // An old link is a link, whatever it points at.
-        var aged = [timeval](repeating: timeval(tv_sec: Int(now.timeIntervalSince1970) - 3 * 86_400, tv_usec: 0), count: 2)
-        try #require(lutimes(tree.url("root/\(target)").path, &aged) == 0)
+        // A link is a link, however old what it points at is (its dates are that item's).
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: tree.url("root/\(target)").path)
         PromiseStaging.sweep(tree.url("root"), olderThan: 86_400, now: now)
         let kept = ["keep/", "keep/precious.txt", "root/", "root/\(old.lowercased()) copy/", "root/\(old.lowercased()) copy/c.txt",
                     "root/\(file)", "root/\(fresh)/", "root/\(fresh)/b.txt", "root/\(target) -> keep"]

@@ -364,6 +364,8 @@ struct TransferContextTests {
         #expect(env.queue.jobs.count == 2 && env.queue.jobs.allSatisfy { $0.state == .finished && $0.failureCount == 0 })
         #expect(try String(contentsOf: tree.url("places/a.txt"), encoding: .utf8) == "promised")
         #expect(try String(contentsOf: tree.url("folders/a.txt"), encoding: .utf8) == "promised")
+        // Copied, so what was received stays where the copy can be retried from.
+        #expect(try staged.map { try String(contentsOf: $0.appending(path: "a.txt"), encoding: .utf8) } == ["promised", "promised"])
         #expect(tree.snapshot() == ["folders/", "folders/a.txt", "places/", "places/a.txt", "state/", "state/Caches/", "state/history.sealed"])
     }
 
@@ -421,6 +423,7 @@ struct TransferContextTests {
                 for _ in 0..<500 where env.queue.jobs.count < landed { try await Task.sleep(for: .milliseconds(20)) }
                 await finishRelatedJobs(env.queue, tree: tree)
                 try #require(try String(contentsOf: tree.url(file), encoding: .utf8) == "promised", "\(mode): \(file)")
+                #expect(try String(contentsOf: staged.appending(path: "a.txt"), encoding: .utf8) == "promised", "\(mode)")
             }
             #expect(env.queue.jobs.count == 2 && env.queue.jobs.allSatisfy { $0.state == .finished && $0.failureCount == 0 }, "\(mode)")
             #expect(tree.snapshot() == ["shown/", "shown/a.txt", "shown/inner b/", "shown/inner/", "shown/inner/a.txt",
