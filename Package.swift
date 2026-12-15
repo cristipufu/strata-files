@@ -226,11 +226,17 @@ let package = Package(
             sources: indexSources,
             swiftSettings: strataSwiftSettings + [.unsafeFlags(["-Xcc", "-DSQLITE_HAS_CODEC"])]
         ),
-        // The transfer queue and its jobs (copies, moves, uploads, archives, fetches), one disk at a time and journaled
-        // for History, and the window's file command owner: above the file layer they run.
+        // Selection rules, approvals, persistence and execution have no access to the interface or queue.
+        .target(
+            name: "StrataActions",
+            dependencies: ["StrataFiles", "StrataArchives"],
+            path: "Sources/Strata/Actions",
+            swiftSettings: strataSwiftSettings
+        ),
+        // The queue owns running jobs. An external action has no transfer destination or History receipt.
         .target(
             name: "StrataQueue",
-            dependencies: ["StrataFiles", "StrataArchives"],
+            dependencies: ["StrataFiles", "StrataArchives", "StrataActions"],
             path: "Sources/Strata/Queue",
             swiftSettings: strataSwiftSettings
         ),
@@ -269,7 +275,7 @@ let package = Package(
             dependencies: ["StrataSupport", "StrataModel", "StrataArchives", "StrataIndex",
                            "StrataArchiveClient", "StrataConnections", "CFTPRead", "CNativeReaders", sqlCipher],
             path: "Sources/Strata",
-            exclude: ["Archives", "AI", "App", "AppUpdates", "Browser", "Connections", "Dev", "Dock", "Index", "Inspector", "main.swift",
+            exclude: ["Actions", "Archives", "AI", "App", "AppUpdates", "Browser", "Connections", "Dev", "Dock", "Index", "Inspector", "main.swift",
                       "Palette", "Queue",
                       "Previewing", "Previews", "Settings", "Sidebar", "Support", "Toolbar", "Views", "Window"]
                 + modelSources.map { "Model/\($0)" },
@@ -287,13 +293,14 @@ let package = Package(
                 "StrataArchives",
                 "StrataIndex",
                 "StrataFiles",
+                "StrataActions",
                 "StrataQueue",
                 "StrataAI",
                 "StrataDev",
                 "StrataSearch",
             ],
             path: "Sources/Strata",
-            exclude: ["Archives", "Support", "Previews", "App/Themes", "Transfers", "Remote", "Containers", "Connections", "Queue", "AI",
+            exclude: ["Actions", "Archives", "Support", "Previews", "App/Themes", "Transfers", "Remote", "Containers", "Connections", "Queue", "AI",
                       "Dev", "Index"]
                 + themeSources.map { "App/\($0)" }
                 + modelSources.map { "Model/\($0)" }
@@ -355,6 +362,7 @@ let package = Package(
                 "StrataIndex",
                 "StrataConnections",
                 "StrataFiles",
+                "StrataActions",
                 "StrataQueue",
                 "StrataAI",
                 "StrataDev",

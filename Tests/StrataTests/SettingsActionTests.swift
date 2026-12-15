@@ -23,7 +23,7 @@ extension NSHostingController: ActiveSettingsContent {
 
 @MainActor struct SettingsActionTests {
     private func window(for page: SettingsPage, environment: IndependentEnvironment) throws -> NSWindow {
-        let settings = SettingsWindowController(preferences: environment.preferences, userThemes: .shared, tags: environment.services.tags)
+        let settings = environment.settingsWindow()
         settings.openPage(page, present: false)
         let tabs = try #require(settings.window?.contentViewController as? NSTabViewController)
         let pane = try #require(tabs.tabViewItems[tabs.selectedTabViewItemIndex].viewController as? any ActiveSettingsContent)

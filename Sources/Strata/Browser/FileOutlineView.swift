@@ -7,7 +7,7 @@ final class FileOutlineView: NSOutlineView {
     var onEscape: (() -> Bool)?
     var onReturn: (() -> Void)?
     var onSpace: ((FileViewKey) -> Void)?
-    var contextMenu: (() -> NSMenu?)?
+    var contextMenu: ((_ background: Bool) -> NSMenu?)?
     /// Tab with no modifiers (switches panes in dual-pane mode); nil keeps the default key-view loop.
     /// Tab; return false to let it move focus to the next control as usual.
     var onTab: (() -> Bool)?
@@ -150,6 +150,6 @@ final class FileOutlineView: NSOutlineView {
         } else if row < 0 {
             deselectAll(nil)
         }
-        return contextMenu?()
+        return contextMenu?(row < 0)
     }
 }

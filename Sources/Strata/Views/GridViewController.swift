@@ -190,7 +190,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
     }
 
     var selectedEntries: [FileEntry] {
-        selectedIndexes.compactMap { $0 < entries.count ? entries[$0] : nil }
+        selectedIndexes.compactMap { entries.indices.contains($0) ? entries[$0] : nil }
     }
 
     func select(_ urls: [URL], scroll: Bool = true) {
@@ -376,30 +376,45 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         fileDelegate?.fileView(self, open: selected)
     }
 
-    /// The item whose icon or name is at `point`; the rest of a cell is empty space, as for a click.
+    private enum Hit {
+        case file(Int, IndexPath), background, unavailable
+    }
+
+    /// Only the icon and name count as a file hit. A cell being replaced cannot authorize a folder action.
+    private func hit(at point: NSPoint) -> Hit {
+        guard !layout.isHeading(at: point) else { return .unavailable }
+        guard let index = layout.index(at: point) else { return .background }
+        guard entries.indices.contains(index), let path = sections.path(for: index),
+              let item = collectionView.item(at: path) as? GridItem,
+              item.entry?.fileViewKey == entries[index].fileViewKey else { return .unavailable }
+        return item.itemView.covers(item.itemView.convert(point, from: collectionView)) ? .file(index, path) : .background
+    }
+
     func itemIndex(at point: NSPoint) -> Int? {
-        guard let index = layout.index(at: point), entries.indices.contains(index),
-              let path = sections.path(for: index), let item = collectionView.item(at: path) as? GridItem,
-              item.itemView.covers(item.itemView.convert(point, from: collectionView)) else { return nil }
+        guard case .file(let index, _) = hit(at: point) else { return nil }
         return index
     }
 
     func contextMenu(at point: NSPoint) -> NSMenu? {
-        if layout.isHeading(at: point) { return nil }
-        if let index = itemIndex(at: point), let path = sections.path(for: index) {
+        let background: Bool
+        switch hit(at: point) {
+        case .unavailable: return nil
+        case .file(let index, let path):
+            background = false
             if !collectionView.selectionIndexPaths.contains(path) {
                 collectionView.selectionIndexPaths = [path]
                 lead = index
                 anchor = index
             }
-        } else {
+        case .background:
+            background = true
             collectionView.selectionIndexPaths = []
             lead = nil
         }
         reportSelection()
         // Report synchronously too, so the browser builds the menu for the new selection.
         selectionReports.now()
-        return fileDelegate?.fileView(self, menuFor: selectedEntries)
+        return fileDelegate?.contextMenu(for: self, background: background)
     }
 
     func handleKey(_ key: FileViewKey) -> Bool {

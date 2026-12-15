@@ -42,6 +42,7 @@ struct BrowserContextMenu {
     let facts: Facts
     let target: AnyObject
     let openWithItem: (OpenWithSource) -> NSMenuItem
+    var actionsItem: NSMenuItem?
     let toggleTag: (FinderTag) -> Void
 
     func make(in menu: NSMenu = NSMenu()) -> NSMenu {
@@ -58,6 +59,7 @@ struct BrowserContextMenu {
             menu.addItem(.separator())
         }
         addOpenAndShareItems(to: menu, inTrash: inTrash)
+        if let actionsItem { menu.addItem(actionsItem) }
         menu.addItem(.separator())
         if facts.isOnServer {
             addServerSelectionItems(to: menu)
@@ -147,6 +149,7 @@ struct BrowserContextMenu {
         if facts.clipboardHasFiles { add(.paste, to: menu) }
         menu.addItem(.separator())
         add(.openInTerminal, to: menu)
+        if let actionsItem { menu.addItem(actionsItem) }
         add(.copyPath, to: menu)
         if facts.offersCalculateSize { add(.calculateSize, to: menu) }
         add(.showInFinder, to: menu)

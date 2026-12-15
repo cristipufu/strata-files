@@ -124,6 +124,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
 
     /// The folder shown by the focused column (new folders, pastes and background menus belong here).
     var activeDirectory: URL? { activePane?.folder }
+    var hasCompleteListing: Bool { activePane?.hasCompleteListing == true }
 
     // MARK: - Content
 
@@ -438,10 +439,12 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         fileDelegate?.fileView(self, renameClicked: url)
     }
 
-    func menu(for pane: ColumnPane) -> NSMenu? {
-        if let index = panes.firstIndex(where: { $0 === pane }) { activeIndex = index }
+    func menu(for pane: ColumnPane, background: Bool) -> NSMenu? {
+        guard let index = panes.firstIndex(where: { $0 === pane }) else { return nil }
+        activeIndex = index
         reportSelection(force: true)
-        return fileDelegate?.fileView(self, menuFor: pane.selectedEntries)
+        guard activeIndex == index, panes.indices.contains(index), panes[index] === pane else { return nil }
+        return fileDelegate?.contextMenu(for: self, background: background)
     }
 
     func drop(_ urls: [URL], onto folder: URL, from pane: ColumnPane, info: NSDraggingInfo) -> Bool {

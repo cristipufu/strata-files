@@ -15,7 +15,7 @@ import Testing
         browser.split.sidebar.onSelect?(.tags)
         #expect(pages == [.tags] && controls.isEmpty)
 
-        let settings = SettingsWindowController(preferences: environment.preferences, userThemes: .shared, tags: environment.services.tags)
+        let settings = environment.settingsWindow()
         defer { settings.window?.contentViewController = nil }
         settings.reveal(.tags, present: false)
         #expect(settings.settingsFocus.request?.entry.id == .tags)

@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated enum SettingsPage: String, CaseIterable, Sendable {
-    case general, search, terminal, appearance, shortcuts, tags, viewOptions
+    case general, search, terminal, appearance, shortcuts, tags, actions, viewOptions
 
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
         case .appearance: String(localized: "Appearance")
         case .tags: String(localized: "Tags")
         case .shortcuts: String(localized: "Shortcuts")
+        case .actions: String(localized: "Actions")
         case .viewOptions: String(localized: "View Options")
         }
     }
@@ -21,7 +22,7 @@ nonisolated enum SettingID: String, CaseIterable, Sendable {
     case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
     case newFileExtension, updates, verifyCopies, gitIntegration, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
-    case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts
+    case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts, customActions
     case folderView, folderGrouping, folderSort, iconSize, itemInfo, folderInfo, listColumns, nameExtensions, fitColumnWidths
 
     var requiresFolder: Bool { [.folderView, .folderGrouping, .folderSort, .iconSize].contains(self) }
@@ -74,6 +75,7 @@ enum SettingsCatalog {
               "dropbox icloud google drive onedrive box cloud storage path bar breadcrumbs"),
         entry(.sidebarDiskSpace, .appearance, "Show free space beside disks", "sidebar available free capacity drives volumes"),
         entry(.separateDevices, .appearance, "Devices in their own section", "sidebar devices disks drives volumes locations section separate"),
+        entry(.customActions, .actions, "Custom Actions", "custom actions context menu scripts tools shortcuts extensions"),
         entry(.shortcuts, .shortcuts, "Shortcuts", "keyboard shortcuts key bindings hotkeys"),
         entry(.folderView, .viewOptions, "View", "folder view mode icons gallery columns use as defaults reset"),
         entry(.folderGrouping, .viewOptions, "Group By", "list icons columns folder groups file type kind"),

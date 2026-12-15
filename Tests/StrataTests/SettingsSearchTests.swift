@@ -17,6 +17,7 @@ import Testing
         let rows = controller.settingItems(), ranker = PaletteRanker()
         ranker.source = rows
         let queries: [(String, SettingID)] = [("zebra", .alternatingRows), ("settings zebra", .alternatingRows),
+            ("custom actions", .customActions), ("context menu", .customActions), ("scripts", .customActions),
             ("verify copies", .verifyCopies), ("filename extensions", .nameExtensions), ("font size", .textSize), ("auto fit width", .fitColumnWidths),
             ("full disk access", .fullDiskAccess), ("settings terminal", .terminalApp), ("icon size", .iconSize),
             ("autoplay", .autoplayVideoPreviews), ("quicklook", .quickLook), ("disks", .separateDevices), ("tabs in each pane", .tabsInPanes)]
@@ -51,10 +52,13 @@ import Testing
     }
 
     @Test func everyAppSettingOpensItsNativeTabAndBringsItsControlIntoViewWithoutChangingPreferences() async throws {
-        let controller = SettingsWindowController(preferences: .shared, userThemes: .shared, tags: TagStore(preferences: try .isolated(), copies: .live)), window = try #require(controller.window)
+        let environment = try IndependentEnvironment()
+        defer { withExtendedLifetime(environment) {} }
+        let controller = environment.settingsWindow()
+        let window = try #require(controller.window)
         defer { window.close() }
         let tabs = try #require(window.contentViewController as? NSTabViewController)
-        let verify = Prefs.shared.verifyCopies, mode = Prefs.shared.viewMode, size = Prefs.shared.nameTextSize
+        let verify = environment.preferences.verifyCopies, mode = environment.preferences.viewMode, size = environment.preferences.nameTextSize
         for entry in SettingsCatalog.entries where entry.page != .viewOptions {
             controller.reveal(entry.id, present: false)
             let anchor = try await anchor(entry.id, in: window, focus: controller.settingsFocus)
@@ -62,7 +66,7 @@ import Testing
             try expectVisible(anchor, id: entry.id)
             #expect(!window.isVisible)
         }
-        #expect(Prefs.shared.verifyCopies == verify && Prefs.shared.viewMode == mode && Prefs.shared.nameTextSize == size)
+        #expect(environment.preferences.verifyCopies == verify && environment.preferences.viewMode == mode && environment.preferences.nameTextSize == size)
         window.close()
         #expect(controller.settingsFocus.request == nil)
     }
@@ -89,7 +93,7 @@ import Testing
 
     @Test func quickLookSwitchWritesTheSettingsWindowsOwnPreference() async throws {
         let environment = try IndependentEnvironment(), other = try IndependentEnvironment()
-        let settings = SettingsWindowController(preferences: environment.preferences, userThemes: .shared, tags: environment.services.tags)
+        let settings = environment.settingsWindow()
         let window = try #require(settings.window)
         defer { window.close() }
         settings.reveal(.quickLook, present: false)

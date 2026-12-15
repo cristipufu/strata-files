@@ -16,7 +16,9 @@ extension ColorThemeTests {
         defer { ThemeStyle.apply(saved, windows: [], highContrast: contrast) }
         ThemeStyle.apply(ColorThemeOptions(), windows: [], highContrast: false)
         let shortcuts = ShortcutsWindowController(restoresFrame: false)
-        let settings = SettingsWindowController(preferences: .shared, userThemes: .shared, tags: TagStore(preferences: try .isolated(), copies: .live))
+        let environment = try IndependentEnvironment()
+        defer { withExtendedLifetime(environment) {} }
+        let settings = environment.settingsWindow()
         let shortcutsWindow = try #require(shortcuts.window)
         let settingsWindow = try #require(settings.window)
         let nativeColors = [shortcutsWindow.backgroundColor, settingsWindow.backgroundColor]

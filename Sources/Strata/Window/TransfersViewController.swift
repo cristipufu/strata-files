@@ -142,6 +142,12 @@ package final class TransfersViewController: NSViewController {
         reload()
     }
 
+    package override func viewDidDisappear() {
+        super.viewDidDisappear()
+        // A hidden popover can outlive a Clear in the window. Release all rows, including any open output.
+        discardRows(except: [])
+    }
+
     @objc private func queueChanged() {
         // Only while on screen; the popover reloads before it opens.
         if viewIfLoaded?.window?.isVisible == true { reload() }
@@ -151,15 +157,18 @@ package final class TransfersViewController: NSViewController {
         queue.clearFinished()
     }
 
-    /// Brings the rows in line with the queue and resizes to fit (up to a scrolling maximum).
-    package func reload() {
-        guard isViewLoaded else { return }
-        let jobs = queue.displayJobs
-        let ids = Set(jobs.map(ObjectIdentifier.init))
+    private func discardRows(except ids: Set<ObjectIdentifier>) {
         for (id, row) in rows where !ids.contains(id) {
             row.removeFromSuperview()
             rows[id] = nil
         }
+    }
+
+    /// Brings the rows in line with the queue and resizes to fit (up to a scrolling maximum).
+    package func reload() {
+        guard isViewLoaded else { return }
+        let jobs = queue.displayJobs
+        discardRows(except: Set(jobs.map(ObjectIdentifier.init)))
         var ordered: [TransferRowView] = []
         for job in jobs {
             let row = rows[ObjectIdentifier(job)] ?? makeRow(job)
@@ -186,10 +195,11 @@ package final class TransfersViewController: NSViewController {
 
     private func makeRow(_ job: any QueueJob) -> TransferRowView {
         let row = TransferRowView(job: job, detailed: presentation == .window)
-        if presentation == .window {
-            let destination = job.destination, destinations = destinations
+        if presentation == .window, let destination = job.revealDestination {
+            let destinations = destinations
             row.showDestination { await destinations.path(for: destination) }
         }
+        row.onResize = { [weak self] in self?.reload() }
         row.onReveal = { [weak self] job in self?.reveal(job) }
         row.canOrder = { [weak self] job, order in self?.queue.canReorder(job, order) ?? false }
         row.onOrder = { [weak self] job, order in self?.queue.reorder(job, order) }
@@ -199,8 +209,9 @@ package final class TransfersViewController: NSViewController {
 
     /// Shows what the job made that's still there (read away from the main thread), or its destination.
     private func reveal(_ job: any QueueJob) {
+        guard let destination = job.revealDestination else { return }
         if let onReveal { return onReveal(job) }
-        let created = job.createdItems, destination = job.destination
+        let created = job.createdItems
         Task {
             let existing = await OwnThread.run { created.filter { TransferEngine.exists($0) } }
             if existing.isEmpty {
@@ -222,7 +233,10 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
         didSet { if showsSeparator != oldValue { needsDisplay = true } }
     }
 
+    var onResize: (() -> Void)?
     private let detailed: Bool
+    private let text = NSStackView()
+    private var report: NSScrollView?
     private let destinationLabel = NSTextField(labelWithString: "")
     private var readingDestination: Task<Void, Never>?
     private let icon = TransferIconView()
@@ -232,6 +246,7 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
     private lazy var pauseButton = makeButton("pause.circle.fill", "Pause", #selector(togglePause(_:)))
     private lazy var cancelButton = makeButton("xmark.circle.fill", "Stop", #selector(cancel(_:)))
     private lazy var retryButton = makeButton("arrow.clockwise.circle.fill", "Retry Failed", #selector(retry(_:)))
+    private lazy var detailsButton = makeButton("info.circle", "Details", #selector(showDetails(_:)))
     private lazy var revealButton = makeButton("magnifyingglass.circle.fill", "Show in Folder", #selector(reveal(_:)))
     private lazy var nextButton = makeButton("arrow.up.circle", "Run Next", #selector(runNext(_:)))
 
@@ -269,7 +284,7 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
         progress.maxValue = 1
         progress.isIndeterminate = false
 
-        let buttons = NSStackView(views: [nextButton, pauseButton, retryButton, cancelButton, revealButton])
+        let buttons = NSStackView(views: [nextButton, pauseButton, retryButton, cancelButton, detailsButton, revealButton])
         buttons.spacing = 4
         buttons.setHuggingPriority(.required, for: .horizontal)
         buttons.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -280,8 +295,10 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
         titleRow.alignment = .centerY
         titleRow.distribution = .fill
 
-        let text = NSStackView(views: [titleRow, progress, statusLabel])
-        if detailed {
+        text.addArrangedSubview(titleRow)
+        text.addArrangedSubview(progress)
+        text.addArrangedSubview(statusLabel)
+        if detailed, job.revealDestination != nil {
             destinationLabel.lineBreakMode = .byTruncatingMiddle
             destinationLabel.font = .systemFont(ofSize: 11)
             destinationLabel.textColor = .secondaryLabelColor
@@ -392,7 +409,8 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
         }
         cancelButton.isHidden = !job.canCancel
         retryButton.isHidden = !job.canRetry
-        revealButton.isHidden = state.isActive || (job.createdItems.isEmpty && state != .finished)
+        detailsButton.isHidden = job.details == nil
+        revealButton.isHidden = job.revealDestination == nil || state.isActive || (job.createdItems.isEmpty && state != .finished)
         nextButton.isHidden = canOrder?(job, .next) != true
     }
 
@@ -425,7 +443,28 @@ package final class TransferRowView: NSView, NSMenuItemValidation {
 
     @objc private func cancel(_ sender: Any?) { job.cancel() }
     @objc private func retry(_ sender: Any?) { job.retryFailed() }
-    @objc private func reveal(_ sender: Any?) { onReveal?(job) }
+    @objc private func reveal(_ sender: Any?) {
+        guard job.revealDestination != nil else { return }
+        onReveal?(job)
+    }
+
+    @objc private func showDetails(_ sender: Any?) {
+        guard let details = job.details else { return }
+        if let report {
+            text.removeArrangedSubview(report)
+            report.removeFromSuperview()
+            self.report = nil
+        } else {
+            let report = PlainTextDetails.scrollView(details)
+            report.translatesAutoresizingMaskIntoConstraints = false
+            text.addArrangedSubview(report)
+            report.widthAnchor.constraint(equalTo: text.widthAnchor).isActive = true
+            report.heightAnchor.constraint(equalToConstant: 128).isActive = true
+            self.report = report
+        }
+        detailsButton.setAccessibilityExpanded(report != nil)
+        onResize?()
+    }
     @objc private func runNext(_ sender: Any?) { onOrder?(job, .next) }
 
     package override func menu(for event: NSEvent) -> NSMenu? {

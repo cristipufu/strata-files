@@ -187,7 +187,7 @@ final class TreemapViewController: NSViewController, FileCollectionController {
     }
 
     fileprivate func menu() -> NSMenu? {
-        fileDelegate?.fileView(self, menuFor: selectedEntries)
+        fileDelegate?.contextMenu(for: self, background: false)
     }
 }
 

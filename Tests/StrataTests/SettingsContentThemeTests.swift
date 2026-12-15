@@ -15,7 +15,9 @@ extension ColorThemeTests {
         let saved = ThemeStyle.options, contrast = ThemeStyle.highContrast
         defer { ThemeStyle.apply(saved, windows: [], highContrast: contrast) }
         ThemeStyle.apply(ColorThemeOptions(), windows: [], highContrast: false)
-        let controller = SettingsWindowController(preferences: .shared, userThemes: .shared, tags: TagStore(preferences: try .isolated(), copies: .live))
+        let environment = try IndependentEnvironment()
+        defer { withExtendedLifetime(environment) {} }
+        let controller = environment.settingsWindow()
         let window = try #require(controller.window)
         let tabs = try #require(window.contentViewController as? NSTabViewController)
         defer { window.contentViewController = nil }

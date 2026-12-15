@@ -138,11 +138,21 @@ final class BrowserViewController: NSViewController {
     private(set) var navigationRevision = 0
     private(set) var visibilityRevision = 0
     private(set) var selectionRevision = 0
+    let actionSession = CustomActionSession()
 
-    func tabWillHide() { visibilityRevision += 1 }
+    func tabWillHide() {
+        visibilityRevision += 1
+        actionSession.cancel()
+    }
+
+    /// A different view can inherit the same URLs without sending a selection change.
+    func invalidateSelectionDecisions() {
+        selectionRevision += 1
+        actionSession.cancel()
+    }
 
     func selectionDidChange() {
-        if !isApplyingListing { selectionRevision += 1 }
+        if !isApplyingListing { invalidateSelectionDecisions() }
         delegate?.browserSelectionDidChange(self)
         prefetchSelection()
         controlledSystemPreview?.reloadData()
@@ -186,6 +196,7 @@ final class BrowserViewController: NSViewController {
     var isOnShow: () -> Bool = { true }
     /// The window this pane belongs to, also while it is a tab in the background.
     var owningWindow: () -> NSWindow? = { nil }
+    var refreshResults: () -> Void = {}
     private(set) lazy var resorting = BrowserResorting { [weak self] in self?.resortAfterMetadata() }
     /// The folders whose sizes arrived since the window last heard of any, and the one telling that is under way.
     private var sizesArrived: Set<FilePathKey> = []
@@ -363,7 +374,7 @@ final class BrowserViewController: NSViewController {
             renameClicked(node.url)
         }
         ov.onSpace = { [weak self] key in _ = self?.handle(key) }
-        ov.contextMenu = { [weak self] in self?.makeContextMenu() }
+        ov.contextMenu = { [weak self] background in self?.makeContextMenu(background: background) }
         ov.onDragEnd = { [weak self] in self?.springLoader.cancel() }
     }
 
@@ -810,6 +821,7 @@ final class BrowserViewController: NSViewController {
     func ordered(_ a: FileEntry, _ b: FileEntry) -> Bool { ordering.ordered(a, b) }
 
     func noteNavigationContextChanged() {
+        actionSession.cancel()
         objectActions?.cancel()
         objectActions = nil
         cancelEditorPreparation?()

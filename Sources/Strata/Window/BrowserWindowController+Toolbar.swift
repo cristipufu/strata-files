@@ -151,7 +151,9 @@ extension BrowserWindowController: NSToolbarDelegate, NSToolbarItemValidation {
     private func makeTransfersItem(_ id: NSToolbarItem.Identifier) -> NSToolbarItem {
         let item = TransfersToolbarItem(itemIdentifier: id, queue: services.transfers)
         item.onOpenWindow = { [weak self] in self?.showTransfers(nil) }
-        item.onReveal = { [weak self] job in self?.navigate(to: job.destination, select: job.createdItems.last) }
+        item.onReveal = { [weak self] job in
+            if let folder = job.revealDestination { self?.navigate(to: folder, select: job.createdItems.last) }
+        }
         return item
     }
 

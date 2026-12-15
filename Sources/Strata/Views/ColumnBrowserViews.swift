@@ -122,7 +122,7 @@ final class ColumnTableView: NSTableView {
         } else if row < 0 {
             deselectAll(nil)
         }
-        return pane?.contextMenu()
+        return pane?.contextMenu(background: row < 0)
     }
 }
 

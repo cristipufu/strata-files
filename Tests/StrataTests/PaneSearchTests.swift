@@ -8,6 +8,25 @@ import Testing
 @MainActor struct PaneSearchTests {
     private func shown(_ pane: Pane) -> Set<String> { Set(pane.browser.topLevelEntries.map(\.name)) }
 
+    @Test func aFileChangeReadsPastTheFinishedFolderScanAndPreservesSelection() async throws {
+        let tree = try TestTree("report.txt", "sibling.txt")
+        let environment = try IndependentEnvironment()
+        let controller = BrowserWindowController(location: tree.root, services: environment.services)
+        defer { controller.close() }
+        let pane = controller.pane
+        await pane.browser.directoryReads.task?.value
+        controller.search("report", in: tree.root)
+        await pane.search.task?.value
+        try #require(shown(pane) == ["report.txt"])
+        pane.browser.select([tree.url("report.txt")])
+        try tree.add(["report-2.txt"])
+        pane.browser.refreshResults()
+        await pane.search.task?.value
+        #expect(shown(pane) == ["report.txt", "report-2.txt"])
+        #expect(pane.browser.selectedURLs.map(\.lastPathComponent) == ["report.txt"])
+        #expect(tree.snapshot() == ["report-2.txt", "report.txt", "sibling.txt"])
+    }
+
     @Test func aFolderTheIndexDoesntCoverIsSearchedDirectly() async throws {
         let tree = try TestTree("docs/report-2024.txt", "docs/notes.txt", "docs/inner/report-old.txt")
         let environment = try IndependentEnvironment()

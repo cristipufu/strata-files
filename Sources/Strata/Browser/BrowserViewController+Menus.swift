@@ -41,7 +41,7 @@ extension BrowserViewController {
 
     // MARK: - Context menu
 
-    func makeContextMenu(applications: FileApplications = FileApplications()) -> NSMenu {
+    func makeContextMenu(applications: FileApplications = FileApplications(), background: Bool = false) -> NSMenu {
         let calculation = contextSizeCalculation
         var facts = contextMenuFacts
         facts.offersDownloadLink = PaneCommandAvailability.answer(for: StrataCommand.copyDownloadLink.action, represented: nil, in: self).isEnabled
@@ -51,7 +51,7 @@ extension BrowserViewController {
         let contextMenu = services.fileServiceMenus.menu(for: selection)
         let menu = BrowserContextMenu(facts: facts, target: self, openWithItem: { source in
             self.openWithMenu(for: selection, source: source, applications: applications).item
-        }) { [weak self] tag in
+        }, actionsItem: customActionsItem(selection, entries: facts.selection, background: background)) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make(in: contextMenu)
         let boundCommands: [StrataCommand] = [.getInfo, .editRemoteFile, .copyDownloadLink, .objectDetails, .showPackageContents, .openArchiveAsFolder]
@@ -264,6 +264,8 @@ extension BrowserViewController {
 extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let action = item.action else { return true }
+        if action == #selector(runCustomAction(_:)) { return customActionRequest(item) != nil }
+        if action == #selector(manageCustomActions(_:)) { return item.target === self }
         if action == StrataCommand.calculateSize.action {
             return (item.representedObject as? SizeCalculation)?.target.matches(self) == true && !services.index.isOn
         }

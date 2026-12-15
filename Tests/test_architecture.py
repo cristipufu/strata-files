@@ -23,7 +23,7 @@ class ModuleBoundaryTests(unittest.TestCase):
         }
         interface = {"Strata", "StrataPreviews", "StrataTheme", "CPreviewText", "CPreviewWeb"}
         for library in ("StrataSupport", "StrataModel", "StrataArchives", "StrataIndex",
-                        "StrataConnections", "StrataFiles", "StrataQueue", "StrataAI",
+                        "StrataConnections", "StrataFiles", "StrataActions", "StrataQueue", "StrataAI",
                         "StrataDev", "StrataSearch"):
             with self.subTest(library=library):
                 reached, pending = set(), [library]
@@ -35,3 +35,6 @@ class ModuleBoundaryTests(unittest.TestCase):
                     pending.extend(dependencies[target])
                 self.assertFalse(reached & interface,
                                  f"{library} depends on interface libraries: {sorted(reached & interface)}")
+                if library == "StrataActions":
+                    self.assertFalse(reached & {"StrataQueue", "StrataSearch", "StrataAI", "StrataDev"},
+                                     "An action can be verified without a queue, search or browser")

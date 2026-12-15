@@ -94,6 +94,11 @@ package final class TransferQueue {
         list(job, starting: job.start) { $0.notifyNow() }
     }
 
+    package func add(_ job: CustomActionJob) {
+        guard job.state == .queued else { return }
+        list(job, starting: { job.start(on: self) }) { $0.notifyNow() }
+    }
+
     /// Copying onto a server: starts right away, alongside copies on this Mac.
     package func add(_ job: RemoteUploadJob) {
         list(job, starting: { job.start(using: uploadTickets) }) { $0.notifyNow() }
@@ -154,9 +159,19 @@ package final class TransferQueue {
 
     /// Removes finished, failed and cancelled jobs from the list.
     package func clearFinished() {
-        jobs = jobs.filter { !canClear($0) }
-        let kept = Set(jobs.map(ObjectIdentifier.init))
-        priority.removeAll { !kept.contains($0) }
+        removeFinished { _ in true }
+    }
+
+    private func removeFinished(matching matches: (any QueueJob) -> Bool) {
+        var removed = Set<ObjectIdentifier>()
+        jobs = jobs.filter { job in
+            guard matches(job), canClear(job) else { return true }
+            job.discardDetails()
+            removed.insert(ObjectIdentifier(job))
+            return false
+        }
+        guard !removed.isEmpty else { return }
+        priority.removeAll { removed.contains($0) }
         notify()
     }
 
@@ -206,43 +221,49 @@ package final class TransferQueue {
     }
 
     package func remove(_ job: any QueueJob) {
-        guard canClear(job) else { return }
-        jobs.removeAll { $0 === job }
-        priority.removeAll { $0 == ObjectIdentifier(job) }
-        notify()
+        removeFinished { $0 === job }
     }
 
-    /// For `applicationShouldTerminate`: asks before quitting while transfers run. Stopping them first removes
-    /// partially written items and keeps every finished one, so nothing half-copied is left behind.
+    /// Ask before quitting while work is active. External tools own any changes they already made.
     package func shouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        shouldTerminate(confirm: { $0.runModal() }, reply: { app.reply(toApplicationShouldTerminate: true) })
+    }
+
+    func shouldTerminate(confirm: (NSAlert) -> NSApplication.ModalResponse, reply: @escaping () -> Void) -> NSApplication.TerminateReply {
         let active = jobs.filter { $0.state.isActive && !(($0 as? RemoteUploadJob)?.canResume == true) }
         guard !active.isEmpty else { return .terminateNow }
         let stopping = active.filter { ($0 as? RemoteUploadJob)?.ticket == nil }
-        guard stopping.isEmpty || confirmStopping(stopping.count) else { return .terminateCancel }
+        guard stopping.isEmpty || confirm(stopAlert(stopping)) == .alertFirstButtonReturn else { return .terminateCancel }
         for job in active {
             if let upload = job as? RemoteUploadJob, upload.ticket != nil { upload.pause() }
             else { job.cancel() }
         }
         Task {
             for job in active { await job.finished() }
-            app.reply(toApplicationShouldTerminate: true)
+            reply()
         }
         return .terminateLater
     }
 
-    private func confirmStopping(_ count: Int) -> Bool {
+    private func stopAlert(_ jobs: [any QueueJob]) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = count == 1
-            ? String(localized: "A copy or archive is still in progress")
-            : String(localized: "\(count) jobs are still in progress", comment: "plural")
-        alert.informativeText = String(localized: "Quitting stops them. Items already copied stay; the item being copied (or a half-made archive) is removed.")
-        alert.addButton(withTitle: String(localized: "Stop and Quit", comment: "Quit alert button: stop the transfers and quit"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
+        let count = jobs.count
+        if let warning = jobs.lazy.compactMap(\.quitWarning).first {
+            alert.messageText = String(localized: "\(count) jobs are still in progress", comment: "plural")
+            alert.informativeText = warning
+        } else {
+            alert.messageText = count == 1
+                ? String(localized: "A copy or archive is still in progress")
+                : String(localized: "\(count) jobs are still in progress", comment: "plural")
+            alert.informativeText = String(localized: "Quitting stops them. Items already copied stay; the item being copied (or a half-made archive) is removed.")
+        }
+        let stop = alert.addButton(withTitle: String(localized: "Stop and Quit", comment: "Quit alert button: stop the transfers and quit"))
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
         // Return keeps the transfers going; stopping them takes a deliberate click.
-        alert.buttons[0].hasDestructiveAction = true
-        alert.buttons[0].keyEquivalent = ""
-        alert.buttons[1].keyEquivalent = "\r"
-        return alert.runModal() == .alertFirstButtonReturn
+        stop.hasDestructiveAction = true
+        stop.keyEquivalent = ""
+        cancel.keyEquivalent = "\r"
+        return alert
     }
 
     // MARK: - Jobs

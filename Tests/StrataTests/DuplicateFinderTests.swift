@@ -109,6 +109,44 @@ struct DuplicateFinderTests {
         withExtendedLifetime(environment) {}
     }
 
+    @Test func refreshingAfterAFileChangePreservesTheCurrentDuplicateSelection() async throws {
+        let names = ["a.bin", "b.bin", "other.bin"]
+        let tree = try TestTree(), environment = try IndependentEnvironment(), store = IndexStore()
+        let bytes = Data(repeating: 42, count: 1 << 20)
+        for name in names { try bytes.write(to: tree.url(name)) }
+        store.write { index in
+            let root = index.addRoot(path: tree.root.path, mtime: 0)
+            for name in names {
+                let text = Array(name.utf8)
+                let item = ScannedItem(nameOffset: 0, nameLength: text.count, isDirectory: false, isPackage: false,
+                                       isSymlink: false, isHidden: false, isMountPoint: false, size: Int64(bytes.count), mtime: 0)
+                text.withUnsafeBytes { _ = index.appendChildren([item], nameBuffer: $0, of: root) }
+            }
+        }
+        let controller = BrowserWindowController(location: tree.root, services: services(environment, store: store))
+        defer { controller.close() }
+        let pane = controller.pane
+        let browser = pane.browser
+        await browser.directoryReads.task?.value
+        pane.navigate(to: .duplicates)
+        pane.search.run()
+        await pane.search.task?.value
+        try #require(browser.nodes.first?.children?.count == 3)
+        try #require(browser.node(for: tree.url("b.bin")) != nil)
+        try #require(browser.outlineView.numberOfRows == 4)
+        browser.select([tree.url("b.bin")])
+        try #require(browser.selectedURLs.map(\.lastPathComponent) == ["b.bin"])
+        try Data(repeating: 7, count: bytes.count).write(to: tree.url("other.bin"))
+        pane.search.refreshAfterFileChanges()
+        #expect(browser.selectedURLs.map(\.lastPathComponent) == ["b.bin"])
+        await pane.search.task?.value
+        #expect(browser.selectedURLs.map(\.lastPathComponent) == ["b.bin"])
+        #expect(browser.nodes.first?.children?.map(\.entry.name).sorted() == ["a.bin", "b.bin"])
+        #expect(try Data(contentsOf: tree.url("a.bin")) == bytes)
+        #expect(try Data(contentsOf: tree.url("b.bin")) == bytes)
+        #expect(tree.snapshot() == names)
+    }
+
     @Test func replacedAndAbandonedDuplicateReadsNeverOverwriteTheFolder() async throws {
         let tree = try TestTree("keep.txt"), environment = try IndependentEnvironment(), store = IndexStore()
         let pane = Pane(location: tree.root, services: services(environment, store: store))

@@ -68,7 +68,8 @@ protocol FileCollectionViewDelegate: AnyObject {
     /// Double-click or ⌘↓ / Return-to-open on items (files to open, folders to navigate into).
     func fileView(_ view: NSViewController, open entries: [FileEntry])
     func fileView(_ view: NSViewController, selectionDidChange urls: [URL])
-    func fileView(_ view: NSViewController, menuFor entries: [FileEntry]) -> NSMenu?
+    /// Ask after applying the click. The browser reads the active view's resulting selection once.
+    func contextMenu(for view: NSViewController, background: Bool) -> NSMenu?
     /// `folder` is nil for a drop on the background of the browser's current folder.
     func fileView(_ view: NSViewController, drop urls: [URL], onto folder: URL?, info: NSDraggingInfo) -> Bool
     /// Return true when handled; unhandled keys fall through to the view's default behaviour.

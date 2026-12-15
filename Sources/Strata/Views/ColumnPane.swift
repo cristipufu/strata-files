@@ -559,5 +559,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func moveLeft() { controller?.moveLeft(from: self) }
     func becameFirstResponder() { controller?.paneBecameActive(self) }
     func renameClicked(_ url: URL) { controller?.renameClicked(url) }
-    func contextMenu() -> NSMenu? { controller?.menu(for: self) }
+    var hasCompleteListing: Bool { isLoaded && !hasPartialListing && !listingFailed && message.isHidden }
+
+    func contextMenu(background: Bool) -> NSMenu? { controller?.menu(for: self, background: background) }
 }

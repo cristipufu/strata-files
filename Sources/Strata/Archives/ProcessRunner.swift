@@ -4,16 +4,25 @@ import StrataArchiveClient
 /// Runs a command-line tool off the main thread, collecting its output, with a timeout and an output cap,
 /// and terminating it if the calling task is cancelled.
 nonisolated package enum ProcessRunner {
+    package enum Output: Sendable {
+        /// Preserve the existing stop-on-overflow behavior for readers such as archives and Git.
+        case limited(standardError: FileHandle? = nil)
+        /// Drain both streams to completion, retaining a bounded prefix of each.
+        case diagnostics
+    }
+
     package struct Options: Sendable {
-        package var environment: [String: String]
+        package let environment: [String: String]
         package let outputLimit: Int
-        package var standardError: FileHandle?
+        package let output: Output
+        package let workingDirectory: String?
 
         package init(environment: [String: String] = ["LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8", "PATH": "/usr/bin:/bin"],
-                     standardError: FileHandle? = nil, outputLimit: Int = ProcessRunner.outputLimit) {
+                     output: Output = .limited(), outputLimit: Int = ProcessRunner.outputLimit, workingDirectory: String? = nil) {
             self.outputLimit = min(max(outputLimit, 0), ProcessRunner.outputLimit)
             self.environment = environment
-            self.standardError = standardError
+            self.output = output
+            self.workingDirectory = workingDirectory
         }
     }
 
@@ -22,6 +31,8 @@ nonisolated package enum ProcessRunner {
         package var status: Int32
         package var timedOut: Bool
         package var terminatedBySignal = false
+        package var diagnostics = Data()
+        package var diagnosticsTruncated = false
         /// The output went past `outputLimit`; what came stops there.
         package var truncated: Bool
         /// Reading the output failed; what came is incomplete.
@@ -42,6 +53,8 @@ nonisolated package enum ProcessRunner {
     /// call returns. Secrets reach the child through them, never its arguments.
     package static func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
                             standardInput: FileHandle? = nil, file: FileHandle? = nil, options: Options = Options()) async throws -> Result {
+        try Task.checkCancellation()
+        guard timeout.isFinite, timeout >= 0, timeout * Double(NSEC_PER_SEC) < Double(Int.max) else { throw POSIXError(.EINVAL) }
         let box = ProcessBox()
         let result = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result, Error>) in
@@ -76,7 +89,26 @@ nonisolated package enum ProcessRunner {
 
         func run(_ executable: String, _ arguments: [String], timeout: TimeInterval, standardInput: FileHandle?,
                  file: FileHandle?, options: Options) throws -> Result {
-            let outputFD = try start(executable, arguments, standardInput: standardInput, file: file, options: options)
+            let errors: (read: Int32, write: Int32)?
+            let standardError: Int32?
+            switch options.output {
+            case .limited(let writer):
+                errors = nil
+                standardError = writer?.fileDescriptor
+            case .diagnostics:
+                let pipe = try Pipes.make()
+                errors = pipe
+                standardError = pipe.write
+            }
+            defer { if let errors { close(errors.read) } }
+            let outputFD: Int32
+            do {
+                defer { if let errors { close(errors.write) } }
+                outputFD = try withExtendedLifetime(options.output) {
+                    try start(executable, arguments, standardInput: standardInput, standardError: standardError,
+                              file: file, options: options)
+                }
+            }
             let deadline = DispatchWorkItem { [weak self] in
                 guard let self, lock.withLock({ () -> Bool in
                     guard pid != nil else { return false }
@@ -87,6 +119,10 @@ nonisolated package enum ProcessRunner {
             }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: deadline)
             defer { deadline.cancel() }
+            if let errors {
+                defer { close(outputFD) }
+                return collect(output: outputFD, errors: errors.read, limit: options.outputLimit)
+            }
             let (data, ending) = Pipes.read(outputFD, limit: options.outputLimit)
             // A tool still writing into a pipe nobody reads is ended by SIGPIPE, rather than by the delayed SIGKILL.
             close(outputFD)
@@ -109,33 +145,66 @@ nonisolated package enum ProcessRunner {
             return exit.code
         }
 
-        private func start(_ executable: String, _ arguments: [String], standardInput: FileHandle?,
+        private func start(_ executable: String, _ arguments: [String], standardInput: FileHandle?, standardError: Int32? = nil,
                            file: FileHandle?, options: Options = Options()) throws -> Int32 {
-            try lock.withLock {
-                guard !cancelled else { throw CancellationError() }
-                let child = try Self.launch(executable, arguments, standardInput: standardInput, file: file, options: options)
+            // Stop can arrive on the main thread. Never make cancellation wait on the executable's disk or spawn.
+            let child = try launch(executable, arguments, standardInput: standardInput, standardError: standardError,
+                                   file: file, options: options)
+            let stopped = lock.withLock {
                 pid = child.pid
-                return child.output
+                return cancelled
+            }
+            if stopped { terminate() }
+            return child.output
+        }
+
+        private typealias Exit = (code: Int32, signaled: Bool)
+
+        private func collect(output: Int32, errors: Int32, limit: Int) -> Result {
+            var streams = DiagnosticStreams(output: output, errors: errors, limit: limit)
+            let exit: Exit
+            do {
+                while true {
+                    if let ended = tryReap() {
+                        exit = ended
+                        break
+                    }
+                    try streams.readAvailable()
+                }
+                // A background descendant may keep a pipe open long after the child has exited.
+                try streams.finish()
+            } catch {
+                terminate()
+                return Result(output: Data(), status: reap().code, timedOut: lock.withLock { timedOut },
+                              truncated: false, failed: true)
+            }
+            var result = Result(output: streams.output.bytes, status: exit.code, timedOut: lock.withLock { timedOut },
+                                truncated: streams.output.truncated)
+            result.terminatedBySignal = exit.signaled
+            result.diagnostics = streams.errors.bytes
+            result.diagnosticsTruncated = streams.errors.truncated
+            return result
+        }
+
+        private func reap() -> Exit {
+            while true {
+                if let exit = tryReap() { return exit }
+                usleep(1000)
             }
         }
 
-        /// Waits for the child to exit: its exit status, or the signal that ended it.
-        private func reap() -> (code: Int32, signaled: Bool) {
+        /// Reap and clear the PID under the signaling lock, even when a pipe closes early or remains open.
+        private func tryReap() -> Exit? {
             var status: Int32 = 0
-            while true {
-                let finished = lock.withLock { () -> Bool in
-                    guard let pid else { return true }
-                    let waited = waitpid(pid, &status, WNOHANG)
-                    if waited == pid || (waited < 0 && errno != EINTR) {
-                        if waited < 0 { status = -1 }
-                        self.pid = nil
-                        return true
-                    }
-                    return false
-                }
-                if finished { break }
-                usleep(1000)
+            let ended = lock.withLock { () -> Bool in
+                guard let pid else { status = -1; return true }
+                let waited = waitpid(pid, &status, WNOHANG)
+                if waited == 0 || (waited < 0 && errno == EINTR) { return false }
+                if waited < 0 { status = -1 }
+                self.pid = nil
+                return true
             }
+            guard ended else { return nil }
             guard status >= 0 else { return (-1, false) }
             let signal = status & 0x7f
             return signal == 0 ? ((status >> 8) & 0xff, false) : (signal, true)
@@ -162,8 +231,8 @@ nonisolated package enum ProcessRunner {
 
         /// A separate process group lets cancellation stop decompressors too. Only stdout, the given standard input
         /// (else /dev/null) and explicitly supplied descriptors are inherited.
-        private static func launch(_ executable: String, _ arguments: [String], standardInput: FileHandle?,
-                                   file: FileHandle?, options: Options) throws -> (pid: pid_t, output: Int32) {
+        private func launch(_ executable: String, _ arguments: [String], standardInput: FileHandle?, standardError: Int32?,
+                            file: FileHandle?, options: Options) throws -> (pid: pid_t, output: Int32) {
             let output = try Pipes.make()
             var succeeded = false
             defer {
@@ -188,10 +257,14 @@ nonisolated package enum ProcessRunner {
                 sources.append(source)
                 try checked(posix_spawn_file_actions_adddup2(&actions, source, target))
             }
+            if let directory = options.workingDirectory {
+                guard directory.hasPrefix("/"), !directory.utf8.contains(0) else { throw POSIXError(.EINVAL) }
+                try checked(posix_spawn_file_actions_addchdir(&actions, directory))
+            }
             try place(output.write, at: STDOUT_FILENO)
             if let standardInput { try place(standardInput.fileDescriptor, at: STDIN_FILENO) }
             else { try checked(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)) }
-            if let error = options.standardError { try place(error.fileDescriptor, at: STDERR_FILENO) }
+            if let standardError { try place(standardError, at: STDERR_FILENO) }
             else { try checked(posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)) }
             if let file { try place(file.fileDescriptor, at: 3) }
             // Spawned from a Dispatch thread, which blocks asynchronous signals, the tool would inherit that mask and
@@ -205,8 +278,9 @@ nonisolated package enum ProcessRunner {
                                                                     | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)))
             try checked(posix_spawnattr_setpgroup(&attributes, 0))
             var child: pid_t = 0
-            try cStrings([executable] + arguments) { argv in
-                try cStrings(options.environment.map { "\($0.key)=\($0.value)" }) { environment in
+            try Self.cStrings([executable] + arguments) { argv in
+                try Self.cStrings(options.environment.map { "\($0.key)=\($0.value)" }) { environment in
+                    guard !lock.withLock({ cancelled }) else { throw CancellationError() }
                     try checked(posix_spawn(&child, executable, &actions, &attributes, argv, environment))
                 }
             }
@@ -218,12 +292,15 @@ nonisolated package enum ProcessRunner {
             var pointers: [UnsafeMutablePointer<CChar>?] = []
             defer { pointers.forEach { free($0) } }
             for value in values {
-                guard !value.contains("\0") else { throw POSIXError(.EINVAL) }
+                guard !value.utf8.contains(0) else { throw POSIXError(.EINVAL) }
                 guard let pointer = strdup(value) else { throw POSIXError(.ENOMEM) }
                 pointers.append(pointer)
             }
             pointers.append(nil)
-            return try pointers.withUnsafeMutableBufferPointer { try body($0.baseAddress!) }
+            return try pointers.withUnsafeMutableBufferPointer { buffer in
+                guard let start = buffer.baseAddress else { throw POSIXError(.ENOMEM) }
+                return try body(start)
+            }
         }
     }
 }

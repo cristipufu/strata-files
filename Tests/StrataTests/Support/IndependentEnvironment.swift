@@ -1,7 +1,9 @@
 import AppKit
+import StrataTheme
 import CryptoKit
 import Security
 @testable import Strata
+@testable import StrataActions
 @testable import StrataAI
 @testable import StrataConnections
 @testable import StrataDev
@@ -12,7 +14,7 @@ import Security
 
 /// A window's services of its own: preferences, saved state, a pasteboard, server credentials and containers that
 /// refuse everything, so nothing reaches the app's or a live connection.
-final class IndependentEnvironment {
+@MainActor final class IndependentEnvironment {
     let state: TestTree
     let storage: SecureStorage.Context
     let services: BrowserServices
@@ -34,7 +36,8 @@ final class IndependentEnvironment {
          git: GitStatusStore? = nil,
          connector: RemoteConnector = RemoteConnector { _, _ in throw RemoteError.unknownServer },
          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
-         showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in }) throws {
+         showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
+         actionTargets: ActionTargets = .unavailable, actionRunner: ActionRunner = .unavailable) throws {
         state = try TestTree()
         let preferences = try supplied ?? Prefs.isolated()
         preferences.showIconPreviews = false
@@ -61,10 +64,16 @@ final class IndependentEnvironment {
             containerStore: containerStore, windows: windows, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
             workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders, git: git, makeIndex: makeIndex,
-            showSetting: showSetting, showSettingsPage: showSettingsPage)
+            showSetting: showSetting, showSettingsPage: showSettingsPage, actionTargets: actionTargets, actionRunner: actionRunner)
     }
 
     isolated deinit {
         services.clipboard.pasteboard.releaseGlobally()
+    }
+}
+
+extension IndependentEnvironment {
+    func settingsWindow(themes: UserThemes = UserThemes(besides: [.system] + ThemeCatalog.bundled)) -> SettingsWindowController {
+        SettingsWindowController(preferences: preferences, userThemes: themes, tags: services.tags, actions: services.customActions)
     }
 }

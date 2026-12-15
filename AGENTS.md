@@ -15,7 +15,8 @@ files: a bug that deletes, trashes, moves or overwrites the wrong thing is the w
   palette), `Previews` (file previews), `Previewing` (Space previews of folders and archives), `Index`, `Sidebar`,
   `Settings`, `Dock`, `AppUpdates`, `App`, `Support`. `Package.swift` compiles the lower layers as library targets
   (`StrataSupport`, `StrataTheme`, `StrataModel`, `StrataArchives`, `StrataPreviews`, `StrataIndex`, `StrataConnections`, `StrataFiles`
-  for the rest of `Model`, `Transfers`, `Remote` and `Containers`, `StrataQueue`, then `StrataAI`, `StrataDev` and
+  for the rest of `Model`, `Transfers`, `Remote` and `Containers`, `StrataActions` for custom actions, `StrataQueue`,
+  then `StrataAI`, `StrataDev` and
   `StrataSearch` for the rest of `Index`) imported by `Strata`, the interface, so the compiler enforces module
   boundaries and `IndexStore`'s private storage. What the app uses from a library is `package`.
 - `Sources/Strata/Archives/` — archive reading and process infrastructure, shared by transfers and previews.

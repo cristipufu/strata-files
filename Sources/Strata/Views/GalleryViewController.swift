@@ -278,7 +278,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     }
 
     var selectedEntries: [FileEntry] {
-        strip.selectionIndexPaths.map(\.item).sorted().compactMap { $0 < entries.count ? entries[$0] : nil }
+        strip.selectionIndexPaths.map(\.item).sorted().compactMap { entries.indices.contains($0) ? entries[$0] : nil }
     }
 
     /// Selects `urls`; when none of them is here, the item in front (or the first) stays selected.
@@ -516,16 +516,21 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         return false
     }
 
-    /// The context menu for `index` (nil: the item in front, from the big preview).
-    fileprivate func contextMenu(at index: Int?) -> NSMenu? {
-        if let index, !strip.selectionIndexPaths.contains(IndexPath(item: index, section: 0)) {
-            strip.selectionIndexPaths = [IndexPath(item: index, section: 0)]
-            lead = index
-            anchor = index
+    /// A preview refers to the current item. Only empty space in the strip is a folder background.
+    fileprivate func contextMenu(at index: Int?, background: Bool) -> NSMenu? {
+        if let index {
+            let path = IndexPath(item: index, section: 0)
+            guard entries.indices.contains(index), let cell = strip.item(at: path) as? GalleryThumbnailItem,
+                  cell.entry?.fileViewKey == entries[index].fileViewKey else { return nil }
+            if !strip.selectionIndexPaths.contains(path) {
+                strip.selectionIndexPaths = [path]
+                lead = index
+                anchor = index
+            }
         }
         reportSelection()
         selectionReports.now()
-        return fileDelegate?.fileView(self, menuFor: selectedEntries)
+        return fileDelegate?.contextMenu(for: self, background: background)
     }
 
     /// A click moves the item in front to the clicked one (not the last of the selection).
@@ -635,7 +640,7 @@ final class GalleryRootView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let controller, controller.strip.focusForFileContextMenu() else { return nil }
-        return controller.contextMenu(at: nil)
+        return controller.contextMenu(at: nil, background: false)
     }
 
     // The background is worked out as it's drawn, in this view's light or dark: a color worked out when the gallery
@@ -692,7 +697,8 @@ class GalleryStripView: FileCollectionView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard focusForFileContextMenu() else { return nil }
-        return controller?.contextMenu(at: indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item)
+        let hit = indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item
+        return controller?.contextMenu(at: hit, background: hit == nil)
     }
 }
 

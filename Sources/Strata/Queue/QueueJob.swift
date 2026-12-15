@@ -1,6 +1,6 @@
 import Foundation
 
-/// Anything the Transfers list shows and the queue tracks: copies and moves, compressing and extracting.
+/// A row in Transfers, including work that has no destination or retry.
 package protocol QueueJob: AnyObject {
     var title: String { get }
     var statusText: String { get }
@@ -17,7 +17,11 @@ package protocol QueueJob: AnyObject {
     var canRetry: Bool { get }
     /// What the job made, for Show in Folder.
     var createdItems: [URL] { get }
-    var destination: URL { get }
+    var revealDestination: URL? { get }
+    /// Plain text available on request, released when the row is cleared.
+    var details: String? { get }
+    func discardDetails()
+    var quitWarning: String? { get }
     /// Weights for the overall progress of everything running.
     var totalWork: Double { get }
     var completedWork: Double { get }
@@ -31,6 +35,12 @@ package protocol QueueJob: AnyObject {
     func finished() async
 }
 
+extension QueueJob {
+    package var details: String? { nil }
+    package func discardDetails() {}
+    package var quitWarning: String? { nil }
+}
+
 /// A job the queue lists and hears from: when it changes, and when it ends.
 protocol ListedJob: QueueJob {
     var onChange: ((Self) -> Void)? { get set }
@@ -38,14 +48,20 @@ protocol ListedJob: QueueJob {
 }
 
 extension ArchiveJob: ListedJob {}
-extension CopyFetchJob: ListedJob {}
-extension RemoteUploadJob: ListedJob {}
+extension CopyFetchJob: ListedJob {
+    package var revealDestination: URL? { destination }
+}
+extension RemoteUploadJob: ListedJob {
+    package var revealDestination: URL? { destination }
+}
 
 extension TransferJob: QueueJob {
+    package var revealDestination: URL? { destination }
     package var failureCount: Int { failures.count }
 }
 
 extension ArchiveJob: QueueJob {
+    package var revealDestination: URL? { destination }
     package var failureSummary: String? { errorMessage }
     package var failureCount: Int { 0 }
     package var canPause: Bool { false }

@@ -1,4 +1,5 @@
 import AppKit
+import StrataActions
 import StrataArchives
 
 /// Services shared by a window and its panes. Production windows share one set; headless windows can own independent
@@ -9,14 +10,25 @@ import StrataArchives
 
     private static func application() -> BrowserServices {
         let ejectFailures = EjectFailureAlerts()
-        return BrowserServices(transfers: .shared, visits: .shared, windows: .native, windowTabbingIdentifier: "dev.strata.browser", remote: .shared,
+        let services = BrowserServices(transfers: .shared, visits: .shared, windows: .native, windowTabbingIdentifier: "dev.strata.browser", remote: .shared,
                                containers: .shared, containerStore: .shared, clipboard: .shared,
                                unmount: VolumeEjector.unmountAndEject, ejectPatience: VolumeEjector.waitBeforeGivingUp,
                                ejectFailed: { ejectFailures.present($0, in: $1) },
                                workspaceNotifications: NSWorkspace.shared.notificationCenter, homeFolder: Places.home,
                                cloudFolders: CloudFolders.discover, tags: .shared, cloud: .shared, index: .shared,
                                contentRoots: SemanticIndex.standardRoots, showSetting: SettingsWindowController.present,
-                               showSettingsPage: SettingsWindowController.presentPage)
+                               showSettingsPage: SettingsWindowController.presentPage, actionTargets: .system, actionRunner: .system)
+        services.loadCustomActions()
+        return services
+    }
+
+    private var actionLoading: Task<Void, Never>?
+
+    private func loadCustomActions() {
+        actionLoading = Task { [weak self, customActions] in
+            await customActions.reload()
+            self?.actionLoading = nil
+        }
     }
 
     /// Build an independent environment as a unit. Its queue, History, providers and preferences agree from birth;
@@ -38,7 +50,8 @@ import StrataArchives
                          git: GitStatusStore? = nil,
                          makeIndex: (@MainActor (CopyProviders) -> FileIndex)? = nil,
                          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
-                         showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in }) -> BrowserServices {
+                         showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
+                         actionTargets: ActionTargets = .unavailable, actionRunner: ActionRunner = .unavailable) -> BrowserServices {
         let remote = RemoteServices(preferences: preferences, credentials: credentials,
                                     copyRoot: storage.caches.appending(path: "Servers"), connector: connector)
         let containers = containers ?? ContainerFiles(copies: ContainerCopyStore(root: storage.caches.appending(path: "Containers")))
@@ -52,7 +65,8 @@ import StrataArchives
                           directories: directories, volumeSpace: volumeSpace, mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
                           folderSizes: folderSizes, readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience,
                           ejectFailed: ejectFailed, workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders,
-                          git: git, index: index, showSetting: showSetting, showSettingsPage: showSettingsPage)
+                          git: git, index: index, showSetting: showSetting, showSettingsPage: showSettingsPage,
+                          actionTargets: actionTargets, actionRunner: actionRunner)
     }
 
     /// Explicit composition for custom providers and readers. The queue is the sole owner of preferences, History
@@ -77,7 +91,8 @@ import StrataArchives
                            tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil,
                            index: FileIndex? = nil, contentRoots: [URL] = [],
                            showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
-                           showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in }) -> BrowserServices {
+                           showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
+                           actionTargets: ActionTargets = .unavailable, actionRunner: ActionRunner = .unavailable) -> BrowserServices {
         BrowserServices(transfers: transfers, visits: visits, directories: directories, windows: windows,
                         volumeSpace: volumeSpace, remote: remote, remoteBrowsing: remoteBrowsing,
                         containers: containers, containerStore: containerStore, clipboard: clipboard,
@@ -85,9 +100,12 @@ import StrataArchives
                         readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
                         workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, thumbnails: thumbnails, itemInfo: itemInfo,
                         cloudFolders: cloudFolders, openContainer: openContainer, tags: tags, cloud: cloud, git: git,
-                        index: index, contentRoots: contentRoots, showSetting: showSetting, showSettingsPage: showSettingsPage)
+                        index: index, contentRoots: contentRoots, showSetting: showSetting, showSettingsPage: showSettingsPage,
+                        actionTargets: actionTargets, actionRunner: actionRunner)
     }
 
+    let customActions: CustomActionStore
+    let actionRunner: ActionRunner
     let preferences: Prefs
     let showSetting: @MainActor (SettingID) -> Void
     let showSettingsPage: @MainActor (SettingsPage) -> Void
@@ -159,7 +177,9 @@ import StrataArchives
                  openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                  tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil, index: FileIndex? = nil,
                  contentRoots: [URL] = [], showSetting: @escaping @MainActor (SettingID) -> Void,
-                 showSettingsPage: @escaping @MainActor (SettingsPage) -> Void) {
+                 showSettingsPage: @escaping @MainActor (SettingsPage) -> Void, actionTargets: ActionTargets, actionRunner: ActionRunner) {
+        customActions = CustomActionStore(storage: transfers.history.storage, targets: actionTargets)
+        self.actionRunner = actionRunner
         self.preferences = transfers.preferences
         self.showSetting = showSetting
         self.showSettingsPage = showSettingsPage
@@ -281,6 +301,7 @@ import StrataArchives
     }
 
     isolated deinit {
+        actionLoading?.cancel()
         cancelContentRefreshes()
         if let gitIntegrationObserver { preferences.notifications.removeObserver(gitIntegrationObserver) }
     }

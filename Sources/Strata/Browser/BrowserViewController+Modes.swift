@@ -67,6 +67,7 @@ extension BrowserViewController {
             if requestChanged || retrying { pushContent() }
             return
         }
+        invalidateSelectionDecisions()
         let revision = navigationRevision
         columnController?.cancelPendingRename()
         let selection = selectedURLs
@@ -221,8 +222,9 @@ extension BrowserViewController: FileCollectionViewDelegate {
         selectionDidChange()
     }
 
-    func fileView(_ view: NSViewController, menuFor entries: [FileEntry]) -> NSMenu? {
-        contextMenu()
+    func contextMenu(for view: NSViewController, background: Bool) -> NSMenu? {
+        guard view === activeView else { return nil }
+        return makeContextMenu(background: background)
     }
 
     func fileView(_ view: NSViewController, springLoad folder: URL, drag: Int) {

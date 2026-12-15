@@ -1,5 +1,215 @@
 [
   {
+    "file": "Strata/Views/GridViewController.swift",
+    "find": "item.entry?.fileViewKey == entries[index].fileViewKey else { return .unavailable }",
+    "replace": "item.entry?.fileViewKey == entries[index].fileViewKey else { return .background }",
+    "rule": "Custom action offers a folder on a stale icon",
+    "tests": "CustomActionMenuTests/aReusedIconOrThumbnailCannotSupplyAnItemOrTurnIntoAFolderClick"
+  },
+  {
+    "file": "Strata/Views/GalleryViewController.swift",
+    "find": "cell.entry?.fileViewKey == entries[index].fileViewKey else { return nil }",
+    "replace": "cell.entry == nil || cell.entry?.fileViewKey == entries[index].fileViewKey else { return nil }",
+    "rule": "Custom action offers a selection from a stale gallery thumbnail",
+    "tests": "CustomActionMenuTests/aReusedIconOrThumbnailCannotSupplyAnItemOrTurnIntoAFolderClick"
+  },
+  {
+    "file": "Strata/Window/PaneSearch.swift",
+    "find": "case .duplicates: findDuplicates(keepingResults: true)",
+    "replace": "case .duplicates: findDuplicates()",
+    "rule": "Custom action clears the duplicate selection before new results arrive",
+    "tests": "DuplicateFinderTests/refreshingAfterAFileChangePreservesTheCurrentDuplicateSelection"
+  },
+  {
+    "file": "Strata/Actions/CustomAction.swift",
+    "find": "if let host = url.host, !host.isEmpty, host.lowercased() != \"localhost\" { return false }",
+    "replace": "",
+    "rule": "Custom action silently turns a remote file URL into a local path",
+    "tests": "CustomActionRuleTests/onlyUnambiguousLocalURLsCanBecomeToolOrSelectionPaths"
+  },
+  {
+    "file": "Strata/Archives/ProcessRunner.swift",
+    "find": "guard !value.utf8.contains(0) else { throw POSIXError(.EINVAL) }",
+    "replace": "",
+    "rule": "Custom action silently shortens an argument containing a null byte",
+    "tests": "CustomActionRunnerTests/malformedLaunchValuesAreRejectedBeforeDispatchOrCStringConversion"
+  },
+  {
+    "file": "Strata/Browser/CustomActionsMenu.swift",
+    "find": "self?.invalidate()",
+    "replace": "_ = self",
+    "rule": "Custom action leaves an open command and a lookup active during an edit",
+    "tests": "CustomActionMenuTests/editingTheCatalogImmediatelyInvalidatesOpenCommandsAndAnUnlistedLookup"
+  },
+  {
+    "file": "Strata/Actions/CustomActionStore.swift",
+    "find": "guard update == nil, beginSave(replacing: previous) else { return }",
+    "replace": "guard update == nil, beginSave(replacing: catalog ?? previous) else { return }",
+    "rule": "Custom action admits an old settings row after another edit",
+    "tests": "CustomActionStoreTests/confirmedListChangesFinishWithTheirStoreAndCannotOverwriteANewerChoice"
+  },
+  {
+    "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "guard current(), let browser, browser.isShowingResults else",
+    "replace": "guard let browser, browser.isShowingResults else",
+    "rule": "Custom action refreshes another search after its pane navigated",
+    "tests": "CustomActionSessionTests/onlyTheOriginalResultsReceiveAnActionCompletion"
+  },
+  {
+    "file": "Strata/Window/PaneSearch.swift",
+    "find": "discardScan()\n            runSearch()",
+    "replace": "runSearch()",
+    "rule": "Custom action reuses search results from before the tool changed files",
+    "tests": "PaneSearchTests/aFileChangeReadsPastTheFinishedFolderScanAndPreservesSelection"
+  },
+  {
+    "file": "Strata/Actions/ActionCatalog.swift",
+    "find": "guard text.utf8.count == 36 else { return nil }\n        self.init(uuidString: String(text))",
+    "replace": "self.init(uuidString: String(text.prefix(36)))",
+    "rule": "Custom action lets a longer identifier inherit an existing binding",
+    "tests": "CustomActionStoreTests/malformedIdentifiersCannotInheritAnActionShortcutOrRevision|CustomActionRunnerTests/shortcutOutputRequiresWholeIdentifiersAndFitsWithinTheReadLimit"
+  },
+  {
+    "file": "Strata/Actions/ActionRunner.swift",
+    "find": "guard bytes <= Self.maximumArgumentBytes else { throw ActionError.tooMany }",
+    "replace": "guard bytes <= Self.maximumArgumentBytes + 1 else { throw ActionError.tooMany }",
+    "rule": "Custom action exceeds its complete argument budget",
+    "tests": "CustomActionRunnerTests/acceptsTheLastByteOfTheArgumentBudgetAndRefusesOneMore"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Modes.swift",
+    "find": "invalidateSelectionDecisions()",
+    "replace": "actionSession.cancel()",
+    "rule": "Custom action accepts an old menu after switching views and back",
+    "tests": "CustomActionMenuTests/anOldMenuCannotReviveAfterSwitchingViewsAndBackWithTheSameSelection"
+  },
+  {
+    "file": "Strata/Actions/ActionSelection.swift",
+    "find": "facts.isAliasFile == false, facts.isSymbolicLink == false",
+    "replace": "facts.isSymbolicLink == false",
+    "rule": "Custom action accepts a Finder alias from a stale index entry",
+    "tests": "CustomActionRuleTests/staleIndexEntriesCannotPassAPipePackageOrAliasAlongWithAValidFile"
+  },
+  {
+    "file": "Strata/Actions/ActionSelection.swift",
+    "find": "paths = entries.map(\\.url.path)",
+    "replace": "paths = entries.map { $0.url.path.precomposedStringWithCanonicalMapping }",
+    "rule": "Custom action changes the spelling of a selected path before approval",
+    "tests": "CustomActionSessionTests/theRealRunnerReceivesExactlyTheItemsInTheNativeReview"
+  },
+  {
+    "file": "Strata/Actions/ActionCatalog.swift",
+    "find": "try catalog.validate()",
+    "replace": "_ = catalog.revision",
+    "rule": "Custom action publishes invalid definitions from an authenticated file",
+    "tests": "CustomActionStoreTests/authenticatedButInvalidCatalogsNeverReachSwiftUIOrReplaceAnExistingFile"
+  },
+  {
+    "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "if change == .editing || work.review != nil { replacePending(with: nil) }",
+    "replace": "if change == .unavailable { replacePending(with: nil) }",
+    "rule": "Custom action keeps a pending request alive after its definition is gone",
+    "tests": "CustomActionSessionTests/removingAnActionWhileItsToolIsBeingReadDropsEvenAFailure|CustomActionSessionTests/anEditWithdrawsAnOpenReviewBeforeAnyReply"
+  },
+  {
+    "file": "Strata/Actions/ActionReview.swift",
+    "find": "FilePathKey(paths[index]) == FilePathKey(decision.paths[index]),",
+    "replace": "",
+    "rule": "Custom action gives a hard link its sibling’s approval",
+    "tests": "CustomActionRuleTests/approvalRequiresTheExactNameActionAndRevisionEvenForTheSameFile"
+  },
+  {
+    "file": "Strata/Actions/ActionReview.swift",
+    "find": "guard actionID == decision.actionID, revision == decision.revision",
+    "replace": "guard actionID == decision.actionID || revision == decision.revision",
+    "rule": "Custom action applies approval to another definition or revision",
+    "tests": "CustomActionRuleTests/approvalRequiresTheExactNameActionAndRevisionEvenForTheSameFile"
+  },
+  {
+    "file": "Strata/Actions/ActionSelection.swift",
+    "find": "kinds.allSatisfy { $0.matches(action) }",
+    "replace": "kinds.contains { $0.matches(action) }",
+    "rule": "Custom action accepts a partial selection",
+    "tests": "CustomActionRuleTests/allInputsMustMatchUsingOnlyTheLastRealSuffix"
+  },
+  {
+    "file": "Strata/Actions/ActionSelection.swift",
+    "find": "(!background || action.onBackground)",
+    "replace": "(!background || action.scope != .files)",
+    "rule": "Custom action offers a folder without background opt-in",
+    "tests": "CustomActionRuleTests/ineligibleItemsAndManagedRootsRefuseTheWholeSelection"
+  },
+  {
+    "file": "Strata/Actions/ActionSelection.swift",
+    "find": "ChosenFile(url, resolveParent: false)",
+    "replace": "ChosenFile(url, resolveParent: true)",
+    "rule": "Custom action follows a redirected input parent",
+    "tests": "CustomActionRuleTests/localPreflightChecksActualKindsAndParentIdentityWithoutFollowingLinks"
+  },
+  {
+    "file": "Strata/Browser/CustomActionsMenu.swift",
+    "find": "selection.matches(browser), decision.isCurrent()",
+    "replace": "selection.matches(browser)",
+    "rule": "Custom action dispatches a selection that changed and returned",
+    "tests": "CustomActionSessionTests/menuAndApprovalExpireWhenTheSelectionOrVisitChangesAndReturns"
+  },
+  {
+    "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "response == .alertFirstButtonReturn, work.browser != nil",
+    "replace": "work.browser != nil",
+    "rule": "Custom action launches after the user chose Cancel",
+    "tests": "CustomActionSessionTests/cancellationAndSupersededRepliesNeverBecomeApprovals"
+  },
+  {
+    "file": "Strata/Actions/ActionSelection.swift",
+    "find": "return Receipt(item: file.identity, parent: FileIdentity.from(folder))",
+    "replace": "return Receipt(item: file.identity, parent: file.identity)",
+    "rule": "Custom action accepts an approved file moved under a different parent",
+    "tests": "CustomActionSessionTests/aReplacedItemOrParentCannotInheritApprovalEvenWhenAllPathsStillExist"
+  },
+  {
+    "file": "Strata/Actions/ActionTargets.swift",
+    "find": "guard saved.matches(actual) else",
+    "replace": "guard saved.path == actual.path else",
+    "rule": "Custom action runs a changed executable at the same chosen path",
+    "tests": "CustomActionRunnerTests/chosenLinkKeepsItsSpellingAndRequiresReviewOfAChangedProgram"
+  },
+  {
+    "file": "Strata/Actions/ActionTargets.swift",
+    "find": "$0.id == saved.id",
+    "replace": "$0.name == saved.name",
+    "rule": "Custom action binds a Shortcut by name despite a different identifier",
+    "tests": "CustomActionRunnerTests/shortcutIdentitySurvivesRenamingButCannotBeReboundByName"
+  },
+  {
+    "file": "Strata/Actions/ActionRunner.swift",
+    "find": "arguments = paths",
+    "replace": "arguments = [paths.joined(separator: \" \")]",
+    "rule": "Custom action joins the selected paths into a single argument",
+    "tests": "CustomActionRunnerTests/aRecordingToolGetsOneOrderedArgumentPerPathWithOriginalBytes"
+  },
+  {
+    "file": "Strata/Actions/ActionCatalog.swift",
+    "find": "guard try read(url).revision == revision else { throw ActionError.storage }",
+    "replace": "_ = try read(url)",
+    "rule": "Custom action overwrites a newer catalog with a stale draft",
+    "tests": "CustomActionStoreTests/staleSavesAndLaunchesCannotReplaceANewerDefinition"
+  },
+  {
+    "file": "Strata/Queue/CustomActionJob.swift",
+    "find": "let result = try await work()\n                try Task.checkCancellation()",
+    "replace": "let result = try await work()",
+    "rule": "Custom action publishes a late success after Stop",
+    "tests": "CustomActionJobTests/queueStopWinsOverALateSuccessAndDoesNotAffectAnotherJob"
+  },
+  {
+    "file": "Strata/Archives/ProcessRunner.swift",
+    "find": "try checked(posix_spawn_file_actions_addchdir(&actions, directory))",
+    "replace": "_ = directory",
+    "rule": "Custom action inherits the browser process working directory",
+    "tests": "CustomActionRunnerTests/warningsSurviveSuccessWhileShortcutResultsAndBinaryDataAreDiscarded"
+  },
+  {
     "file": "Strata/Browser/BrowserCommandContext.swift",
     "find": "return selected == urls.filter(remaining.contains)",
     "replace": "return false",
@@ -9709,8 +9919,8 @@
   },
   {
     "file": "Strata/Queue/TransferQueue.swift",
-    "find": "priority.removeAll { !kept.contains($0) }\n        notify()",
-    "replace": "priority.removeAll { !kept.contains($0) }",
+    "find": "priority.removeAll { removed.contains($0) }\n        notify()",
+    "replace": "priority.removeAll { removed.contains($0) }",
     "rule": "Toolbar startup leaves Transfers showing when Clear Finished empties the queue",
     "tests": "ToolbarStartupTests/searchKeepsItsPresentationAcrossTransfersWhileTheSidebarSwitchOverflows"
   },
@@ -11749,14 +11959,14 @@
   },
   {
     "file": "Strata/Window/PaneSearch.swift",
-    "find": "        folderScan = nil\n        run()\n",
-    "replace": "        folderScan = nil\n",
+    "find": "        discardScan()\n        run()\n",
+    "replace": "        discardScan()\n",
     "rule": "The index switch: when the switch changes, what a pane shows of search, Recents or Duplicates starts over at once",
     "tests": "IndexSwitchTests/withTheIndexOffSearchEverywhereRecentsAndDuplicatesSayHowToTurnItOn"
   },
   {
     "file": "Strata/Window/PaneSearch.swift",
-    "find": "        folderScan?.cancel()\n        folderScan = nil\n        run()\n",
+    "find": "        discardScan()\n        run()\n",
     "replace": "        run()\n",
     "rule": "The index switch: a folder read before the switch changed is not used after it",
     "tests": "IndexSwitchTests/aFolderReadBeforeTheSwitchIsNotUsedAfterIt"
@@ -12639,8 +12849,8 @@
   },
   {
     "file": "Strata/Views/GridViewController.swift",
-    "find": "              item.itemView.covers(item.itemView.convert(point, from: collectionView)) else { return nil }",
-    "replace": "              true else { return nil }",
+    "find": "return item.itemView.covers(item.itemView.convert(point, from: collectionView)) ? .file(index, path) : .background",
+    "replace": "return .file(index, path)",
     "rule": "Selecting by dragging: in Icons the rest of a cell is empty space, and its menu acts on nothing selected",
     "tests": "RubberBandSelectionTests/inIconsTheRestOfACellIsEmptySpaceForAClickAndForItsMenu"
   },

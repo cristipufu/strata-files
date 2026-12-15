@@ -225,7 +225,7 @@ package nonisolated enum GitRunner {
         let stderr = PipeCollector()
         let writer = stderr.pipe.fileHandleForWriting
         do {
-            let options = ProcessRunner.Options(environment: hardenedEnvironment(), standardError: writer, outputLimit: outputLimit)
+            let options = ProcessRunner.Options(environment: hardenedEnvironment(), output: .limited(standardError: writer), outputLimit: outputLimit)
             let result = try await ProcessRunner.run(executable, ["--no-optional-locks", "-C", directory.path] + arguments,
                                                      timeout: timeout, options: options)
             try writer.close()

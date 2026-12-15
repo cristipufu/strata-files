@@ -1,11 +1,16 @@
 import AppKit
+import StrataActions
 import Combine
 import StrataSupport
 import SwiftUI
 
 /// ⌘, — the standard toolbar-tabbed settings window, each pane a SwiftUI form.
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
-    static let shared = SettingsWindowController(preferences: .shared, userThemes: .shared, tags: .shared)
+    static let shared: SettingsWindowController = {
+        let services = BrowserServices.shared
+        return SettingsWindowController(preferences: services.preferences, userThemes: .shared,
+                                        tags: services.tags, actions: services.customActions)
+    }()
     let tagManagement: TagManagement
     private let room: SettingsRoom
     let settingsFocus: SettingsFocus
@@ -15,7 +20,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     /// `preferences` and `userThemes`: whose color themes Appearance offers, and whose themes folder is read again
     /// as Settings comes forward.
-    init(preferences: Prefs, userThemes: UserThemes, tags: TagStore) {
+    init(preferences: Prefs, userThemes: UserThemes, tags: TagStore, actions: CustomActionStore) {
         let tagManagement = TagManagement(store: tags)
         self.tagManagement = tagManagement
         self.preferences = preferences
@@ -47,6 +52,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs.addTabViewItem(pane(.appearance, "paintbrush", AppearanceSettings(themes: themeChoices, preferences: preferences)))
         tabs.addTabViewItem(pane(.tags, "tag", TagSettings(editing: TagEditing(management: tagManagement))))
         tabs.addTabViewItem(pane(.shortcuts, "keyboard", ShortcutSettings()))
+        tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions).settingAnchor(.customActions)))
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
         // Settings joins Strata’s full-screen Space instead of taking focus back to its old desktop.

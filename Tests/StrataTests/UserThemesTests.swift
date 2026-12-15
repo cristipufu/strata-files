@@ -364,7 +364,9 @@ struct UserThemesTests {
         let folder = ThemeFolderInMemory()
         let themes = themes(reading: folder.reader)
         await preferences.readThemes(of: themes)
-        let settings = SettingsWindowController(preferences: preferences, userThemes: themes, tags: TagStore(preferences: preferences, copies: .live))
+        let environment = try IndependentEnvironment(preferences: preferences)
+        defer { withExtendedLifetime(environment) {} }
+        let settings = environment.settingsWindow(themes: themes)
         defer { settings.window?.close() }
         #expect(settings.themeChoices.palettes == [.system] + ThemeCatalog.bundled)
 

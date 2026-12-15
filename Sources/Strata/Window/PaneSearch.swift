@@ -56,9 +56,26 @@ import AppKit
     /// before left out other folders, or took part of its answer from an index that is gone, so it is let go, still
     /// reading or not; then the search starts over at once.
     func indexSwitched() {
+        discardScan()
+        run()
+    }
+
+    /// An external tool can change entries outside the index. A cached directory scan cannot answer that refresh.
+    func refreshAfterFileChanges() {
+        guard let pane, pane.browser.isShowingResults else { return }
+        switch pane.destination {
+        case .folder: return
+        case .search, .recents:
+            discardScan()
+            runSearch()
+        case .duplicates: findDuplicates(keepingResults: true)
+        }
+    }
+
+    private func discardScan() {
         folderScan?.cancel()
         folderScan = nil
-        run()
+        folderScanScope = nil
     }
 
     private func cancelRefresh() {
@@ -110,8 +127,7 @@ import AppKit
             task = nil
         }
         if case .search(_, let scope?) = target, scope == folderScanScope {} else if folderScan?.isFinished == false {
-            folderScan?.cancel()
-            folderScan = nil
+            discardScan()
         }
     }
 
@@ -122,8 +138,7 @@ import AppKit
         task = nil
         duplicateSearch?.set()
         duplicateSearch = nil
-        folderScan?.cancel()
-        folderScan = nil
+        discardScan()
     }
 
     private func runSearch() {
@@ -203,8 +218,7 @@ import AppKit
     private func searchIndex(_ text: String, in scope: URL?, pane p: Pane, generation: Int, target: Destination) async {
         // Replaced while the index was asked: the folder scan is a newer search's now.
         guard isCurrent(generation, p, target) else { return }
-        folderScan?.cancel()
-        folderScan = nil
+        discardScan()
         let givenUpBefore = NameRegex.namesGivenUp
         let understood = await services.index.understand(text, in: scope)
         guard isCurrent(generation, p, target) else { return }
@@ -279,8 +293,7 @@ import AppKit
 
     /// A search only Spotlight can answer (tags): in `scope`, or on the whole Mac.
     private func searchSpotlight(_ query: SpotlightQuery, in scope: URL?, pane p: Pane, generation: Int, target: Destination) async {
-        folderScan?.cancel()
-        folderScan = nil
+        discardScan()
         guard !query.unsupportedSourceFilters else {
             p.browser.showMessage(symbol: "line.3.horizontal.decrease", title: String(localized: "Filters…"),
                                   message: String(localized: "Check the size and date filters. Download origin cannot be combined with name patterns, exclusions or folder filters."))
@@ -400,7 +413,7 @@ import AppKit
     }
 
     /// Hashes candidates in the background; leaving the view cancels it.
-    private func findDuplicates() {
+    private func findDuplicates(keepingResults: Bool = false) {
         guard let p = pane else { return }
         latest += 1
         let generation = latest
@@ -413,12 +426,14 @@ import AppKit
                                   message: String(localized: "Duplicates appear once the first index is built."))
             return
         }
-        p.browser.showMessage(symbol: "square.on.square", title: String(localized: "Looking for duplicates…"))
+        if !keepingResults {
+            p.browser.showMessage(symbol: "square.on.square", title: String(localized: "Looking for duplicates…"))
+        }
         let cancelled = CancelFlag()
         duplicateSearch = cancelled
         let services = services
         let updates = LatestUpdate<(Int, Int)> { [weak self, weak p] update in
-            guard !cancelled.isSet else { return }
+            guard !keepingResults, !cancelled.isSet else { return }
             self?.showDuplicateProgress(update.0, update.1, in: p, generation: generation)
         }
         task = Task { [weak self, weak p] in

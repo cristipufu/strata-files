@@ -21,7 +21,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard !isClosed else { return }
         if transfersPanel == nil {
             transfersPanel = TransfersPanel(queue: services.transfers, reveal: { [weak self] job in
-                self?.navigate(to: job.destination, select: job.createdItems.last)
+                if let folder = job.revealDestination { self?.navigate(to: folder, select: job.createdItems.last) }
             }, closed: { [weak self] in self?.transfersPanel = nil })
         }
         transfersPanel?.showWindow(sender)
@@ -204,6 +204,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func configure(_ pane: Pane) {
         pane.browser.delegate = self
+        pane.browser.refreshResults = { [weak pane] in pane?.search.refreshAfterFileChanges() }
         pane.browser.isOnShow = { [weak self, weak pane] in
             guard let self, let pane else { return false }
             return !isClosed && isOnShow(pane)
