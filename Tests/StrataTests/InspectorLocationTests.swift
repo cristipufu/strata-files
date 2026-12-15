@@ -9,6 +9,23 @@ import Testing
 @testable import StrataModel
 @testable import StrataSearch
 
+extension InspectorLocationView {
+    func copyLocationItem() throws -> NSMenuItem {
+        let item = try #require(menu?.items.first)
+        #expect(item.title == StrataCommand.copyPath.title)
+        #expect(item.keyEquivalent.isEmpty && item.isEnabled)
+        #expect(item.action != StrataCommand.copyPath.action)
+        return item
+    }
+
+    func copyLocation() throws {
+        let item = try copyLocationItem()
+        let action = try #require(item.action)
+        let target = try #require(item.target)
+        #expect(NSApp.sendAction(action, to: target, from: item))
+    }
+}
+
 /// The Inspector's Where row reads as one path, in order, ending in the folder's name.
 struct InspectorLocationTests {
     private func shown(_ view: InspectorLocationView) -> String {
@@ -147,17 +164,65 @@ struct InspectorLocationTests {
         #expect(original.nameText == "Tool")
         #expect(try show("Tool.app/first", bytes: 4096) === original)
         #expect(try show("Tool.app/second", bytes: 8192) === original)
-        original.action()
+        let pasteboard = environment.services.clipboard.pasteboard
+        let menu = try #require(original.menu)
+        try original.copyLocation()
+        #expect(opened == nil)
+        #expect(pasteboard.string(forType: .string) == tree.url("Tool.app").path)
+        #expect(original.accessibilityPerformPress())
         #expect(opened?.folder.path == tree.url("Tool.app").path)
         #expect(opened?.item == tree.url("Tool.app/second"))
 
         let other = try show("Other.app/first")
         #expect(other !== original)
+        let copy = try #require(other.accessibilityCustomActions()?.first)
+        #expect(copy.name == StrataCommand.copyPath.title)
+        #expect(copy.handler?() == true)
+        #expect(pasteboard.string(forType: .string) == tree.url("Other.app").path)
+        // A menu that was already open stays bound to its own location.
+        menu.performActionForItem(at: 0)
+        #expect(pasteboard.string(forType: .string) == tree.url("Tool.app").path)
+        #expect(opened?.item == tree.url("Tool.app/second"))
         other.action()
         #expect(opened?.folder.path == tree.url("Other.app").path)
         #expect(opened?.item == tree.url("Other.app/first"))
         await other.reading?.value
         #expect(tree.snapshot() == ["Other.app/", "Other.app/first/", "Tool.app/", "Tool.app/first/", "Tool.app/second/"])
+    }
+
+    @Test func iconAndPathHaveOneMenuAndOnlyAnOrdinaryClickOpensTheFolder() async throws {
+        _ = NSApplication.shared
+        let tree = try TestTree("Projects/Site/")
+        let folder = tree.url("Projects/Site")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 140), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        var copies = 0, opens = 0
+        let row = InspectorLocationView(folder: folder, shownAs: folder, looks: FinderLooks(),
+                                        copyPath: { copies += 1 }) { opens += 1 }
+        window.contentView = row
+        await row.reading?.value
+        row.layoutSubtreeIfNeeded()
+        func event(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, at point: NSPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: row.convert(point, to: nil), modifierFlags: flags,
+                                            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                            eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let icon = try #require(row.subviews.compactMap { $0 as? NSImageView }.first)
+        for frame in [icon.frame, row.pathLabel.frame] {
+            let point = NSPoint(x: frame.midX, y: frame.midY)
+            #expect(row.hitTest(row.convert(point, to: row.superview)) === row)
+            let right = try #require(row.menu(for: event(.rightMouseDown, [], at: point)))
+            let control = try #require(row.menu(for: event(.leftMouseDown, .control, at: point)))
+            #expect(right === control)
+            #expect(right.items.map(\.title) == [StrataCommand.copyPath.title])
+            right.performActionForItem(at: 0)
+            row.mouseUp(with: try event(.leftMouseUp, .control, at: point))
+            #expect(opens == 0)
+        }
+        #expect(copies == 2)
+        row.mouseUp(with: try event(.leftMouseUp, [], at: NSPoint(x: icon.frame.midX, y: icon.frame.midY)))
+        #expect(opens == 1)
+        #expect(tree.snapshot() == ["Projects/", "Projects/Site/"])
     }
 
     @Test func arrivingImageDimensionsKeepTheWhereRowAlreadyOnScreen() async throws {
@@ -312,9 +377,13 @@ struct InspectorLocationTests {
         let nested = try #require(try whereRow("etc/nginx/nginx.conf"))
         #expect(shown(nested) == "web:/etc/nginx")
         #expect(nested.toolTip == "web:/etc/nginx", "Hover shows the container's path, not Strata's copy of it.")
+        try nested.copyLocation()
+        #expect(environment.services.clipboard.pasteboard.string(forType: .string) == "/etc/nginx")
         let atTop = try #require(try whereRow("config.json"))
         #expect(shown(atTop) == "web\nDocker")
         #expect(atTop.toolTip?.contains(environment.containerCopies.root.path) == false)
+        try atTop.copyLocation()
+        #expect(environment.services.clipboard.pasteboard.string(forType: .string) == "web")
     }
 
     private func descendants(of view: NSView) -> [NSView] {

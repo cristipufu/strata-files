@@ -174,6 +174,55 @@ struct InspectorProviderTests {
         [view] + view.subviews.flatMap(descendants)
     }
 
+    @Test func archiveOnAServerKeepsTheOriginalMenuAndRefreshesTheReusedRow() async throws {
+        _ = NSApplication.shared
+        let tree = try TestTree("server/")
+        var server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Web", host: "web-1", user: "deploy")
+        let env = try Environment(tree, folder: "server", servers: [server])
+        let top = try env.remote.copies.prepare(server)
+        let folder = top.appending(path: "srv/app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let archive = folder.appending(path: "Assets.zip", directoryHint: .notDirectory)
+        try Data().write(to: archive)
+        let cache = try #require(ArchiveCache.folder(for: archive))
+        defer { ArchiveCache.remove(cache.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try ArchiveCache.finish(cache, from: archive)
+        let member = cache.appending(path: "readme.txt", directoryHint: .notDirectory)
+        try Data().write(to: member)
+        let inspector = InspectorViewController(services: env.services, previewScheduler: { _ in })
+        _ = inspector.view
+        func show(_ url: URL) throws -> InspectorLocationView {
+            let entry = try #require(FileEntry(url: url))
+            inspector.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
+            return try #require(locationRow(inspector))
+        }
+
+        let pasteboard = env.services.clipboard.pasteboard
+        let root = try show(cache)
+        try root.copyLocation()
+        #expect(pasteboard.string(forType: .string) == "deploy@web-1:/srv/app")
+        let row = try show(member)
+        await row.reading?.value
+        #expect(shownLocation(inspector) == "Web:/srv/app/Assets.zip")
+        let previous = try #require(row.menu)
+        try row.copyLocation()
+        #expect(pasteboard.string(forType: .string) == "deploy@web-1:/srv/app/Assets.zip")
+        #expect(env.services.copies.clipboardPath(member) == "deploy@web-1:/srv/app/Assets.zip/readme.txt")
+
+        server.user = "admin"
+        try env.remote.servers.save(server)
+        #expect(try show(member) === row)
+        try row.copyLocation()
+        #expect(pasteboard.string(forType: .string) == "admin@web-1:/srv/app/Assets.zip")
+        previous.performActionForItem(at: 0)
+        #expect(pasteboard.string(forType: .string) == "deploy@web-1:/srv/app/Assets.zip")
+        let action = try #require(row.accessibilityCustomActions()?.first)
+        #expect(action.handler?() == true)
+        #expect(pasteboard.string(forType: .string) == "admin@web-1:/srv/app/Assets.zip")
+        #expect(try Data(contentsOf: archive).isEmpty)
+    }
+
     @Test func inspectorAndWindowFollowTheirOwnServerAndCopyProvider() async throws {
         let _ = NSApplication.shared
         let tree = try TestTree("first/keep.txt", "second/keep.txt", "local/Package.swift")
@@ -247,6 +296,10 @@ struct InspectorProviderTests {
         #expect(locationRow(inspectorA)?.locationText == "First Cloud:/srv")
         #expect(shownLocation(inspectorA) == "First Cloud:/srv/app")
         #expect(locationRow(inspectorA)?.toolTip == "First Cloud:/srv/app", "Hover shows the server's path, not Strata's copy.")
+        let whereRow = try #require(locationRow(inspectorA))
+        try whereRow.copyLocation()
+        #expect(first.services.clipboard.pasteboard.string(forType: .string) == "s3://first-bucket/srv/app")
+        #expect(second.services.clipboard.pasteboard.string(forType: .string) == nil)
         #expect(rowText(inspectorA, String(localized: "Created", comment: "Inspector row: creation date")) == nil)
         #expect(inspectorA.tagsCard.isHidden && inspectorA.commentsCard.isHidden && inspectorA.permissionsCard.isHidden)
 
@@ -497,10 +550,13 @@ struct InspectorProviderTests {
         weak let released = inspector
         let entry = try #require(FileEntry(url: tree.url("item.txt")))
         inspector?.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
+        let menu = try #require(inspector.flatMap(locationRow)?.menu)
         let work = try #require(pending)
         #expect(!work.isCancelled)
         inspector = nil
         #expect(released == nil)
         #expect(work.isCancelled)
+        menu.performActionForItem(at: 0)
+        #expect(env.services.clipboard.pasteboard.string(forType: .string) == entry.url.deletingLastPathComponent().path)
     }
 }

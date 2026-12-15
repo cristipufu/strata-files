@@ -4552,15 +4552,36 @@
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "let server = services.remote.copies.server(containing: url)",
-    "replace": "let server = RemoteCopyStore.shared.server(containing: url)",
+    "find": "services.copies.clipboardPath(shownFolder)",
+    "replace": "services.copies.clipboardPath(item)",
+    "rule": "Inspector Copy Path copies the selected item instead of the folder shown in Where",
+    "tests": "InspectorLocationTests/inspectorRefreshesKeepWhereAndItsCurrentSelection"
+  },
+  {
+    "file": "Strata/Remote/CopyProviders.swift",
+    "find": "guard let url = ArchiveCache.location(of: item)?.visible else { return nil }",
+    "replace": "let url = item",
+    "rule": "Archive Copy Path reveals an extraction folder instead of the visible member",
+    "tests": "ArchiveClipboardTests/browserCopiesTheArchivePathOfItsSelectionOrCurrentFolder"
+  },
+  {
+    "file": "Strata/Browser/ClipboardCommands.swift",
+    "find": "guard !paths.isEmpty, paths.count == urls.count else",
+    "replace": "guard !paths.isEmpty else",
+    "rule": "Archive Copy Path silently skips an unresolved member and replaces the clipboard",
+    "tests": "ArchiveClipboardTests/nestedArchivesUseTheOutermostLocationAndMissingMappingsNeverLeak"
+  },
+  {
+    "file": "Strata/Inspector/InspectorViewController.swift",
+    "find": "let server = services.remote.copies.server(containing: visible)",
+    "replace": "let server = RemoteCopyStore.shared.server(containing: visible)",
     "rule": "Inspector provider ownership server lookup uses the global remote copy store",
     "tests": "InspectorProviderTests/inspectorAndWindowFollowTheirOwnServerAndCopyProvider"
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "let isCopy = services.copies.contains(entry.url)",
-    "replace": "let isCopy = CopyProviders.live.contains(entry.url)",
+    "find": "isCopy: services.copies.contains(visible)",
+    "replace": "isCopy: CopyProviders.live.contains(visible)",
     "rule": "Inspector provider ownership single-item metadata uses the global copy store",
     "tests": "InspectorProviderTests/inspectorAndWindowFollowTheirOwnServerAndCopyProvider"
   },
@@ -9048,8 +9069,8 @@
   },
   {
     "file": "Strata/Model/ArchiveCache.swift",
-    "find": "        guard let archive = sources.withLock({ $0[top.path] }) ?? learnSource(of: top) else { return nil }\n",
-    "replace": "        guard let archive = learnSource(of: top) else { return nil }\n",
+    "find": "        knownSource(of: top) ?? learnSource(of: top)\n",
+    "replace": "        learnSource(of: top)\n",
     "rule": "Which archive a copy came from is read from its bookkeeping file each time it's asked",
     "tests": "CacheRemovalTests/aCopysArchiveIsKeptAsItWasMadeAndForgottenOnceSetAside"
   },

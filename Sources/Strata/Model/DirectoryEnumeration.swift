@@ -24,6 +24,7 @@ nonisolated final class DirectoryEnumeration: @unchecked Sendable {
          describe: @escaping Describe = { FileEntry(url: $0) }) {
         // Follow a symlink or Finder alias. FileManager will not list the link itself.
         folder = FileEntry.openedFolder(requested)
+        ArchiveCache.rememberLocation(of: folder)
         directories = applications.directories(for: folder)
         options = showHidden ? [.skipsSubdirectoryDescendants, .skipsPackageDescendants]
             : [.skipsSubdirectoryDescendants, .skipsPackageDescendants, .skipsHiddenFiles]

@@ -20,6 +20,7 @@ package nonisolated enum ArchiveCache {
     private static let rootPath = root.path
     private static let copyName = "contents"
     private static let sourceByteLimit = 4096
+    private static let maximumSourceDepth = 64
     /// Which archive each copy came from, by its top folder's path: asked for as views draw, so it's kept as this run
     /// made it, or as its bookkeeping file said the first time it was asked (once a launch, for copies left before).
     private static let sources = Mutex<[String: URL]>([:])
@@ -73,27 +74,66 @@ package nonisolated enum ArchiveCache {
 
     /// Whether `url` is the cache or inside it (an archive's copy).
     package static func contains(_ url: URL) -> Bool {
-        let path = PathSpelling.short(url)
-        return path == rootPath || path.hasPrefix(rootPath + "/")
+        contains(path: PathSpelling.short(url))
+    }
+
+    private static func contains(path: String) -> Bool {
+        path == rootPath || path.hasPrefix(rootPath + "/")
     }
 
     /// For a folder inside an archive's copy: the archive, and the copy's top folder.
     package static func archive(containing url: URL) -> (archive: URL, top: URL)? {
-        let path = PathSpelling.short(url)
-        guard path.hasPrefix(rootPath + "/") else { return nil }
-        let parts = path.dropFirst(rootPath.count + 1).split(separator: "/")
-        guard parts.count >= 2, parts[1] == copyName else { return nil }
-        let top = root.appending(path: String(parts[0]), directoryHint: .isDirectory).appending(path: copyName, directoryHint: .isDirectory)
-        guard let archive = sources.withLock({ $0[top.path] }) ?? learnSource(of: top) else { return nil }
+        guard let top = copyRoot(containing: PathSpelling.short(url)),
+              let archive = rememberedOrReadSource(of: top) else { return nil }
         return (archive, top)
     }
 
-    /// Where an item inside an archive's copy appears to be, spelled through the archive (".../Trip.zip/Trip/Day 1"):
-    /// the copy's top folder is the archive itself. Nil outside copies.
-    package static func apparentURL(_ url: URL) -> URL? {
-        guard let (archive, top) = archive(containing: url) else { return nil }
-        let inner = PathSpelling.short(url).dropFirst(PathSpelling.short(top).count).split(separator: "/")
-        return inner.reduce(archive) { $0.appending(path: String($1)) }
+    private static func copyRoot(containing path: String) -> URL? {
+        guard path.hasPrefix(rootPath + "/") else { return nil }
+        let parts = path.dropFirst(rootPath.count + 1).split(separator: "/", maxSplits: 2)
+        guard parts.count >= 2, parts[1] == copyName else { return nil }
+        return root.appending(path: String(parts[0]), directoryHint: .isDirectory)
+            .appending(path: copyName, directoryHint: .isDirectory)
+    }
+
+    private static func rememberedOrReadSource(of top: URL) -> URL? {
+        knownSource(of: top) ?? learnSource(of: top)
+    }
+
+    private static func knownSource(of top: URL) -> URL? {
+        sources.withLock { $0[top.path] }
+    }
+
+    /// The top of a copy stands for the archive file itself. A member is revealed inside
+    /// its own copy even when its visible path runs through several nested archives.
+    package struct Location {
+        package let visible: URL
+        package let itemToReveal: URL
+    }
+
+    /// A restored folder can be read before startup pruning has learned its sources.
+    static func rememberLocation(of folder: URL) {
+        _ = resolve(folder, source: rememberedOrReadSource)
+    }
+
+    package static func location(of url: URL) -> Location? {
+        resolve(url, source: knownSource)
+    }
+
+    private static func resolve(_ url: URL, source: (URL) -> URL?) -> Location? {
+        var path = PathSpelling.short(url)
+        var visible = url, item = url
+        var visited = Set<String>()
+        while contains(path: path) {
+            guard visited.count < maximumSourceDepth, let top = copyRoot(containing: path),
+                  visited.insert(top.path).inserted, let archive = source(top) else { return nil }
+            let member = path.dropFirst(top.path.count + 1)
+            if member.isEmpty && visited.count == 1 { item = archive }
+            visible = member.isEmpty ? archive : archive.appending(path: String(member),
+                directoryHint: visible.hasDirectoryPath ? .isDirectory : .notDirectory)
+            path = PathSpelling.short(visible)
+        }
+        return Location(visible: visible, itemToReveal: item)
     }
 
     /// Marks a copy as just used, so pruning keeps it.

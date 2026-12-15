@@ -236,8 +236,7 @@ import Quartz
             clipboard.write([entry.url], cut: false)
         case .copyPath:
             guard let path = target.path(copies: copies) else { return }
-            clipboard.pasteboard.clearContents()
-            clipboard.pasteboard.setString(path, forType: .string)
+            clipboard.copyText(path)
         case .open:
             guard let entry = target.entry else { return }
             if entry.isFolder {

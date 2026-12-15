@@ -199,22 +199,22 @@ extension BrowserWindowController {
         let several = sides[side].tabs.count > 1
         let menu = NSMenu()
         menu.autoenablesItems = false
-        menu.addItem(PaneTabMenuAction.item(String(localized: "New Tab"), enabled: true) { [weak self, weak tab] in
+        menu.addItem(MenuAction.item(String(localized: "New Tab"), enabled: true) { [weak self, weak tab] in
             guard let self, let tab, let side = self.side(of: tab) else { return }
             openPaneTab(at: tab.location, inSide: side)
         })
-        menu.addItem(PaneTabMenuAction.item(String(localized: "Close Tab", comment: "Accessibility and menu: closes a pane's tab"),
+        menu.addItem(MenuAction.item(String(localized: "Close Tab", comment: "Accessibility and menu: closes a pane's tab"),
                                      enabled: several) { [weak self, weak tab] in
             guard let self, let tab else { return }
             closeTab(tab)
         })
-        menu.addItem(PaneTabMenuAction.item(String(localized: "Close Other Tabs", comment: "Menu: closes every tab of a pane but this one"),
+        menu.addItem(MenuAction.item(String(localized: "Close Other Tabs", comment: "Menu: closes every tab of a pane but this one"),
                                      enabled: several) { [weak self, weak tab] in
             guard let self, let tab else { return }
             closeOtherTabs(than: tab)
         })
         if isDualPane {
-            menu.addItem(PaneTabMenuAction.item(String(localized: "Move Tab to Other Pane", comment: "Menu: moves a pane's tab to the other pane"),
+            menu.addItem(MenuAction.item(String(localized: "Move Tab to Other Pane", comment: "Menu: moves a pane's tab to the other pane"),
                                          enabled: several) { [weak self, weak tab] in
                 guard let self, let tab, let side = self.side(of: tab) else { return }
                 moveTab(tab, toSide: 1 - side)

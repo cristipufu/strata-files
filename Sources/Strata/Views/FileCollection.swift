@@ -113,9 +113,14 @@ struct FileCollectionDetails {
     let copies: CopyProviders
 
     func text(for entry: FileEntry) -> String {
-        let parent = entry.url.deletingLastPathComponent()
-        let location = copies.contains(entry.url) ? copies.clipboardPath(parent) ?? "—" : Format.tildePath(parent)
+        let location = parentPath(of: entry.url) ?? "—"
         return [groups[entry.fileViewKey], location].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func parentPath(of item: URL) -> String? {
+        guard let visible = ArchiveCache.location(of: item)?.visible else { return nil }
+        let parent = visible.deletingLastPathComponent()
+        return copies.contains(visible) ? copies.clipboardPath(parent) : Format.tildePath(parent)
     }
 
     func toolTip(for entry: FileEntry) -> String {

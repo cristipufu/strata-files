@@ -50,8 +50,7 @@ final class ClipboardCommands {
     func copyPaths(_ urls: [URL]) {
         guard let context else { return }
         let paths = urls.compactMap(context.services.copies.clipboardPath)
-        guard !paths.isEmpty else { return Sounds.beep() }
-        context.services.clipboard.pasteboard.clearContents()
-        context.services.clipboard.pasteboard.setString(paths.joined(separator: "\n"), forType: .string)
+        guard !paths.isEmpty, paths.count == urls.count else { return Sounds.beep() }
+        context.services.clipboard.copyText(paths.joined(separator: "\n"))
     }
 }

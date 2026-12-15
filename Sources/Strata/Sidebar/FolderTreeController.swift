@@ -735,9 +735,9 @@ extension FolderTreeController: NSMenuDelegate, NSMenuItemValidation {
     }
 
     @objc private func copyPath(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
-        clipboard.pasteboard.clearContents()
-        clipboard.pasteboard.setString(url.path, forType: .string)
+        guard let url = sender.representedObject as? URL,
+              let path = copies.clipboardPath(url) else { return Sounds.beep() }
+        clipboard.copyText(path)
     }
 
     @objc private func addFavorite(_ sender: NSMenuItem) {

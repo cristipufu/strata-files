@@ -30,7 +30,7 @@ nonisolated struct InspectorSelectionSizes: Sendable {
             } else if folder?.unmeasured == true { result.unmeasured += 1 }
             else { result.pending = true }
 
-            let local = !copies.contains(item.url) && ArchiveCache.apparentURL(item.url) == nil
+            let local = !copies.contains(item.url) && !ArchiveCache.contains(item.url)
             if !local { result.supportsAllocation = false }
             if folder?.size?.allocationComplete == false { result.allocationComplete = false }
             let diskBytes = item.isDirectory && !item.isSymlink ? folder?.size?.allocatedBytes : item.allocatedSize

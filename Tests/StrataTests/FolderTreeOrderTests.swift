@@ -17,6 +17,31 @@ import Testing
                              watchBudget: FolderWatchers.Budget(limit: 4))
     }
 
+    @Test func copyPathUsesTheSelectedFoldersPublicLocationOrLeavesTheClipboardAlone() throws {
+        _ = NSApplication.shared
+        let files = try TestTree("Project/Trip.zip", "other.txt")
+        let env = try IndependentEnvironment()
+        let tree = makeTree(env.services)
+        let clipboard = env.services.clipboard
+        let archive = files.url("Project/Trip.zip")
+        let cache = try ArchiveCacheCopies.copy(of: archive, linkingTo: files.url("other.txt"))
+        defer { ArchiveCache.remove(cache) }
+        func copy(_ url: URL) throws {
+            let menu = NSMenu()
+            tree.addItems(for: FolderNode(url: url, title: url.lastPathComponent), to: menu)
+            let item = try #require(menu.items.first { $0.title == StrataCommand.copyPath.title })
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+        try copy(files.url("Project"))
+        #expect(clipboard.pasteboard.string(forType: .string) == files.url("Project").path)
+        try copy(cache.appending(path: "contents", directoryHint: .isDirectory))
+        #expect(clipboard.pasteboard.string(forType: .string) == archive.lexicallyStandardized.path)
+        let revision = clipboard.pasteboard.changeCount
+        try copy(cache)
+        #expect(clipboard.pasteboard.changeCount == revision)
+        #expect(files.snapshot() == ["Project/", "Project/Trip.zip", "other.txt"])
+    }
+
     @Test func aMountedHomeAndRepeatedVolumesKeepOneNativeRowPerFolder() async throws {
         let files = try TestTree("Home/Child/", "Backup/")
         let before = files.snapshot()

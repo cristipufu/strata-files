@@ -260,7 +260,7 @@ final class InspectorRows: NSView {
             case let (new as NSTextField, old as NSTextField) where type(of: new) == type(of: old): continue
             case let (new as InspectorLocationView, old as InspectorLocationView) where new.showsSamePlace(as: old):
                 // Same folder, but maybe another item in it to select when clicked.
-                old.action = new.action
+                old.updateActions(from: new)
                 continue
             default: return false
             }
@@ -278,7 +278,7 @@ final class InspectorRows: NSView {
 /// "Where": the folder's icon and its path, read in order and ending in the folder's name ("/Users/me"). A long path
 /// wraps after a slash rather than losing its start. Clicking shows the folder.
 final class InspectorLocationView: NSView {
-    fileprivate(set) var action: () -> Void
+    private(set) var action: () -> Void
     private let folder: URL
     private let path: URL
     private let shownName: String?
@@ -294,7 +294,8 @@ final class InspectorLocationView: NSView {
 
     /// `name` and `location` replace the folder's own (a container's folder, shown as it is in the container).
     init(folder: URL, shownAs path: URL, name shownName: String? = nil, location shownLocation: String? = nil,
-         locationLeadsHere: Bool = true, looks: FinderLooks, action: @escaping () -> Void) {
+         locationLeadsHere: Bool = true, looks: FinderLooks, copyPath: (() -> Void)? = nil,
+         action: @escaping () -> Void) {
         self.action = action
         self.folder = folder
         self.path = path
@@ -330,6 +331,7 @@ final class InspectorLocationView: NSView {
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
+        if let copyPath { installCopyPath(copyPath) }
         reading = Task { [weak self, folder, path] in
             async let named = looks.look(path), drawn = looks.look(folder)
             let (name, image) = await (named.name, drawn.image)
@@ -341,6 +343,25 @@ final class InspectorLocationView: NSView {
     }
 
     isolated deinit { reading?.cancel() }
+
+    private func installCopyPath(_ copy: @escaping () -> Void) {
+        let command = StrataCommand.copyPath
+        let item = MenuAction.item(command.title, enabled: true, perform: copy)
+        item.image = command.image
+        let menu = NSMenu()
+        menu.addItem(item)
+        self.menu = menu
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: command.title) {
+            copy()
+            return true
+        }])
+    }
+
+    fileprivate func updateActions(from new: InspectorLocationView) {
+        action = new.action
+        menu = new.menu
+        setAccessibilityCustomActions(new.accessibilityCustomActions())
+    }
 
     /// A path names the folder as it's stored ("Xcode.app", not "Xcode"; "a:b", not "a/b"), so it can't read as
     /// another place, except the top of the disk, which goes by its name. VoiceOver keeps Finder's display name.
@@ -406,6 +427,7 @@ final class InspectorLocationView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard !event.modifierFlags.contains(.control) else { return }
         if bounds.contains(convert(event.locationInWindow, from: nil)) { action() }
     }
 

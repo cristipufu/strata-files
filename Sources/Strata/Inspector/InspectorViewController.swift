@@ -430,7 +430,9 @@ final class InspectorViewController: NSViewController {
     /// Where an item appears to be, since things are described there: inside an archive opened as a folder, in a
     /// container's files or on a server, rather than in Strata's copy of them.
     private struct Placement {
-        let apparent: URL?
+        let location: ArchiveCache.Location?
+        let inArchive: Bool
+        let isCopy: Bool
         let container: (source: ContainerSource, top: URL)?
         let containerPath: String?
         let server: (server: RemoteServer, top: URL)?
@@ -438,27 +440,30 @@ final class InspectorViewController: NSViewController {
     }
 
     private func placement(of url: URL) -> Placement {
-        let container = services.copies.containerCopies.copy(containing: url)
-        let server = services.remote.copies.server(containing: url)
-        return Placement(apparent: ArchiveCache.apparentURL(url), container: container,
-                         containerPath: container.flatMap { ContainerCopies.containerPath(of: url, top: $0.top) },
-                         server: server, serverPath: server.flatMap { RemoteCopies.remotePath(of: url, top: $0.top) })
+        let location = ArchiveCache.location(of: url)
+        let visible = location?.visible ?? url
+        let container = services.copies.containerCopies.copy(containing: visible)
+        let server = services.remote.copies.server(containing: visible)
+        return Placement(location: location, inArchive: ArchiveCache.contains(url),
+                         isCopy: services.copies.contains(visible), container: container,
+                         containerPath: container.flatMap { ContainerCopies.containerPath(of: visible, top: $0.top) },
+                         server: server, serverPath: server.flatMap { RemoteCopies.remotePath(of: visible, top: $0.top) })
     }
 
     private func showSingleItem(_ entry: FileEntry, folderSize: (URL) -> FolderSize?, canMeasure: (FileEntry) -> Bool) {
         let place = placement(of: entry.url)
-        let isCopy = services.copies.contains(entry.url)
+        let isCopy = place.isCopy
         titleLabel.stringValue = title(of: entry, place: place)
         let directorySize = entry.isDirectory && !isCopy && !entry.isSymlink && !entry.isVolume && canMeasure(entry)
             ? folderSize(entry.url) : nil
         let allocated = entry.isDirectory && !entry.isSymlink ? directorySize?.allocatedBytes : entry.allocatedSize
         let allocation = allocationText(allocated, complete: directorySize?.allocationComplete != false)
-        let size = isCopy || place.apparent != nil
+        let size = isCopy || place.inArchive
             ? (entry.isDirectory ? directorySize.map { Format.bytes($0.bytes) } : entry.size.map(Format.bytes))
             : (allocated == nil ? nil : allocation)
         subtitleLabel.stringValue = [entry.kind, size].compactMap { $0 }.joined(separator: " · ")
         var rows: [(String, NSView)] = []
-        if !isCopy, place.apparent == nil {
+        if !isCopy, !place.inArchive {
             rows.append((Self.allocatedSizeTitle, allocatedRow(allocation)))
         }
         if let logical = sizeRow(entry, directorySize: directorySize, isCopy: isCopy, canMeasure: canMeasure) { rows.append(logical) }
@@ -466,7 +471,7 @@ final class InspectorViewController: NSViewController {
             rows.append((Self.dimensionsTitle, InspectorRows.text(dimensions)))
         }
         rows += dateRows(entry, isCopy: isCopy)
-        if let row = whereRow(entry, place: place, isCopy: isCopy) {
+        if let row = whereRow(place) {
             rows.append(row)
         }
         if let cloud = services.cloud.status(for: entry.url) {
@@ -476,10 +481,11 @@ final class InspectorViewController: NSViewController {
     }
 
     private func title(of entry: FileEntry, place: Placement) -> String {
-        place.serverPath == "/" ? place.server?.server.name ?? entry.displayName
-            : place.containerPath == "/" ? place.container?.source.name ?? entry.displayName
-            : services.copies.containerCopies.engineFolder(entry.url) != nil ? Places.displayName(entry.url, copies: services.copies, names: services.folderNames)
-            : place.apparent.map { Places.displayName($0, copies: services.copies, names: services.folderNames) } ?? entry.displayName
+        if place.serverPath == "/", let server = place.server { return server.server.name }
+        if place.containerPath == "/", let container = place.container { return container.source.name }
+        guard let visible = place.location?.visible,
+              place.inArchive || services.copies.containerCopies.engineFolder(visible) != nil else { return entry.displayName }
+        return Places.displayName(visible, copies: services.copies, names: services.folderNames)
     }
 
     private func sizeRow(_ entry: FileEntry, directorySize: FolderSize?, isCopy: Bool,
@@ -520,22 +526,22 @@ final class InspectorViewController: NSViewController {
     /// Where: the folder by name (and its path on one line); clicking shows it with the item selected. Inside an
     /// archive opened as a folder, it's where the item appears to be; the archive's own top is the archive, in
     /// the archive's folder.
-    private func whereRow(_ entry: FileEntry, place: Placement, isCopy: Bool) -> (String, NSView)? {
-        let target: (folder: URL, item: URL)
-        if let (archive, top) = ArchiveCache.archive(containing: entry.url), top.lexicallyStandardized == entry.url.lexicallyStandardized {
-            target = (archive.deletingLastPathComponent(), archive)
-        } else {
-            target = (entry.url.deletingLastPathComponent(), entry.url)
-        }
-        let shownFolder = (place.apparent ?? entry.url).deletingLastPathComponent()
+    private func whereRow(_ place: Placement) -> (String, NSView)? {
+        guard let location = place.location else { return nil }
+        let item = location.itemToReveal
+        let folder = item.deletingLastPathComponent()
+        let shownFolder = location.visible.deletingLastPathComponent()
         let inCopy = copyLocation(place)
-        looks.keep(only: [target.folder, shownFolder])
-        guard !isCopy || inCopy != nil else { return nil }
+        looks.keep(only: [folder, shownFolder])
+        guard !place.isCopy || inCopy != nil else { return nil }
+        let copyPath = services.copies.clipboardPath(shownFolder).map { path in
+            { [clipboard = services.clipboard] in clipboard.copyText(path) }
+        }
         return (String(localized: "Where", comment: "Inspector row: the folder the item is in"),
-                InspectorLocationView(folder: target.folder, shownAs: shownFolder, name: inCopy?.name,
+                InspectorLocationView(folder: folder, shownAs: shownFolder, name: inCopy?.name,
                                       location: inCopy?.location,
-                                      locationLeadsHere: inCopy?.leadsHere ?? true, looks: looks) { [weak self] in
-                    self?.onShowFolder?(target.folder, target.item)
+                                      locationLeadsHere: inCopy?.leadsHere ?? true, looks: looks, copyPath: copyPath) { [weak self] in
+                    self?.onShowFolder?(folder, item)
                 })
     }
 

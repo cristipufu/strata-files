@@ -214,8 +214,10 @@ extension BrowserViewController {
     }
 
     @objc func copyPath(_ sender: Any?) {
+        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return }
         let here = (effectiveMode == .columns ? columns.activeDirectory : nil) ?? directory
-        clipboardCommands.copyPaths(selectedURLs.isEmpty ? [here].compactMap { $0 } : selectedURLs)
+        let selection = selectedURLs
+        clipboardCommands.copyPaths(selection.isEmpty ? [here].compactMap { $0 } : selection)
     }
 
     /// Adds the selected folders (or, with nothing selected, this folder) to the sidebar's favorites.

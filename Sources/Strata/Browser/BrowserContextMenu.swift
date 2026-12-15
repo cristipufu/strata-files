@@ -138,6 +138,7 @@ struct BrowserContextMenu {
                 add(.openInTerminal, to: menu)
             }
             if facts.folderIsArchiveCopy {
+                add(.copyPath, to: menu)
                 addTitled(String(localized: "Show Archive in Finder"), #selector(BrowserViewController.showArchiveInFinder(_:)), "macwindow", to: menu)
             }
             menu.addItem(.separator())
@@ -209,6 +210,7 @@ struct BrowserContextMenu {
 
     private func addArchiveSelectionItems(to menu: NSMenu) {
         add(.copy, to: menu)
+        if facts.folderIsArchiveCopy { add(.copyPath, to: menu) }
         if !facts.isInContainerCopy { add(.addToShelf, to: menu) }
         if facts.containers.isEmpty {
             if facts.selectionIsStacks {

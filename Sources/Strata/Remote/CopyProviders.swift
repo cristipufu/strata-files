@@ -107,7 +107,10 @@ package nonisolated struct CopyProviders: Sendable {
     package func invalidate(_ folder: URL) async { await provider(for: folder)?.invalidate(folder) }
     package func reveal(_ url: URL) async -> Bool { await provider(for: url)?.reveal(url) ?? false }
     package func displayPath(_ url: URL) -> String? { provider(for: url)?.displayPath(url) }
-    package func clipboardPath(_ url: URL) -> String? {
+
+    /// Resolve archive members before asking the owning provider. An archive can itself be on a server.
+    package func clipboardPath(_ item: URL) -> String? {
+        guard let url = ArchiveCache.location(of: item)?.visible else { return nil }
         if remoteCopies.contains(url) { return remoteCopies.displayPath(url) }
         if containerCopies.contains(url) {
             guard let (source, top) = containerCopies.copy(containing: url),
