@@ -685,7 +685,13 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             moveToTrash(urls)
             return true
         }
-        guard !urls.isEmpty else { return false }
+        guard !urls.isEmpty else {
+            return FileDrop.dropPromised(info, into: target, copies: copies) { [weak self] files in
+                guard let self else { return }
+                services.transfers.enqueue(files, to: target, mode: .copy,
+                                           undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
+            }
+        }
         FileDrop.drop(urls, into: target, info: info, copies: copies) { [weak self] move in
             guard let self else { return }
             services.transfers.enqueue(urls, to: target, mode: move ? .move : .copy,

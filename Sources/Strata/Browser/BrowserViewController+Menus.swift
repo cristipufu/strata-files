@@ -194,7 +194,8 @@ extension BrowserViewController {
                      proposedChildIndex index: Int) -> NSDragOperation {
         let urls = draggedURLs(info) ?? []
         springLoader.hover(springTarget(item, index, urls, during: info), drag: info.draggingSequenceNumber)
-        guard !urls.isEmpty, let target = retargetDrop(outlineView, item) else { return [] }
+        guard !urls.isEmpty || FileDrop.promises(info, copies: services.copies),
+              let target = retargetDrop(outlineView, item) else { return [] }
         // The rules every view shares: never into itself, no moves that change nothing, nothing into an archive opened
         // as a folder, copies out of one.
         return FileDrop.operation(urls, into: target, info: info, copies: services.copies)
@@ -208,7 +209,13 @@ extension BrowserViewController {
         } else {
             dropTarget = item == nil && !isShowingResults ? directory : nil
         }
-        guard let urls = draggedURLs(info), !urls.isEmpty, let target = dropTarget else { return false }
+        guard let target = dropTarget else { return false }
+        let urls = draggedURLs(info) ?? []
+        if urls.isEmpty {
+            return FileDrop.dropPromised(info, into: target, copies: services.copies) { [weak self] files in
+                self?.transfer(files, into: target, move: false)
+            }
+        }
         FileDrop.drop(urls, into: target, info: info, copies: services.copies) { [weak self] move in
             self?.transfer(urls, into: target, move: move)
         }

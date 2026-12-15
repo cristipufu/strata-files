@@ -330,6 +330,45 @@ struct TransferContextTests {
         #expect(tree.snapshot() == ["a.txt", "ab.txt", "folders/", "folders/a.txt", "places/", "places/a.txt", "state/", "state/Caches/", "state/history.sealed"])
     }
 
+    @Test func bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem() async throws {
+        let tree = try TestTree("places/", "folders/", "state/")
+        let env = try Environment(tree)
+        let sidebar = SidebarViewController(services: env.services)
+        _ = sidebar.view
+        let folderTree = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
+        let outline = NSOutlineView()
+        let place = SidebarItem(title: "places", target: .folder(tree.url("places")), symbol: "folder")
+        let node = FolderNode(url: tree.url("folders"), title: "folders")
+        let trash = SidebarItem(title: "Trash", target: .folder(Trash.home), symbol: "trash")
+        let trashNode = FolderNode(url: Trash.home, title: "Trash", kind: .trash)
+        let drags = (0..<4).map { _ in FileDrag(promising: ["a.txt": "promised"]) }
+        defer { for drag in drags { drag.draggingPasteboard.releaseGlobally() } }
+        // Moving over a folder says a copy; over the Trash it says nothing, and nothing is trashed.
+        let validations = [
+            sidebar.outlineView(outline, validateDrop: drags[0], proposedItem: place, proposedChildIndex: NSOutlineViewDropOnItemIndex),
+            folderTree.outlineView(outline, validateDrop: drags[1], proposedItem: node, proposedChildIndex: NSOutlineViewDropOnItemIndex),
+            sidebar.outlineView(outline, validateDrop: drags[0], proposedItem: trash, proposedChildIndex: NSOutlineViewDropOnItemIndex),
+            folderTree.outlineView(outline, validateDrop: drags[1], proposedItem: trashNode, proposedChildIndex: NSOutlineViewDropOnItemIndex)]
+        #expect(validations == [.copy, .copy, [], []])
+        #expect(!sidebar.outlineView(outline, acceptDrop: drags[0], item: trash, childIndex: NSOutlineViewDropOnItemIndex))
+        #expect(!folderTree.outlineView(outline, acceptDrop: drags[1], item: trashNode, childIndex: NSOutlineViewDropOnItemIndex))
+        for drag in drags[0...1] {
+            for _ in 0..<500 where PromiseStaging.readyFolder(for: drag.draggingSequenceNumber) == nil { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        let staged = try drags[0...1].map { try #require(PromiseStaging.readyFolder(for: $0.draggingSequenceNumber)) }
+        defer { for folder in staged { try? FileManager.default.removeItem(at: folder) } }
+        #expect(sidebar.outlineView(outline, acceptDrop: drags[0], item: place, childIndex: NSOutlineViewDropOnItemIndex))
+        #expect(folderTree.outlineView(outline, acceptDrop: drags[1], item: node, childIndex: NSOutlineViewDropOnItemIndex))
+        for _ in 0..<500 where env.queue.jobs.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        await finishRelatedJobs(env.queue, tree: tree)
+        #expect(env.queue.jobs.count == 2 && env.queue.jobs.allSatisfy { $0.state == .finished && $0.failureCount == 0 })
+        #expect(try String(contentsOf: tree.url("places/a.txt"), encoding: .utf8) == "promised")
+        #expect(try String(contentsOf: tree.url("folders/a.txt"), encoding: .utf8) == "promised")
+        // Copied, so what was received stays where the copy can be retried from.
+        #expect(try staged.map { try String(contentsOf: $0.appending(path: "a.txt"), encoding: .utf8) } == ["promised", "promised"])
+        #expect(tree.snapshot() == ["folders/", "folders/a.txt", "places/", "places/a.txt", "state/", "state/Caches/", "state/history.sealed"])
+    }
+
     /// Every view hands a drop to its window's queue for exactly the folder it landed on: a folder item, or the
     /// background of the folder shown, never the look-alike folder beside it.
     @Test func everyViewDropsIntoExactlyTheFolderItLandedOn() async throws {
@@ -354,6 +393,40 @@ struct TransferContextTests {
             }
             #expect(env.queue.jobs.count == 2 && env.queue.jobs.allSatisfy { $0.state == .finished }, "\(mode)")
             #expect(tree.snapshot() == ["a.txt", "shown/", "shown/a.txt", "shown/inner b/", "shown/inner/", "shown/inner/a.txt",
+                                        "state/", "state/Caches/", "state/history.sealed"], "\(mode)")
+            withExtendedLifetime(env) {}
+        }
+    }
+
+    /// What an app drags without having written it yet (BetterZip's archive items) lands in exactly the folder it was
+    /// dropped on, in every view, as a copy through the window's queue.
+    @Test func everyViewDropsPromisedFilesIntoExactlyTheFolderItLandedOn() async throws {
+        for mode in [BrowserViewMode.list, .grid, .columns, .gallery] {
+            let tree = try TestTree("shown/", "shown/inner/", "shown/inner b/", "state/")
+            let env = try Environment(tree)
+            let browser = BrowserViewController(services: env.services)
+            browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+            browser.setMode(mode, remember: false)
+            browser.load(tree.url("shown"))
+            try await waitForBrowser(browser)
+            for (onto, landed, file) in [("inner", 1, "shown/inner/a.txt"), (nil, 2, "shown/a.txt")] as [(String?, Int, String)] {
+                let drag = FileDrag(promising: ["a.txt": "promised"])
+                defer { drag.draggingPasteboard.releaseGlobally() }
+                // What the drag's moves over the folder start, so the folder is there when it's dropped.
+                #expect(FileDrop.operation([], into: tree.url("shown"), info: drag, copies: env.services.copies) == .copy, "\(mode)")
+                for _ in 0..<500 where PromiseStaging.readyFolder(for: drag.draggingSequenceNumber) == nil {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let staged = try #require(PromiseStaging.readyFolder(for: drag.draggingSequenceNumber), "\(mode)")
+                defer { try? FileManager.default.removeItem(at: staged) }
+                #expect(try drop(drag, onto: onto, in: browser, mode: mode), "\(mode)")
+                for _ in 0..<500 where env.queue.jobs.count < landed { try await Task.sleep(for: .milliseconds(20)) }
+                await finishRelatedJobs(env.queue, tree: tree)
+                try #require(try String(contentsOf: tree.url(file), encoding: .utf8) == "promised", "\(mode): \(file)")
+                #expect(try String(contentsOf: staged.appending(path: "a.txt"), encoding: .utf8) == "promised", "\(mode)")
+            }
+            #expect(env.queue.jobs.count == 2 && env.queue.jobs.allSatisfy { $0.state == .finished && $0.failureCount == 0 }, "\(mode)")
+            #expect(tree.snapshot() == ["shown/", "shown/a.txt", "shown/inner b/", "shown/inner/", "shown/inner/a.txt",
                                         "state/", "state/Caches/", "state/history.sealed"], "\(mode)")
             withExtendedLifetime(env) {}
         }

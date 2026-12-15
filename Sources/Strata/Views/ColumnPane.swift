@@ -525,13 +525,14 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
                    proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
         guard acceptsDrop(at: row, operation: dropOperation) else { springLoader.cancel(); return [] }
         let urls = FileDrop.urls(info, copies: copies)
+        let carriesFiles = !urls.isEmpty || FileDrop.promises(info, copies: copies)
         let destination = dropFolder(at: row, operation: dropOperation)
         let resting = destination.flatMap { target in
-            !urls.isEmpty && !FileDrop.isInside(urls, target, during: info)
+            carriesFiles && !FileDrop.isInside(urls, target, during: info)
                 && SpringLoader.canOpen(target, browsing: folder, during: info) ? target : nil
         }
         springLoader.hover(resting, drag: info.draggingSequenceNumber)
-        guard !urls.isEmpty else { return [] }
+        guard carriesFiles else { return [] }
         if let destination {
             let operation = FileDrop.operation(urls, into: destination, info: info, copies: copies)
             if !operation.isEmpty { return operation }
@@ -544,7 +545,8 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
                    dropOperation: NSTableView.DropOperation) -> Bool {
         springLoader.cancel()
         let urls = FileDrop.urls(info, copies: copies)
-        guard !urls.isEmpty, acceptsDrop(at: row, operation: dropOperation) else { return false }
+        guard !urls.isEmpty || FileDrop.promises(info, copies: copies),
+              acceptsDrop(at: row, operation: dropOperation) else { return false }
         let target = dropFolder(at: row, operation: dropOperation) ?? folder
         return controller?.drop(urls, onto: target, from: self, info: info) ?? false
     }

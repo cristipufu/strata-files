@@ -234,7 +234,12 @@ extension BrowserViewController: FileCollectionViewDelegate {
     }
 
     func fileView(_ view: NSViewController, drop urls: [URL], onto folder: URL?, info: NSDraggingInfo) -> Bool {
-        guard !urls.isEmpty, let target = folder ?? targetDirectory else { return false }
+        guard let target = folder ?? targetDirectory else { return false }
+        if urls.isEmpty {
+            return FileDrop.dropPromised(info, into: target, copies: services.copies) { [weak self] files in
+                self?.moveOrCopy(files, into: target, move: false)
+            }
+        }
         FileDrop.drop(urls, into: target, info: info, copies: services.copies) { [weak self] move in
             self?.moveOrCopy(urls, into: target, move: move)
         }

@@ -68,7 +68,7 @@ final class ShelfWell: NSView, NSDraggingSource {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        registerForDraggedTypes(FileDrop.types)
+        registerForDraggedTypes(FileDrop.fileTypes)
         iconView.imageScaling = .scaleProportionallyUpOrDown
         label.font = .systemFont(ofSize: 12)
         label.textColor = .secondaryLabelColor
