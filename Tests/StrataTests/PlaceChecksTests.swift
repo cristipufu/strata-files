@@ -66,6 +66,17 @@ import Testing
         #expect(tree.snapshot() == ["file", "kept/"])
     }
 
+    @Test func exactMediaPathsAndUnrelatedFoldersNeverNeedAnIdentityRead() {
+        var snapshot = PlaceChecks.Snapshot()
+        let work = Places.home.appending(path: "Work")
+        for folder in [URL.moviesDirectory, URL.musicDirectory, URL.picturesDirectory, work, work.appending(path: "Pictures")] {
+            snapshot.recordFolder(FilePathKey(folder), name: folder.lastPathComponent) { path in
+                Issue.record("Unexpected identity read for \(path)")
+                return nil
+            }
+        }
+    }
+
     @Test func aDefaultPlaceIsOfferedOnlyOnceItsFound() throws {
         let preferences = try Prefs.isolated()
         let checks = PlaceChecks(preferences: preferences, visits: Frecency(preferences: preferences.defaults), workspace: NotificationCenter()) { _ in

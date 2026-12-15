@@ -16,6 +16,18 @@ extension Notification.Name {
         package var folders: Set<FilePathKey> = []
         package var missing: Set<FilePathKey> = []
         package var names: [FilePathKey: String] = [:]
+        private(set) var mediaSymbols = Places.mediaSymbols
+
+        mutating func recordFolder(_ key: FilePathKey, name: String, identity: (String) -> FileIdentity?) {
+            folders.insert(key)
+            names[key] = name
+
+            // On a case-sensitive disk, Pictures and pictures can be different folders.
+            guard mediaSymbols[key] == nil,
+                  let candidate = Places.mediaSymbols.first(where: { $0.key.spelling.caseInsensitiveCompare(key.spelling) == .orderedSame }),
+                  let folder = identity(key.spelling), folder == identity(candidate.key.spelling) else { return }
+            mediaSymbols[key] = candidate.value
+        }
     }
 
     package typealias Read = ([String]) async -> Snapshot
@@ -101,8 +113,7 @@ extension Notification.Name {
             let path = key.spelling
             var isDirectory: ObjCBool = false
             if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
-                snapshot.folders.insert(key)
-                snapshot.names[key] = FileManager.default.displayName(atPath: path)
+                snapshot.recordFolder(key, name: FileManager.default.displayName(atPath: path), identity: FileIdentity.read)
             } else {
                 snapshot.missing.insert(key)
             }

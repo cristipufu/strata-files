@@ -25,18 +25,14 @@ package enum Places {
     /// The sidebar's favorites: your own list once you've added, removed or reordered any, else the defaults; as
     /// `checks` last read them, for lists that mustn't wait on a disk.
     package static func favorites(preferences: Prefs, checks: PlaceChecks) -> [Place] {
-        favorites(preferences: preferences, isFolder: { checks.isFolder($0) }, name: checks.name)
-    }
-
-    /// A favorite not yet read counts as there; one of the default places only once it's been found.
-    private static func favorites(preferences: Prefs, isFolder: (String) -> Bool?, name: (URL) -> String) -> [Place] {
-        let defaults = defaultFavorites(isFolder: isFolder, name: name)
+        let defaults = defaultFavorites(isFolder: checks.isFolder, name: checks.name)
         guard let paths = preferences.favoritePaths else { return defaults }
         return paths.compactMap { path in
-            guard isFolder(path) != false else { return nil }
+            guard checks.isFolder(path) != false else { return nil }
             let url = URL(filePath: path, directoryHint: .isDirectory)
-            return defaults.first { FilePathKey($0.url) == FilePathKey(url) }
-                ?? Place(title: name(url), url: url, symbol: mediaSymbol(url) ?? "folder")
+            let key = FilePathKey(url)
+            return defaults.first { FilePathKey($0.url) == key }
+                ?? Place(title: checks.name(url), url: url, symbol: checks.snapshot.mediaSymbols[key] ?? "folder")
         }
     }
 
@@ -80,12 +76,13 @@ package enum Places {
     private static let standardPlaces: [(path: String, symbol: String)] = [
         ("", "house"), ("Desktop", "menubar.dock.rectangle"), ("Documents", "doc"), ("Downloads", "arrow.down.circle"),
     ]
-    /// Not favorites until you add them, then shown with the glyphs macOS gives them in Finder's sidebar.
-    private static let mediaFolders: [(path: String, symbol: String)] = [("Movies", "film"), ("Music", "music.note"), ("Pictures", "camera")]
 
-    private static func mediaSymbol(_ url: URL) -> String? {
-        mediaFolders.first { FilePathKey(home.appending(path: $0.path)) == FilePathKey(url) }?.symbol
-    }
+    /// These folders get a symbol when pinned, but aren't default favorites.
+    nonisolated static let mediaSymbols: [FilePathKey: String] = [
+        FilePathKey(URL.moviesDirectory): "film",
+        FilePathKey(URL.musicDirectory): "music.note",
+        FilePathKey(URL.picturesDirectory): "camera",
+    ]
 
     /// Common homes for source code get a spot without any setup.
     private static let codeFolders = ["Developer", "Projects", "Code", "code", "src", "repos", "Documents/GitHub", "GitHub"]

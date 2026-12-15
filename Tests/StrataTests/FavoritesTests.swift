@@ -172,13 +172,55 @@ import Testing
         #expect(tree.snapshot().filter { !$0.hasPrefix("environment/") } == ["also/", "often/"])
     }
 
-    /// Movies, Music and Pictures keep the glyphs macOS gives them in Finder's sidebar; any other folder you add,
-    /// even a look-alike name, is a folder.
     @Test func mediaFoldersAddedToFavoritesShowTheirOwnSymbols() async throws {
         let preferences = try Prefs.isolated()
-        preferences.favoritePaths = ["Movies", "Music", "Pictures", "Public", "Pictures 2"].map { Places.home.appending(path: $0).path }
-        let favorites = Places.favorites(preferences: preferences, checks: await checks(preferences, missing: []))
-        #expect(favorites.map(\.symbol) == ["film", "music.note", "camera", "folder", "folder"])
+        let media = [URL.moviesDirectory, URL.musicDirectory, URL.picturesDirectory]
+        let work = Places.home.appending(path: "Work")
+        let namesakes = media.map { work.appending(path: $0.lastPathComponent) }
+        let paths = (media + namesakes).map(\.path) + ["Public", "Pictures 2"].map { Places.home.appending(path: $0).path }
+        let places = await checks(preferences, missing: [])
+        let defaults = Places.favorites(preferences: preferences, checks: places)
+        #expect(Set(defaults.map(\.url.path)).isDisjoint(with: media.map(\.path)))
+
+        preferences.favoritePaths = paths
+        let favorites = Places.favorites(preferences: preferences, checks: places)
+        #expect(favorites.prefix(media.count).map(\.symbol) == ["film", "music.note", "camera"])
+        #expect(favorites.dropFirst(media.count).allSatisfy { $0.symbol == "folder" })
+        #expect(favorites.map(\.url.path) == paths)
         #expect(favorites.allSatisfy { NSImage(systemSymbolName: $0.symbol, accessibilityDescription: nil) != nil })
+    }
+
+    @Test func aDifferentCapitalizationNeedsTheSameMediaFolder() async throws {
+        let pictures = URL.picturesDirectory
+        let saved = pictures.deletingLastPathComponent().appending(path: pictures.lastPathComponent.lowercased())
+        let preferences = try Prefs.isolated()
+        preferences.favoritePaths = [saved.path]
+        let original = FileIdentity(device: 1, inode: 10, birthSeconds: 100, birthNanoseconds: 0)
+        let other = FileIdentity(device: 1, inode: 11, birthSeconds: 100, birthNanoseconds: 0)
+        var identities = [saved.path: original, pictures.path: original]
+        let checks = PlaceChecks(preferences: preferences, visits: Frecency(preferences: preferences.defaults), workspace: NotificationCenter()) { _ in
+            var snapshot = PlaceChecks.Snapshot()
+            snapshot.recordFolder(FilePathKey(saved), name: "Bilder") { identities[$0] }
+            return snapshot
+        }
+        func favorite() throws -> Place {
+            try #require(Places.favorites(preferences: preferences, checks: checks).first)
+        }
+        #expect(try favorite().symbol == "folder")
+        checks.refresh()
+        await checks.task?.value
+        let verified = try favorite()
+        #expect(verified.symbol == "camera")
+        #expect(verified.title == "Bilder" && verified.url.path == saved.path)
+
+        identities[saved.path] = other
+        checks.refresh()
+        await checks.task?.value
+        #expect(try favorite().symbol == "folder")
+        identities.removeAll()
+        checks.refresh()
+        await checks.task?.value
+        #expect(try favorite().symbol == "folder")
+        #expect(preferences.favoritePaths == [saved.path])
     }
 }
