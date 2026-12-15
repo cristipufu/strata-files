@@ -86,17 +86,26 @@ struct SearchFiltersTests {
     @Test func sourceCombinesWithNameKindExtensionSizeAndDate() throws {
         let query = try #require(SpotlightQuery.parse("invoice kind:pdf ext:pdf source:github size:10..20 modified:2026-01-01..2026-02-01"))
         #expect(query.words == ["invoice"])
-        var metadata: [String: Any] = ["kMDItemFSName": "Invoice.pdf", "kMDItemContentTypeTree": ["public.data", "com.adobe.pdf"],
-            "kMDItemWhereFroms": ["https://github.com"], "kMDItemFSSize": 10,
-            "kMDItemFSContentChangeDate": ISO8601DateFormatter().date(from: "2026-01-15T00:00:00Z")!]
-        #expect(query.predicate.evaluate(with: metadata))
-        for size in [9, 21] { metadata["kMDItemFSSize"] = size; #expect(!query.predicate.evaluate(with: metadata)) }
-        metadata["kMDItemFSSize"] = 20
-        metadata["kMDItemFSName"] = "unrelated.pdf"
-        #expect(!query.predicate.evaluate(with: metadata))
-        metadata["kMDItemFSName"] = "Invoice.pdf"
-        metadata["kMDItemFSContentChangeDate"] = ISO8601DateFormatter().date(from: "2026-02-01T00:00:00Z")!
-        #expect(!query.predicate.evaluate(with: metadata))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let start = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+        let end = try #require(calendar.date(from: DateComponents(year: 2026, month: 2, day: 1)))
+        let predicate = query.predicate
+        func matches(modified: Date, size: Int = 10, name: String = "Invoice.pdf") -> Bool {
+            let metadata: [String: Any] = ["kMDItemFSName": name, "kMDItemContentTypeTree": ["public.data", "com.adobe.pdf"],
+                "kMDItemWhereFroms": ["https://github.com"], "kMDItemFSSize": size, "kMDItemFSContentChangeDate": modified]
+            return predicate.evaluate(with: metadata)
+        }
+
+        #expect(!matches(modified: start.addingTimeInterval(-1)))
+        #expect(matches(modified: start))
+        #expect(matches(modified: end.addingTimeInterval(-1)))
+        #expect(!matches(modified: end))
+        #expect(!matches(modified: start, size: 9))
+        #expect(matches(modified: start, size: 20))
+        #expect(!matches(modified: start, size: 21))
+        #expect(!matches(modified: start, name: "unrelated.pdf"))
+
         #expect(SpotlightQuery.parse("size:>1mb modified:today") == nil)
         let artist = try #require(SpotlightQuery.parse("artist:Miles size:>1mb"))
         #expect(artist.conditions.contains { $0.test == .anyEquals("public.audio") })
