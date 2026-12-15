@@ -116,9 +116,12 @@ enum PromiseStaging {
             }
         }
         let queue = OperationQueue()
+        let inside = folder.lexicallyStandardized
         for receiver in receivers {
+            // The URL comes from the source's file name: only what landed directly in the folder is taken.
             receiver.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: queue) { @Sendable url, error in
-                arrivals.add(error == nil ? url : nil)
+                let landed = error == nil && url.deletingLastPathComponent().lexicallyStandardized == inside
+                arrivals.add(landed ? url : nil)
             }
         }
     }

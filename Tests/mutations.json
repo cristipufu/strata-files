@@ -13507,5 +13507,12 @@
     "find": "                transfers.enqueue(files, to: node.url, mode: .copy,",
     "replace": "                transfers.enqueue(files, to: node.url, mode: .move,",
     "tests": "TransferContextTests/bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "A promised file that landed outside the drag's folder is copied",
+    "find": "                let landed = error == nil && url.deletingLastPathComponent().lexicallyStandardized == inside",
+    "replace": "                let landed = error == nil",
+    "tests": "PromisedDropTests/aFileThatLandedOutsideTheDragsFolderIsNeverTaken"
   }
 ]

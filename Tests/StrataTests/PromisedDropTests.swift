@@ -102,6 +102,15 @@ struct PromisedDropTests {
         #expect(try String(contentsOf: files[0], encoding: .utf8) == "fine")
     }
 
+    @Test func aFileThatLandedOutsideTheDragsFolderIsNeverTaken() async throws {
+        let tree = try TestTree("staging/")
+        let drag = FileDrag(promising: ["../outside.txt": "x", "inside.txt": "fine"])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        let folder = try await prepared(drag, in: tree.url("staging"))
+        let files = await received(drag, into: folder)
+        #expect(files.map(\.lastPathComponent) == ["inside.txt"])
+    }
+
     @Test func aSweepRemovesOnlyOldDropFoldersOfItsOwn() throws {
         let old = UUID().uuidString, fresh = UUID().uuidString, file = UUID().uuidString, target = UUID().uuidString
         let tree = try TestTree("root/", "root/\(old)/", "root/\(old)/a.txt", "root/\(fresh)/", "root/\(fresh)/b.txt",
