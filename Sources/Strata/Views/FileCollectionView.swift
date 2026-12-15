@@ -168,14 +168,15 @@ extension FileItemCollection {
     func validateDrop(_ info: NSDraggingInfo, proposedIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
                       dropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
         let urls = FileDrop.urls(info, copies: copies)
+        let carriesFiles = !urls.isEmpty || FileDrop.promises(info, copies: copies)
         let proposed = proposedIndexPath.pointee as IndexPath
         guard entryIndex(at: proposed) != nil || proposed == backgroundDropPath else { endDrop(); return [] }
         let folder = dropFolder(at: proposed, operation: dropOperation.pointee).flatMap {
-            !urls.isEmpty && !FileDrop.isInside(urls, $0, during: info) ? $0 : nil
+            carriesFiles && !FileDrop.isInside(urls, $0, during: info) ? $0 : nil
         }
         let springs = folder.map { fileDelegate?.fileView(self, canSpringLoad: $0, during: info) == true } == true
         springLoader.hover(springs ? folder : nil, drag: info.draggingSequenceNumber)
-        guard !urls.isEmpty else { return hideDropHighlight() }
+        guard carriesFiles else { return hideDropHighlight() }
         if let folder {
             let operation = FileDrop.operation(urls, into: folder, info: info, copies: copies)
             if !operation.isEmpty {
@@ -191,7 +192,7 @@ extension FileItemCollection {
     }
 
     func dropIntoFolderShown(_ urls: [URL], info: NSDraggingInfo) -> NSDragOperation {
-        guard !urls.isEmpty, let directory else { return hideDropHighlight() }
+        guard !urls.isEmpty || FileDrop.promises(info, copies: copies), let directory else { return hideDropHighlight() }
         let operation = FileDrop.operation(urls, into: directory, info: info, copies: copies)
         dropHighlight.isHidden = operation.isEmpty
         return operation
@@ -200,7 +201,8 @@ extension FileItemCollection {
     func acceptDrop(_ info: NSDraggingInfo, indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
         endDrop()
         let urls = FileDrop.urls(info, copies: copies)
-        guard !urls.isEmpty, entryIndex(at: indexPath) != nil || (dropOperation == .before && indexPath == backgroundDropPath) else { return false }
+        guard !urls.isEmpty || FileDrop.promises(info, copies: copies),
+              entryIndex(at: indexPath) != nil || (dropOperation == .before && indexPath == backgroundDropPath) else { return false }
         let folder = dropFolder(at: indexPath, operation: dropOperation)
         return fileDelegate?.fileView(self, drop: urls, onto: folder, info: info) ?? false
     }

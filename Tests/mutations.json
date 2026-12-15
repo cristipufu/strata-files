@@ -8733,8 +8733,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Modes.swift",
-    "find": "        guard !urls.isEmpty, let target = folder ?? targetDirectory else { return false }\n",
-    "replace": "        guard !urls.isEmpty, let target = targetDirectory else { return false }\n",
+    "find": "        guard let target = folder ?? targetDirectory else { return false }\n",
+    "replace": "        guard let target = targetDirectory else { return false }\n",
     "rule": "A drop on a folder in Icons, Columns or Gallery goes into the folder shown instead",
     "tests": "TransferContextTests/everyViewDropsIntoExactlyTheFolderItLandedOn"
   },
@@ -9267,7 +9267,7 @@
   {
     "file": "Strata/Views/ColumnPane.swift",
     "rule": "Kind grouping across views: a column heading refuses a dropped file",
-    "find": "guard !urls.isEmpty, acceptsDrop(at: row, operation: dropOperation) else { return false }",
+    "find": "guard !urls.isEmpty || FileDrop.promises(info, copies: copies),\n              acceptsDrop(at: row, operation: dropOperation) else { return false }",
     "replace": "// Accept the heading as the background.",
     "tests": "FolderKindPresentationTests/nestedColumnsRegroupAndKeepKeyboardRenameAndDropsBoundToTheirFiles"
   },
@@ -13444,5 +13444,68 @@
     "replace": "while let waiter = activeWaiter {",
     "rule": "A tab in the background is dropped from a big archive's opening while a pane on show is asked",
     "tests": "ArchiveOpeningOwnershipTests/aTabInTheBackgroundKeepsWaitingWhileAPaneOnShowIsAsked"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "Files an app promises are dropped into a copy that can't change",
+    "find": "        return ReadOnlyCopies.contains(target, copies: copies) ? [] : .copy",
+    "replace": "        return .copy",
+    "tests": "PromisedDropTests/promisedFilesGoNowhereAFolderCantTakeThem"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "Files an app promises are dropped onto what the source doesn't offer a copy of",
+    "find": "        guard mask.contains(.copy) || mask.contains(.generic) else { return [] }\n",
+    "replace": "",
+    "tests": "PromisedDropTests/promisedFilesAreCopiedAndNeverMovedOrLinked"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "A drag that names its files is received as promised files too",
+    "find": " && urls(pasteboard, copies: copies).isEmpty",
+    "replace": "",
+    "tests": "PromisedDropTests/aDragIsPromisedOnlyWhenItNamesNoFiles"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "Promised files are received before the drag's folder is made",
+    "find": "        preparations.first { $0.sequence == sequence && $0.ready }?.folder",
+    "replace": "        preparations.first { $0.sequence == sequence }?.folder",
+    "tests": "PromisedDropTests/aDropWaitsForItsFolderAndNeverUsesAnotherDragsFolder"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "A sweep removes folders that aren't old",
+    "find": "                  now.timeIntervalSince(modified) > lifetime else { continue }",
+    "replace": "                  modified != nil else { continue }",
+    "tests": "PromisedDropTests/aSweepRemovesOnlyOldDropFoldersOfItsOwn"
+  },
+  {
+    "file": "Strata/Views/FileDrop+Promises.swift",
+    "rule": "A sweep follows a link named like a drop's folder",
+    "find": "                  values.isSymbolicLink != true, let modified",
+    "replace": "                  let modified",
+    "tests": "PromisedDropTests/aSweepRemovesOnlyOldDropFoldersOfItsOwn"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Modes.swift",
+    "rule": "Promised files dropped on a folder in Icons, Columns, Gallery or List go into the folder shown instead",
+    "find": "                self?.moveOrCopy(files, into: target, move: false)",
+    "replace": "                self?.moveOrCopy(files, into: self?.targetDirectory ?? target, move: false)",
+    "tests": "TransferContextTests/everyViewDropsPromisedFilesIntoExactlyTheFolderItLandedOn"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "rule": "Promised files dropped on a sidebar place are moved",
+    "find": "                services.transfers.enqueue(files, to: target, mode: .copy,",
+    "replace": "                services.transfers.enqueue(files, to: target, mode: .move,",
+    "tests": "TransferContextTests/bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem"
+  },
+  {
+    "file": "Strata/Sidebar/FolderTreeController.swift",
+    "rule": "Promised files dropped on a folder in the sidebar tree go into the first root",
+    "find": "                transfers.enqueue(files, to: node.url, mode: .copy,",
+    "replace": "                transfers.enqueue(files, to: roots[0].url, mode: .copy,",
+    "tests": "TransferContextTests/bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem"
   }
 ]

@@ -635,7 +635,9 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
                      proposedChildIndex index: Int) -> NSDragOperation {
         let urls = FileDrop.urls(info, copies: copies)
-        guard let node = item as? FolderNode, index == NSOutlineViewDropOnItemIndex, !urls.isEmpty, node.kind != .containers, node.kind != .server else {
+        guard let node = item as? FolderNode, index == NSOutlineViewDropOnItemIndex,
+              !urls.isEmpty || FileDrop.promises(info, copies: copies),
+              node.kind != .containers, node.kind != .server else {
             springLoader.hover(nil, drag: info.draggingSequenceNumber)
             return []
         }
@@ -648,7 +650,7 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
         if node.kind == .trash {
             springLoader.hover(nil, drag: info.draggingSequenceNumber)
             if let verdict = trashVerdict, verdict.drag == info.draggingSequenceNumber { return verdict.operation }
-            let operation: NSDragOperation = canTrash?(urls) == true ? .delete : []
+            let operation: NSDragOperation = !urls.isEmpty && canTrash?(urls) == true ? .delete : []
             trashVerdict = (info.draggingSequenceNumber, operation)
             return operation
         }
@@ -668,7 +670,12 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
             onTrash?(urls)
             return true
         }
-        guard !urls.isEmpty else { return false }
+        guard !urls.isEmpty else {
+            return FileDrop.dropPromised(info, into: node.url, copies: copies) { [weak self] files in
+                guard let self else { return }
+                transfers.enqueue(files, to: node.url, mode: .copy, undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
+            }
+        }
         FileDrop.drop(urls, into: node.url, info: info, copies: copies) { [weak self] move in
             guard let self else { return }
             transfers.enqueue(urls, to: node.url, mode: move ? .move : .copy,

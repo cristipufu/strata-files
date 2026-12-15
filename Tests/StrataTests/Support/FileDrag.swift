@@ -1,11 +1,13 @@
 import AppKit
 import Synchronization
+import UniformTypeIdentifiers
 @testable import Strata
 
 /// A drag of files a test makes, for the native drop delegates without posting a drag: a private pasteboard, the
 /// operations its source offers, and whether Option is held, so nothing depends on the keyboard of the Mac the tests
-/// run on. Each is a drag of its own (`DragFacts` keeps what one drag has read). No promised files or drag images.
-final class FileDrag: NSObject, NSDraggingInfo, DragKeys {
+/// run on. Each is a drag of its own (`DragFacts` keeps what one drag has read). No drag images. Promised files are
+/// the app dragging them (`init(promising:)`): written when received, as BetterZip does.
+final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     private static let drags = Mutex(0)
 
     let draggingPasteboard = NSPasteboard(name: .init("StrataFileDrag.\(UUID().uuidString)"))
@@ -37,10 +39,65 @@ final class FileDrag: NSObject, NSDraggingInfo, DragKeys {
         self.init([url])
     }
 
+    private var sources: [PromisedFileSource] = []
+    var promised: [any PromisedFileReceiving] { sources }
+
+    /// A drag of files that don't exist yet: each name is written with its text when the drop receives it, and `failing`
+    /// names the ones the source fails to write.
+    convenience init(promising files: [String: String], failing: Set<String> = [], offering mask: NSDragOperation = .copy) {
+        self.init([], offering: mask)
+        sources = files.keys.sorted().map { PromisedFileSource(name: $0, text: files[$0] ?? "", fails: failing.contains($0)) }
+        draggingPasteboard.writeObjects(sources.map(\.provider))
+    }
+
     func slideDraggedImage(to screenPoint: NSPoint) {}
     nonisolated override func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
     func resetSpringLoading() {}
     func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
                                 searchOptions: [NSPasteboard.ReadingOptionKey: Any],
                                 using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
+/// What an app that drags files it hasn't written yet does: names the file, and writes it where the drop says. Receiving
+/// is what a drop does, which AppKit allows only inside a real one: here it's the source writing the file itself.
+final class PromisedFileSource: NSObject, NSFilePromiseProviderDelegate, PromisedFileReceiving {
+    var fileNames: [String] { [name] }
+
+    func receivePromisedFiles(atDestination destination: URL, options: [AnyHashable: Any], operationQueue: OperationQueue,
+                              reader: @escaping (URL, (any Error)?) -> Void) {
+        let file = destination.appending(path: name), text = text, fails = fails
+        nonisolated(unsafe) let reader = reader
+        operationQueue.addOperation {
+            if fails { return reader(file, CocoaError(.fileWriteUnknown)) }
+            reader(file, Result { try Data(text.utf8).write(to: file) }.failure)
+        }
+    }
+
+    let name: String
+    let text: String
+    let fails: Bool
+    let provider: NSFilePromiseProvider
+
+    init(name: String, text: String, fails: Bool = false) {
+        self.name = name
+        self.text = text
+        self.fails = fails
+        provider = NSFilePromiseProvider()
+        super.init()
+        provider.fileType = UTType.plainText.identifier
+        provider.delegate = self
+    }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String { name }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
+        if fails { return completionHandler(CocoaError(.fileWriteUnknown)) }
+        completionHandler(Result { try Data(text.utf8).write(to: url) }.failure)
+    }
+}
+
+private extension Result {
+    var failure: Failure? {
+        if case .failure(let error) = self { error } else { nil }
+    }
 }

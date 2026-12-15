@@ -306,8 +306,11 @@ enum FileDrop {
             + containerItems(pasteboard, copies: copies)
     }
 
-    /// What file views accept dropped on them.
-    static let types: [NSPasteboard.PasteboardType] = [.fileURL, .strataContainerItem]
+    /// What can be dropped as files that exist.
+    static let fileTypes: [NSPasteboard.PasteboardType] = [.fileURL, .strataContainerItem]
+
+    /// What file views accept dropped on them: files, and files an app promises to write.
+    static let types: [NSPasteboard.PasteboardType] = fileTypes + promiseTypes
 
     /// Whether `target` is one of `urls` or inside one of them while a drag moves, however either is spelled (`/tmp` is
     /// `/private/tmp`), from what `DragFacts` has read of the disk.
@@ -321,10 +324,13 @@ enum FileDrop {
     }
 
     /// What dropping `urls` on `target` would do, while the drag moves: views ask on every move of the pointer, so
-    /// what the disk says comes from `DragFacts`.
+    /// what the disk says comes from `DragFacts`. A drag that has no files, only files an app promises, is copied.
     static func operation(_ urls: [URL], into target: URL, info: NSDraggingInfo, copies: CopyProviders) -> NSDragOperation {
-        operation(urls, into: target, mask: info.draggingSourceOperationMask, option: optionHeld(during: info), copies: copies,
-                  disk: DragFacts.of(info))
+        if urls.isEmpty, promises(info, copies: copies) {
+            return promisedOperation(into: target, info: info, copies: copies)
+        }
+        return operation(urls, into: target, mask: info.draggingSourceOperationMask, option: optionHeld(during: info),
+                         copies: copies, disk: DragFacts.of(info))
     }
 
     /// Whether Option is held while `info` moves: what the drag says, else (a drag AppKit made) the keyboard.
