@@ -46,7 +46,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         set { setIconSize(newValue, animated: false) }
     }
 
-    private var sections = FileKindSections()
+    private var sections = FileSections()
     var entries: [FileEntry] { sections.entries }
     func entryIndex(at path: IndexPath) -> Int? { sections.index(at: path) }
     var backgroundDropPath: IndexPath {
@@ -76,7 +76,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         fileDelegate?.fileView(self, selectionDidChange: urls)
     }
     private var renameField: InlineRenameField?
-    private var deferredEntries: ([FileEntry], [URL: [Int]], Bool)?
+    private var deferredEntries: ([FileEntry], [URL: [Int]], FolderGrouping)?
     private var thumbnailRefresh: DispatchWorkItem?
 
     var focusView: NSView { collectionView }
@@ -91,8 +91,8 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         cv.allowsEmptySelection = true
         cv.backgroundColors = [.controlBackgroundColor]
         ThemeStyle.bind(cv, to: .content)
-        cv.register(GridKindHeading.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
-                    withIdentifier: GridKindHeading.identifier)
+        cv.register(GridGroupHeading.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
+                    withIdentifier: GridGroupHeading.identifier)
         cv.register(GridItem.self, forItemWithIdentifier: GridItem.identifier)
         cv.setAccessibilityLabel(String(localized: "Icons", comment: "View mode: items as icons"))
         cv.host = self
@@ -131,25 +131,25 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         if directory?.fileViewKey != content.directory?.fileViewKey { cancelRename() }
         directory = content.directory
         details = content.details
-        setEntries(content.entries, matches: content.matches, grouped: content.groupedByKind, incremental: !content.complete || hasPartialListing)
+        setEntries(content.entries, matches: content.matches, grouping: content.grouping, incremental: !content.complete || hasPartialListing)
         hasPartialListing = !content.complete
     }
 
     /// Shows `entries` in the given order. `matches` holds fuzzy-match character offsets per URL for highlighting.
     /// Selection is kept for items that are still present.
     private var hasPartialListing = false
-    func setEntries(_ entries: [FileEntry], matches: [URL: [Int]] = [:], grouped: Bool = false, incremental: Bool = false) {
+    func setEntries(_ entries: [FileEntry], matches: [URL: [Int]] = [:], grouping: FolderGrouping = .none, incremental: Bool = false) {
         loadViewIfNeeded()
         // A refresh while renaming would reload under the field; apply it once the rename ends.
         if renameField != nil {
-            deferredEntries = (entries, matches, grouped)
+            deferredEntries = (entries, matches, grouping)
             return
         }
         let selection = Set(selectedURLs)
         let viewport = opensAtTop ? nil : CollectionViewport.capture(collectionView) { entryIndex(at: $0).map { self.entries[$0].fileViewKey } }
         let leadURL = lead.flatMap { $0 < self.entries.count ? self.entries[$0].url : nil }
-        let next = FileKindSections(entries, grouped: grouped)
-        let canInsert = incremental && !opensAtTop && !next.grouped && !sections.grouped
+        let next = FileSections(entries, grouping: grouping)
+        let canInsert = incremental && !opensAtTop && !next.isGrouped && !sections.isGrouped
         collectionView.applySnapshot(from: self.entries, to: next.entries, incremental: canInsert) {
             install(next, matches: matches)
         }
@@ -167,7 +167,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         reportSelection()
     }
 
-    private func install(_ next: FileKindSections, matches: [URL: [Int]]) {
+    private func install(_ next: FileSections, matches: [URL: [Int]]) {
         sections = next
         self.matches = Dictionary(matches.map { ($0.key.fileViewKey, $0.value) }, uniquingKeysWith: { a, _ in a })
         indexByKey.removeAll(keepingCapacity: true)
@@ -259,7 +259,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         let size = layout.metrics.iconSize
         layout.metrics = GridMetrics(iconSize: size, typography: FileViewTypography(preferences: preferences))
         layout.invalidateLayout()
-        for case let heading as GridKindHeading in collectionView.visibleSupplementaryViews(ofKind: NSCollectionView.elementKindSectionHeader) {
+        for case let heading as GridGroupHeading in collectionView.visibleSupplementaryViews(ofKind: NSCollectionView.elementKindSectionHeader) {
             heading.setHeadingFont(layout.metrics.typography.bold)
         }
         refreshVisibleItems(reconfigure: true)
@@ -499,9 +499,9 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
             guard let self else { return }
             self.renameField = nil
             self.view.window?.makeFirstResponder(self.collectionView)
-            if let (entries, matches, grouped) = self.deferredEntries {
+            if let (entries, matches, grouping) = self.deferredEntries {
                 self.deferredEntries = nil
-                self.setEntries(entries, matches: matches, grouped: grouped)
+                self.setEntries(entries, matches: matches, grouping: grouping)
             }
         }
         collectionView.addSubview(field)
@@ -531,10 +531,11 @@ extension GridViewController: NSCollectionViewDataSource, NSCollectionViewDelega
 
     func collectionView(_ collectionView: NSCollectionView, viewForSupplementaryElementOfKind kind: NSCollectionView.SupplementaryElementKind,
                         at indexPath: IndexPath) -> NSView {
-        let view = collectionView.makeSupplementaryView(ofKind: kind, withIdentifier: GridKindHeading.identifier, for: indexPath)
-        if let heading = view as? GridKindHeading, sections.sections.indices.contains(indexPath.section) {
-            heading.configure(sections.sections[indexPath.section].kind, typography: layout.metrics.typography)
-        }
+        guard kind == NSCollectionView.elementKindSectionHeader, indexPath.count == 2,
+              sections.sections.indices.contains(indexPath.section),
+              let group = sections.sections[indexPath.section].group else { return GridGroupHeading(frame: .zero) }
+        let view = collectionView.makeSupplementaryView(ofKind: kind, withIdentifier: GridGroupHeading.identifier, for: indexPath)
+        (view as? GridGroupHeading)?.configure(group, typography: layout.metrics.typography)
         return view
     }
 

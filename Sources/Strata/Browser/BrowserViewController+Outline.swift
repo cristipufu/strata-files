@@ -69,7 +69,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        if item == nil { return kindSections.roots?.count ?? rows.count }
+        if item == nil { return listSections.roots?.count ?? rows.count }
         guard let node = item as? FileNode else { return 0 }
         guard let children = node.children else {
             loadChildren(of: node)
@@ -84,7 +84,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             return children[index]
         }
         guard item == nil else { return NSNull() }
-        if let roots = kindSections.roots { return roots.indices.contains(index) ? roots[index] : NSNull() }
+        if let roots = listSections.roots { return roots.indices.contains(index) ? roots[index] : NSNull() }
         return rows.indices.contains(index) ? rows[index] : NSNull()
     }
 
@@ -105,8 +105,8 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
-        if let heading = item as? ListKindHeading {
-            return heading.kind.heading(in: outlineView, font: listTypography.bold)
+        if let heading = item as? ListGroupHeading {
+            return heading.group.heading(in: outlineView, font: listTypography.bold)
         }
         guard let node = item as? FileNode else { return nil }
         if let title = node.groupTitle {
@@ -144,7 +144,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         case .modified: cell.configure(Format.date(entry.modified), alignment: .left, dimmed: dimmed)
         case .created: cell.configure(Format.date(entry.created), alignment: .left, dimmed: dimmed)
         case .added: cell.configure(Format.date(entry.added), alignment: .left, dimmed: dimmed)
-        case .fileExtension: cell.configure(entry.url.pathExtension, alignment: .left, dimmed: dimmed)
+        case .fileExtension: cell.configure(entry.fileExtension, alignment: .left, dimmed: dimmed)
         case .dimensions, .width, .height, .duration:
             mediaInfo.request(entry)
             let info = mediaInfo.cached(entry)
@@ -199,7 +199,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     }
 
     func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
-        item is ListKindHeading || (item as? FileNode)?.groupTitle != nil
+        item is ListGroupHeading || (item as? FileNode)?.groupTitle != nil
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {

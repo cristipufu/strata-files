@@ -163,7 +163,7 @@ final class BrowserOrdering {
         case .size: result = compare(size(a), size(b))
         case .kind: result = a.kind.localizedStandardCompare(b.kind)
         case .tags: result = compareTags(tags(a), tags(b))
-        case .fileExtension: result = a.url.pathExtension.localizedStandardCompare(b.url.pathExtension)
+        case .fileExtension: result = a.fileExtension.localizedStandardCompare(b.fileExtension)
         case .dimensions: result = compare(media(a)?.pixels ?? -1, media(b)?.pixels ?? -1)
         case .width: result = compare(media(a)?.width ?? -1, media(b)?.width ?? -1)
         case .height: result = compare(media(a)?.height ?? -1, media(b)?.height ?? -1)

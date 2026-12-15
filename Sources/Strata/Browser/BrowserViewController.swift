@@ -210,7 +210,7 @@ final class BrowserViewController: NSViewController {
     var initialMode: BrowserViewMode?
     var initialSort: BrowserOrdering.Choice?
     var grouping: FolderGrouping = .none
-    let kindSections = ListKindSections()
+    let listSections = ListSections()
     var pendingFolderPresentation: FolderPresentation?
     var folderSettingsChangedInResults = false
     weak var folderOptions: FolderViewOptions?
@@ -632,11 +632,11 @@ final class BrowserViewController: NSViewController {
         // A typed query may first match in a later batch. Once matches have appeared, keep even a cleared selection.
         let awaitingFirstMatch = preservingState && loading.hasPartialListing && !filter.isEmpty && rows.isEmpty && pending.selection == nil
         let expanded = preservingState ? visibleExpandedFolders : []
-        let viewport = progressive && preservingState ? TableViewport.capture(outlineView, key: kindSections.viewportKey) : nil
+        let viewport = progressive && preservingState ? TableViewport.capture(outlineView, key: listSections.viewportKey) : nil
         let presorted = sortedBy != nil && sortedBy == ordering.snapshot
         let metadataEntries = progressive && preservingState
             ? entries.filter { listing.node(forKey: $0.fileViewKey) == nil } : entries
-        let insertions = progressive && preservingState && presorted && filter.isEmpty && !showsKindGroups && kindSections.roots == nil
+        let insertions = progressive && preservingState && presorted && filter.isEmpty && listGrouping == .none && listSections.roots == nil
             ? FileInsertions.plan(from: nodes.map(\.entry), to: entries) : nil
         // Until the first match lands the outline is unfiltered. Its data source must include every new row
         // before AppKit inserts it. A match already in flight checks the listing generation before publishing.
@@ -850,12 +850,12 @@ final class BrowserViewController: NSViewController {
         let appliedGeneration = generation
         // Metadata that arrived while filtered (sizes, say) orders the rows now.
         if text.isEmpty { scheduleResort() }
-        let selection = preservingSelection ? (pending.selection ?? selectedURLs) : (groupedByKind ? selectedURLs : [])
+        let selection = preservingSelection ? (pending.selection ?? selectedURLs) : (activeGrouping != .none ? selectedURLs : [])
         let requestedSelection = preservingSelection && pending.selection != nil
         let wasApplying = isApplyingListing
         if preservingSelection { isApplyingListing = true }
         defer { isApplyingListing = wasApplying }
-        let viewport = preservingSelection ? TableViewport.capture(outlineView, key: kindSections.viewportKey) : nil
+        let viewport = preservingSelection ? TableViewport.capture(outlineView, key: listSections.viewportKey) : nil
         reloadList()
         guard generation == appliedGeneration else { return }
         if !preservingSelection { selectFilterMatch(keeping: selection) }
@@ -874,7 +874,7 @@ final class BrowserViewController: NSViewController {
             beginPendingRename()
             restoreListViewport(viewport)
         } else if let activeView {
-            let visibleKeys = groupedByKind ? Set(rows.map { $0.entry.fileViewKey }) : []
+            let visibleKeys = activeGrouping != .none ? Set(rows.map { $0.entry.fileViewKey }) : []
             let kept = selection.filter { visibleKeys.contains($0.fileViewKey) }
             if !kept.isEmpty { activeView.select(kept, scroll: false) }
             else if let first = rows.first(where: { $0.groupTitle == nil }) { activeView.select([first.url], scroll: true) }
@@ -884,7 +884,7 @@ final class BrowserViewController: NSViewController {
     }
 
     private func selectFilterMatch(keeping selection: [URL]) {
-        if showsKindGroups {
+        if listGrouping != .none {
             select(selection, scroll: false)
             if outlineView.selectedRow >= 0 { return }
         }
@@ -909,7 +909,7 @@ final class BrowserViewController: NSViewController {
         var sorted = nodes
         let changedParents = ordering.sort(&sorted)
         if changedParents.isEmpty, sorted.elementsEqual(rows, by: { $0 === $1 }) { return }
-        let moves = changedParents.isEmpty && activeView == nil && kindSections.roots == nil ? BrowserRowMoves.plan(from: rows, to: sorted) : nil
+        let moves = changedParents.isEmpty && activeView == nil && listSections.roots == nil ? BrowserRowMoves.plan(from: rows, to: sorted) : nil
         if let moves {
             guard !moves.isEmpty else { return }
             outlineView.beginUpdates()

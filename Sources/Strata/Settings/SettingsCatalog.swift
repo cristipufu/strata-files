@@ -78,7 +78,7 @@ enum SettingsCatalog {
         entry(.customActions, .actions, "Custom Actions", "custom actions context menu scripts tools shortcuts extensions"),
         entry(.shortcuts, .shortcuts, "Shortcuts", "keyboard shortcuts key bindings hotkeys"),
         entry(.folderView, .viewOptions, "View", "folder view mode icons gallery columns use as defaults reset"),
-        entry(.folderGrouping, .viewOptions, "Group By", "list icons columns folder groups file type kind"),
+        entry(.folderGrouping, .viewOptions, "Group By", "list icons columns folder groups file type kind filename extension suffix"),
         entry(.folderSort, .viewOptions, "Sort By", "folder sorting ascending descending reverse order"),
         entry(.iconSize, .viewOptions, "Icon size", "icons size zoom folder"),
         entry(.itemInfo, .viewOptions, "Show item info", "item information dimensions file size"),

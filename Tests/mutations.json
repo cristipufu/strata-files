@@ -9671,53 +9671,88 @@
     "tests": "DuplicateFinderTests/closingAPaneReleasesItsSearchWhileAnIndexReadIsHeld"
   },
   {
-    "file": "Strata/Views/FileKindSections.swift",
-    "rule": "Kind grouping across views: a drag from item zero in a later icon section keeps its own file",
-    "find": "return range.lowerBound + path.item",
-    "replace": "return path.item",
-    "tests": "FolderKindPresentationTests/gridCommandsResolveTheFirstFileInEachNativeSection"
+    "file": "Strata/Views/FileGroup.swift",
+    "rule": "Folder grouping across views: mixed-case extensions belong together even when filtered",
+    "find": ".fileExtension(suffix.uppercased())",
+    "replace": ".fileExtension(suffix)",
+    "tests": "ExtensionGroupingTests/cameraPairsKeepTheirSelectionFilterAndSortWhenSwitchingGroups"
   },
   {
-    "file": "Strata/Views/GridViewController.swift",
-    "rule": "Kind grouping across views: an icon heading refuses a dropped file",
-    "find": "if layout.isHeading(at: collectionView.convert(draggingInfo.draggingLocation, from: nil)) { endDrop(); return false }",
-    "replace": "// Accept the heading as a file destination.",
-    "tests": "FolderKindPresentationTests/gridCommandsResolveTheFirstFileInEachNativeSection"
+    "file": "Strata/Views/FileGroup.swift",
+    "rule": "Folder grouping across views: dotted folders stay separate from files with the same suffix",
+    "find": "if entry.isFolder { return .kind(.folders) }",
+    "replace": "// Classify a folder by its suffix.",
+    "tests": "ExtensionGroupingTests/storedNamesDecideTheGroupEvenWhenExtensionsAreHidden"
+  },
+  {
+    "file": "Strata/Browser/ListSections.swift",
+    "rule": "Folder grouping across views: switching from Kind to Extension replaces list headings",
+    "find": "listSections.grouping != listGrouping",
+    "replace": "(listSections.grouping != .none) != (listGrouping != .none)",
+    "tests": "ExtensionGroupingTests/cameraPairsKeepTheirSelectionFilterAndSortWhenSwitchingGroups"
   },
   {
     "file": "Strata/Views/ColumnPane.swift",
-    "rule": "Kind grouping across views: a column heading refuses a dropped file",
+    "rule": "Folder grouping across views: all loaded columns change when switching from Kind to Extension",
+    "find": "sections.grouping != (controller?.grouping ?? .none)",
+    "replace": "sections.isGrouped != ((controller?.grouping ?? .none) != .none)",
+    "tests": "FolderGroupingPresentationTests/switchingFromKindToExtensionRegroupsEveryLoadedColumn"
+  },
+  {
+    "file": "Strata/Views/FileSections.swift",
+    "rule": "Folder grouping across views: the first item in each group maps back to its own section",
+    "find": "sections[$0].files.upperBound > index",
+    "replace": "sections[$0].files.upperBound >= index",
+    "tests": "ExtensionGroupingTests/manyExtensionsKeepDistinctFilesRowsAndGridPositions"
+  },
+  {
+    "file": "Strata/Views/FileSections.swift",
+    "rule": "Folder grouping across views: a drag from item zero in a later icon section keeps its own file",
+    "find": "return range.lowerBound + path.item",
+    "replace": "return path.item",
+    "tests": "FolderGroupingPresentationTests/gridCommandsResolveTheFirstFileInEachNativeSection"
+  },
+  {
+    "file": "Strata/Views/GridViewController.swift",
+    "rule": "Folder grouping across views: an icon heading refuses a dropped file",
+    "find": "if layout.isHeading(at: collectionView.convert(draggingInfo.draggingLocation, from: nil)) { endDrop(); return false }",
+    "replace": "// Accept the heading as a file destination.",
+    "tests": "FolderGroupingPresentationTests/gridCommandsResolveTheFirstFileInEachNativeSection"
+  },
+  {
+    "file": "Strata/Views/ColumnPane.swift",
+    "rule": "Folder grouping across views: a column heading refuses a dropped file",
     "find": "guard !urls.isEmpty || FileDrop.promises(info, copies: copies),\n              acceptsDrop(at: row, operation: dropOperation) else { return false }",
     "replace": "// Accept the heading as the background.",
-    "tests": "FolderKindPresentationTests/nestedColumnsRegroupAndKeepKeyboardRenameAndDropsBoundToTheirFiles"
+    "tests": "FolderGroupingPresentationTests/nestedColumnsRegroupAndKeepKeyboardRenameAndDropsBoundToTheirFiles"
   },
   {
     "file": "Strata/Views/ColumnBrowserViewController.swift",
-    "rule": "Kind grouping across views: a background drop belongs to the receiving column even when focus is deeper",
+    "rule": "Folder grouping across views: a background drop belongs to the receiving column even when focus is deeper",
     "find": "return fileDelegate?.fileView(self, drop: urls, onto: folder, info: info) ?? false",
     "replace": "return fileDelegate?.fileView(self, drop: urls, onto: pane.isRoot ? nil : folder, info: info) ?? false",
-    "tests": "FolderKindPresentationTests/aDropIntoTheRootColumnUsesItsFolderWhileADeeperColumnHasFocus"
+    "tests": "FolderGroupingPresentationTests/aDropIntoTheRootColumnUsesItsFolderWhileADeeperColumnHasFocus"
   },
   {
     "file": "Strata/Views/ColumnBrowserViewController.swift",
-    "rule": "Kind grouping across views: a grouped rename addresses the file at its displayed row",
+    "rule": "Folder grouping across views: a grouped rename addresses the file at its displayed row",
     "find": "let entry = pane.entry(at: row) else { return false }",
     "replace": "let entry = pane.entries.first else { return false }",
-    "tests": "FolderKindPresentationTests/renamingTheFirstPDFInAGroupChangesOnlyThatFileAndHistoryRestoresIt"
+    "tests": "FolderGroupingPresentationTests/renamingTheFirstPDFInAGroupChangesOnlyThatFileAndHistoryRestoresIt"
   },
   {
     "file": "Strata/Browser/BrowserViewController+Menus.swift",
-    "rule": "Folder kind groups: accepting a drop on a heading must never transfer into the displayed directory",
+    "rule": "Folder groups: accepting a drop on a heading must never transfer into the displayed directory",
     "find": "dropTarget = item == nil && !isShowingResults ? directory : nil",
     "replace": "dropTarget = !isShowingResults ? directory : nil",
-    "tests": "ListKindGroupingTests/headingsRejectFileDragsAndCommandsWhileExpandedFoldersKeepTheirChildren"
+    "tests": "ListGroupingTests/headingsRejectFileDragsAndCommandsWhileExpandedFoldersKeepTheirChildren"
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "rule": "Folder kind groups: filtering retains the actual files selected across sections",
-    "find": "let selection = preservingSelection ? (pending.selection ?? selectedURLs) : (groupedByKind ? selectedURLs : [])",
+    "rule": "Folder groups: filtering retains the actual files selected across sections",
+    "find": "let selection = preservingSelection ? (pending.selection ?? selectedURLs) : (activeGrouping != .none ? selectedURLs : [])",
     "replace": "let selection = preservingSelection ? (pending.selection ?? selectedURLs) : []",
-    "tests": "ListKindGroupingTests/kindsShareAHeadingAndKeepTheChosenFilesThroughFilteringSortingAndRefresh"
+    "tests": "ListGroupingTests/kindsShareAHeadingAndKeepTheChosenFilesThroughFilteringSortingAndRefresh"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",

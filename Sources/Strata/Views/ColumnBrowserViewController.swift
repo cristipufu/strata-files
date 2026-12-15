@@ -31,7 +31,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     var defaultColumnWidth: CGFloat = 230
     var previewColumnWidth: CGFloat = 290
 
-    private(set) var groupedByKind = false
+    private(set) var grouping: FolderGrouping = .none
     private(set) var root: URL?
     private(set) var location: URL?
     private var panes: [ColumnPane] = []
@@ -132,8 +132,8 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
 
     func apply(_ content: FileCollectionContent, metadata: FileCollectionMetadata, animated: Bool) {
         guard let directory = content.directory else { return }
-        let regroup = groupedByKind != content.groupedByKind
-        groupedByKind = content.groupedByKind
+        let regroup = grouping != content.grouping
+        grouping = content.grouping
         sortComparator = metadata.ordered
         sortedBy = metadata.sortedBy
         setRoot(directory, entries: content.entries, matches: content.matches, complete: content.complete)

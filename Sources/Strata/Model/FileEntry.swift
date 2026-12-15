@@ -8,6 +8,7 @@ package nonisolated struct FileEntry: Sendable, Hashable {
     /// Normalized while creating the snapshot, so adopting a large listing does not normalize every URL again.
     package let locationKey: String
     package let name: String
+    package let fileExtension: String
     /// Finder's localized label. Names used to rename, identify extensions or form paths stay in `name` and `url`.
     package let displayName: String
     package let isDirectory: Bool
@@ -36,9 +37,8 @@ package nonisolated struct FileEntry: Sendable, Hashable {
 
     package func listName(showingExtension: Bool) -> String {
         guard !showingExtension, !isFolder else { return displayName }
-        let ext = url.pathExtension
-        guard !ext.isEmpty else { return displayName }
-        let suffix = "." + ext
+        guard !fileExtension.isEmpty else { return displayName }
+        let suffix = "." + fileExtension
         guard let range = displayName.range(of: suffix, options: [.backwards, .anchored, .caseInsensitive]),
               range.lowerBound != displayName.startIndex else { return displayName }
         return String(displayName[..<range.lowerBound])
@@ -137,6 +137,7 @@ package nonisolated struct FileEntry: Sendable, Hashable {
          isAlias: Bool = false, isRegular: Bool? = nil, isListed: Bool = true, allocatedSize: Int64? = nil) {
         self.url = url
         locationKey = PathSpelling.short(url)
+        fileExtension = url.pathExtension
         self.name = name
         self.displayName = displayName ?? name
         self.isDirectory = isDirectory
@@ -161,6 +162,7 @@ package nonisolated struct FileEntry: Sendable, Hashable {
     package init(url: URL, values: URLResourceValues) {
         self.url = url
         locationKey = PathSpelling.short(url)
+        fileExtension = url.pathExtension
         name = values.name ?? url.lastPathComponent
         displayName = values.localizedName ?? name
         isSymlink = values.isSymbolicLink ?? false
@@ -183,7 +185,7 @@ package nonisolated struct FileEntry: Sendable, Hashable {
         modified = values.contentModificationDate
         created = values.creationDate
         added = values.addedToDirectoryDate
-        kind = Self.kind(extension: url.pathExtension, isDirectory: isDirectory, isPackage: isPackage,
+        kind = Self.kind(extension: fileExtension, isDirectory: isDirectory, isPackage: isPackage,
                          size: values.fileSize.map(Int64.init), system: values.localizedTypeDescription,
                          type: values.contentType)
         contentType = values.contentType

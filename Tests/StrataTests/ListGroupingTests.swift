@@ -4,16 +4,16 @@ import Testing
 @testable import StrataFiles
 @testable import StrataModel
 
-@MainActor struct ListKindGroupingTests {
+@MainActor struct ListGroupingTests {
     private func browser(_ environment: IndependentEnvironment) -> BrowserViewController {
         let browser = BrowserViewController(services: environment.services)
         browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
         return browser
     }
 
-    private func headings(_ browser: BrowserViewController) -> [ListKindHeading] {
+    private func headings(_ browser: BrowserViewController) -> [ListGroupHeading] {
         let outline = browser.outlineView
-        return (0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? ListKindHeading }
+        return (0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? ListGroupHeading }
     }
 
     @Test func kindsShareAHeadingAndKeepTheChosenFilesThroughFilteringSortingAndRefresh() async throws {
@@ -26,7 +26,7 @@ import Testing
         #expect(browser.validateMenuItem(group) && group.state == .off)
         browser.groupBy(group)
         #expect(browser.validateMenuItem(group) && group.state == .on)
-        #expect(headings(browser).map(\.kind) == [.folders, .images, .documents, .pdfs])
+        #expect(headings(browser).map(\.group) == [.kind(.folders), .kind(.images), .kind(.documents), .kind(.pdfs)])
         let picked = [tree.url("keep.png"), tree.url("keep.pdf")]
         browser.select(picked)
         let outline = browser.outlineView
@@ -53,7 +53,8 @@ import Testing
         #expect(tree.snapshot() == ["another.jpg", "folder/", "folder/child.txt", "keep.pdf", "keep.png", "keep.txt", "other.pdf"])
     }
 
-    @Test func headingsRejectFileDragsAndCommandsWhileExpandedFoldersKeepTheirChildren() async throws {
+    @Test(arguments: [FolderGrouping.kind, .fileExtension])
+    func headingsRejectFileDragsAndCommandsWhileExpandedFoldersKeepTheirChildren(_ grouping: FolderGrouping) async throws {
         let tree = try TestTree("folder/child.txt", "sibling.txt"), env = try IndependentEnvironment()
         let browser = browser(env)
         defer { browser.stopBackgroundWork(); withExtendedLifetime(env) {} }
@@ -65,12 +66,12 @@ import Testing
         await browser.loading.loadChildren(of: folder, showHidden: false, applications: .standard) { _ in }.value
         let child = try #require(browser.node(for: tree.url("folder/child.txt")))
         browser.select([child.url, tree.url("sibling.txt")])
-        browser.groupBy(StrataCommand.groupBy(.kind).menuItem())
+        browser.groupBy(StrataCommand.groupBy(grouping).menuItem())
         #expect(outline.isItemExpanded(folder) && outline.parent(forItem: child) as? FileNode === folder)
         #expect(Set(browser.selectedURLs) == [child.url, tree.url("sibling.txt")])
         let header = try #require(headings(browser).first)
         let label = try #require(outline.view(atColumn: 0, row: outline.row(forItem: header), makeIfNecessary: true) as? NSTextField)
-        #expect(label.stringValue == header.kind.title)
+        #expect(label.stringValue == header.group.title)
         #expect(browser.outlineView(outline, isGroupItem: header))
         #expect(!browser.outlineView(outline, shouldSelectItem: header))
         #expect(browser.outlineView(outline, pasteboardWriterForItem: header) == nil)
@@ -81,7 +82,10 @@ import Testing
         #expect(tree.snapshot() == ["folder/", "folder/child.txt", "sibling.txt"])
     }
 
-    @Test func aNewKindInALaterBatchLeavesSelectAllBoundToTheOriginalFiles() async throws {
+    @Test(arguments: [FolderGrouping.kind, .fileExtension])
+    func aNewGroupInALaterBatchLeavesSelectAllBoundToTheOriginalFiles(_ grouping: FolderGrouping) async throws {
+        let pdf: FileGroup = grouping == .kind ? .kind(.pdfs) : .fileExtension("PDF")
+        let image: FileGroup = grouping == .kind ? .kind(.images) : .fileExtension("JPG")
         let tree = try TestTree("a.pdf", "b.jpg", "c.pdf")
         let reads = ControlledDirectoryBatches()
         defer { reads.stop() }
@@ -93,18 +97,18 @@ import Testing
         #expect(await started.next() == 0)
         let options = FolderViewOptions(settings: env.services.folderViews)
         options.bind(browser)
-        options.chooseGrouping(.kind)
+        options.chooseGrouping(grouping)
         let first = try #require(FileEntry(url: tree.url("a.pdf")))
         try await reads.requests[0].send([first])
-        try #require(headings(browser).map(\.kind) == [.pdfs])
+        try #require(headings(browser).map(\.group) == [pdf])
         browser.outlineView.selectAll(nil)
         let retained = try #require(browser.node(for: first.url))
         try await reads.requests[0].send(["b.jpg", "c.pdf"].map { try #require(FileEntry(url: tree.url($0))) }, complete: true)
         reads.requests[0].finish()
         await task.value
-        #expect(headings(browser).map(\.kind) == [.images, .pdfs])
+        #expect(headings(browser).map(\.group) == [image, pdf])
         #expect(browser.selectedURLs == [first.url] && browser.node(for: first.url) === retained)
-        #expect(env.services.folderViews.stored(for: tree.root)?.grouping == .kind)
+        #expect(env.services.folderViews.stored(for: tree.root)?.grouping == grouping)
         #expect(tree.snapshot() == ["a.pdf", "b.jpg", "c.pdf"])
     }
 
@@ -123,11 +127,14 @@ import Testing
         await task.value
         #expect(browser.loadError != nil)
         browser.setFilter("keep")
-        #expect(headings(browser).map(\.kind) == [.pdfs] && browser.selectedURLs == [entries[0].url])
+        #expect(headings(browser).map(\.group) == [.kind(.pdfs)] && browser.selectedURLs == [entries[0].url])
         #expect(tree.snapshot() == ["keep.pdf", "other.png"])
     }
 
-    @Test func aGroupingChangeDuringInlineRenameAppliesWhenTheEditorEnds() async throws {
+    @Test(arguments: [FolderGrouping.kind, .fileExtension])
+    func aGroupingChangeDuringInlineRenameAppliesWhenTheEditorEnds(_ grouping: FolderGrouping) async throws {
+        let pdf: FileGroup = grouping == .kind ? .kind(.pdfs) : .fileExtension("PDF")
+        let image: FileGroup = grouping == .kind ? .kind(.images) : .fileExtension("JPG")
         let tree = try TestTree("one.pdf", "two.jpg"), env = try IndependentEnvironment()
         let browser = browser(env)
         let window = NSWindow(contentRect: browser.view.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -138,16 +145,18 @@ import Testing
         browser.beginRename(tree.url("one.pdf"))
         let field = try #require(browser.inlineRename.field), editor = try #require(field.currentEditor())
         var saved = browser.folderPresentation
-        saved.grouping = .kind
+        saved.grouping = grouping
         env.services.folderViews.save(saved, for: tree.root)
         #expect(headings(browser).isEmpty && field.currentEditor() === editor)
         window.makeFirstResponder(browser.outlineView)
-        #expect(headings(browser).map(\.kind) == [.images, .pdfs])
+        #expect(headings(browser).map(\.group) == [image, pdf])
         #expect(browser.selectedURLs == [tree.url("one.pdf")])
         #expect(tree.snapshot() == ["one.pdf", "two.jpg"])
     }
 
-    @Test func legacyChoicesAndGroupingDefaultsSurviveReopeningAndModeChanges() async throws {
+    @Test(arguments: [FolderGrouping.kind, .fileExtension])
+    func legacyChoicesAndGroupingDefaultsSurviveReopeningAndModeChanges(_ grouping: FolderGrouping) async throws {
+        let pdf: FileGroup = grouping == .kind ? .kind(.pdfs) : .fileExtension("PDF")
         let tree = try TestTree("old/a.pdf", "new/b.pdf"), env = try IndependentEnvironment()
         let first = browser(env), peer = browser(env), settings = env.services.folderViews
         defer { first.stopBackgroundWork(); peer.stopBackgroundWork(); withExtendedLifetime(env) {} }
@@ -158,24 +167,24 @@ import Testing
         #expect(first.folderPresentation == FolderPresentation(mode: .list, sort: .init(key: .size, ascending: false), iconSize: 80))
         let options = FolderViewOptions(settings: settings)
         options.bind(first)
-        options.chooseGrouping(.kind)
-        #expect(headings(peer).map(\.kind) == [.pdfs])
+        options.chooseGrouping(grouping)
+        #expect(headings(peer).map(\.group) == [pdf])
         options.useAsDefaults()
         let prefs = env.preferences, reopened = try #require(UserDefaults(suiteName: prefs.domainName))
         let store = FolderViewSettings(preferences: Prefs(defaults: reopened, domainName: prefs.domainName))
-        #expect(store.defaults.grouping == .kind && store.stored(for: folder)?.grouping == .kind)
+        #expect(store.defaults.grouping == grouping && store.stored(for: folder)?.grouping == grouping)
         first.setMode(.grid)
-        #expect(first.validateMenuItem(StrataCommand.groupBy(.kind).menuItem()))
+        #expect(first.validateMenuItem(StrataCommand.groupBy(grouping).menuItem()))
         #expect(headings(first).isEmpty)
         first.setMode(.list)
-        #expect(headings(first).map(\.kind) == [.pdfs])
+        #expect(headings(first).map(\.group) == [pdf])
         first.showGroups([ResultGroup(title: "Duplicate set", detail: "", entries: first.topLevelEntries)], summary: "Duplicates")
         #expect(headings(first).isEmpty && !first.validateMenuItem(StrataCommand.groupBy(.none).menuItem()))
         first.load(tree.url("new")); await first.directoryReads.task?.value
-        #expect(headings(first).map(\.kind) == [.pdfs])
+        #expect(headings(first).map(\.group) == [pdf])
         options.chooseGrouping(.none)
         options.reset()
-        #expect(headings(first).map(\.kind) == [.pdfs] && settings.stored(for: tree.url("new")) == nil)
+        #expect(headings(first).map(\.group) == [pdf] && settings.stored(for: tree.url("new")) == nil)
         #expect(tree.snapshot() == ["new/", "new/b.pdf", "old/", "old/a.pdf"])
     }
 }

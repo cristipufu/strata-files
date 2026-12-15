@@ -504,8 +504,8 @@ final class GridItem: NSCollectionViewItem {
 }
 
 /// A supplementary view has no selectable item or file URL.
-final class GridKindHeading: NSView, NSCollectionViewElement {
-    static let identifier = NSUserInterfaceItemIdentifier("gridKindHeading")
+final class GridGroupHeading: NSView, NSCollectionViewElement {
+    static let identifier = NSUserInterfaceItemIdentifier("gridGroupHeading")
     private let label = NSTextField(labelWithString: "")
 
     override init(frame: NSRect) {
@@ -523,8 +523,9 @@ final class GridKindHeading: NSView, NSCollectionViewElement {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(_ kind: FileKindGroup?, typography: FileViewTypography) {
-        label.stringValue = kind?.title ?? ""
+    func configure(_ group: FileGroup, typography: FileViewTypography) {
+        label.lineBreakMode = .byTruncatingTail
+        label.stringValue = group.title
         setHeadingFont(typography.bold)
     }
 

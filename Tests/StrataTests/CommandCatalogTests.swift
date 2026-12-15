@@ -52,6 +52,8 @@ struct CommandCatalogTests {
                 browser.select([selected])
                 try #require(browser.selectedURLs == [selected])
                 let context = browser.contextMenu()
+                let canGroup = [.list, .grid, .columns].contains(mode)
+                #expect(offered(.groupBy(.fileExtension), by: controller) == canGroup)
                 for command in [StrataCommand.duplicate, .renameSelection, .newFolder, .compress, .extract, .share, .moveToTrash] {
                     let native = command.menuItem()
                     let available = browser.validateMenuItem(native)
@@ -68,6 +70,29 @@ struct CommandCatalogTests {
         }
         #expect(controller.window?.isVisible == false)
         #expect(tree.snapshot() == ["left/", "left/a.zip", "right/", "right/b.zip"])
+    }
+
+    @Test func extensionGroupingFromThePaletteBelongsToTheCapturedPaneAndFolder() async throws {
+        let tree = try TestTree("left/a.ARW", "left/a.jpg", "right/b.ARW")
+        let before = tree.snapshot()
+        let controller = try window(at: tree.url("left"), other: tree.url("right"))
+        defer { controller.window?.contentViewController = nil }
+        let left = controller.browser
+        let right = try #require(controller.otherBrowser)
+        await left.directoryReads.task?.value
+        await right.directoryReads.task?.value
+        let command = StrataCommand.groupBy(.fileExtension)
+        let captured = try #require(controller.paletteCommand(command))
+        controller.window?.makeFirstResponder(right.focusView)
+        try #require(controller.browser === right)
+        captured.run()
+        #expect(left.grouping == .none && right.grouping == .none)
+        try #require(controller.commandItems().first { $0.commandID == command.id }).run()
+        #expect(left.grouping == .none && right.grouping == .fileExtension)
+        right.showResults([try #require(FileEntry(url: tree.url("right/b.ARW")))], total: 1)
+        #expect(!offered(command, by: controller))
+        #expect(right.listGrouping == .none)
+        #expect(tree.snapshot() == before)
     }
 
     @Test func commandsCapturedBeforeResultsOrNavigationRevalidateBeforeChangingFiles() async throws {

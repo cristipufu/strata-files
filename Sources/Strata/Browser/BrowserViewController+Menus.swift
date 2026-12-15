@@ -313,8 +313,8 @@ extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
             return true
         case #selector(groupBy(_:)):
             guard let choice = (item.representedObject as? String).flatMap(FolderGrouping.init(rawValue:)) else { return false }
-            item.state = grouping == choice && canGroupByKind ? .on : .off
-            return canGroupByKind
+            item.state = grouping == choice && canGroupFiles ? .on : .off
+            return canGroupFiles
         case #selector(sortBy(_:)):
             let key = Self.sortMenuKeys.indices.contains(item.tag) ? Self.sortMenuKeys[item.tag].key.rawValue : ""
             item.state = outlineView.sortDescriptors.first?.key == key ? .on : .off

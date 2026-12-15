@@ -6,11 +6,13 @@ extension Notification.Name {
 
 enum FolderGrouping: String, CaseIterable {
     case none, kind
+    case fileExtension = "extension"
 
     var title: String {
         switch self {
         case .none: String(localized: "None")
         case .kind: String(localized: "Kind")
+        case .fileExtension: String(localized: "Extension", comment: "Group files by filename extension")
         }
     }
 }

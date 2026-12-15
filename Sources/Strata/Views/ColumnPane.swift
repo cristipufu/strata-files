@@ -10,7 +10,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var manuallyResized = false
     private(set) var widthTask: Task<Void, Never>?
     private(set) var entries: [FileEntry] = []
-    private var sections = FileKindSections()
+    private var sections = FileSections()
     private(set) var isLoaded = false
     private(set) var hasPartialListing = false
     private var matches: [FilePathKey: [Int]] = [:]
@@ -304,15 +304,15 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         case .added(let folder): (entries.filter { rowByKey[$0.fileViewKey] == nil }, folder, wasLoaded)
         }
         let before = selectedKeys
-        let grouped = controller?.groupedByKind == true
-        let insertions = !grouped && !sections.grouped && (partial || hasPartialListing)
+        let grouping = controller?.grouping ?? .none
+        let insertions = grouping == .none && !sections.isGrouped && (partial || hasPartialListing)
             ? FileInsertions.plan(from: self.entries, to: entries) : nil
         let viewport = TableViewport.capture(tableView) { item in
             guard let row = item as? Int else { return nil }
             return self.entry(at: row)?.fileViewKey ?? self.sections.heading(atRow: row)?.viewportKey
         }
         self.entries = entries
-        sections = FileKindSections(entries, grouped: grouped)
+        sections = FileSections(entries, grouping: grouping)
         hasPartialListing = partial
         listingStatus.isHidden = !partial
         listingStatus.stringValue = partial ? String(localized: "Loaded") + " · " + String(localized: "\(entries.count) items", comment: "plural") + " · " + (listingFailed ? String(localized: "Listing incomplete") : String(localized: "Loading…")) : ""
@@ -352,7 +352,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func updateGrouping() {
-        guard isLoaded, renamingRow == nil, sections.grouped != (controller?.groupedByKind == true) else { return }
+        guard isLoaded, renamingRow == nil, sections.grouping != (controller?.grouping ?? .none) else { return }
         setEntries(entries, matches: matches, partial: hasPartialListing)
     }
 
@@ -478,7 +478,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        if let kind = sections.heading(atRow: row) { return kind.heading(in: tableView, font: typography.bold) }
+        if let group = sections.heading(atRow: row) { return group.heading(in: tableView, font: typography.bold) }
         guard let entry = entry(at: row) else { return nil }
         let cell = tableView.makeView(withIdentifier: ColumnCellView.identifier, owner: nil) as? ColumnCellView ?? ColumnCellView()
         let git = statuses.git

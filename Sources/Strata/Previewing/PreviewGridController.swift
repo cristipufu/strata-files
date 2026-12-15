@@ -86,7 +86,7 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
         isActive = true
         self.items = items
         applying = true
-        layout.sections = [.init(kind: nil, files: items.indices)]
+        layout.sections = [.init(group: nil, files: items.indices)]
         collection.reloadData()
         applying = false
         select(index: selection)
@@ -129,7 +129,7 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
         archiveThumbnails?.cancelAll()
         items = .nodes([])
         applying = true
-        layout.sections = [.init(kind: nil, files: items.indices)]
+        layout.sections = [.init(group: nil, files: items.indices)]
         collection.reloadData()
         applying = false
     }
