@@ -123,13 +123,14 @@ enum PromiseStaging {
         }
     }
 
-    /// Removes the drops' folders nothing needs any more: Strata's own, named by a UUID, and not a link.
+    /// Removes the drops' folders nothing needs any more: Strata's own, named by a UUID, and not a link (which isn't
+    /// a directory to `isDirectory`, whatever it points at).
     nonisolated static func sweep(_ root: URL, olderThan lifetime: TimeInterval, now: Date = Date()) {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey]
         let found = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys)) ?? []
         for candidate in found where UUID(uuidString: candidate.lastPathComponent) != nil {
             guard let values = try? candidate.resourceValues(forKeys: Set(keys)), values.isDirectory == true,
-                  values.isSymbolicLink != true, let modified = values.contentModificationDate,
+                  let modified = values.contentModificationDate,
                   now.timeIntervalSince(modified) > lifetime else { continue }
             try? FileManager.default.removeItem(at: candidate)
         }

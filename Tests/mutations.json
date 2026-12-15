@@ -13482,9 +13482,9 @@
   },
   {
     "file": "Strata/Views/FileDrop+Promises.swift",
-    "rule": "A sweep follows a link named like a drop's folder",
-    "find": "                  values.isSymbolicLink != true, let modified",
-    "replace": "                  let modified",
+    "rule": "A sweep removes a link named like a drop's folder",
+    "find": "values.isDirectory == true,\n",
+    "replace": "true,\n",
     "tests": "PromisedDropTests/aSweepRemovesOnlyOldDropFoldersOfItsOwn"
   },
   {
@@ -13503,9 +13503,9 @@
   },
   {
     "file": "Strata/Sidebar/FolderTreeController.swift",
-    "rule": "Promised files dropped on a folder in the sidebar tree go into the first root",
+    "rule": "Promised files dropped on a folder in the sidebar tree are moved",
     "find": "                transfers.enqueue(files, to: node.url, mode: .copy,",
-    "replace": "                transfers.enqueue(files, to: roots[0].url, mode: .copy,",
+    "replace": "                transfers.enqueue(files, to: node.url, mode: .move,",
     "tests": "TransferContextTests/bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem"
   }
 ]
