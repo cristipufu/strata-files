@@ -251,7 +251,7 @@
     "System": "系统",
     "The command palette listing the contents of a project folder": "列出项目文件夹内容的命令面板",
     "The disk usage map of a folder, with Videos taking the largest share": "文件夹磁盘使用图，其中视频占比最大",
-    "The file index, content index and operation history are encrypted on disk with AES-GCM. Their encryption key is stored in your macOS login Keychain. These stores are kept under <code>~/Library/Application Support/Strata</code>.": "文件索引、内容索引和操作历史记录在磁盘上使用AES-GCM加密。它们的加密密钥存储在您的 macOS 登录钥匙串中。这些存储保存在 <code>~/Library/Application Support/Strata</code> 下。",
+    "The file index, content index and operation history are encrypted on disk with AES-GCM. Their encryption key is stored in your macOS login Keychain. These stores are kept under <code>~/Library/Application Support/dev.strata.app</code>. Version 0.9.0 and earlier use <code>~/Library/Application Support/Strata</code>.": "文件索引、内容索引和操作历史记录在磁盘上使用AES-GCM加密。它们的加密密钥存储在您的 macOS 登录钥匙串中。这些存储保存在 <code>~/Library/Application Support/dev.strata.app</code> 下。在 0.9.0 及更早版本中，存储位置为 <code>~/Library/Application Support/Strata</code>。",
     "The file manager <br><span class=\"gradient-text\">your Mac deserves.</span>": "您的 Mac 值得拥有的<br><span class=\"gradient-text\">文件管理器。</span>",
     "The folders you use most come first": "您最常使用的文件夹排在前面",
     "The gist of a PDF or document in the inspector, written by Apple Intelligence, or its key sentences without it.": "在检查器中查看 PDF 或文档的要点。Apple Intelligence 可生成摘要；不可用时则提取关键句子。",

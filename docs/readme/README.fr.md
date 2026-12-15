@@ -115,7 +115,7 @@ Choisissez **Système** pour conserver les couleurs du Mac ou l’un des dix-sep
 
 Retrouvez-les dans **Réglages ▸ Apparence ▸ Thème de couleur**. Désactivez **Teinte de la fenêtre** pour conserver les arrière-plans du système et appliquer la palette aux sélections et aux accents. Vous pouvez aussi régler la densité des lignes et la taille des noms de fichiers.
 
-Vous préférez votre propre palette ? Placez un fichier de thème JSON dans `~/Library/Application Support/Strata/Themes/` et sélectionnez-le dans Réglages. Pour le proposer au projet, ajoutez le fichier et son nom traduit, puis recompilez l’app. Aucune modification du code Swift n’est nécessaire. Le [guide des thèmes](../themes.md) explique le format et les vérifications d’accessibilité et des modes clair et sombre.
+Vous préférez votre propre palette ? Placez un fichier de thème JSON dans `~/Library/Application Support/dev.strata.app/Themes/` et sélectionnez-le dans Réglages. Dans la version 0.9.0 et les versions antérieures, utilisez `~/Library/Application Support/Strata/Themes/`. Pour le proposer au projet, ajoutez le fichier et son nom traduit, puis recompilez l’app. Aucune modification du code Swift n’est nécessaire. Le [guide des thèmes](../themes.md) explique le format et les vérifications d’accessibilité et des modes clair et sombre.
 
 ## Pour les développeurs
 

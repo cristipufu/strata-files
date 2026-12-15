@@ -115,7 +115,7 @@ Escolha **Sistema** para usar as cores do Mac ou uma das dezessete opções pred
 
 Encontre os temas em **Ajustes ▸ Aparência ▸ Tema de cores**. Desative **Tonalidade da janela** para manter os fundos nativos e usar a paleta nas seleções e nos destaques. Você também pode ajustar a densidade das linhas e o tamanho dos nomes de arquivos.
 
-Quer sua própria paleta? Coloque um arquivo de tema JSON em `~/Library/Application Support/Strata/Themes/` e selecione-o nos Ajustes. Para contribuir, adicione o arquivo e o nome traduzido e compile novamente. Não é preciso alterar o código Swift. O [guia de temas](../themes.md) explica o formato e as verificações de acessibilidade e dos modos claro e escuro.
+Quer sua própria paleta? Coloque um arquivo de tema JSON em `~/Library/Application Support/dev.strata.app/Themes/` e selecione-o nos Ajustes. Na versão 0.9.0 e nas anteriores, use `~/Library/Application Support/Strata/Themes/`. Para contribuir, adicione o arquivo e o nome traduzido e compile novamente. Não é preciso alterar o código Swift. O [guia de temas](../themes.md) explica o formato e as verificações de acessibilidade e dos modos claro e escuro.
 
 ## Feito para quem desenvolve
 

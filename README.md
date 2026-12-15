@@ -140,8 +140,9 @@ controls and familiar behavior stay intact.
 Find them in **Settings ▸ Appearance ▸ Color theme**. Turn **Window tint** off to keep native backgrounds while
 using the palette for selections and accents. You can also adjust row density and the size of file names.
 
-Want your own palette? Put a JSON theme file in `~/Library/Application Support/Strata/Themes/` and choose it in
-Settings. To contribute it, add the file and its translated name, then rebuild; no Swift changes are needed. The
+Want your own palette? Put a JSON theme file in `~/Library/Application Support/dev.strata.app/Themes/` and choose it in
+Settings. In 0.9.0 and earlier, use `~/Library/Application Support/Strata/Themes/`.
+To contribute it, add the file and its translated name, then rebuild. No Swift changes are needed. The
 [theme guide](docs/themes.md) explains the format and the light/dark and accessibility checks.
 
 ## Made for developers

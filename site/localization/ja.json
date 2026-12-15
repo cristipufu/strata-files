@@ -246,7 +246,7 @@
     "System": "システム",
     "The command palette listing the contents of a project folder": "プロジェクトフォルダの内容を一覧表示したコマンドパレット",
     "The disk usage map of a folder, with Videos taking the largest share": "ビデオが最大のシェアを占めるフォルダのディスク使用量マップ",
-    "The file index, content index and operation history are encrypted on disk with AES-GCM. Their encryption key is stored in your macOS login Keychain. These stores are kept under <code>~/Library/Application Support/Strata</code>.": "ファイルインデックス、コンテンツインデックス、操作履歴はディスク上でAES-GCMで暗号化されます。暗号化キーは macOS ログイン キーチェーンに保存されます。これらのストアは <code>~/Library/Application Support/Strata</code> に保存されます。",
+    "The file index, content index and operation history are encrypted on disk with AES-GCM. Their encryption key is stored in your macOS login Keychain. These stores are kept under <code>~/Library/Application Support/dev.strata.app</code>. Version 0.9.0 and earlier use <code>~/Library/Application Support/Strata</code>.": "ファイルインデックス、コンテンツインデックス、操作履歴はディスク上でAES-GCMで暗号化されます。暗号化キーは macOS ログイン キーチェーンに保存されます。これらのストアは <code>~/Library/Application Support/dev.strata.app</code> に保存されます。バージョン 0.9.0 以前では <code>~/Library/Application Support/Strata</code> に保存されます。",
     "The file manager <br><span class=\"gradient-text\">your Mac deserves.</span>": "Macにふさわしい<br><span class=\"gradient-text\">ファイル管理を。</span>",
     "The folders you use most come first": "最もよく使用するフォルダが最初に表示されます",
     "The gist of a PDF or document in the inspector, written by Apple Intelligence, or its key sentences without it.": "PDFや書類の要点をインスペクタで確認。Apple Intelligenceが要約し、利用できない場合は重要な文を抽出します。",

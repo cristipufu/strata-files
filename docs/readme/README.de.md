@@ -115,7 +115,7 @@ Wählen Sie **System** für die Farben Ihres Mac oder eines von siebzehn Farbsch
 
 Sie finden die Designs unter **Einstellungen ▸ Erscheinungsbild ▸ Farbschema**. Deaktivieren Sie **Fenstertönung**, um die Systemhintergründe beizubehalten und die Palette für Auswahlen und Akzente zu verwenden. Auch Zeilendichte und Schriftgröße der Dateinamen lassen sich anpassen.
 
-Sie möchten Ihre eigene Farbpalette nutzen? Legen Sie eine JSON-Designdatei in `~/Library/Application Support/Strata/Themes/` ab und wählen Sie sie in den Einstellungen aus. Um das Design beizusteuern, fügen Sie die Datei samt übersetztem Namen hinzu und bauen Sie die App neu. Änderungen am Swift-Code sind unnötig. Der [Leitfaden zu Designs](../themes.md) erklärt das Format und die Prüfungen für Hell- und Dunkelmodus sowie Barrierefreiheit.
+Sie möchten Ihre eigene Farbpalette nutzen? Legen Sie eine JSON-Designdatei in `~/Library/Application Support/dev.strata.app/Themes/` ab und wählen Sie sie in den Einstellungen aus. Verwenden Sie bis einschließlich Version 0.9.0 den Ordner `~/Library/Application Support/Strata/Themes/`. Um das Design beizusteuern, fügen Sie die Datei samt übersetztem Namen hinzu und bauen Sie die App neu. Änderungen am Swift-Code sind unnötig. Der [Leitfaden zu Designs](../themes.md) erklärt das Format und die Prüfungen für Hell- und Dunkelmodus sowie Barrierefreiheit.
 
 ## Für die Softwareentwicklung
 

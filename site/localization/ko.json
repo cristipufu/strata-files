@@ -246,7 +246,7 @@
     "System": "시스템",
     "The command palette listing the contents of a project folder": "프로젝트 폴더의 내용을 나열하는 명령 팔레트",
     "The disk usage map of a folder, with Videos taking the largest share": "비디오가 가장 큰 공유를 차지하는 폴더의 디스크 사용량 맵",
-    "The file index, content index and operation history are encrypted on disk with AES-GCM. Their encryption key is stored in your macOS login Keychain. These stores are kept under <code>~/Library/Application Support/Strata</code>.": "파일 인덱스, 콘텐츠 인덱스, 작업 기록은 AES-GCM으로 디스크에서 암호화됩니다. 해당 암호화 키는 macOS 로그인 키체인에 저장됩니다. 이러한 저장소는 <code>~/Library/Application Support/Strata</code>에 보관됩니다.",
+    "The file index, content index and operation history are encrypted on disk with AES-GCM. Their encryption key is stored in your macOS login Keychain. These stores are kept under <code>~/Library/Application Support/dev.strata.app</code>. Version 0.9.0 and earlier use <code>~/Library/Application Support/Strata</code>.": "파일 인덱스, 콘텐츠 인덱스, 작업 기록은 AES-GCM으로 디스크에서 암호화됩니다. 해당 암호화 키는 macOS 로그인 키체인에 저장됩니다. 이러한 저장소는 <code>~/Library/Application Support/dev.strata.app</code>에 보관됩니다. 0.9.0 이하 버전에서는 <code>~/Library/Application Support/Strata</code>에 보관됩니다.",
     "The file manager <br><span class=\"gradient-text\">your Mac deserves.</span>": "Mac에 어울리는 <br><span class=\"gradient-text\">파일 관리자.</span>",
     "The folders you use most come first": "가장 많이 사용하는 폴더가 먼저 표시됩니다.",
     "The gist of a PDF or document in the inspector, written by Apple Intelligence, or its key sentences without it.": "PDF나 문서의 핵심 내용을 검사기에서 확인하세요. Apple Intelligence가 요약하며, 사용할 수 없을 때는 문서의 핵심 문장을 추출합니다.",

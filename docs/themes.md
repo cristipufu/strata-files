@@ -75,10 +75,15 @@ appearance as well: headless rendering cannot verify the live full-screen compos
 
 ## Your own themes
 
-To use a palette without rebuilding Strata Files, save its file as `<id>.json` in
-`~/Library/Application Support/Strata/Themes/`. It appears in Settings ▸ Appearance after the bundled themes: Strata Files
-reads the folder when it launches and each time Settings comes forward, so trying a file, or a change to it, needs no
-relaunch. A terminal or editor scheme can be carried over with a `light` and a `dark` object as in
+To use a palette without rebuilding Strata Files, save it as `<id>.json` in
+`~/Library/Application Support/dev.strata.app/Themes/`. It appears in Settings ▸ Appearance after the bundled themes.
+Strata Files reads the folder at launch and each time Settings comes forward.
+
+Versions through 0.9.0 use `~/Library/Application Support/Strata/Themes/`. On upgrade, Strata Files copies compatible
+palettes once and keeps the originals. Existing themes in the new folder have priority. Make further edits in the new
+folder.
+
+A terminal or editor scheme can be carried over with a `light` and a `dark` object as in
 [Published color schemes](#published-color-schemes): its background becomes `content`, its selection `selection`, and
 one of its colors the `accent`.
 

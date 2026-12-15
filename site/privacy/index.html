@@ -76,6 +76,7 @@
         <h2 id="storage">Local storage and credentials</h2>
         <p>The file index, content index and operation history are encrypted on disk with AES-GCM. Their encryption
           key is stored in your macOS login Keychain. These stores are kept under
+          <code>~/Library/Application Support/dev.strata.app</code>. Version 0.9.0 and earlier use
           <code>~/Library/Application Support/Strata</code>.</p>
         <p>Settings and saved locations use macOS preferences. They are separate from the encrypted indexes and
           history. S3 secret keys are stored in Keychain; SFTP uses your SSH configuration, keys or agent, or a
