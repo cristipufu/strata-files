@@ -1563,6 +1563,13 @@
     "tests": "StorageMigrationTests/restartKeepsTheOriginalUpload"
   },
   {
+    "file": "Strata/Queue/UploadTickets.swift",
+    "find": "storage.read(directory.appending(path: name, directoryHint: .notDirectory))",
+    "replace": "storage.read(directory.appending(path: name, directoryHint: .notDirectory).resolvingSymlinksInPath())",
+    "rule": "Storage upgrade loses a pending upload when the listing changes path spelling",
+    "tests": "StorageMigrationTests/aMigratedTicketReopens"
+  },
+  {
     "file": "Strata/App/StorageMigration.swift",
     "find": "            try job.lock()\n",
     "replace": "",

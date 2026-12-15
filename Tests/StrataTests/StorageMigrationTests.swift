@@ -217,6 +217,20 @@ extension StorageMigrationTests {
         #expect(tree.text("Strata/UploadJobs/other") == "Strata/UploadJobs/other")
     }
 
+    @Test func aMigratedTicketReopensWhenTheDirectoryListingUsesAnotherPathSpelling() async throws {
+        let tree = try TestTree()
+        let old = legacy(tree)
+        let ticket = try await upload("paused", tree: tree, in: old)
+        let publication = try recordPart(ticket, in: old)
+        // A listing resolves /var to /private/var and folds repeated separators.
+        let support = URL(filePath: tree.root.lexicallyStandardized.path + "//", directoryHint: .isDirectory)
+        let storage = SecureStorage.Context(applicationSupport: support, cacheRoot: tree.url("Caches")) { [key] in key }
+        try migrate(storage)
+        let tickets = UploadTickets(storage: storage)
+        #expect(try await tickets.pending().map(\.id) == [ticket.id])
+        #expect(try tickets.journal(for: ticket).lease(for: ["object"]).read()?.publicationID == publication)
+    }
+
     @Test func aBusyUploadWaitsForRelaunchWithoutHidingOtherRecords() async throws {
         let tree = try TestTree("Strata/Themes/")
         let old = legacy(tree), storage = current(tree)

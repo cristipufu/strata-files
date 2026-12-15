@@ -49,8 +49,11 @@ package actor UploadTickets {
 
     func pending() throws -> [UploadTicket] {
         let directory = storage.url("UploadJobs", isDirectory: true)
-        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).compactMap { file in
-            guard let id = UUID(uuidString: file.lastPathComponent), let data = storage.read(file) else { return nil }
+        // A listing can spell the parent differently (for example, /private/var for /var).
+        // Keep the storage root's spelling so the seal authenticates the same relative name.
+        return try FileManager.default.contentsOfDirectory(atPath: directory.path).compactMap { name in
+            guard let id = UUID(uuidString: name), name == id.uuidString,
+                  let data = storage.read(directory.appending(path: name, directoryHint: .notDirectory)) else { return nil }
             return UploadTicket.decode(data, id: id)
         }
     }
