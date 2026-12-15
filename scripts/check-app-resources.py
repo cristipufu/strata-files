@@ -7,8 +7,10 @@ import subprocess
 import sys
 import tempfile
 
+PROBE_TIMEOUT_SECONDS = 45
 
-def check(app, probe, sample):
+
+def check(app, probe, sample, run):
     with tempfile.TemporaryDirectory(prefix="strata-packaged-resources-") as scratch:
         host = pathlib.Path(scratch) / "ResourceCheck.app" / "Contents"
         (host / "MacOS").mkdir(parents=True)
@@ -21,12 +23,27 @@ def check(app, probe, sample):
         with (host / "Info.plist").open("wb") as output:
             plistlib.dump({"CFBundleIdentifier": "dev.strata.tests.resources", "CFBundlePackageType": "APPL",
                           "CFBundleExecutable": executable.name}, output)
-        return subprocess.run([str(executable), str(sample.resolve())], capture_output=True, text=True,
-                              timeout=45, cwd=scratch)
+        return run([str(executable), str(sample.resolve())], capture_output=True, text=True,
+                   errors="replace", timeout=PROBE_TIMEOUT_SECONDS, cwd=scratch)
+
+
+def main(arguments, run):
+    if len(arguments) != 3:
+        print("Usage: check-app-resources.py APP PROBE SAMPLE", file=sys.stderr)
+        return 1
+    try:
+        app, probe, sample = (pathlib.Path(value).resolve() for value in arguments)
+        result = check(app, probe, sample, run)
+    except subprocess.TimeoutExpired as error:
+        print(f"Packaged resource check timed out after {error.timeout} seconds.", file=sys.stderr)
+        return 124
+    except OSError as error:
+        print(f"Could not run the packaged resource check ({error})", file=sys.stderr)
+        return 1
+    print(result.stdout, end="")
+    print(result.stderr, end="", file=sys.stderr)
+    return result.returncode
 
 
 if __name__ == "__main__":
-    result = check(*(pathlib.Path(value).resolve() for value in sys.argv[1:]))
-    print(result.stdout, end="")
-    print(result.stderr, end="", file=sys.stderr)
-    sys.exit(result.returncode)
+    sys.exit(main(sys.argv[1:], subprocess.run))

@@ -9,8 +9,9 @@ private final class PreviewBundleMarker {}
     nonisolated package static let diagramLimit = 12
     private let renderer: OfflineImageRenderer
 
-    package init(script: String, rules: WKContentRuleList) {
-        renderer = OfflineImageRenderer(script: script, document: Self.document, drawing: Self.drawing, rules: rules)
+    package init(script: String, rules: WKContentRuleList, timeLimit: @escaping PreviewWebPage.TimeLimit) {
+        renderer = OfflineImageRenderer(script: script, document: Self.document, drawing: Self.drawing, rules: rules,
+                                        timeLimit: timeLimit)
     }
 
     @concurrent package static func script() async throws -> String {

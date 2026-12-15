@@ -13,23 +13,23 @@ import StrataSupport
     private var renderingRevision = 0
     private var renderingStopped = false
     private let layoutManager = MarkdownLayoutManager()
-    private let mathTimeLimit: OfflineImageRenderer.TimeLimit
+    private let timeLimits: MarkdownAssetRenderers.TimeLimits
 
     package convenience init(url: URL) {
-        self.init(url: url, mathTimeLimit: MathRenderer.usualTimeLimit)
+        self.init(url: url, timeLimits: .interactive)
     }
 
     package convenience init(notebook url: URL) {
-        self.init(loadDocument: { try await NotebookLoader.load(url) }, mathTimeLimit: MathRenderer.usualTimeLimit)
+        self.init(loadDocument: { try await NotebookLoader.load(url) }, timeLimits: .interactive)
     }
 
-    convenience init(url: URL, mathTimeLimit: @escaping OfflineImageRenderer.TimeLimit) {
-        self.init(loadDocument: { try await MarkdownLoader.load(url) }, mathTimeLimit: mathTimeLimit)
+    convenience init(url: URL, timeLimits: MarkdownAssetRenderers.TimeLimits) {
+        self.init(loadDocument: { try await MarkdownLoader.load(url) }, timeLimits: timeLimits)
     }
 
     init(loadDocument: @escaping @concurrent @Sendable () async throws -> MarkdownDocument,
-         mathTimeLimit: @escaping OfflineImageRenderer.TimeLimit) {
-        self.mathTimeLimit = mathTimeLimit
+         timeLimits: MarkdownAssetRenderers.TimeLimits) {
+        self.timeLimits = timeLimits
         super.init(frame: .zero)
         configure()
         load(loadDocument) { [weak self] document in
@@ -158,9 +158,8 @@ import StrataSupport
         effectiveAppearance.performAsCurrentDrawingAppearance { placeholders = MarkdownAsset.placeholders(in: storage) }
         guard !placeholders.isEmpty else { return }
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let mathTimeLimit = mathTimeLimit
-        renderingTask = Task { [weak self] in
-            let renderers = MarkdownAssetRenderers(mathTimeLimit: mathTimeLimit)
+        renderingTask = Task { [weak self, timeLimits] in
+            let renderers = MarkdownAssetRenderers(timeLimits: timeLimits)
             defer { renderers.close() }
             var images: [MarkdownAsset.Image] = []
             for placeholder in placeholders {

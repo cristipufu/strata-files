@@ -7,7 +7,7 @@ import Testing
 
 @MainActor struct PreviewTextBoundaryTests {
     private func markdown(_ tree: TestTree, name: String = "document.md") async -> MarkdownPreviewView {
-        let view = MarkdownPreviewView(url: tree.url(name))
+        let view = MarkdownPreviewView(url: tree.url(name), timeLimits: .waitForRendering)
         #expect(view.textView.layoutManager?.backgroundLayoutEnabled == false)
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 900)
         view.layoutSubtreeIfNeeded()
@@ -159,7 +159,8 @@ import Testing
         #expect(independent.textView.renderingError == nil)
     }
 
-    @Test func aDiagramEditingExceptionRetiresThePreviewAndDoesNotInstallTheAttachment() async throws {
+    @Test(.timeLimit(.minutes(2)))
+    func aDiagramEditingExceptionRetiresThePreviewAndDoesNotInstallTheAttachment() async throws {
         let tree = try TestTree("document.md")
         try Data("Document before diagrams".utf8).write(to: tree.url("document.md"))
         let view = await markdown(tree)

@@ -56,12 +56,19 @@ enum MarkdownAsset {
 
 /// One document request owns its renderers and its retained bitmap allowance.
 @MainActor final class MarkdownAssetRenderers {
-    private let mathTimeLimit: OfflineImageRenderer.TimeLimit
+    struct TimeLimits {
+        let diagram: OfflineImageRenderer.TimeLimit
+        let math: OfflineImageRenderer.TimeLimit
+
+        static let interactive = Self(diagram: PreviewWebPage.usualTimeLimit, math: MathRenderer.usualTimeLimit)
+    }
+
+    private let timeLimits: TimeLimits
     private var diagrams: MermaidRenderer?
     private var math: MathRenderer?
     private var pixels = MathRenderer.pixelBudget
 
-    init(mathTimeLimit: @escaping OfflineImageRenderer.TimeLimit) { self.mathTimeLimit = mathTimeLimit }
+    init(timeLimits: TimeLimits) { self.timeLimits = timeLimits }
 
     func render(_ placeholder: MarkdownAsset.Placeholder, dark: Bool) async throws -> MarkdownAsset.Image {
         let image: NSImage
@@ -71,7 +78,7 @@ enum MarkdownAsset {
             if diagrams == nil {
                 let script = try await MermaidRenderer.script(), rules = try await HTMLWebSession.contentRules()
                 try Task.checkCancellation()
-                diagrams = MermaidRenderer(script: script, rules: rules)
+                diagrams = MermaidRenderer(script: script, rules: rules, timeLimit: timeLimits.diagram)
             }
             guard let diagrams else { throw PreviewError.unsupported }
             image = try await diagrams.render(source, dark: dark)
@@ -81,7 +88,7 @@ enum MarkdownAsset {
             if math == nil {
                 let script = try await MathRenderer.script(), rules = try await HTMLWebSession.contentRules()
                 try Task.checkCancellation()
-                math = MathRenderer(script: script, rules: rules, timeLimit: mathTimeLimit)
+                math = MathRenderer(script: script, rules: rules, timeLimit: timeLimits.math)
             }
             guard let math else { throw PreviewError.unsupported }
             let result = try await math.render(equation.source, display: equation.display, pointSize: placeholder.pointSize, color: placeholder.color)

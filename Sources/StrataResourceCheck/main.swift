@@ -6,6 +6,12 @@ import StrataTheme
 @main struct StrataResourceCheck {
     enum Invalid: Error { case sample, themes, image }
 
+    // A cold WebKit launch belongs to the packaging check. Leave time for setup and image
+    // decoding within the 45-second process limit enforced by check-app-resources.py.
+    private static let diagramTimeLimit: PreviewWebPage.TimeLimit = {
+        try? await Task.sleep(for: .seconds(30))
+    }
+
     static func main() async {
         NSApplication.shared.setActivationPolicy(.prohibited)
         do {
@@ -16,7 +22,8 @@ import StrataTheme
             let url = URL(fileURLWithPath: CommandLine.arguments[1])
             _ = try await MarkdownLoader.load(url)
             let source = try await diagram(url)
-            let renderer = MermaidRenderer(script: try await MermaidRenderer.script(), rules: try await HTMLWebSession.contentRules())
+            let renderer = MermaidRenderer(script: try await MermaidRenderer.script(),
+                                            rules: try await HTMLWebSession.contentRules(), timeLimit: diagramTimeLimit)
             defer { renderer.close() }
             let image = try await renderer.render(source, dark: false)
             guard image.size.width > 0, image.size.height > 0 else { throw Invalid.image }

@@ -97,7 +97,7 @@ import Testing
         let tree = try TestTree("nested-math.md")
         try Data(source.utf8).write(to: tree.url("nested-math.md"))
         // Drawing assertions are independent of WebKit's startup speed; deadline behavior has controlled tests.
-        let view = MarkdownPreviewView(url: tree.url("nested-math.md"), mathTimeLimit: PreviewWebPage.noTimeLimit)
+        let view = MarkdownPreviewView(url: tree.url("nested-math.md"), timeLimits: .waitForRendering)
         defer { view.stop() }
         view.frame = NSRect(x: 0, y: 0, width: 720, height: 1600)
         view.layoutSubtreeIfNeeded()
@@ -128,15 +128,14 @@ import Testing
         let tree = try TestTree("math.md")
         try Data(source.utf8).write(to: tree.url("math.md"))
         let expired = Mutex(false)
-        let timedOut = MarkdownPreviewView(url: tree.url("math.md"), mathTimeLimit: {
-            expired.withLock { $0 = true }
-        })
+        let timedOut = MarkdownPreviewView(url: tree.url("math.md"), timeLimits: .init(
+            diagram: PreviewWebPage.noTimeLimit, math: { expired.withLock { $0 = true } }))
         defer { timedOut.stop() }
         await timedOut.loadingTask?.value
         await timedOut.renderingTask?.value
         #expect(expired.withLock { $0 } && timedOut.textView.assets.isEmpty)
         #expect(timedOut.textView.string == source && timedOut.textView.renderingError == nil)
-        let independent = MarkdownPreviewView(url: tree.url("math.md"), mathTimeLimit: PreviewWebPage.noTimeLimit)
+        let independent = MarkdownPreviewView(url: tree.url("math.md"), timeLimits: .waitForRendering)
         defer { independent.stop() }
         await independent.loadingTask?.value
         await independent.renderingTask?.value
@@ -144,14 +143,34 @@ import Testing
         #expect(tree.text("math.md") == source && tree.snapshot() == ["math.md"])
     }
 
-    @Test func previewSamplesDrawBeforeAndAfterDiagramsArriveAcrossWidthsAndAppearances() async throws {
+    @Test(.timeLimit(.minutes(2)))
+    func aTimedOutDiagramKeepsItsSourceWhileEquationsStillRender() async throws {
+        let source = "Before $x^2$ after.\n\n```mermaid\ngraph TD; A-->B\n```\n"
+        let tree = try TestTree("mixed.md")
+        try Data(source.utf8).write(to: tree.url("mixed.md"))
+        let expired = Mutex(false)
+        let view = MarkdownPreviewView(url: tree.url("mixed.md"), timeLimits: .init(
+            diagram: { expired.withLock { $0 = true } }, math: PreviewWebPage.noTimeLimit))
+        defer { view.stop() }
+        await view.loadingTask?.value
+        await view.renderingTask?.value
+        #expect(expired.withLock { $0 })
+        #expect(view.textView.string.contains("graph TD; A-->B"))
+        #expect(!view.textView.string.contains("$x^2$"))
+        #expect(view.textView.assets.count == 1 && view.textView.renderingError == nil)
+        #expect(tree.text("mixed.md") == source && tree.snapshot() == ["mixed.md"])
+    }
+
+    @Test(.timeLimit(.minutes(2)))
+    func previewSamplesDrawBeforeAndAfterDiagramsArriveAcrossWidthsAndAppearances() async throws {
         _ = NSApplication.shared
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("PreviewDocuments")
         let names = ["00-Start-Here.md", "01-Mermaid-Diagrams.md", "02-Nested-Mermaid.md", "03-Markdown-Tables.md",
                      "04-Find-in-Preview.md", "05-Mixed-Document.md", "06-Fallbacks.md"]
         for name in names {
-            let view = MarkdownPreviewView(url: folder.appendingPathComponent(name))
+            let view = MarkdownPreviewView(url: folder.appendingPathComponent(name), timeLimits: .waitForRendering)
+            defer { view.stop() }
             view.frame = NSRect(x: 0, y: 0, width: 720, height: 1800)
             view.layoutSubtreeIfNeeded()
             await view.loadingTask?.value

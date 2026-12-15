@@ -5,7 +5,7 @@ import WebKit
 
 /// One isolated, offline rendering request at a time, retired on cancellation or a WebKit failure.
 @MainActor final class OfflineImageRenderer: NSObject, WKNavigationDelegate {
-    typealias TimeLimit = @Sendable () async -> Void
+    typealias TimeLimit = PreviewWebPage.TimeLimit
     typealias WebViewFactory = @MainActor (WKWebViewConfiguration) -> WKWebView
     nonisolated static let outputByteLimit = 6_000_000
     private let webView: WKWebView
@@ -20,7 +20,7 @@ import WebKit
     private var deadline: Task<Void, Never>?
 
     init(script: String, document: String, drawing: String, rules: WKContentRuleList,
-         timeLimit: @escaping TimeLimit = PreviewWebPage.usualTimeLimit,
+         timeLimit: @escaping TimeLimit,
          makeWebView: WebViewFactory = { WKWebView(frame: NSRect(x: 0, y: 0, width: 1024, height: 768), configuration: $0) }) {
         self.document = document; self.drawing = drawing; self.timeLimit = timeLimit
         let configuration = WKWebViewConfiguration()

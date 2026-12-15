@@ -40,7 +40,7 @@ private final class ResourceTestMarker: NSObject {}
         #expect(tree.text("Products/Example.bundle/sample.txt") == "Products/Example.bundle/sample.txt")
     }
 
-    @Test(arguments: ["present", "missing-previews", "missing-themes", "missing-script"])
+    @Test(arguments: ["present", "missing-previews", "missing-themes", "missing-script", "broken-script"])
     func thePackagedProbeLoadsTheReportedDiagramAndMissingAssetsExitNormally(_ condition: String) async throws {
         let tree = try TestTree("Host.app/Contents/Resources/")
         let products = Bundle(for: ResourceTestMarker.self).bundleURL.deletingLastPathComponent()
@@ -60,9 +60,11 @@ private final class ResourceTestMarker: NSObject {}
             if condition == "missing-themes" && name == "Strata_StrataTheme" { continue }
             try FileManager.default.copyItem(at: bundle.bundleURL, to: resources.appending(path: name + ".bundle"))
         }
-        if condition == "missing-script" {
+        if condition == "missing-script" || condition == "broken-script" {
             let bundle = try #require(Bundle(url: resources.appending(path: "Strata_StrataPreviews.bundle")))
-            try FileManager.default.removeItem(at: #require(bundle.url(forResource: "mermaid.min", withExtension: "js", subdirectory: "Mermaid")))
+            let script = try #require(bundle.url(forResource: "mermaid.min", withExtension: "js", subdirectory: "Mermaid"))
+            if condition == "missing-script" { try FileManager.default.removeItem(at: script) }
+            else { try Data("globalThis.mermaid = {};".utf8).write(to: script) }
         }
         return try await ProcessRunner.run("/usr/bin/env", ["python3", checkout.appending(path: "scripts/check-app-resources.py").path,
             root.appending(path: "Host.app").path, products.appending(path: "StrataResourceCheck").path,

@@ -10557,10 +10557,17 @@
   },
   {
     "file": "Strata/Previews/MarkdownAssets.swift",
-    "find": "math = MathRenderer(script: script, rules: rules, timeLimit: mathTimeLimit)",
+    "find": "math = MathRenderer(script: script, rules: rules, timeLimit: timeLimits.math)",
     "replace": "math = MathRenderer(script: script, rules: rules)",
     "rule": "Markdown math: the document renderer keeps its injected deadline",
     "tests": "MarkdownDrawingTests/aTimedOutEquationKeepsItsSourceAndDoesNotCloseAnotherPreview"
+  },
+  {
+    "file": "Strata/Previews/MermaidRenderer.swift",
+    "find": "timeLimit: timeLimit)",
+    "replace": "timeLimit: PreviewWebPage.usualTimeLimit)",
+    "rule": "Markdown diagrams: the renderer keeps the caller’s deadline",
+    "tests": "MarkdownDrawingTests/aTimedOutDiagramKeepsItsSourceWhileEquationsStillRender"
   },
   {
     "file": "Strata/Index/FileIndex.swift",

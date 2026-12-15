@@ -96,8 +96,10 @@ import Testing
         #expect(view.string == "Résumé and resume. RESUME again.")
     }
 
-    @Test func bundledMermaidRendersAndRefusesBadInputAndClosedWork() async throws {
-        let renderer = MermaidRenderer(script: try await MermaidRenderer.script(), rules: try await HTMLWebSession.contentRules())
+    @Test(.timeLimit(.minutes(2)))
+    func bundledMermaidRendersAndRefusesBadInputAndClosedWork() async throws {
+        let renderer = MermaidRenderer(script: try await MermaidRenderer.script(), rules: try await HTMLWebSession.contentRules(),
+                                        timeLimit: PreviewWebPage.noTimeLimit)
         defer { renderer.close() }
         let image = try await renderer.render("graph TD; Chosen-->Other", dark: false)
         #expect(image.size.width > 10 && image.size.height > 10)
@@ -111,10 +113,11 @@ import Testing
         await #expect(throws: (any Error).self) { try await renderer.render("graph TD; A-->B", dark: false) }
     }
 
-    @Test func diagramAttachmentsKeepTheirFullHeightAndDoNotAccumulateOnThemeChanges() async throws {
+    @Test(.timeLimit(.minutes(2)))
+    func diagramAttachmentsKeepTheirFullHeightAndDoNotAccumulateOnThemeChanges() async throws {
         let tree = try TestTree("diagram.md")
         try Data("```mermaid\ngraph TD; A-->B\n```\n".utf8).write(to: tree.url("diagram.md"))
-        let view = MarkdownPreviewView(url: tree.url("diagram.md"))
+        let view = MarkdownPreviewView(url: tree.url("diagram.md"), timeLimits: .waitForRendering)
         view.setFrameSize(NSSize(width: 700, height: 500))
         await view.loadingTask?.value
         await view.renderingTask?.value

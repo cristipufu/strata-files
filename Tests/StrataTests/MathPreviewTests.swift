@@ -98,7 +98,8 @@ import WebKit
         #expect(rendered.string.contains("Not terminated."))
     }
 
-    @Test func mixedMathAndDiagramsRenderInOneBatchAndKeepFindAndSourceCopyCorrect() async throws {
+    @Test(.timeLimit(.minutes(2)))
+    func mixedMathAndDiagramsRenderInOneBatchAndKeepFindAndSourceCopyCorrect() async throws {
         let source = #"""
         Needle before $x_1$ and $x_1$.
 
@@ -114,7 +115,7 @@ import WebKit
         """#
         let tree = try TestTree("math.md")
         try Data(source.utf8).write(to: tree.url("math.md"))
-        let view = MarkdownPreviewView(url: tree.url("math.md"), mathTimeLimit: PreviewWebPage.noTimeLimit)
+        let view = MarkdownPreviewView(url: tree.url("math.md"), timeLimits: .waitForRendering)
         defer { view.stop() }
         view.frame = NSRect(x: 0, y: 0, width: 720, height: 900)
         view.layoutSubtreeIfNeeded()
@@ -155,10 +156,11 @@ import WebKit
         }
     }
 
-    @Test func equationsKeepTheirHeadingFontAndLinkWhenTheirBitmapsAreReplaced() async throws {
+    @Test(.timeLimit(.minutes(2)))
+    func equationsKeepTheirHeadingFontAndLinkWhenTheirBitmapsAreReplaced() async throws {
         let tree = try TestTree("style.md")
         try Data("# Heading $x^2$\n\n[Equation $y^2$](https://fixture.invalid/chosen)".utf8).write(to: tree.url("style.md"))
-        let view = MarkdownPreviewView(url: tree.url("style.md"), mathTimeLimit: PreviewWebPage.noTimeLimit)
+        let view = MarkdownPreviewView(url: tree.url("style.md"), timeLimits: .waitForRendering)
         defer { view.stop() }
         view.frame = NSRect(x: 0, y: 0, width: 700, height: 600)
         view.layoutSubtreeIfNeeded()
