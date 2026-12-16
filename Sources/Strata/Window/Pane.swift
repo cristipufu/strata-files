@@ -313,6 +313,8 @@ private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
 
 /// Holds one or two sides of panes side by side.
 final class PaneContainerViewController: NSSplitViewController {
+    static let snapDistance: CGFloat = 10
+
     init(first: NSViewController) {
         super.init(nibName: nil, bundle: nil)
         splitView = PaneSplitView()
@@ -334,7 +336,7 @@ final class PaneContainerViewController: NSSplitViewController {
             // The pane may have been closed again before this runs.
             guard let self, splitViewItems.count == 2 else { return }
             splitView.layoutSubtreeIfNeeded()
-            splitView.setPosition(splitView.bounds.width / 2, ofDividerAt: 0)
+            splitView.setPosition(splitView.evenPosition, ofDividerAt: 0)
         }
     }
 
@@ -342,10 +344,32 @@ final class PaneContainerViewController: NSSplitViewController {
         guard let item = splitViewItems.first(where: { $0.viewController === host }) else { return }
         removeSplitViewItem(item)
     }
+
+    /// NSSplitViewController has no implementation of its own to call.
+    override func splitView(_ splitView: NSSplitView, constrainSplitPosition proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
+        let even = splitView.evenPosition
+        return abs(proposed - even) <= Self.snapDistance ? even : proposed
+    }
+}
+
+private extension NSSplitView {
+    /// Where the divider leaves two panes the same width.
+    var evenPosition: CGFloat { (bounds.width - dividerThickness) / 2 }
 }
 
 /// The line between the panes stays below the toolbar and above the shared status bar.
 private final class PaneSplitView: NSSplitView {
+    override func mouseDown(with event: NSEvent) {
+        guard event.clickCount == 2, isOnDivider(event) else { return super.mouseDown(with: event) }
+        setPosition(evenPosition, ofDividerAt: 0)
+    }
+
+    /// A click a pane doesn't handle comes here too.
+    private func isOnDivider(_ event: NSEvent) -> Bool {
+        guard arrangedSubviews.count == 2, let superview else { return false }
+        return hitTest(superview.convert(event.locationInWindow, from: nil)) === self
+    }
+
     override var dividerColor: NSColor { .separatorColor }
 
     override func drawDivider(in rect: NSRect) {
