@@ -27,6 +27,11 @@ import Testing
         let name = FileManager.default.displayName(atPath: textEdit.path)
         #expect(menu.items.map(\.title) == [String(localized: "\(name) (default)",
                                                    comment: "Open With submenu: the app that opens the file by default")])
+        let offered = try #require(menu.items.first)
+        #expect(offered.image != nil)
+        if offered.responds(to: NSSelectorFromString("preferredImageVisibility")) {
+            #expect((offered.value(forKey: "preferredImageVisibility") as? NSNumber)?.intValue == 1)
+        }
         submenu.performActionForItem(at: 0)
         #expect(chosen == [textEdit])
         menu.menuNeedsUpdate(submenu)
