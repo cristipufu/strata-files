@@ -21,6 +21,10 @@ package final class FileCommands {
         try FileOps.newFolder(in: directory, undo: undo, copies: copies, history: history)
     }
 
+    package func newFolder(in directory: URL, named name: String, undo: UndoManager?) throws -> URL {
+        try FileOps.newFolder(in: directory, named: name, undo: undo, copies: copies, history: history)
+    }
+
     package func newFile(in directory: URL, undo: UndoManager?) throws -> URL {
         try FileOps.newFile(in: directory, extension: transfers.preferences.newFileExtension, undo: undo,
                             copies: copies, history: history)

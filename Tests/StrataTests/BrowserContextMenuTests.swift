@@ -62,6 +62,40 @@ struct BrowserContextMenuTests {
         #expect(!actions(server).contains(show))
     }
 
+    @Test func newFolderInsideIsOfferedForOneFolderOnThisMacOnly() {
+        let inside = #selector(BrowserViewController.newFolderInside(_:))
+        let nature = folder("/strata-menu-fixture/Nature")
+        #expect(actions([nature]).contains(inside))
+        #expect(BrowserContextMenu.folderToCreateInside([nature]) == nature.url)
+        let link = FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/link"), name: "link", isDirectory: true, isPackage: false, isHidden: false,
+                             isSymlink: true, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+        for selection in [[nature, folder("/strata-menu-fixture/Other")], [entry(here)], [package("Tool.app")], [link],
+                          [folder(trash.appending(path: "Nature").path)], [folder(trash.appending(path: "f/Nature").path)]] {
+            #expect(!actions(selection).contains(inside), "\(selection.map(\.name))")
+            #expect(BrowserContextMenu.folderToCreateInside(selection) == nil)
+        }
+        var server = facts([nature])
+        server.isOnServer = true
+        var archive = facts([nature])
+        archive.isInsideArchive = true
+        var container = facts([nature])
+        container.isInContainerCopy = true
+        for elsewhere in [server, archive, container] { #expect(!actions(elsewhere).contains(inside)) }
+    }
+
+    @Test func aTypedFolderNameIsTrimmedAndRefusedWithFindersChecks() {
+        #expect(BrowserRename.newName("  Red \n", in: nil) == "Red")
+        for refused in ["", "   ", "a/b", ".hidden"] {
+            #expect(BrowserRename.newName(refused, in: nil) == nil, "\(refused)")
+        }
+    }
+
+    private func folder(_ path: String) -> FileEntry {
+        let url = URL(fileURLWithPath: path)
+        return FileEntry(url: url, name: url.lastPathComponent, isDirectory: true, isPackage: false, isHidden: false, isSymlink: false,
+                         isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+    }
+
     private func package(_ name: String) -> FileEntry {
         FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/\(name)"), name: name, isDirectory: true, isPackage: true, isHidden: false,
                   isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)

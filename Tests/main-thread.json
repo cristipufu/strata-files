@@ -60,8 +60,14 @@
  {
   "file": "Sources/Strata/Browser/BrowserViewController+Actions.swift",
   "call": "FileIdentity.read(_:)",
-  "count": 2,
-  "reason": "Rename, the one item you renamed: what it is before its confirmation, checked again as the name is committed (a change asked for on one item)."
+  "count": 3,
+  "reason": "Rename, the one item you renamed: what it is before its confirmation, checked again as the name is committed; New Folder Inside, the one folder you chose, read before its name sheet (a change asked for on one item)."
+ },
+ {
+  "file": "Sources/Strata/Browser/LocalFileCommands.swift",
+  "call": "FileIdentity.read(_:)",
+  "count": 1,
+  "reason": "New Folder Inside, the one folder you chose: checked again as its name is committed, so nothing is made through a link put in its place (a change asked for on one item)."
  },
  {
   "file": "Sources/Strata/Inspector/InfoEditorView.swift",

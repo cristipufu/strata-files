@@ -65,6 +65,59 @@ struct LocalFileCommandsTests {
         #expect(tree.snapshot() == before)
     }
 
+    @Test func newFolderInsideMakesOnlyThatFolderAndUndoTakesItBack() async throws {
+        let tree = try TestTree("Nature/clip.mov", "Nature 2/", "Naturex/", "Other/Nature/")
+        let before = tree.snapshot()
+        let env = try IndependentEnvironment()
+        let context = Context(), undo = try #require(context.undoManager)
+        context.targetDirectory = tree.root
+        let commands = LocalFileCommands(context: context, files: env.services.files)
+        let nature = try #require(FileIdentity.read(tree.url("Nature").path))
+        undo.beginUndoGrouping()
+        let made = try #require(commands.newFolder(named: "Red", inside: tree.url("Nature"), expecting: nature))
+        undo.endUndoGrouping()
+        let identity = try #require(FileIdentity.read(made.path))
+        defer { withExtendedLifetime(tree) { TestTree.removeFromTrash(matching: [identity]) } }
+        #expect(made == tree.url("Nature/Red"))
+        #expect(tree.snapshot() == (before + ["Nature/Red/"]).sorted())
+        #expect(context.renames.isEmpty && context.selections.isEmpty && context.errors.isEmpty && context.refreshes == 1)
+        #expect(env.services.transfers.history.entries.count == 1)
+        undo.undo()
+        await FileOps.undoWork?.value
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test(arguments: ["Red", "a/b", ""])
+    func newFolderInsideNeverTakesAnExistingNameOrAPath(_ name: String) throws {
+        let tree = try TestTree("Nature/Red/keep.txt", "Nature/a/", "a/")
+        let before = tree.snapshot()
+        let env = try IndependentEnvironment()
+        let context = Context()
+        context.undoManager = nil
+        let commands = LocalFileCommands(context: context, files: env.services.files)
+        let nature = try #require(FileIdentity.read(tree.url("Nature").path))
+        #expect(commands.newFolder(named: name, inside: tree.url("Nature"), expecting: nature) == nil)
+        #expect(context.errors.count == 1 && context.refreshes == 0)
+        #expect(env.services.transfers.history.entries.isEmpty)
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func newFolderInsideNothingThroughALinkPutInTheFoldersPlace() throws {
+        let tree = try TestTree("Nature/", "Other/keep.txt")
+        let env = try IndependentEnvironment()
+        let context = Context()
+        context.undoManager = nil
+        let commands = LocalFileCommands(context: context, files: env.services.files)
+        let nature = try #require(FileIdentity.read(tree.url("Nature").path))
+        try FileManager.default.moveItem(at: tree.url("Nature"), to: tree.url("Nature old"))
+        try FileManager.default.createSymbolicLink(at: tree.url("Nature"), withDestinationURL: tree.url("Other"))
+        let before = tree.snapshot()
+        #expect(commands.newFolder(named: "Red", inside: tree.url("Nature"), expecting: nature) == nil)
+        #expect(context.errors.isEmpty && context.refreshes == 0)
+        #expect(env.services.transfers.history.entries.isEmpty)
+        #expect(tree.snapshot() == before)
+    }
+
     @Test(arguments: [false, true], [false, true])
     func creationDoesNotRenameInANewerVisit(folder: Bool, navigate: Bool) throws {
         let tree = try TestTree("a/keep.txt", "ab/keep.txt", "other/a.txt")

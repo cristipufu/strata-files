@@ -80,6 +80,22 @@ enum BrowserRename {
         }
     }
 
+    /// A name typed for a new item: Finder's checks, refused in a sheet on `window`; nil when there's nothing to make.
+    static func newName(_ typed: String, in window: NSWindow?) -> String? {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch decision(oldName: "", newName: name, isFolder: true) {
+        case .rename: return name
+        case .invalidName:
+            refuse(String(localized: "The name “\(name)” can’t be used."),
+                   String(localized: "Names can’t contain “/”. Try a different name."), in: window)
+        case .hiddenName:
+            refuse(String(localized: "You can’t use a name that begins with a dot “.”."),
+                   String(localized: "These names are reserved for the system, and the item would be hidden. Please choose another name."), in: window)
+        case .unchanged, .extensionChange: break
+        }
+        return nil
+    }
+
     private static func refuse(_ message: String, _ detail: String, in window: NSWindow?) {
         guard let window else { return }
         let alert = NSAlert()
