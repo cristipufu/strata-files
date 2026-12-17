@@ -1110,6 +1110,62 @@
     "tests": "MetadataEditTests"
   },
   {
+    "file": "Strata/Model/ChosenFile.swift",
+    "find": "let access = index == components.count - 1 ? O_RDONLY | O_DIRECTORY : O_SEARCH",
+    "replace": "let access = O_RDONLY | O_DIRECTORY",
+    "rule": "ZIP staging: traversal requires listing a private ancestor",
+    "tests": "ChosenFileFollowupTests/searchOnlyAncestors"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "find": "let next = openat(fd, String(component), access | O_NOFOLLOW | O_CLOEXEC)",
+    "replace": "let next = openat(fd, String(component), access | O_CLOEXEC)",
+    "rule": "ZIP staging: a symlink redirects traversal to a different directory",
+    "tests": "ChosenFileFollowupTests/searchOnlyAncestors"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "let directory = info.st_mode & S_IFMT == S_IFDIR ? FilePathKey(item.resolvingSymlinksInPath()) : nil",
+    "replace": "let directory = info.st_mode & S_IFMT == S_IFDIR ? FilePathKey(item) : nil",
+    "rule": "ZIP staging: a linked parent hides the selected folder around the work directory",
+    "tests": "ZIPStagingTests/aZIPNeverStages"
+  },
+  {
+    "file": "Strata/Transfers/ZIPStagingDirectory.swift",
+    "find": "let temporary = temporaryDirectory.resolvingSymlinksInPath()",
+    "replace": "let temporary = temporaryDirectory",
+    "rule": "ZIP staging: a link hides that the temporary root is inside a source",
+    "tests": "ZIPStagingTests/aZIPNeverStages"
+  },
+  {
+    "file": "Strata/Transfers/ZIPStagingDirectory.swift",
+    "find": "if FileIdentity.read(temporary.path)?.device == selection.destinationDevice {",
+    "replace": "if false {",
+    "rule": "ZIP staging: local ZIPs leave the private temporary root",
+    "tests": "ZIPStagingTests/localZIPsUse"
+  },
+  {
+    "file": "Strata/Transfers/ZIPStagingDirectory.swift",
+    "find": "if FileIdentity.read(temporary.path)?.device == selection.destinationDevice {",
+    "replace": "if true {",
+    "rule": "ZIP staging: a ZIP for another volume starts on the wrong disk",
+    "tests": "ZIPStagingTests/aZIPBound"
+  },
+  {
+    "file": "Strata/Transfers/ZIPStagingDirectory.swift",
+    "find": "guard !selection.includesDirectory(temporary) else { throw POSIXError(.EPERM) }",
+    "replace": "_ = temporary",
+    "rule": "ZIP staging: an input contains its own work directory",
+    "tests": "ZIPStagingTests/aZIPNeverStages"
+  },
+  {
+    "file": "Strata/Transfers/ZIPStagingDirectory.swift",
+    "find": "try? folder.withParent { parent, name, _ in Archiver.removeTree(name, in: parent) }",
+    "replace": "Archiver.removeTree(url)",
+    "rule": "ZIP staging: cleanup removes a replacement directory or link",
+    "tests": "ZIPStagingTests/aReplacementAt"
+  },
+  {
     "file": "Strata/Transfers/EncryptedZIP.swift",
     "find": "newlocale(LC_CTYPE_MASK, \"en_US.UTF-8\", nil)",
     "replace": "newlocale(LC_CTYPE_MASK, \"C\", nil)",

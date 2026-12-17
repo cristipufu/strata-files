@@ -31,7 +31,10 @@ in the command palette and when you customize the toolbar.
   folders, empty files or links, Strata Files reports that there is no content to encrypt.
 
 Ordinary ZIPs use macOS’s `ditto`. For protected ZIPs, `CZIPWriter` exposes libarchive’s writer.
-It streams the selected files into a private file and publishes the completed ZIP under an unused name.
+Both write to a private folder on the destination volume. When the user’s temporary directory is on that
+volume, Strata Files creates its own folder there. On other volumes it asks macOS for an item replacement
+directory. Only a finished ZIP is moved into place, under an unused name. The job checks that its private
+folder is still the one it created before publishing the ZIP and before cleaning up.
 Encrypted ZIPs store standard ZIP metadata and omit Mac resource forks and extended attributes.
 Every read of the resulting archive still goes through the sandboxed worker.
 

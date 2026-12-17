@@ -14,6 +14,26 @@ struct ChosenFileFollowupTests {
         (0..<getdtablesize()).filter { TestTree.path(of: $0) == path }
     }
 
+    @Test func searchOnlyAncestorsAllowTheChosenDirectoryButNeverRedirectIt() throws {
+        let tree = try TestTree("parent/child/file", "redirect -> parent", "other/keep")
+        let before = tree.snapshot()
+        let parent = tree.url("parent")
+        let chosen = try ChosenFile(tree.url("parent/child/file"))
+        do {
+            try #require(chmod(parent.path, 0o111) == 0)
+            defer { #expect(chmod(parent.path, 0o755) == 0) }
+            let fd = try ChosenFile.openDirectory(tree.url("parent/child").path)
+            defer { close(fd) }
+            #expect(try ChosenFile.names(in: fd) == ["file"])
+            try chosen.withParent { _, name, _ in #expect(name == "file") }
+            #expect(throws: POSIXError.self) {
+                let redirected = try ChosenFile.openDirectory(tree.url("redirect/child").path)
+                close(redirected)
+            }
+        }
+        #expect(tree.snapshot() == before)
+    }
+
     @Test func namesAreListedWithoutLookingAtTheItemsAndCloseTheirStream() throws {
         let tree = try TestTree("chosen/file", "chosen/folder/", "chosen/link -> ../outside", "outside")
         let folder = tree.url("chosen"), fd = try ChosenFile.openDirectory(folder.path)

@@ -86,9 +86,19 @@ package nonisolated enum Archiver {
     package struct Compression: Sendable {
         package let items: [URL]
         package let folder: URL
-        private let sources: [FileIdentity]
+        private struct Source: Sendable {
+            let identity: FileIdentity
+            let resolvedFolder: FilePathKey?
+        }
+        private let sources: [Source]
         private let destination: FileIdentity
-        var inputs: Zip2Sequence<[URL], [FileIdentity]> { zip(items, sources) }
+        var destinationDevice: dev_t { destination.device }
+        var inputs: some Sequence<(URL, FileIdentity)> { zip(items, sources.lazy.map(\.identity)) }
+
+        func includesDirectory(_ resolved: URL) -> Bool {
+            let path = FilePathKey(resolved)
+            return sources.contains { $0.resolvedFolder?.contains(path) == true }
+        }
 
         package init(_ urls: [URL], in folder: URL? = nil, copies: CopyProviders,
                      isCancelled: () -> Bool = { false }) throws {
@@ -109,14 +119,11 @@ package nonisolated enum Archiver {
                 guard !Trash.isInTrash(item), !Trash.isTrash(item) else { throw POSIXError(.EPERM) }
                 var info = stat()
                 guard lstat(item.path, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-                if info.st_mode & S_IFMT == S_IFDIR {
-                    guard !FileOps.isWholeDisk(item), !FilePathKey(item.resolvingSymlinksInPath()).contains(folderKey) else {
-                        throw POSIXError(.EPERM)
-                    }
-                }
+                let directory = info.st_mode & S_IFMT == S_IFDIR ? FilePathKey(item.resolvingSymlinksInPath()) : nil
+                if let directory, FileOps.isWholeDisk(item) || directory.contains(folderKey) { throw POSIXError(.EPERM) }
                 let identity = FileIdentity.from(info)
                 guard identity != destination else { throw POSIXError(.EINVAL) }
-                return identity
+                return Source(identity: identity, resolvedFolder: directory)
             }
         }
 
@@ -169,9 +176,9 @@ package nonisolated enum Archiver {
         let first = items[0]
         let fm = FileManager.default
         let name = zipName(for: items)
-        let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
-        defer { removeTree(work) }
-        let zip = work.appending(path: name)
+        let staging = try ZIPStagingDirectory(for: selection, temporaryDirectory: fm.temporaryDirectory)
+        defer { staging.remove() }
+        let zip = staging.url.appending(path: name)
         if let password {
             try EncryptedZIP.write(selection, to: zip, password: password, control: control, read: read)
         } else if items.count == 1, !isSymlink(first) {
@@ -180,16 +187,17 @@ package nonisolated enum Archiver {
         } else {
             // ditto takes one source (and would follow a lone link): gather the items in a folder first. On APFS these
             // copies are clones, instant and free; links stay links; the folder's own name isn't stored.
-            let staging = work.appending(path: "Archive", directoryHint: .isDirectory)
-            try fm.createDirectory(at: staging, withIntermediateDirectories: false)
+            let contents = staging.url.appending(path: "Archive", directoryHint: .isDirectory)
+            try fm.createDirectory(at: contents, withIntermediateDirectories: false)
             for item in items {
-                guard !control.isCancelled else { throw CancellationError() }
-                try fm.copyItem(at: item, to: uniqueURL(staging.appending(path: item.lastPathComponent)))
+                try control.checkCancellation()
+                try fm.copyItem(at: item, to: uniqueURL(contents.appending(path: item.lastPathComponent)))
             }
-            try run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "-V", staging.path, zip.path],
+            try run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "-V", contents.path, zip.path],
                     control: control)
         }
         // The private file's identity belongs to Undo even if the published name is immediately reused.
+        try staging.verify()
         var info = stat()
         guard lstat(zip.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw POSIXError(.EIO) }
         try selection.verify(control: control)

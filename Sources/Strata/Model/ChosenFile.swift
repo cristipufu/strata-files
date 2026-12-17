@@ -54,9 +54,13 @@ nonisolated package final class ChosenFile: Sendable {
     package static func openDirectory(_ path: String) throws -> Int32 {
         var fd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { throw POSIXError(.EIO) }
-        for component in PathSpelling.system(path).split(separator: "/") {
+        let components = PathSpelling.system(path).split(separator: "/")
+        for (index, component) in components.enumerated() {
             guard component != ".", component != ".." else { close(fd); throw POSIXError(.EINVAL) }
-            let next = openat(fd, String(component), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            // Only the final directory needs to be readable. An ancestor such as a volume’s
+            // .TemporaryItems can allow traversal while keeping other users’ entries private.
+            let access = index == components.count - 1 ? O_RDONLY | O_DIRECTORY : O_SEARCH
+            let next = openat(fd, String(component), access | O_NOFOLLOW | O_CLOEXEC)
             let code = errno
             close(fd)
             guard next >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
