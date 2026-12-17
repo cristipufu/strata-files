@@ -288,7 +288,7 @@ final class InspectorLocationView: NSView {
     /// False when the location describes the folder (a server's address) instead of leading to it.
     let locationLeadsHere: Bool
     let pathLabel = NSTextField(wrappingLabelWithString: "")
-    private let icon = NSImageView(image: NSWorkspace.shared.icon(for: .folder))
+    private let icon = FolderIcon()
     /// Reading the folder's name as Finder shows it, and its icon.
     private(set) var reading: Task<Void, Never>?
 
@@ -305,7 +305,7 @@ final class InspectorLocationView: NSView {
         self.locationText = shownLocation ?? (path.path == "/" ? "" : Format.tildePath(path.deletingLastPathComponent()))
         self.locationLeadsHere = locationLeadsHere
         super.init(frame: .zero)
-        icon.image?.size = NSSize(width: 16, height: 16)
+        icon.image = NSImage(named: NSImage.folderName)
         icon.translatesAutoresizingMaskIntoConstraints = false
         showPath()
         pathLabel.baseWritingDirection = .leftToRight
@@ -434,5 +434,11 @@ final class InspectorLocationView: NSView {
     override func accessibilityPerformPress() -> Bool {
         action()
         return true
+    }
+
+    /// The whole folder image fits the row's 16-point slot. An image's own alignment rect can be
+    /// smaller and off-centre, putting part of an ordinary image view outside the button.
+    private final class FolderIcon: NSImageView {
+        override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
     }
 }

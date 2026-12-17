@@ -211,13 +211,19 @@ struct InspectorLocationTests {
             row.topAnchor.constraint(equalTo: host.topAnchor, constant: 20),
         ])
         await row.reading?.value
-        host.layoutSubtreeIfNeeded()
         func event(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, at point: NSPoint) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(with: type, location: row.convert(point, to: nil), modifierFlags: flags,
                                             timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                             eventNumber: 0, clickCount: 1, pressure: 1))
         }
         let icon = try #require(row.subviews.compactMap { $0 as? NSImageView }.first)
+        // A 32-point image can report only its bottom-left 16 points for alignment. AppKit then
+        // places the centre of its frame just above the row unless the view owns its alignment.
+        let image = NSImage(size: NSSize(width: 32, height: 32))
+        image.alignmentRect = NSRect(x: 0, y: 0, width: 16, height: 16)
+        icon.image = image
+        host.layoutSubtreeIfNeeded()
+        #expect(icon.frame.size == NSSize(width: 16, height: 16))
         for (index, frame) in [icon.frame, row.pathLabel.frame].enumerated() {
             try #require(!frame.isEmpty)
             let point = NSPoint(x: frame.midX, y: frame.midY)
@@ -226,8 +232,7 @@ struct InspectorLocationTests {
             let control = try #require(row.menu(for: event(.leftMouseDown, .control, at: point)))
             try #require(right === control && right === row.menu)
             #expect(right.items.map(\.title) == [StrataCommand.copyPath.title])
-            // Dispatch the item's actual target and action without entering AppKit's menu tracking.
-            try row.copyLocation()
+            right.performActionForItem(at: 0)
             #expect(copies == index + 1)
             row.mouseUp(with: try event(.leftMouseUp, .control, at: point))
             #expect(opens == index)
