@@ -30,9 +30,17 @@ class ScriptingTests(unittest.TestCase):
             command = suite.find(f"command[@name='{name}']")
             option = command.find("parameter[@name='new window']")
             self.assertEqual((option.get("code"), option.get("type"), option.get("optional")), ("NwWn", "boolean", "yes"))
-        properties = {entry.get("name"): entry.get("code") for entry in suite.findall("record-type/property")}
-        self.assertEqual(properties, {"window id": "WnID", "active pane index": "AcIx", "panes": "PnLs",
-                                      "folder path": "FlPa", "selected paths": "SlPs"})
+        window = suite.find("record-type[@name='browser window']")
+        properties = {entry.get("name"): entry.get("code") for entry in window.findall("property")}
+        self.assertEqual(properties, {"window id": "WnID", "name": "pnam", "bounds": "pbnd", "minimized": "pmnd",
+                                      "active pane index": "AcIx", "panes": "PnLs"})
+        self.assertEqual(window.find("property[@name='name']").get("type"), "text")
+        self.assertEqual(window.find("property[@name='minimized']").get("type"), "boolean")
+        bounds = window.find("property[@name='bounds']/type")
+        self.assertEqual((bounds.get("type"), bounds.get("list")), ("integer", "yes"))
+        pane = suite.find("record-type[@name='browser pane']")
+        self.assertEqual({entry.get("name"): entry.get("code") for entry in pane.findall("property")},
+                         {"folder path": "FlPa", "selected paths": "SlPs"})
 
     @unittest.skipUnless(sys.platform == "darwin", "Uses macOS scripting tools")
     def test_examples_compile_with_the_bundled_vocabulary(self):

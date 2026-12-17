@@ -55,6 +55,7 @@ struct BrowserWindows {
     }
     var selectedTab: (NSWindow) -> NSWindow = { $0.tabGroup?.selectedWindow ?? $0 }
     var selectTab: (NSWindow) -> Void = { window in window.tabGroup?.selectedWindow = window }
+    var primaryScreenTop: () -> CGFloat? = { NSScreen.screens.first?.frame.maxY }
     var frameBounds: () -> [CGRect] = {
         let screens = NSScreen.screens.map(\.visibleFrame)
         guard let main = NSScreen.main?.visibleFrame else { return screens }

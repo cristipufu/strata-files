@@ -32,6 +32,16 @@ import Testing
         return (0..<items.numberOfItems).compactMap { items.atIndex($0 + 1)?.stringValue }
     }
 
+    private func bounds(_ window: Descriptor) throws -> [Int32] {
+        let edges = try #require(window.forKeyword(BrowserScript.code("pbnd")))
+        try #require(edges.descriptorType == typeAEList && edges.numberOfItems == 4)
+        return try (1...4).map { index in
+            let edge = try #require(edges.atIndex(index))
+            #expect(edge.descriptorType == typeSInt32)
+            return edge.int32Value
+        }
+    }
+
     @Test func noBrowserHasNoFrontPaneAndReadsNeverOpenOrActivateWindows() async throws {
         let fixture = try NavigationFixture()
         defer { fixture.close() }
@@ -41,6 +51,63 @@ import Testing
         #expect(windows?.descriptorType == typeAEList)
         #expect(windows?.numberOfItems == 0)
         #expect(fixture.controllers.isEmpty && fixture.windows.activations == 0)
+    }
+
+    private final class ScriptWindow: NSWindow {
+        var minimized = false
+        override var isMiniaturized: Bool { minimized }
+    }
+
+    @Test func windowRecordsFollowTheTitleFrameAndDockStateWithoutShowingTheWindow() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let owner = fixture.delegate.openWindow(at: fixture.tree.url("one"))
+        await fixture.settle()
+        let original = try #require(owner.window)
+        fixture.windows.primaryScreenTop = 1080
+        let window = ScriptWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        owner.window = window
+        defer {
+            owner.window = original
+            window.close()
+        }
+
+        let title = "Résumé — 旅行"
+        window.title = title
+        window.setFrame(NSRect(x: -450, y: 760, width: 800, height: 480), display: false)
+        window.minimized = true
+        let first = try await fixture.delegate.execute(.windows).get()
+        let record = try #require(first?.atIndex(1))
+        #expect(record.forKeyword(BrowserScript.code("pnam"))?.stringValue == title)
+        let minimized = try #require(record.forKeyword(BrowserScript.code("pmnd")))
+        #expect(minimized.descriptorType == typeBoolean && minimized.booleanValue)
+        #expect(try bounds(record) == [-450, -160, 350, 320])
+
+        fixture.windows.primaryScreenTop = 1440
+        window.title = "Updated"
+        window.minimized = false
+        window.setFrameOrigin(NSPoint(x: 90, y: 890))
+        let next = try await fixture.delegate.execute(.windows).get()
+        let updated = try #require(next?.atIndex(1))
+        #expect(updated.forKeyword(BrowserScript.code("pnam"))?.stringValue == "Updated")
+        #expect(updated.forKeyword(BrowserScript.code("pmnd"))?.booleanValue == false)
+        #expect(try bounds(updated) == [90, 70, 890, 550])
+        #expect(!window.isVisible && fixture.windows.shown.isEmpty && fixture.windows.activations == 0)
+    }
+
+    @Test func unavailableScreenCoordinatesLeaveTheRestOfTheWindowRecordIntact() async throws {
+        let fixture = try NavigationFixture()
+        defer { fixture.close() }
+        let owner = fixture.delegate.openWindow(at: fixture.tree.url("one"))
+        await fixture.settle()
+        for top: CGFloat? in [nil, .infinity, .nan, .greatestFiniteMagnitude] {
+            fixture.windows.primaryScreenTop = top
+            let windows = try await fixture.delegate.execute(.windows).get()
+            let record = try #require(windows?.atIndex(1))
+            #expect(record.forKeyword(BrowserScript.code("pbnd"))?.typeCodeValue == BrowserScript.code("msng"))
+            #expect(folder(record.forKeyword(BrowserScript.code("PnLs"))?.atIndex(1)) == owner.location.path)
+        }
     }
 
     @Test func frontAndAllWindowsAgreeOnTheActiveSideAndSelections() async throws {
@@ -69,7 +136,9 @@ import Testing
         #expect(folder(panes?.atIndex(1)) == owner.panes[0].location.path)
         #expect(folder(panes?.atIndex(2)) == folder(front))
         #expect(try selection(panes?.atIndex(2)) == selection(front))
-        let second = windows?.atIndex(2)?.forKeyword(BrowserScript.code("PnLs"))
+        let otherWindow = try #require(windows?.atIndex(2))
+        #expect(otherWindow.forKeyword(BrowserScript.code("pnam"))?.stringValue == other.window?.title)
+        let second = otherWindow.forKeyword(BrowserScript.code("PnLs"))
         #expect(second?.numberOfItems == 1)
         #expect(folder(second?.atIndex(1)) == other.location.path)
         #expect(fixture.windows.activations == 0)
@@ -88,8 +157,10 @@ import Testing
         for pane in front.allPanes { await pane.browser.directoryReads.task?.value }
         try #require(front.pane === shown && front.allPanes.count == 3)
 
+        let title = try #require(front.window?.title)
         let result = try await delegate.execute(.windows).get()
         #expect(result?.numberOfItems == 1)
+        #expect(result?.atIndex(1)?.forKeyword(BrowserScript.code("pnam"))?.stringValue == title)
         let panes = result?.atIndex(1)?.forKeyword(BrowserScript.code("PnLs"))
         #expect(panes?.numberOfItems == 2)
         #expect(folder(panes?.atIndex(1)) == tree.url("left").lexicallyStandardized.path)

@@ -88,9 +88,13 @@ tell application id "dev.strata.app"
 end tell
 ```
 
-List the open browser windows from front to back. Each record contains the macOS window number, the panes from
-left to right, and the one-based index of the active pane. Only the selected tab in each window and on each side
-appears in the list. An app integrating with a file dialog can match a window by its number.
+List the open browser windows from front to back, including windows minimized to the Dock. Each record gives the
+macOS window number (`window id`), title (`name`), `bounds` and `minimized` flag. The panes run from left to right,
+with a one-based `active pane index`. Only the selected tab in each window and on each side appears in the list.
+
+`bounds` gives the full window frame as `{left, top, right, bottom}` in points from the top left of the primary
+display. Coordinates increase to the right and down. Displays to the left or above can have negative coordinates.
+If screen coordinates are unavailable, `bounds` is `missing value`.
 
 ```applescript
 tell application id "dev.strata.app"
@@ -98,7 +102,8 @@ tell application id "dev.strata.app"
     repeat with browserWindow in (list browser windows)
         set activeIndex to active pane index of browserWindow
         set activePane to item activeIndex of (panes of browserWindow)
-        set end of locations to {window id of browserWindow, folder path of activePane}
+        set end of locations to {window id of browserWindow, name of browserWindow, ¬
+            bounds of browserWindow, minimized of browserWindow, folder path of activePane}
     end repeat
     return locations
 end tell

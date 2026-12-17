@@ -33,13 +33,21 @@ nonisolated struct ScriptedBrowser: Sendable {
     }
 
     private let number: Int32
+    private let title: String
+    private let bounds: [CGFloat]?
+    private let minimized: Bool
     private let activeIndex: Int32
     private let sides: [Side]
 
-    @MainActor init?(_ owner: BrowserWindowController) {
+    @MainActor init?(_ owner: BrowserWindowController, primaryScreenTop: CGFloat?) {
         guard !owner.isClosed, let window = owner.window,
               let active = owner.panes.firstIndex(where: { $0 === owner.pane }) else { return nil }
         number = Int32(clamping: window.windowNumber)
+        title = window.title
+        let frame = window.frame
+        // AppleScript measures down from the primary display, even for a window on another display.
+        bounds = primaryScreenTop.map { top in [frame.minX, top - frame.maxY, frame.maxX, top - frame.minY] }
+        minimized = window.isMiniaturized
         activeIndex = Int32(active + 1)
         sides = owner.panes.map(Side.init)
     }
@@ -63,14 +71,29 @@ nonisolated struct ScriptedBrowser: Sendable {
 
     @concurrent static func windows(_ windows: [ScriptedBrowser], copies: CopyProviders) async -> sending NSAppleEventDescriptor {
         let list = NSAppleEventDescriptor.list()
-        for window in windows {
-            let record = NSAppleEventDescriptor.record()
-            let panes = NSAppleEventDescriptor.list()
-            for side in window.sides { panes.insert(side.record(copies: copies), at: 0) }
-            record.setDescriptor(NSAppleEventDescriptor(int32: window.number), forKeyword: BrowserScript.code("WnID"))
-            record.setDescriptor(NSAppleEventDescriptor(int32: window.activeIndex), forKeyword: BrowserScript.code("AcIx"))
-            record.setDescriptor(panes, forKeyword: BrowserScript.code("PnLs"))
-            list.insert(record, at: 0)
+        for window in windows { list.insert(window.record(copies: copies), at: 0) }
+        return list
+    }
+
+    private func record(copies: CopyProviders) -> NSAppleEventDescriptor {
+        let record = NSAppleEventDescriptor.record()
+        let panes = NSAppleEventDescriptor.list()
+        for side in sides { panes.insert(side.record(copies: copies), at: 0) }
+        record.setDescriptor(NSAppleEventDescriptor(int32: number), forKeyword: BrowserScript.code("WnID"))
+        record.setDescriptor(NSAppleEventDescriptor(string: title), forKeyword: BrowserScript.code("pnam"))
+        record.setDescriptor(boundsDescriptor, forKeyword: BrowserScript.code("pbnd"))
+        record.setDescriptor(NSAppleEventDescriptor(boolean: minimized), forKeyword: BrowserScript.code("pmnd"))
+        record.setDescriptor(NSAppleEventDescriptor(int32: activeIndex), forKeyword: BrowserScript.code("AcIx"))
+        record.setDescriptor(panes, forKeyword: BrowserScript.code("PnLs"))
+        return record
+    }
+
+    private var boundsDescriptor: NSAppleEventDescriptor {
+        guard let bounds else { return Self.missing }
+        let list = NSAppleEventDescriptor.list()
+        for edge in bounds {
+            guard let point = Int32(exactly: edge.rounded()) else { return Self.missing }
+            list.insert(NSAppleEventDescriptor(int32: point), at: 0)
         }
         return list
     }

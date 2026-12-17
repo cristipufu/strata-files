@@ -49,7 +49,10 @@ extension AppDelegate {
             let side = browserServices.windowSession.browserWindows.first.map { ScriptedBrowser.Side($0.pane) }
             return .success(await ScriptedBrowser.front(side, copies: copies))
         case .windows:
-            let windows = browserServices.windowSession.browserWindows.compactMap(ScriptedBrowser.init)
+            let primaryScreenTop = browserServices.windows.primaryScreenTop()
+            let windows = browserServices.windowSession.browserWindows.compactMap {
+                ScriptedBrowser($0, primaryScreenTop: primaryScreenTop)
+            }
             return .success(await ScriptedBrowser.windows(windows, copies: copies))
         case .navigate(let urls, let action, let placement):
             var result: Result<NSAppleEventDescriptor?, BrowserScript.Failure> = .failure(.cancelled)

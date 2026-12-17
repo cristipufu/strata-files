@@ -24,6 +24,11 @@
         </command>
         <record-type name="browser window" code="BrWn" description="One browser window.">
             <property name="window id" code="WnID" type="integer" description="The macOS window number."/>
+            <property name="name" code="pnam" type="text" description="The window title."/>
+            <property name="bounds" code="pbnd" description="The left, top, right and bottom edges of the window in points from the top left of the primary display.">
+                <type type="integer" list="yes"/>
+            </property>
+            <property name="minimized" code="pmnd" type="boolean" description="Whether the window is minimized to the Dock."/>
             <property name="active pane index" code="AcIx" type="integer" description="One-based index of the active pane."/>
             <property name="panes" code="PnLs" description="The panes on show, left to right.">
                 <type type="browser pane" list="yes"/>

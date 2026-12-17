@@ -16,11 +16,13 @@ import AppKit
         var grouping: [BrowserWindows.InitialGrouping] = []
         var shown: [NSWindow] = []
         var activations = 0
+        var primaryScreenTop: CGFloat? = RecordingWindows.availableFrame.maxY
         var alerts: [(message: String, detail: String, window: NSWindow?)] = []
 
         var boundary: BrowserWindows {
             var windows = BrowserWindows.headless
             windows.controllers = { [weak self] in self?.controllers ?? [] }
+            windows.primaryScreenTop = { [weak self] in self?.primaryScreenTop }
             windows.alert = { [weak self] alert, window, reply in
                 self?.alerts.append((alert.messageText, alert.informativeText, window))
                 reply(.cancel)

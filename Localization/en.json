@@ -3489,7 +3489,7 @@
     "Sample rate": "MediaDetailRows.swift:24",
     "Sand": "Color theme: warm brown · Themes/sand.json",
     "Save": "Button: save the edited server · Button: save the workspace · ActionEditor.swift:54, ConnectToServerController.swift:160, WorkspaceSheets.swift:166",
-    "Save a Copy": "BrowserWindows.swift:123, MarkupEditor.swift:17",
+    "Save a Copy": "BrowserWindows.swift:124, MarkupEditor.swift:17",
     "Save Search": "SearchScopeBar.swift:42",
     "Save Workspace": "WorkspaceSheets.swift:25",
     "Save Workspace…": "BrowserWindowController+Palette.swift:251, MainMenu.swift:321",
