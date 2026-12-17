@@ -67,6 +67,34 @@ import Testing
         #expect(tree.snapshot() == before)
     }
 
+    @Test(arguments: [BrowserViewMode.list, .grid, .columns, .gallery], [false, true])
+    func returnAndEscapeKeepOneNativeUndo(_ mode: BrowserViewMode, escape: Bool) async throws {
+        let tree = try TestTree("a", "ab", "b")
+        let fixture = try await BrowserSelectionFixture(tree.root)
+        defer { fixture.windows.detach() }
+        let browser = fixture.browser, before = tree.snapshot()
+        browser.setMode(mode, remember: false)
+        let suggested = try await start(fixture, picking: [tree.url("a"), tree.url("b")])
+        let field = try editor(in: fixture, showing: suggested)
+        field.insertText("Papers", replacementRange: field.selectedRange())
+        field.doCommand(by: escape ? #selector(NSResponder.cancelOperation(_:)) : #selector(NSResponder.insertNewline(_:)))
+        await browser.commandWork?.value
+        await browser.directoryReads.task?.value
+        let folder = (escape ? suggested : "Papers") + "/"
+        let grouped = [folder, folder + "a", folder + "b", "ab"].sorted()
+        try #require(tree.snapshot() == grouped && fixture.history.entries.count == 1)
+        #expect(fixture.owner.window?.firstResponder !== field)
+        #expect(fixture.windows.alerts.isEmpty && fixture.windows.sheets.isEmpty)
+        let undo = try #require(fixture.owner.window?.undoManager)
+        try #require(undo.canUndo && undo.undoActionName == OperationLog.displayName(SelectionFolder.actionName))
+        undo.undo()
+        await FileOps.undoWork?.value
+        #expect(tree.snapshot() == before && !undo.canUndo && undo.canRedo)
+        undo.redo()
+        await FileOps.undoWork?.value
+        #expect(tree.snapshot() == grouped && fixture.history.entries.count == 1)
+    }
+
     @Test func escapeKeepsTheGeneratedNameAndTheNextRenameIsIndependent() async throws {
         let tree = try TestTree("Project/keep", "Projectx/other")
         let fixture = try await BrowserSelectionFixture(tree.root)

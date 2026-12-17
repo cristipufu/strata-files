@@ -29,6 +29,13 @@
   },
   {
     "file": "Strata/Model/SelectionFolder.swift",
+    "find": "        receipt.register(in: undo, undoing: true)",
+    "replace": "",
+    "rule": "New Folder with Selection loses native Undo before the inline editor opens",
+    "tests": "NewFolderWithSelectionTests/returnAndEscapeKeepOneNativeUndo"
+  },
+  {
+    "file": "Strata/Model/SelectionFolder.swift",
     "find": "            group = interrupted.returned",
     "replace": "",
     "rule": "New Folder with Selection retries every item after a partial Undo",
