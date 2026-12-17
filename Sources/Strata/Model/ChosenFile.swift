@@ -16,6 +16,16 @@ nonisolated package final class ChosenFile: Sendable {
     /// The same, opened away from the main thread.
     @concurrent package static func choose(_ url: URL) async throws -> ChosenFile { try ChosenFile(url) }
 
+    /// A folder from a listing may already have been replaced by a link, including in an ancestor.
+    @concurrent package static func chooseDirectory(_ url: URL) async throws -> ChosenFile {
+        try Task.checkCancellation()
+        let chosen = try ChosenFile(url, resolveParent: false)
+        try chosen.withParent { _, _, info in
+            guard info.st_mode & S_IFMT == S_IFDIR else { throw POSIXError(.ENOTDIR) }
+        }
+        return chosen
+    }
+
     package init(_ url: URL, resolveParent: Bool = true) throws {
         self.url = url
         guard !url.lastPathComponent.isEmpty, ![".", "..", "/"].contains(url.lastPathComponent) else { throw POSIXError(.EINVAL) }

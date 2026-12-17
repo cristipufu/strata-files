@@ -12,7 +12,7 @@ struct LocalFileCommandsTests {
         var targetDirectory: URL?
         var selectedURLs: [URL] = []
         var rowURLs: [URL] = []
-        var commandWindow: NSWindow? { nil }
+        weak var commandWindow: NSWindow?
         var transferWindow: NSWindow? { nil }
         var isOnShow: () -> Bool = { true }
         var presentAlert: BrowserWindows.Alert = { _, _, _ in }
@@ -68,53 +68,136 @@ struct LocalFileCommandsTests {
     @Test func newFolderInsideMakesOnlyThatFolderAndUndoTakesItBack() async throws {
         let tree = try TestTree("Nature/clip.mov", "Nature 2/", "Naturex/", "Other/Nature/")
         let before = tree.snapshot()
-        let env = try IndependentEnvironment()
+        let windows = RecordingWindows()
+        let env = try IndependentEnvironment(windows: windows.boundary), peer = try IndependentEnvironment()
+        let owner = try windows.open(tree.root, services: env.services)
+        defer { windows.detach() }
         let context = Context(), undo = try #require(context.undoManager)
+        context.commandWindow = owner.window
         context.targetDirectory = tree.root
+        context.selectedURLs = [tree.url("Nature")]
         let commands = LocalFileCommands(context: context, files: env.services.files)
-        let nature = try #require(FileIdentity.read(tree.url("Nature").path))
+        commands.newFolderInside.begin(in: tree.url("Nature"), present: windows.boundary.sheet)
+        await context.commandWork?.value
+        let question = try #require(windows.alerts.first)
+        let field = try #require(question.accessoryView as? NSTextField)
+        #expect(question.window === owner.window && question.message.contains("Nature"))
+        field.stringValue = " Red "
         undo.beginUndoGrouping()
-        let made = try #require(commands.newFolder(named: "Red", inside: tree.url("Nature"), expecting: nature))
+        question.answer(.alertFirstButtonReturn)
+        await context.commandWork?.value
         undo.endUndoGrouping()
+        let made = tree.url("Nature/Red")
         let identity = try #require(FileIdentity.read(made.path))
         defer { withExtendedLifetime(tree) { TestTree.removeFromTrash(matching: [identity]) } }
-        #expect(made == tree.url("Nature/Red"))
-        #expect(tree.snapshot() == (before + ["Nature/Red/"]).sorted())
+        let after = (before + ["Nature/Red/"]).sorted()
+        #expect(tree.snapshot() == after)
         #expect(context.renames.isEmpty && context.selections.isEmpty && context.errors.isEmpty && context.refreshes == 1)
-        #expect(env.services.transfers.history.entries.count == 1)
+        let history = env.services.transfers.history
+        #expect(history.entries.map(\.created) == [[made.path]])
+        #expect(peer.services.transfers.history.entries.isEmpty)
         undo.undo()
         await FileOps.undoWork?.value
         #expect(tree.snapshot() == before)
+        undo.redo()
+        await FileOps.undoWork?.value
+        #expect(tree.snapshot() == after)
+        let reopened = OperationLog(storage: env.storage, copies: env.services.copies)
+        let saved = try #require(reopened.entries.first)
+        try await reopened.undo(saved, undoManager: nil)
+        #expect(tree.snapshot() == before)
     }
 
-    @Test(arguments: ["Red", "a/b", ""])
-    func newFolderInsideNeverTakesAnExistingNameOrAPath(_ name: String) throws {
+    @Test(arguments: ["Red", "a/b", "a/\u{301}b", "", ".", "..", "../Red", "a:b", "a:\u{301}b",
+                      "red\u{0}ignored", "red\u{7f}", String(repeating: "a", count: 256)])
+    func newFolderInsideNeverTakesAnExistingNameOrAPath(_ name: String) async throws {
         let tree = try TestTree("Nature/Red/keep.txt", "Nature/a/", "a/")
         let before = tree.snapshot()
         let env = try IndependentEnvironment()
-        let context = Context()
-        context.undoManager = nil
-        let commands = LocalFileCommands(context: context, files: env.services.files)
-        let nature = try #require(FileIdentity.read(tree.url("Nature").path))
-        #expect(commands.newFolder(named: name, inside: tree.url("Nature"), expecting: nature) == nil)
-        #expect(context.errors.count == 1 && context.refreshes == 0)
+        let chosen = try await ChosenFile.chooseDirectory(tree.url("Nature"))
+        await #expect(throws: CocoaError.self) {
+            _ = try await env.services.files.newFolder(named: name, inside: chosen, undo: nil)
+        }
         #expect(env.services.transfers.history.entries.isEmpty)
         #expect(tree.snapshot() == before)
     }
 
-    @Test func newFolderInsideNothingThroughALinkPutInTheFoldersPlace() throws {
-        let tree = try TestTree("Nature/", "Other/keep.txt")
+    @Test(arguments: [false, true])
+    func newFolderInsideNothingThroughALinkPutInTheFoldersPlace(ancestor: Bool) async throws {
+        let tree = try TestTree("Footage/Nature/", "Other/Nature/keep.txt")
         let env = try IndependentEnvironment()
+        let chosen = try await ChosenFile.chooseDirectory(tree.url("Footage/Nature"))
+        let path = ancestor ? "Footage" : "Footage/Nature"
+        try FileManager.default.moveItem(at: tree.url(path), to: tree.url("Original"))
+        try tree.add(["\(path) -> " + (ancestor ? "Other" : "Other/Nature")])
+        let before = tree.snapshot()
+        await #expect(throws: (any Error).self) {
+            _ = try await env.services.files.newFolder(named: "Red", inside: chosen, undo: nil)
+        }
+        #expect(env.services.transfers.history.entries.isEmpty)
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func newFolderInsideRejectsAnAnswerAfterLeavingAndReturningToTheSameSelection() async throws {
+        let tree = try TestTree("Nature/clip", "Other/keep")
+        let before = tree.snapshot()
+        let windows = RecordingWindows()
+        let env = try IndependentEnvironment(windows: windows.boundary)
+        let owner = try windows.open(tree.root, services: env.services)
+        defer { windows.detach() }
         let context = Context()
+        context.commandWindow = owner.window
+        context.selectedURLs = [tree.url("Nature")]
         context.undoManager = nil
         let commands = LocalFileCommands(context: context, files: env.services.files)
-        let nature = try #require(FileIdentity.read(tree.url("Nature").path))
-        try FileManager.default.moveItem(at: tree.url("Nature"), to: tree.url("Nature old"))
-        try FileManager.default.createSymbolicLink(at: tree.url("Nature"), withDestinationURL: tree.url("Other"))
-        let before = tree.snapshot()
-        #expect(commands.newFolder(named: "Red", inside: tree.url("Nature"), expecting: nature) == nil)
+        commands.newFolderInside.begin(in: tree.url("Nature"), present: windows.boundary.sheet)
+        await context.commandWork?.value
+        let sheet = try #require(windows.alerts.first)
+        let field = try #require(sheet.accessoryView as? NSTextField)
+        field.stringValue = "Red"
+        context.selectionRevision += 2
+        sheet.answer(.alertFirstButtonReturn)
+        await context.commandWork?.value
+        #expect(tree.snapshot() == before)
         #expect(context.errors.isEmpty && context.refreshes == 0)
         #expect(env.services.transfers.history.entries.isEmpty)
+    }
+
+    @Test func newFolderInsideRefusesTheOwnersReadOnlyCopies() async throws {
+        let env = try IndependentEnvironment()
+        try env.state.add(["containers/Nature/keep"])
+        let folder = env.state.url("containers/Nature")
+        let chosen = try await ChosenFile.chooseDirectory(folder)
+        try #require(env.services.copies.containerCopies.contains(folder))
+        let before = TestTree.listing(of: folder)
+        await #expect(throws: CocoaError.self) {
+            _ = try await env.services.files.newFolder(named: "Red", inside: chosen, undo: nil)
+        }
+        #expect(env.services.transfers.history.entries.isEmpty)
+        #expect(TestTree.listing(of: folder) == before)
+    }
+
+    @Test func newFolderInsideKeepsAReplacementThroughBothUndoPaths() async throws {
+        let tree = try TestTree("Nature/keep", "Other/Red/keep")
+        let env = try IndependentEnvironment()
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        let folder = try await ChosenFile.chooseDirectory(tree.url("Nature"))
+        undo.beginUndoGrouping()
+        let child = try await env.services.files.newFolder(named: "Red", inside: folder, undo: undo)
+        undo.endUndoGrouping()
+        try FileManager.default.moveItem(at: child, to: tree.url("Original"))
+        try tree.add(["Nature/Red -> Other/Red"])
+        let replacement = try #require(FileIdentity.read(child.path))
+        defer { withExtendedLifetime(tree) { TestTree.removeFromTrash(matching: [replacement]) } }
+        let before = tree.snapshot()
+        undo.undo()
+        await FileOps.undoWork?.value
+        #expect(tree.snapshot() == before)
+        let reopened = OperationLog(storage: env.storage, copies: env.services.copies)
+        let saved = try #require(reopened.entries.first)
+        #expect(await !reopened.canUndo(saved))
+        await #expect(throws: CocoaError.self) { try await reopened.undo(saved, undoManager: nil) }
         #expect(tree.snapshot() == before)
     }
 

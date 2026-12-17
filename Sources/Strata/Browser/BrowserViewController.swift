@@ -156,6 +156,7 @@ final class BrowserViewController: NSViewController {
         let sheet = compressionSheet
         compressionSheet = nil
         actionSession.cancel()
+        localCommands.newFolderInside.cancel()
         serverCommands.cancelDeletionCheck()
         sheet?.cancelOperation(nil)
     }

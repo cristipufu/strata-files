@@ -72,13 +72,13 @@ struct BrowserContextMenuTests {
         let inside = #selector(BrowserViewController.newFolderInside(_:))
         let nature = folder("/strata-menu-fixture/Nature")
         #expect(actions([nature]).contains(inside))
-        #expect(BrowserContextMenu.folderToCreateInside([nature]) == nature.url)
+        #expect(NewFolderInside.destination(in: [nature]) == nature.url)
         let link = FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/link"), name: "link", isDirectory: true, isPackage: false, isHidden: false,
                              isSymlink: true, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
         for selection in [[nature, folder("/strata-menu-fixture/Other")], [entry(here)], [package("Tool.app")], [link],
                           [folder(trash.appending(path: "Nature").path)], [folder(trash.appending(path: "f/Nature").path)]] {
             #expect(!actions(selection).contains(inside), "\(selection.map(\.name))")
-            #expect(BrowserContextMenu.folderToCreateInside(selection) == nil)
+            #expect(NewFolderInside.destination(in: selection) == nil)
         }
         var server = facts([nature])
         server.isOnServer = true
@@ -90,9 +90,9 @@ struct BrowserContextMenuTests {
     }
 
     @Test func aTypedFolderNameIsTrimmedAndRefusedWithFindersChecks() {
-        #expect(BrowserRename.newName("  Red \n", in: nil) == "Red")
-        for refused in ["", "   ", "a/b", ".hidden"] {
-            #expect(BrowserRename.newName(refused, in: nil) == nil, "\(refused)")
+        #expect(BrowserRename.newName("  Red \n", refuse: { _ in Issue.record("Valid name refused") }) == "Red")
+        for refused in ["", "   ", "a/b", "a/\u{301}b", ".hidden", ".\u{301}hidden"] {
+            #expect(BrowserRename.newName(refused, refuse: { _ in }) == nil, "\(refused)")
         }
     }
 

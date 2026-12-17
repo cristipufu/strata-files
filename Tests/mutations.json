@@ -859,7 +859,7 @@
     "find": "                let made = created.filter(landed.holdsNow)",
     "replace": "                let made = created",
     "rule": "Undo of New Folder trashes a folder made in its place",
-    "tests": "TrashUndoTests"
+    "tests": "TrashUndoTests|LocalFileCommandsTests/newFolderInsideKeepsAReplacement"
   },
   {
     "file": "Strata/Model/FileOps.swift",
@@ -1018,10 +1018,10 @@
   },
   {
     "file": "Strata/Model/FileOps.swift",
-    "find": "        guard !name.isEmpty, name != \".\", name != \"..\", !name.contains(\"/\") else {",
+    "find": "        guard !name.isEmpty, name != \".\", name != \"..\", !name.unicodeScalars.contains(\"/\") else {",
     "replace": "        guard !name.isEmpty else {",
     "rule": "Rename accepts a path and moves the item",
-    "tests": "InlineRenameTests"
+    "tests": "InlineRenameTests|LocalFileCommandsTests/newFolderInsideNeverTakes"
   },
   {
     "file": "Strata/Model/FileOps.swift",
@@ -1746,8 +1746,8 @@
     "file": "Strata/Model/FileOps.swift",
     "edits": [
       {
-        "find": "        if typed == nil { url = available(url, copyStyle: false) }",
-        "replace": ""
+        "find": "        let url = available(directory.appending(path: name), copyStyle: false)",
+        "replace": "        let url = directory.appending(path: name)"
       },
       {
         "find": "        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)",
@@ -1758,25 +1758,81 @@
     "tests": "NewFileTests/newFolderNever"
   },
   {
-    "file": "Strata/Browser/LocalFileCommands.swift",
-    "find": "try files.newFolder(in: folder, named: name, undo: context.undoManager)",
-    "replace": "try files.newFolder(in: context.targetDirectory ?? folder, named: name, undo: context.undoManager)",
-    "rule": "New Folder Inside makes its folder in the shown folder instead of the selected one",
-    "tests": "LocalFileCommandsTests/newFolderInside"
+    "file": "Strata/Model/FileOps.swift",
+    "find": "mkdirat(directory, name, 0o777)",
+    "replace": "mkdirat(directory, \"../\" + name, 0o777)",
+    "rule": "New Folder Inside creates beside the chosen folder instead of inside it",
+    "tests": "LocalFileCommandsTests/newFolderInsideMakesOnlyThatFolder|NewFolderInsideTests/chosenFolderStays|NewFolderInsideTests/expandedRowsAndResults|NewFolderInsideTests/aDeeperColumnCreates"
   },
   {
     "file": "Strata/Model/FileOps.swift",
-    "find": "        if typed == nil { url = available(url, copyStyle: false) }",
-    "replace": "        url = available(url, copyStyle: false)",
-    "rule": "New Folder Inside quietly numbers a name that's taken instead of refusing it",
-    "tests": "LocalFileCommandsTests/newFolderInsideNever"
+    "find": "if code == EEXIST { throw nameTaken(name, at: folder.url.appending(path: name)) }",
+    "replace": "if code == EEXIST { return nil }",
+    "rule": "New Folder Inside takes an occupied name as a success",
+    "tests": "LocalFileCommandsTests/newFolderInsideNeverTakes"
   },
   {
-    "file": "Strata/Browser/LocalFileCommands.swift",
-    "find": "guard let context, FileIdentity.read(folder.path) == identity else { return nil }",
-    "replace": "guard let context else { return nil }",
-    "rule": "New Folder Inside makes its folder through a link put in the chosen folder's place",
-    "tests": "LocalFileCommandsTests/newFolderInsideNothingThroughALink"
+    "file": "Strata/Model/FileOps.swift",
+    "find": "try validateName(name)\n        let url = folder.url.appending(path: name)",
+    "replace": "let url = folder.url.appending(path: name)",
+    "rule": "New Folder Inside passes a path or a truncated name to the filesystem",
+    "tests": "LocalFileCommandsTests/newFolderInsideNeverTakes"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "guard !ReadOnlyCopies.contains(folder.url, copies: copies) else { throw insideArchiveError }",
+    "replace": "",
+    "rule": "New Folder Inside writes to an injected read-only copy",
+    "tests": "LocalFileCommandsTests/newFolderInsideRefusesTheOwners"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "try folder.withDescriptor { directory, info in",
+    "replace": "try ChosenFile(folder.url.resolvingSymlinksInPath()).withDescriptor { directory, info in",
+    "rule": "New Folder Inside adopts a replacement folder or follows a redirected ancestor",
+    "tests": "LocalFileCommandsTests/newFolderInsideNothingThroughALink|NewFolderInsideTests/replacingTheFolder"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "find": "guard info.st_mode & S_IFMT == S_IFDIR else { throw POSIXError(.ENOTDIR) }",
+    "replace": "",
+    "rule": "New Folder Inside offers to create through a link already in place before the sheet",
+    "tests": "NewFolderInsideTests/aCachedListing"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
+    "find": "menu.items.first { $0.action == #selector(newFolderInside(_:)) }?.representedObject = selection",
+    "replace": "",
+    "rule": "New Folder Inside retargets a stale context menu to a different selection",
+    "tests": "NewFolderInsideTests/staleMenuAndLate"
+  },
+  {
+    "file": "Strata/Browser/NewFolderInside.swift",
+    "find": "FileAlerts.canStillAsk(in: window), request.selection.isCurrent() else { return nil }",
+    "replace": "FileAlerts.canStillAsk(in: window) else { return nil }",
+    "rule": "New Folder Inside accepts a reply for a past selection after the user returns",
+    "tests": "LocalFileCommandsTests/newFolderInsideRejectsAnAnswer"
+  },
+  {
+    "file": "Strata/Browser/NewFolderInside.swift",
+    "find": "        request.task?.cancel()",
+    "replace": "",
+    "rule": "New Folder Inside leaves a superseded directory check running",
+    "tests": "NewFolderInsideTests/anOldDirectoryCheck"
+  },
+  {
+    "file": "Strata/Browser/BrowserRename.swift",
+    "find": "if newName.unicodeScalars.contains(\"/\") { return .invalidName }",
+    "replace": "if newName.contains(\"/\") { return .invalidName }",
+    "rule": "New Folder Inside accepts a slash combined with a mark in a typed name",
+    "tests": "BrowserContextMenuTests/aTypedFolderName"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "guard !name.unicodeScalars.contains(\":\"), name.utf8.count <= 255,",
+    "replace": "guard !name.contains(\":\"), name.utf8.count <= 255,",
+    "rule": "New Folder Inside or Rename skips a colon combined with a mark",
+    "tests": "LocalFileCommandsTests/newFolderInsideNeverTakes|InlineRenameTests/aNameNeverMoves"
   },
   {
     "file": "Strata/Model/FileOps.swift",
@@ -5445,10 +5501,10 @@
   },
   {
     "file": "Strata/Model/FileOps.swift",
-    "find": "let entry = history.recordCreate(\"New Folder\", [url], fileIdentities: landed.historyKeysNow(for: [url]))",
-    "replace": "let entry = OperationLog.shared.recordCreate(\"New Folder\", [url], fileIdentities: landed.historyKeysNow(for: [url]))",
+    "find": "let entry = history.recordCreate(\"New Folder\", [url], fileIdentities: keys)",
+    "replace": "let entry = OperationLog.shared.recordCreate(\"New Folder\", [url], fileIdentities: keys)",
     "rule": "File command ownership new folder records in another History",
-    "tests": "FileCommandOwnershipTests/newItemsKeepHistoryThroughNativeAndHistoryUndo"
+    "tests": "FileCommandOwnershipTests/newItemsKeepHistoryThroughNativeAndHistoryUndo|LocalFileCommandsTests/newFolderInsideMakesOnlyThatFolder"
   },
   {
     "file": "Strata/Model/FileOps.swift",

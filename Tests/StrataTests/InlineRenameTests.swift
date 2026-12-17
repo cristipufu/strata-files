@@ -54,7 +54,8 @@ struct InlineRenameTests {
     @Test func aNameNeverMovesTheItem() async throws {
         let tree = try TestTree("folder/", "folder/a.txt", "folder/x/")
         let overlong = String(repeating: "a", count: 256)
-        for name in ["../escape.txt", "x/a.txt", "..", ".", "", "a:b.txt", "a\nb.txt", "a\u{00}b.txt", "a\u{7F}b.txt", overlong] {
+        for name in ["../escape.txt", "x/a.txt", "x/\u{301}red", "..", ".", "", "a:b.txt", "a:\u{301}b",
+                     "a\nb.txt", "a\u{00}b.txt", "a\u{7F}b.txt", overlong] {
             await #expect(throws: (any Error).self, "\(name)") {
                 _ = try await FileOps.rename(tree.url("folder/a.txt"), to: name, undo: nil, copies: testEnvironment.services.copies, history: testEnvironment.services.transfers.history)
             }

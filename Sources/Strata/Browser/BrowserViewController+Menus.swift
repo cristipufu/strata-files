@@ -59,6 +59,7 @@ extension BrowserViewController {
         for command in boundCommands {
             menu.items.first { $0.action == command.action }?.representedObject = selection
         }
+        menu.items.first { $0.action == #selector(newFolderInside(_:)) }?.representedObject = selection
         menu.items.first { $0.action == StrataCommand.calculateSize.action }?.representedObject = calculation
         if let owner = viewIfLoaded?.window?.windowController as? BrowserWindowController,
            let pair = SelectedFilePair(panes: owner.panes), owner.panes.contains(where: { $0.browser === self }) {

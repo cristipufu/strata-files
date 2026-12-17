@@ -12,8 +12,8 @@ enum BrowserRename {
 
     static func decision(oldName: String, newName: String, isFolder: Bool) -> Decision {
         guard !newName.isEmpty, newName != oldName else { return .unchanged }
-        if newName.contains("/") { return .invalidName }
-        if newName.hasPrefix("."), !oldName.hasPrefix(".") { return .hiddenName }
+        if newName.unicodeScalars.contains("/") { return .invalidName }
+        if newName.unicodeScalars.first == ".", oldName.unicodeScalars.first != "." { return .hiddenName }
         let oldExtension = (oldName as NSString).pathExtension
         let newExtension = (newName as NSString).pathExtension
         if !isFolder, oldExtension.lowercased() != newExtension.lowercased() {
@@ -41,16 +41,14 @@ enum BrowserRename {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
         let isFolder = values?.isDirectory == true && values?.isPackage != true
         let oldExtension: String, newExtension: String
-        switch decision(oldName: url.lastPathComponent, newName: newName, isFolder: isFolder) {
+        let choice = decision(oldName: url.lastPathComponent, newName: newName, isFolder: isFolder)
+        switch choice {
         case .unchanged:
             return
-        case .invalidName:
-            refuse(String(localized: "The name “\(newName)” can’t be used."),
-                   String(localized: "Names can’t contain “/”. Try a different name."), in: window)
-            return
-        case .hiddenName:
-            refuse(String(localized: "You can’t use a name that begins with a dot “.”."),
-                   String(localized: "These names are reserved for the system, and the item would be hidden. Please choose another name."), in: window)
+        case .invalidName, .hiddenName:
+            if let window, let alert = refusal(for: choice, name: newName) {
+                alert.beginSheetModal(for: window)
+            }
             return
         case .rename:
             commit(newName)
@@ -80,27 +78,26 @@ enum BrowserRename {
         }
     }
 
-    /// A name typed for a new item: Finder's checks, refused in a sheet on `window`; nil when there's nothing to make.
-    static func newName(_ typed: String, in window: NSWindow?) -> String? {
+    static func newName(_ typed: String, refuse: (NSAlert) -> Void) -> String? {
         let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch decision(oldName: "", newName: name, isFolder: true) {
-        case .rename: return name
-        case .invalidName:
-            refuse(String(localized: "The name “\(name)” can’t be used."),
-                   String(localized: "Names can’t contain “/”. Try a different name."), in: window)
-        case .hiddenName:
-            refuse(String(localized: "You can’t use a name that begins with a dot “.”."),
-                   String(localized: "These names are reserved for the system, and the item would be hidden. Please choose another name."), in: window)
-        case .unchanged, .extensionChange: break
-        }
-        return nil
+        let choice = decision(oldName: "", newName: name, isFolder: true)
+        if let alert = refusal(for: choice, name: name) { refuse(alert) }
+        return choice == .rename ? name : nil
     }
 
-    private static func refuse(_ message: String, _ detail: String, in window: NSWindow?) {
-        guard let window else { return }
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.informativeText = detail
-        alert.beginSheetModal(for: window)
+    private static func refusal(for choice: Decision, name: String) -> NSAlert? {
+        switch choice {
+        case .invalidName:
+            let alert = NSAlert()
+            alert.messageText = String(localized: "The name “\(name)” can’t be used.")
+            alert.informativeText = String(localized: "Names can’t contain “/”. Try a different name.")
+            return alert
+        case .hiddenName:
+            let alert = NSAlert()
+            alert.messageText = String(localized: "You can’t use a name that begins with a dot “.”.")
+            alert.informativeText = String(localized: "These names are reserved for the system, and the item would be hidden. Please choose another name.")
+            return alert
+        case .unchanged, .rename, .extensionChange: return nil
+        }
     }
 }

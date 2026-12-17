@@ -90,26 +90,11 @@ extension BrowserViewController {
         localCommands.newFolder(in: directory)
     }
 
-    /// Asks for a name, then makes that folder inside the one selected; the pane stays on the folder it shows.
     @objc func newFolderInside(_ sender: Any?) {
-        guard !isOnServer, !isInsideArchive, !isInContainerCopy, let window = commandWindow,
-              let folder = BrowserContextMenu.folderToCreateInside(selectedEntries), let identity = FileIdentity.read(folder.path) else { return }
-        let alert = NSAlert()
-        alert.messageText = String(localized: "New Folder Inside “\(folder.lastPathComponent)”", comment: "Alert title: the selected folder's name")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.stringValue = String(localized: "untitled folder", comment: "Name of a new folder, as Finder names it")
-        ThemeStyle.bind(field, to: .preview)
-        alert.accessoryView = field
-        alert.addButton(withTitle: String(localized: "Create", comment: "Button: make the new folder"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { [weak self, weak window] response in
-            MainActor.assumeIsolated {
-                guard let self, window != nil, response == .alertFirstButtonReturn,
-                      let name = BrowserRename.newName(field.stringValue, in: window) else { return }
-                self.localCommands.newFolder(named: name, inside: folder, expecting: identity)
-            }
-        }
+        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return }
+        guard PaneCommandAvailability.answer(for: #selector(newFolderInside(_:)), represented: nil, in: self).isEnabled,
+              let folder = NewFolderInside.destination(in: selectedEntries) else { return }
+        localCommands.newFolderInside.begin(in: folder, present: services.windows.sheet)
     }
 
     /// File ▸ New File: an empty "untitled.txt" (the extension is in Settings ▸ General), selected and being renamed.
@@ -549,7 +534,7 @@ extension BrowserViewController {
 
     func presentFileError(_ error: Error) {
         guard let window = view.window else { return }
-        NSAlert(error: error).beginSheetModal(for: window)
+        services.windows.sheet(NSAlert(error: error), window) { _ in }
         refresh()
     }
 

@@ -21,8 +21,8 @@ package final class FileCommands {
         try FileOps.newFolder(in: directory, undo: undo, copies: copies, history: history)
     }
 
-    package func newFolder(in directory: URL, named name: String, undo: UndoManager?) throws -> URL {
-        try FileOps.newFolder(in: directory, named: name, undo: undo, copies: copies, history: history)
+    package func newFolder(named name: String, inside folder: ChosenFile, undo: UndoManager?) async throws -> URL {
+        try await FileOps.newFolder(named: name, inside: folder, undo: undo, copies: copies, history: history)
     }
 
     package func newFile(in directory: URL, undo: UndoManager?) throws -> URL {

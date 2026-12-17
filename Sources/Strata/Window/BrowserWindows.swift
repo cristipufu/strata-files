@@ -29,13 +29,14 @@ struct BrowserWindows {
         }
     }
 
+    typealias Sheet = (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void
     typealias Alert = (NSAlert, NSWindow?, @escaping (NSApplication.ModalResponse) -> Void) -> Void
 
     var controllers: () -> [BrowserWindowController]
     /// Shows an alert for a window: as its sheet when it can take one, else as a dialog. On screen only in the app.
     var alert: Alert = { FileAlerts.present($0, in: $1, then: $2) }
     /// Begins an alert as the window's sheet, after one already there. On screen only in the app.
-    var sheet: (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void = {
+    var sheet: Sheet = {
         $0.beginSheetModal(for: $1, completionHandler: $2)
     }
     var present: (URL, URL?, Placement, SavedWindowFrame?) -> BrowserWindowController?

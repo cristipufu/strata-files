@@ -163,7 +163,7 @@ enum PaneCommandAvailability {
         case #selector(Pane.paste(_:)), #selector(Pane.pasteAndMove(_:)):
             return Answer(isEnabled: pane.hasFolder && !pane.isShowingResults && pane.clipboardHasFiles && !pane.isShowingTrash)
         case #selector(Pane.newFolderInside(_:)):
-            return Answer(isEnabled: !pane.isOnServer && !pane.isInContainerCopy && BrowserContextMenu.folderToCreateInside(selected) != nil)
+            return Answer(isEnabled: !pane.isOnServer && !pane.isInContainerCopy && NewFolderInside.destination(in: selected) != nil)
         case #selector(Pane.newFolder(_:)), #selector(Pane.newFile(_:)):
             // Disk Usage can't show an empty folder or file, so a new one would seem to vanish.
             return Answer(isEnabled: pane.hasFolder && pane.showsEditableFolder && !pane.isShowingTrash)

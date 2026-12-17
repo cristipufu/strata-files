@@ -10,6 +10,7 @@ import Testing
 
     struct Alert {
         let message: String
+        let accessoryView: NSView?
         let window: NSWindow?
         let answer: (NSApplication.ModalResponse) -> Void
     }
@@ -53,10 +54,10 @@ import Testing
             }
         }, frameBounds: { [RecordingWindows.availableFrame] })
         boundary.alert = { [weak self] alert, window, answer in
-            self?.alerts.append(Alert(message: alert.messageText, window: window, answer: answer))
+            self?.alerts.append(Alert(message: alert.messageText, accessoryView: alert.accessoryView, window: window, answer: answer))
         }
         boundary.sheet = { [weak self] alert, window, answer in
-            self?.alerts.append(Alert(message: alert.messageText, window: window, answer: answer))
+            self?.alerts.append(Alert(message: alert.messageText, accessoryView: alert.accessoryView, window: window, answer: answer))
         }
         boundary.presentSheet = { [weak self] _, sheet in self?.sheets.append(sheet) }
         boundary.openSystemPreview = { [weak self] _ in

@@ -10,23 +10,31 @@ package enum FileOps {
         NSLocalizedDescriptionKey: String(localized: "Items in a read-only copy (an archive opened as a folder, or a container’s files) can’t be changed. Copy them out first."),
     ])
 
-    package static func rename(_ url: URL, to name: String, undo: UndoManager?, copies: CopyProviders,
-                       history: OperationLog) async throws -> URL {
-        guard !ReadOnlyCopies.contains(url, copies: copies) else { throw insideArchiveError }
-        // A name, never a path: whatever is typed, the item stays in its folder.
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else {
+    /// The filesystem reads separators even when a combining mark joins them into a single Character.
+    private nonisolated static func validateName(_ name: String) throws {
+        guard !name.isEmpty, name != ".", name != "..", !name.unicodeScalars.contains("/") else {
             throw CocoaError(.fileWriteInvalidFileName, userInfo: [NSFilePathErrorKey: name])
         }
-        guard !name.contains(":"), name.utf8.count <= 255,
+        guard !name.unicodeScalars.contains(":"), name.utf8.count <= 255,
               !name.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
             throw CocoaError(.fileWriteInvalidFileName, userInfo: [NSFilePathErrorKey: name])
         }
+    }
+
+    private nonisolated static func nameTaken(_ name: String, at destination: URL) -> CocoaError {
+        CocoaError(.fileWriteFileExists, userInfo: [
+            NSFilePathErrorKey: destination.path,
+            NSLocalizedDescriptionKey: String(localized: "The name “\(name)” is already taken. Please choose a different name."),
+        ])
+    }
+
+    package static func rename(_ url: URL, to name: String, undo: UndoManager?, copies: CopyProviders,
+                       history: OperationLog) async throws -> URL {
+        guard !ReadOnlyCopies.contains(url, copies: copies) else { throw insideArchiveError }
+        try validateName(name)
         let destination = url.deletingLastPathComponent().appending(path: name)
         if TransferEngine.exists(destination), destination.path.lowercased() != url.path.lowercased() {
-            throw CocoaError(.fileWriteFileExists, userInfo: [
-                NSFilePathErrorKey: destination.path,
-                NSLocalizedDescriptionKey: String(localized: "The name “\(name)” is already taken. Please choose a different name."),
-            ])
+            throw nameTaken(name, at: destination)
         }
         try await move([(from: url, to: destination)], actionName: "Rename", undo: undo, history: history, copies: copies)
         return destination
@@ -221,20 +229,53 @@ package enum FileOps {
         return translated
     }
 
-    /// A typed `name` is used as is: a folder already there is an error, never "Red 2".
-    package static func newFolder(in directory: URL, named typed: String? = nil, undo: UndoManager?, copies: CopyProviders,
+    package static func newFolder(in directory: URL, undo: UndoManager?, copies: CopyProviders,
                           history: OperationLog) throws -> URL {
         guard !ReadOnlyCopies.contains(directory, copies: copies) else { throw insideArchiveError }
-        if let typed, typed.isEmpty || typed.contains("/") { throw CocoaError(.fileWriteInvalidFileName) }
-        let name = typed ?? nameText(String(localized: "untitled folder", comment: "Name of a new folder, as Finder names it"),
-                                     english: "untitled folder")
-        var url = directory.appending(path: name)
-        if typed == nil { url = available(url, copyStyle: false) }
+        let name = nameText(String(localized: "untitled folder", comment: "Name of a new folder, as Finder names it"),
+                            english: "untitled folder")
+        let url = available(directory.appending(path: name), copyStyle: false)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         let landed = LandedFiles([url])
-        let entry = history.recordCreate("New Folder", [url], fileIdentities: landed.historyKeysNow(for: [url]))
-        registerTrashUndo([url], "New Folder", undo, entry: entry, landed: landed, copies: copies, history: history)
+        recordNewFolder(url, landed: landed, keys: landed.historyKeysNow(for: [url]), undo: undo, copies: copies, history: history)
         return url
+    }
+
+    /// A typed name belongs inside the chosen folder. An occupied name is an error, never a numbered alternative.
+    package static func newFolder(named name: String, inside folder: ChosenFile, undo: UndoManager?,
+                                  copies: CopyProviders, history: OperationLog) async throws -> URL {
+        guard !ReadOnlyCopies.contains(folder.url, copies: copies) else { throw insideArchiveError }
+        guard !Trash.isTrash(folder.url), !Trash.isInTrash(folder.url) else { throw CocoaError(.fileWriteNoPermission) }
+        try validateName(name)
+        let url = folder.url.appending(path: name)
+        let identity = try await createFolder(named: name, inside: folder)
+        let landed = LandedFiles()
+        landed.set(identity, at: url)
+        recordNewFolder(url, landed: landed, keys: await landed.historyKeys(for: [url]), undo: undo, copies: copies, history: history)
+        return url
+    }
+
+    /// Use the same verified descriptor for creation and the ownership check. A lost identity disables Undo.
+    @concurrent private static func createFolder(named name: String, inside folder: ChosenFile) async throws -> FileIdentity? {
+        try folder.withDescriptor { directory, info in
+            guard info.st_mode & S_IFMT == S_IFDIR else { throw POSIXError(.ENOTDIR) }
+            try Task.checkCancellation()
+            guard mkdirat(directory, name, 0o777) == 0 else {
+                let code = errno
+                if code == EEXIST { throw nameTaken(name, at: folder.url.appending(path: name)) }
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+            var created = stat()
+            guard fstatat(directory, name, &created, AT_SYMLINK_NOFOLLOW) == 0,
+                  created.st_mode & S_IFMT == S_IFDIR else { return nil }
+            return FileIdentity.from(created)
+        }
+    }
+
+    private static func recordNewFolder(_ url: URL, landed: LandedFiles, keys: [String: String], undo: UndoManager?,
+                                        copies: CopyProviders, history: OperationLog) {
+        let entry = history.recordCreate("New Folder", [url], fileIdentities: keys)
+        registerTrashUndo([url], "New Folder", undo, entry: entry, landed: landed, copies: copies, history: history)
     }
 
     /// File ▸ New File: an empty "untitled.txt" (`ext` is Settings' extension, "" for none), "untitled 2.txt" when that's
