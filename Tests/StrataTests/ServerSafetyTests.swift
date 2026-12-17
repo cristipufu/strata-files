@@ -82,6 +82,33 @@ extension RemoteFilesTests {
 }
 
 struct ServerSafetyTests {
+    @Test func aLargeSelectionKeepsOrderAndNestingSeparateOnEachServer() async throws {
+        let tree = try TestTree("copies/")
+        defer { withExtendedLifetime(tree) {} }
+        let first = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "One", host: "one.invalid")
+        let second = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Two", host: "two.invalid")
+        let servers = [first.id: first, second.id: second]
+        let copies = RemoteCopyStore(root: tree.url("copies"), server: { servers[$0] })
+        let a = try copies.prepare(first), b = try copies.prepare(second)
+        let left = RecordingBackend(), right = RecordingBackend()
+        let backends = [first.id: left, second.id: right]
+        let files = RemoteFiles(copies: copies, backends: { id in
+            guard let backend = backends[id] else { throw RemoteError.unknownServer }
+            return backend
+        })
+        let names = (0..<512).reversed().map { "frame-\($0).jpg" }
+        let siblings = names.map { a.appending(path: $0) }
+        let draft = a.appending(path: "draft")
+        let targets = [draft.appending(path: "a"), b.appending(path: "draft/a"), a.appending(path: "drafts"), draft,
+                       b.appending(path: "drafts"), draft] + siblings + [siblings[0], a]
+        let progress = RemoteChangeProgress()
+        try await files.delete(targets, progress: progress)
+        #expect(left.changes == ["remove /drafts", "remove /draft"] + names.map { "remove /" + $0 })
+        #expect(right.changes == ["remove /draft/a", "remove /drafts"])
+        #expect(progress.snapshot.confirmed == names.count + 4)
+        #expect(progress.snapshot.total == progress.snapshot.confirmed)
+    }
+
     @Test func copyingOntoTakenNamesAsksOrLeavesThem() {
         #expect(ServerCommands.uploadChoice(clashing: [], canAsk: true) == .upload(skipping: []))
         #expect(ServerCommands.uploadChoice(clashing: [], canAsk: false) == .upload(skipping: []))
@@ -108,6 +135,7 @@ nonisolated final class RecordingBackend: RemoteBackend, @unchecked Sendable {
     func rename(_ path: String, to newPath: String) async throws { note("rename \(path) \(newPath)") }
     func remove(_ path: String, progress: RemoteChangeProgress) async throws {
         try progress.checkCancellation()
+        progress.changing(count: 1)
         note("remove \(path)")
         progress.confirmed()
     }

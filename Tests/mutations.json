@@ -1,5 +1,19 @@
 [
   {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard target.path != \"/\", emitted[id, default: []].insert(target.path).inserted else { return false }",
+    "replace": "guard target.path != \"/\", emitted[\"all\", default: []].insert(target.path).inserted else { return false }",
+    "rule": "Server progress keeps the same name on two different servers independent",
+    "tests": "ServerSafetyTests/aLargeSelectionKeepsOrder"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard target.path != \"/\", emitted[id, default: []].insert(target.path).inserted else { return false }",
+    "replace": "guard emitted[id, default: []].insert(target.path).inserted else { return false }",
+    "rule": "Server progress skips the protected server root when counting removals and moves",
+    "tests": "RemoteFilesTests/theServersTop|ServerSafetyTests/aLargeSelectionKeepsOrder"
+  },
+  {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
     "find": "if serverKind != nil, effectiveMode == .columns, columnController?.reloadActiveChild(invalidateCopy: true) == true { return }",
     "replace": "// Only the first column reloads.",
@@ -1286,8 +1300,8 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "guard path != \"/\", destination != path, !destination.hasPrefix(path + \"/\") else { return false }",
-    "replace": "guard path != \"/\" else { return false }",
+    "find": "guard destination != path, !destination.hasPrefix(path + \"/\") else { return false }",
+    "replace": "// Allow moving into the source.",
     "rule": "A folder on a server is moved into itself",
     "tests": "RemoteFilesTests/movesOnAServer"
   },

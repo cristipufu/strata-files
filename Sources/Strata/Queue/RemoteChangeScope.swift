@@ -2,24 +2,21 @@ import Foundation
 
 /// A change reserves the names it can remove or replace. A creation chooses its name later, so only another
 /// creation in that folder or a change to the folder itself needs to wait.
-package struct RemoteChangeScope {
+package final class RemoteChangeScope {
     package let targets: [URL]
-    private let paths: Set<FilePathKey>
     private let creation: FilePathKey?
-    private let ancestors: Set<FilePathKey>
+    // Menu validation normally has nothing to compare against. Index a selection only when an overlap matters.
+    private lazy var paths: Set<FilePathKey> = creation == nil ? Set(targets.map(FilePathKey.init)) : []
+    private lazy var ancestors = Self.ancestors(of: creation.map { [$0] } ?? paths)
 
     package init(items: [URL]) {
         targets = items
-        paths = Set(items.map(FilePathKey.init))
         creation = nil
-        ancestors = Self.ancestors(of: paths)
     }
 
     package init(creatingIn folder: URL) {
         targets = [folder]
-        paths = []
         creation = FilePathKey(folder)
-        ancestors = Self.ancestors(of: [FilePathKey(folder)])
     }
 
     /// Check only a path's ancestors. Two large selections need no pairwise scan.
@@ -35,7 +32,7 @@ package struct RemoteChangeScope {
         return parents
     }
 
-    package func conflicts(with other: Self) -> Bool {
+    package func conflicts(with other: RemoteChangeScope) -> Bool {
         if let creation { return creation == other.creation || other.covers(creation) }
         if let folder = other.creation { return covers(folder) }
         return !paths.isDisjoint(with: other.paths) || !paths.isDisjoint(with: other.ancestors) || !ancestors.isDisjoint(with: other.paths)

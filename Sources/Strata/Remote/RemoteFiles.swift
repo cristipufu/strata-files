@@ -361,7 +361,7 @@ package actor RemoteFiles {
     // MARK: - Changes on the server
 
     /// The server's path for `url` and its server's ID; throws outside a server's copy.
-    private func target(_ url: URL) throws -> (server: RemoteServer, top: URL, path: String) {
+    private func target(_ url: URL) throws -> Target {
         guard let (server, top) = copies.server(containing: url), let path = RemoteCopies.remotePath(of: url, top: top),
               !closing.contains(server.id) else { throw RemoteError.unknownServer }
         return (server, top, path)
@@ -374,23 +374,23 @@ package actor RemoteFiles {
         }
     }
 
-    /// Outermost remote paths per server, in caller order. A server's top ("/") is never a deletion/move parent.
-    private static func outermostTargets(_ items: [(URL, (server: RemoteServer, top: URL, path: String))]) -> [(URL, (server: RemoteServer, top: URL, path: String))] {
-        let candidates = items.map { (id: $0.1.server.id, path: $0.1.path) }
-            .filter { $0.path != "/" }
-            .sorted { $0.path.count < $1.path.count }
-        var kept: [String: [String]] = [:]
-        for candidate in candidates {
-            let existing = kept[candidate.id] ?? []
-            if !existing.contains(where: { candidate.path == $0 || candidate.path.hasPrefix($0 + "/") }) {
-                kept[candidate.id, default: []].append(candidate.path)
-            }
-        }
-        var emitted: Set<String> = []
+    private typealias Target = (server: RemoteServer, top: URL, path: String)
+
+    /// Keep caller order. A sibling selection can be huge, so check only the ancestors on the same server.
+    /// The server root can neither take part nor hide a selected child.
+    private static func outermostTargets(_ items: [(URL, Target)]) -> [(URL, Target)] {
+        var selected: [String: Set<String>] = [:]
+        for (_, target) in items { selected[target.server.id, default: []].insert(target.path) }
+        var emitted: [String: Set<String>] = [:]
         return items.filter { _, target in
-            guard target.path != "/" else { return true }
-            guard kept[target.server.id]?.contains(target.path) == true else { return false }
-            return emitted.insert(target.server.id + "\0" + target.path).inserted
+            let id = target.server.id
+            guard target.path != "/", emitted[id, default: []].insert(target.path).inserted else { return false }
+            var parent = RemotePath.parent(target.path)
+            while parent != "/" {
+                if selected[id]?.contains(parent) == true { return false }
+                parent = RemotePath.parent(parent)
+            }
+            return true
         }
     }
 
@@ -632,7 +632,6 @@ package actor RemoteFiles {
                 try progress.checkCancellation()
                 progress.checkingRemoval(lastRoot: index == normalized.count - 1)
                 try ensureCurrent(server, top: top)
-                guard path != "/" else { continue }
                 let backend = try await serverBackends(server)
                 try ensureCurrent(server, top: top)
                 // What it is (a folder, or a link to one) is the server's to say: a link goes, what it points to stays.
@@ -659,14 +658,15 @@ package actor RemoteFiles {
                 try ObjectAccountPath(target.path, provider: target.server.kind, requiresObject: true).requireSameBucket(as: folder)
             }
         }
-        let backend = try await serverBackends(server)
-        var moved: [URL] = []
         let normalized = Self.outermostTargets(sources).filter { _, source in
             let path = source.path
-            // Never the top, never into itself.
-            guard path != "/", destination != path, !destination.hasPrefix(path + "/") else { return false }
+            guard destination != path, !destination.hasPrefix(path + "/") else { return false }
             return RemotePath.join(destination, RemotePath.name(path)) != path
         }
+        guard !normalized.isEmpty else { return [] }
+        try progress.checkCancellation()
+        let backend = try await serverBackends(server)
+        var moved: [URL] = []
         progress.changing(count: normalized.count)
         try await withChangedFolders(progress: progress) { parents in
             for (url, source) in normalized {

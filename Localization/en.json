@@ -3044,7 +3044,7 @@
     "Item": "Compare column: the item's path · CompareController.swift:125",
     "Item count": "ViewOptionsWindowController.swift:101",
     "items": "Which items a plan applies to, as in “items, over 10 MB” · PlanGenerator.swift:158",
-    "Items can only be moved within one server. Copy them to this Mac first.": "ObjectAccountBackend.swift:50, RemoteFiles.swift:653",
+    "Items can only be moved within one server. Copy them to this Mac first.": "ObjectAccountBackend.swift:50, RemoteFiles.swift:652",
     "Items in a read-only copy (an archive opened as a folder, or a container’s files) can’t be changed. Copy them out first.": "FileOps.swift:10",
     "items named %@": "Which items a plan applies to; names like “Screenshot” · PlanGenerator.swift:144",
     "Its disk has no Trash. You can’t undo this action.": "Deletion.swift:47",
