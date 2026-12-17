@@ -90,6 +90,28 @@ extension BrowserViewController {
         localCommands.newFolder(in: directory)
     }
 
+    /// Asks for a name, then makes that folder inside the one selected; the pane stays on the folder it shows.
+    @objc func newFolderInside(_ sender: Any?) {
+        guard !isOnServer, !isInsideArchive, !isInContainerCopy, let window = commandWindow,
+              let folder = BrowserContextMenu.folderToCreateInside(selectedEntries), let identity = FileIdentity.read(folder.path) else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "New Folder Inside “\(folder.lastPathComponent)”", comment: "Alert title: the selected folder's name")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = String(localized: "untitled folder", comment: "Name of a new folder, as Finder names it")
+        ThemeStyle.bind(field, to: .preview)
+        alert.accessoryView = field
+        alert.addButton(withTitle: String(localized: "Create", comment: "Button: make the new folder"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self, weak window] response in
+            MainActor.assumeIsolated {
+                guard let self, window != nil, response == .alertFirstButtonReturn,
+                      let name = BrowserRename.newName(field.stringValue, in: window) else { return }
+                self.localCommands.newFolder(named: name, inside: folder, expecting: identity)
+            }
+        }
+    }
+
     /// File ▸ New File: an empty "untitled.txt" (the extension is in Settings ▸ General), selected and being renamed.
     @objc func newFile(_ sender: Any?) {
         if let directory = targetDirectory, services.remote.copies.server(containing: directory) != nil, !isShowingResults { return serverCommands.newFile(in: directory) }

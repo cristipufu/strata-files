@@ -21,6 +21,22 @@ final class LocalFileCommands {
         create(in: directory, using: files.newFolder)
     }
 
+    /// The folder is made where the pane isn't looking, so nothing is renamed or selected; the pane stays where it is.
+    /// Nothing is made once `folder` is no longer the item chosen, such as a link put in its place.
+    @discardableResult
+    func newFolder(named name: String, inside folder: URL, expecting identity: FileIdentity) -> URL? {
+        guard let context, FileIdentity.read(folder.path) == identity else { return nil }
+        let revision = context.navigationRevision
+        do {
+            let url = try files.newFolder(in: folder, named: name, undo: context.undoManager)
+            if context.navigationRevision == revision { context.refresh() }
+            return url
+        } catch {
+            if context.navigationRevision == revision { context.presentFileError(error) }
+            return nil
+        }
+    }
+
     @discardableResult
     func newFile(in directory: URL) -> URL? {
         create(in: directory, using: files.newFile)

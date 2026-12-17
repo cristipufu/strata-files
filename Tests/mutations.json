@@ -1746,8 +1746,8 @@
     "file": "Strata/Model/FileOps.swift",
     "edits": [
       {
-        "find": "        let url = available(directory.appending(path: name), copyStyle: false)",
-        "replace": "        let url = directory.appending(path: name)"
+        "find": "        if typed == nil { url = available(url, copyStyle: false) }",
+        "replace": ""
       },
       {
         "find": "        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)",
@@ -1756,6 +1756,27 @@
     ],
     "rule": "New Folder takes an existing folder as its own",
     "tests": "NewFileTests/newFolderNever"
+  },
+  {
+    "file": "Strata/Browser/LocalFileCommands.swift",
+    "find": "try files.newFolder(in: folder, named: name, undo: context.undoManager)",
+    "replace": "try files.newFolder(in: context.targetDirectory ?? folder, named: name, undo: context.undoManager)",
+    "rule": "New Folder Inside makes its folder in the shown folder instead of the selected one",
+    "tests": "LocalFileCommandsTests/newFolderInside"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "        if typed == nil { url = available(url, copyStyle: false) }",
+    "replace": "        url = available(url, copyStyle: false)",
+    "rule": "New Folder Inside quietly numbers a name that's taken instead of refusing it",
+    "tests": "LocalFileCommandsTests/newFolderInsideNever"
+  },
+  {
+    "file": "Strata/Browser/LocalFileCommands.swift",
+    "find": "guard let context, FileIdentity.read(folder.path) == identity else { return nil }",
+    "replace": "guard let context else { return nil }",
+    "rule": "New Folder Inside makes its folder through a link put in the chosen folder's place",
+    "tests": "LocalFileCommandsTests/newFolderInsideNothingThroughALink"
   },
   {
     "file": "Strata/Model/FileOps.swift",

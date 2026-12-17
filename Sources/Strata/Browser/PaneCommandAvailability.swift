@@ -79,6 +79,7 @@ enum PaneCommandAvailability {
         #selector(Pane.copy(_:)), #selector(Pane.cut(_:)), #selector(Pane.paste(_:)), #selector(Pane.share(_:)),
         #selector(Pane.putBack(_:)), #selector(Pane.deleteImmediately(_:)), #selector(Pane.compress(_:)), #selector(Pane.compressWithOptions(_:)),
         #selector(Pane.extract(_:)),
+        #selector(Pane.newFolderInside(_:)),
     ]
 
     /// An archive opened as a folder is a copy that isn't saved back: nothing in it is changed from Strata.
@@ -87,6 +88,7 @@ enum PaneCommandAvailability {
         #selector(Pane.renameSelection(_:)), #selector(Pane.moveToTrash(_:)), #selector(Pane.deleteImmediately(_:)),
         #selector(Pane.duplicate(_:)), #selector(Pane.cut(_:)), #selector(Pane.compress(_:)), #selector(Pane.compressWithOptions(_:)), #selector(Pane.extract(_:)),
         #selector(Pane.putBack(_:)), #selector(Pane.editTags(_:)), #selector(Pane.addToSidebar(_:)),
+        #selector(Pane.newFolderInside(_:)),
     ]
 
     /// On a server: new files and folders, renaming one item, deleting and pasting go to the server; the rest stays off.
@@ -160,6 +162,8 @@ enum PaneCommandAvailability {
             return Answer(isEnabled: hasSelection && pane.effectiveMode != .treemap, title: pane.renameTitle)
         case #selector(Pane.paste(_:)), #selector(Pane.pasteAndMove(_:)):
             return Answer(isEnabled: pane.hasFolder && !pane.isShowingResults && pane.clipboardHasFiles && !pane.isShowingTrash)
+        case #selector(Pane.newFolderInside(_:)):
+            return Answer(isEnabled: !pane.isOnServer && !pane.isInContainerCopy && BrowserContextMenu.folderToCreateInside(selected) != nil)
         case #selector(Pane.newFolder(_:)), #selector(Pane.newFile(_:)):
             // Disk Usage can't show an empty folder or file, so a new one would seem to vanish.
             return Answer(isEnabled: pane.hasFolder && pane.showsEditableFolder && !pane.isShowingTrash)

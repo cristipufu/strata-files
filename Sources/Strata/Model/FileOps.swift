@@ -221,12 +221,15 @@ package enum FileOps {
         return translated
     }
 
-    package static func newFolder(in directory: URL, undo: UndoManager?, copies: CopyProviders,
+    /// A typed `name` is used as is: a folder already there is an error, never "Red 2".
+    package static func newFolder(in directory: URL, named typed: String? = nil, undo: UndoManager?, copies: CopyProviders,
                           history: OperationLog) throws -> URL {
         guard !ReadOnlyCopies.contains(directory, copies: copies) else { throw insideArchiveError }
-        let name = nameText(String(localized: "untitled folder", comment: "Name of a new folder, as Finder names it"),
-                            english: "untitled folder")
-        let url = available(directory.appending(path: name), copyStyle: false)
+        if let typed, typed.isEmpty || typed.contains("/") { throw CocoaError(.fileWriteInvalidFileName) }
+        let name = typed ?? nameText(String(localized: "untitled folder", comment: "Name of a new folder, as Finder names it"),
+                                     english: "untitled folder")
+        var url = directory.appending(path: name)
+        if typed == nil { url = available(url, copyStyle: false) }
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         let landed = LandedFiles([url])
         let entry = history.recordCreate("New Folder", [url], fileIdentities: landed.historyKeysNow(for: [url]))

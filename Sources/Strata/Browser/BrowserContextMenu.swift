@@ -39,6 +39,13 @@ struct BrowserContextMenu {
         var favoriteTags: [FinderTag] = []
     }
 
+    /// New Folder Inside… is offered for one folder on this Mac: not a link, an alias, a package or one in the Trash.
+    static func folderToCreateInside(_ selection: [FileEntry]) -> URL? {
+        guard selection.count == 1, let folder = selection.first, folder.isFolder, !folder.isSymlink, !folder.isAlias,
+              !Trash.isInTrash(folder.url), !Trash.isTrash(folder.url) else { return nil }
+        return folder.url
+    }
+
     let facts: Facts
     let target: AnyObject
     let openWithItem: (OpenWithSource) -> NSMenuItem
@@ -70,6 +77,10 @@ struct BrowserContextMenu {
             return menu
         }
         add(.renameSelection, title: facts.renameTitle, to: menu)
+        if !facts.isInContainerCopy, Self.folderToCreateInside(selected) != nil {
+            addTitled(String(localized: "New Folder Inside…", comment: "Context menu: make a folder inside the selected folder"),
+                      #selector(BrowserViewController.newFolderInside(_:)), "folder.badge.plus", to: menu)
+        }
         if inTrash {
             addEmptyTrash(to: menu)
         } else {
