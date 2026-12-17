@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 /// Reads servers' folders into their copies (see `RemoteCopies`) and makes changes on servers.
 ///
@@ -31,6 +32,8 @@ package actor RemoteFiles {
     private let retire: @Sendable (String, any RemoteBackend) async -> Void
     private var previews = CopyFetches()
     private var listings = CopyListings()
+    /// A failed read after a write leaves old rows in the local copy. Don't act on them until a fresh read lands.
+    private nonisolated let unverifiedFolders = Mutex<Set<FilePathKey>>([])
     package private(set) var fetches = CopyFetches()
     private var eager: [String: [UUID: Task<Void, Never>]] = [:]
     /// Listed permissions of files still to fetch, by local path.
@@ -90,7 +93,11 @@ package actor RemoteFiles {
             let repeatRead = listings.finish(request, for: key, freshFor: try? result.get(), now: now())
             try Task.checkCancellation()
             try ensureCurrent(server, top: top)
-            if !repeatRead { _ = try result.get(); return }
+            if !repeatRead {
+                _ = try result.get()
+                _ = unverifiedFolders.withLock { $0.remove(FilePathKey(folder)) }
+                return
+            }
         }
         try ensureCurrent(server, top: top)
     }
@@ -346,6 +353,7 @@ package actor RemoteFiles {
         previews.forget(under: top)
         fetches.forget(under: top)
         listings.forget(under: top)
+        unverifiedFolders.withLock { $0 = $0.filter { !inside($0.spelling) } }
         modes = modes.filter { !inside($0.key) }
         removeCopy(id)
     }
@@ -452,6 +460,70 @@ package actor RemoteFiles {
         await refresh(folder)
     }
 
+    package nonisolated func needsReload(_ urls: [URL]) -> Bool {
+        let folders = unverifiedFolders.withLock { $0 }
+        return !folders.isEmpty && urls.contains { url in
+            let path = FilePathKey(url)
+            return folders.contains { $0.contains(path) }
+        }
+    }
+
+    private struct ChangedFolder: Hashable {
+        let url: URL
+        let server: RemoteServer
+
+        init(_ url: URL, on server: RemoteServer) {
+            self.url = url.lexicallyStandardized
+            self.server = server
+        }
+    }
+
+    private func isCurrent(_ folder: ChangedFolder) -> Bool {
+        !closing.contains(folder.server.id) && copies.server(containing: folder.url)?.server == folder.server
+    }
+
+    /// The caller records a parent just before its first write. Even a failed write can change the server.
+    private func withChangedFolders(progress: RemoteChangeProgress,
+                                    perform: (inout Set<ChangedFolder>) async throws -> Void) async throws {
+        var parents: Set<ChangedFolder> = []
+        do {
+            try await perform(&parents)
+        } catch {
+            await reconcile(parents, progress: progress)
+            throw error
+        }
+        await reconcile(parents, progress: progress)
+    }
+
+    /// Invalidate all affected trees before waiting for any listing. A failure inside a tree can leave some
+    /// children gone even when the selected root survives. Keep the write and refresh outcomes separate.
+    private func reconcile(_ folders: Set<ChangedFolder>, progress: RemoteChangeProgress) async {
+        guard !folders.isEmpty else { return }
+        progress.refreshing()
+        for folder in folders where isCurrent(folder) { invalidate(folder.url) }
+        for folder in folders {
+            guard isCurrent(folder) else { continue }
+            do {
+                try await update(folder.url)
+            } catch {
+                guard isCurrent(folder) else { continue }
+                _ = unverifiedFolders.withLock { $0.insert(FilePathKey(folder.url)) }
+                progress.refreshFailed(error)
+            }
+        }
+    }
+
+    private func change(in folder: URL, on server: RemoteServer, progress: RemoteChangeProgress,
+                        perform: () async throws -> Void) async throws {
+        try progress.checkCancellation()
+        progress.changing(count: 1)
+        try await withChangedFolders(progress: progress) { parents in
+            parents.insert(ChangedFolder(folder, on: server))
+            try await perform()
+            progress.confirmed()
+        }
+    }
+
     /// The names in `folder` on the server now (not as last listed); the copy is brought up to date too.
     package func names(in folder: URL, expected: RemoteServer? = nil) async throws -> Set<String> {
         let (server, top, path) = try target(folder)
@@ -465,17 +537,28 @@ package actor RemoteFiles {
     }
 
     /// A new folder named `name` in `folder`; where it is in the copy.
-    package func makeFolder(named name: String, in folder: URL, expected: RemoteServer? = nil) async throws -> URL {
-        let (server, top, _, newPath, backend) = try await newItem(named: name, in: folder, expected: expected)
-        try await backend.makeFolder(newPath)
-        if (try? ensureCurrent(server, top: top)) != nil { await relist(folder) }
+    package func makeFolder(named name: String, in folder: URL, expected: RemoteServer? = nil,
+                            progress: RemoteChangeProgress = RemoteChangeProgress()) async throws -> URL {
+        let (server, _, _, newPath, backend) = try await newItem(named: name, in: folder, expected: expected)
+        try await change(in: folder, on: server, progress: progress) {
+            try await backend.makeFolder(newPath)
+        }
         return folder.appending(path: name, directoryHint: .isDirectory)
     }
 
     /// An empty file named `name` in `folder`, made on the server; where it is in the copy. Written under a temporary
     /// name, then renamed into place: like any rename here, never over something that's there.
-    package func makeFile(named name: String, in folder: URL, expected: RemoteServer? = nil) async throws -> URL {
+    package func makeFile(named name: String, in folder: URL, expected: RemoteServer? = nil,
+                          progress: RemoteChangeProgress = RemoteChangeProgress()) async throws -> URL {
         let (server, top, path, newPath, backend) = try await newItem(named: name, in: folder, expected: expected)
+        try await change(in: folder, on: server, progress: progress) {
+            try await publishEmptyFile(name, at: newPath, in: path, server: server, top: top, backend: backend)
+        }
+        return folder.appending(path: name)
+    }
+
+    private func publishEmptyFile(_ name: String, at newPath: String, in path: String, server: RemoteServer,
+                                  top: URL, backend: any RemoteBackend) async throws {
         let empty = FileManager.default.temporaryDirectory.appending(path: "strata-empty-\(UUID().uuidString)")
         try Data().write(to: empty, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: empty) }
@@ -495,8 +578,6 @@ package actor RemoteFiles {
                 throw error
             }
         }
-        if (try? ensureCurrent(server, top: top)) != nil { await relist(folder) }
-        return folder.appending(path: name)
     }
 
     /// Where a new item named `name` goes in `folder` on its server, checked free just before it's made. A name that
@@ -516,21 +597,25 @@ package actor RemoteFiles {
     }
 
     /// Renames the item at `url` on the server; where it is in the copy now.
-    package func rename(_ url: URL, to name: String) async throws -> URL {
+    package func rename(_ url: URL, to name: String, expected: RemoteServer? = nil,
+                        progress: RemoteChangeProgress = RemoteChangeProgress()) async throws -> URL {
         guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: "That name can’t be used.")) }
         let (server, top, path) = try target(url)
+        if let expected, server != expected { throw CancellationError() }
         guard path != "/" else { throw RemoteError.refused(String(localized: "The server’s top folder can’t be renamed.")) }
         if server.browsesBuckets { _ = try ObjectAccountPath(path, provider: server.kind, requiresObject: true) }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top)
-        try await backend.rename(path, to: RemotePath.join(RemotePath.parent(path), name))
         let parent = url.deletingLastPathComponent()
-        if (try? ensureCurrent(server, top: top)) != nil { await relist(parent) }
+        try await change(in: parent, on: server, progress: progress) {
+            try await backend.rename(path, to: RemotePath.join(RemotePath.parent(path), name))
+        }
         return parent.appending(path: name)
     }
 
     /// Deletes `urls` from the server (folders with everything in them). There's no Trash on a server.
-    package func delete(_ urls: [URL], expected: [String: RemoteServer]? = nil) async throws {
+    package func delete(_ urls: [URL], expected: [String: RemoteServer]? = nil,
+                        progress: RemoteChangeProgress = RemoteChangeProgress()) async throws {
         let removals = try urls.map { ($0, try target($0)) }
         if let expected {
             guard removals.allSatisfy({ expected[$0.1.server.id] == $0.1.server }) else { throw CancellationError() }
@@ -539,33 +624,28 @@ package actor RemoteFiles {
         for (_, target) in removals where target.server.browsesBuckets {
             _ = try ObjectAccountPath(target.path, provider: target.server.kind, requiresObject: true)
         }
-        var parents: [(url: URL, server: RemoteServer, top: URL)] = []
         let normalized = Self.outermostTargets(removals)
-        do {
-            for (url, destination) in normalized {
+        try await withChangedFolders(progress: progress) { parents in
+            for (index, item) in normalized.enumerated() {
+                let (url, destination) = item
                 let (server, top, path) = destination
+                try progress.checkCancellation()
+                progress.checkingRemoval(lastRoot: index == normalized.count - 1)
                 try ensureCurrent(server, top: top)
                 guard path != "/" else { continue }
                 let backend = try await serverBackends(server)
                 try ensureCurrent(server, top: top)
                 // What it is (a folder, or a link to one) is the server's to say: a link goes, what it points to stays.
-                try await backend.remove(path)
-                parents.append((url.deletingLastPathComponent().lexicallyStandardized, server, top))
+                parents.insert(ChangedFolder(url.deletingLastPathComponent(), on: server))
+                try await backend.remove(path, progress: progress)
             }
-        } catch {
-            for parent in Set(parents.filter { (try? ensureCurrent($0.server, top: $0.top)) != nil }.map { $0.url }) {
-                await relist(parent)
-            }
-            throw error
-        }
-        for parent in Set(parents.filter { (try? ensureCurrent($0.server, top: $0.top)) != nil }.map { $0.url }) {
-            await relist(parent)
         }
     }
 
     /// Moves items within one server into `folder`: a rename there, nothing downloaded. Items on another server are
     /// refused (they'd have to come through this Mac). Returns where they are in the copy now.
-    package func move(_ urls: [URL], into folder: URL, expected: RemoteServer? = nil) async throws -> [URL] {
+    package func move(_ urls: [URL], into folder: URL, expected: RemoteServer? = nil,
+                      progress: RemoteChangeProgress = RemoteChangeProgress()) async throws -> [URL] {
         let (server, top, destination) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
         let sources = try urls.map { ($0, try target($0)) }
@@ -580,29 +660,26 @@ package actor RemoteFiles {
             }
         }
         let backend = try await serverBackends(server)
-        var parents: Set<URL> = [folder.lexicallyStandardized]
         var moved: [URL] = []
-        let normalized = Self.outermostTargets(sources)
-        do {
+        let normalized = Self.outermostTargets(sources).filter { _, source in
+            let path = source.path
+            // Never the top, never into itself.
+            guard path != "/", destination != path, !destination.hasPrefix(path + "/") else { return false }
+            return RemotePath.join(destination, RemotePath.name(path)) != path
+        }
+        progress.changing(count: normalized.count)
+        try await withChangedFolders(progress: progress) { parents in
             for (url, source) in normalized {
+                try progress.checkCancellation()
                 try ensureCurrent(server, top: top)
                 let path = source.path
-                // Never the top, never into itself.
-                guard path != "/", destination != path, !destination.hasPrefix(path + "/") else { continue }
                 let newPath = RemotePath.join(destination, RemotePath.name(path))
-                guard newPath != path else { continue }
+                parents.insert(ChangedFolder(folder, on: server))
+                parents.insert(ChangedFolder(url.deletingLastPathComponent(), on: server))
                 try await backend.rename(path, to: newPath)
-                parents.insert(url.deletingLastPathComponent().lexicallyStandardized)
+                progress.confirmed()
                 moved.append(folder.appending(path: RemotePath.name(path)))
             }
-        } catch {
-            if !moved.isEmpty, (try? ensureCurrent(server, top: top)) != nil {
-                for parent in parents { await relist(parent) }
-            }
-            throw error
-        }
-        if (try? ensureCurrent(server, top: top)) != nil {
-            for parent in parents { await relist(parent) }
         }
         return moved
     }

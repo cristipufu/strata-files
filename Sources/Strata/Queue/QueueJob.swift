@@ -36,6 +36,8 @@ package protocol QueueJob: AnyObject {
 }
 
 extension QueueJob {
+    /// A job without a byte estimate carries the same weight as a medium file.
+    package var totalWork: Double { 1_000_000 }
     package var details: String? { nil }
     package func discardDetails() {}
     package var quitWarning: String? { nil }

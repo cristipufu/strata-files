@@ -102,6 +102,25 @@ package final class TransferQueue {
         list([job], starting: { job.start(on: self) }) { $0.notifyNow() }
     }
 
+    package func canStart(_ scope: RemoteChangeScope) -> Bool {
+        !jobs.contains { job in
+            guard let job = job as? RemoteChangeJob, let current = job.scope else { return false }
+            return current.conflicts(with: scope)
+        }
+    }
+
+    package func remoteChange(in folder: URL) -> RemoteChangeJob? {
+        jobs.reversed().lazy.compactMap { $0 as? RemoteChangeJob }.first {
+            $0.state.isActive && $0.scope?.affects(folder) == true
+        }
+    }
+
+    package func add(_ job: RemoteChangeJob) -> Bool {
+        guard job.state == .queued, let scope = job.scope, canStart(scope) else { return false }
+        list([job], starting: { job.start(on: self) }) { $0.notifyNow() }
+        return true
+    }
+
     /// Copying onto a server: starts right away, alongside copies on this Mac.
     package func add(_ job: RemoteUploadJob) {
         list([job], starting: { job.start(using: uploadTickets) }) { $0.notifyNow() }

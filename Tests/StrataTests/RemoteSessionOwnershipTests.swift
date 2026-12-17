@@ -28,7 +28,7 @@ struct RemoteSessionOwnershipTests {
                     progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { throw RemoteError.unknownServer }
         func makeFolder(_ path: String) async throws { throw RemoteError.unknownServer }
         func rename(_ path: String, to newPath: String) async throws { throw RemoteError.unknownServer }
-        func remove(_ path: String) async throws { throw RemoteError.unknownServer }
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws { throw RemoteError.unknownServer }
     }
 
     private enum Failure: Error { case refused }

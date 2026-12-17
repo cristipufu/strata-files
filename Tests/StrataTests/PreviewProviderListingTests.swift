@@ -21,7 +21,7 @@ struct PreviewProviderListingTests {
         func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { throw CancellationError() }
         func makeFolder(_ path: String) async throws { throw CancellationError() }
         func rename(_ path: String, to newPath: String) async throws { throw CancellationError() }
-        func remove(_ path: String) async throws { throw CancellationError() }
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws { throw CancellationError() }
         func kind(of path: String) async throws -> RemoteItemKind? { .file }
         nonisolated var isAlive: Bool { true }
         nonisolated func close() {}

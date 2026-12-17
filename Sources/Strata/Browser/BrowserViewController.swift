@@ -286,6 +286,7 @@ final class BrowserViewController: NSViewController {
         preferences.notifications.addObserver(self, selector: #selector(viewOptionsChanged), name: .viewOptionsChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(folderViewSettingsChanged(_:)), name: .folderViewSettingsChanged, object: preferences)
         services.clipboard.notifications.addObserver(self, selector: #selector(clipboardChanged), name: .clipboardChanged, object: services.clipboard)
+        NotificationCenter.default.addObserver(self, selector: #selector(serverFilesChanged(_:)), name: ServerCommands.FolderChange.notification, object: services.transfers)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityMountsChanged), name: VolumeCapacityCache.mountsChanged, object: services.volumeSpace)
         NotificationCenter.default.addObserver(self, selector: #selector(indexChanged), name: .indexDidChange, object: services.index)
         NotificationCenter.default.addObserver(self, selector: #selector(gitStatusChanged), name: .gitStatusDidChange, object: services.git)
@@ -683,6 +684,7 @@ final class BrowserViewController: NSViewController {
         }
         guard generation == appliedGeneration else { return }
         appliedSelection = Set(selectedURLs.map(\.fileViewKey))
+        if complete, let directory { serverCommands.listingApplied(in: directory) }
         if !deferredFilter, complete || pending.selection?.allSatisfy({ node(for: $0) != nil }) == true { pending.selection = nil }
         restoreListViewport(viewport)
         if let directory, !isShowingResults, !metadataEntries.isEmpty || !preservingState || !progressive {
@@ -1058,6 +1060,14 @@ final class BrowserViewController: NSViewController {
     }
 
     var footer: BrowserFooter {
+        if let folder = targetDirectory, serverKind != nil {
+            if let change = services.transfers.remoteChange(in: folder) {
+                return BrowserFooter(details: change.title + "  ·  " + change.statusText, showsProgress: true, fraction: change.fractionCompleted)
+            }
+            if services.remote.files.needsReload([folder]) {
+                return BrowserFooter(details: String(localized: "Listing incomplete"))
+            }
+        }
         if accountBrowser != nil, let directory, let (server, _) = services.remote.copies.server(containing: directory) {
             return BrowserFooter(details: server.name)
         }

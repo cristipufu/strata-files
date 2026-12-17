@@ -119,6 +119,7 @@ extension BrowserViewController {
         fetches.cancelSelection()
         pending.cancel()
         columnController?.cancelPendingRename()
+        serverCommands.leaveFolder()
     }
 
     func cancelInlineRename() {
@@ -132,6 +133,7 @@ extension BrowserViewController {
     func stopBackgroundWork() {
         folderOptions?.detach(self)
         cancelPendingActions()
+        NotificationCenter.default.removeObserver(self, name: ServerCommands.FolderChange.notification, object: services.transfers)
         closeAccountBrowser(restorePresentation: false)
         requestedDiskUsage = false
         treemapController?.onCalculateSizes = nil
@@ -311,6 +313,7 @@ extension BrowserViewController {
     }
 
     @objc func reloadFolder(_ sender: Any?) {
+        if serverKind != nil, effectiveMode == .columns, columnController?.reloadActiveChild(invalidateCopy: true) == true { return }
         for node in nodes where node.entry.isDirectory { FolderSizer.invalidate(node.url) }
         if let repository = watching.git?.repository { services.git.refresh(repository, force: true) }
         // Invalidation and the following read belong to the same request, cancelled together on navigation.

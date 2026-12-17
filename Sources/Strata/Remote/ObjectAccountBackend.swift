@@ -203,8 +203,8 @@ actor ObjectAccountBackend: ObjectStorageBackend, RemoteRelaySource, RemoteRelay
         try await backend(for: source).rename(source.path, to: destination.path)
     }
 
-    func remove(_ path: String) async throws {
+    func remove(_ path: String, progress: RemoteChangeProgress) async throws {
         let route = try route(path, requiresObject: true)
-        try await backend(for: route).remove(route.path)
+        try await backend(for: route).remove(route.path, progress: progress)
     }
 }

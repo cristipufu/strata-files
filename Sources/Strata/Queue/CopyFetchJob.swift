@@ -93,7 +93,6 @@ extension CopyFetchJob: QueueJob {
     package var canRetry: Bool { false }
     package var createdItems: [URL] { [] }
     package var destination: URL { urls.first?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/") }
-    package var totalWork: Double { 1_000_000 }
     package var completedWork: Double { state.isActive ? 0 : totalWork }
     package func pause() {}
     package func resume() {}

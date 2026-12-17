@@ -19,6 +19,9 @@ struct FolderNoticeTests {
         let onServer = try #require(FolderNotice.over(servers.top(of: server.id).appending(path: "srv"), containers: containers, servers: servers))
         #expect(onServer.action == .disconnect(server))
         #expect(onServer.text.contains("Fixture"))
+        let failedListing = FolderNotice.problem("Offline", in: servers.top(of: server.id), servers: servers)
+        #expect(failedListing.button == String(localized: "Reload") && failedListing.action == .tryAgain)
+        #expect(FolderNotice.problem("Offline", in: engineFolder, servers: servers).button == String(localized: "Try Again"))
         // Another server's ID in the same root is no server of this window's.
         #expect(FolderNotice.over(servers.top(of: UUID().uuidString), containers: containers, servers: servers) == nil)
         let engineNotice = try #require(FolderNotice.over(engineFolder, containers: containers, servers: servers))

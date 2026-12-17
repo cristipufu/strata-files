@@ -17,7 +17,7 @@ extension BrowserWindowController {
         }
     }
 
-    /// A container's folder couldn't be read: say why, over the folder (if it's the one shown).
+    /// Report a failed read over the folder that requested it.
     @objc func containerCopyProblem(_ notification: Notification) {
         guard !showPendingOpening() else { return }
         guard case .folder(let shown) = destination, let folder = notification.userInfo?["folder"] as? URL,
@@ -30,7 +30,7 @@ extension BrowserWindowController {
         // root, spelled from it, so their paths compare without asking the disk.
         let shownPath = shown.lexicallyStandardized.path, problem = folder.lexicallyStandardized.path
         guard problem == shownPath || problem.hasPrefix(shownPath + "/") else { return }
-        show(.problem(message), over: shown)
+        show(.problem(message, in: folder, servers: services.remote.copies), over: shown)
     }
 
     private func show(_ notice: FolderNotice, over folder: URL) {

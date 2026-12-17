@@ -10,6 +10,8 @@ import AppKit
     var isShowingTrash: Bool { get }
     var isAtBucketDirectory: Bool { get }
     var isOnServer: Bool { get }
+    var canChangeServerSelection: Bool { get }
+    var canCreateOnServer: Bool { get }
     var serverKind: RemoteServer.Kind? { get }
     var isInsideArchive: Bool { get }
     var isInContainerCopy: Bool { get }
@@ -100,12 +102,12 @@ enum PaneCommandAvailability {
         let showsFolder = pane.showsEditableFolder
         switch action {
         case #selector(Pane.moveToTrash(_:)):
-            return Answer(isEnabled: !selected.isEmpty,
+            return Answer(isEnabled: !selected.isEmpty && pane.canChangeServerSelection,
                           title: String(localized: "Delete…", comment: "Menu command: delete for good (on a server, which has no Trash)"))
-        case #selector(Pane.deleteImmediately(_:)): return Answer(isEnabled: !selected.isEmpty)
-        case #selector(Pane.renameSelection(_:)): return Answer(isEnabled: showsFolder && selected.count == 1)
+        case #selector(Pane.deleteImmediately(_:)): return Answer(isEnabled: !selected.isEmpty && pane.canChangeServerSelection)
+        case #selector(Pane.renameSelection(_:)): return Answer(isEnabled: showsFolder && selected.count == 1 && pane.canChangeServerSelection)
         case #selector(Pane.paste(_:)), #selector(Pane.pasteAndMove(_:)): return Answer(isEnabled: showsFolder && pane.clipboardHasFiles)
-        default: return Answer(isEnabled: showsFolder)
+        default: return Answer(isEnabled: showsFolder && pane.canCreateOnServer)
         }
     }
 

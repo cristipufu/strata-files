@@ -4,6 +4,8 @@ import StrataModel
 struct BrowserFooter {
     var details: String = ""
     var capacity: String = ""
+    var showsProgress = false
+    var fraction: Double?
 
     var text: String { [details, capacity].filter { !$0.isEmpty }.joined(separator: "  ·  ") }
 }
@@ -11,6 +13,7 @@ struct BrowserFooter {
 final class BrowserStatusView: NSView {
     let label = NSTextField(labelWithString: "")
     let capacityLabel = NSTextField(labelWithString: "")
+    private let progress = NSProgressIndicator()
     private weak var browser: BrowserViewController?
     let clipboard: ClipboardIndicator
 
@@ -29,7 +32,11 @@ final class BrowserStatusView: NSView {
         capacityLabel.isHidden = true
         label.setContentCompressionResistancePriority(.init(200), for: .horizontal)
         label.setContentHuggingPriority(.init(200), for: .horizontal)
-        let stack = NSStackView(views: [label, self.clipboard, capacityLabel])
+        progress.style = .spinning
+        progress.controlSize = .small
+        progress.maxValue = 1
+        progress.isHidden = true
+        let stack = NSStackView(views: [progress, label, self.clipboard, capacityLabel])
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -42,12 +49,35 @@ final class BrowserStatusView: NSView {
 
     func show(_ footer: BrowserFooter, for browser: BrowserViewController?) {
         self.browser = browser
+        showProgress(footer)
         if label.stringValue != footer.details { label.stringValue = footer.details }
         if capacityLabel.stringValue != footer.capacity {
             capacityLabel.stringValue = footer.capacity
             capacityLabel.isHidden = footer.capacity.isEmpty
         }
         updateToolTip()
+    }
+
+    private func showProgress(_ footer: BrowserFooter) {
+        let wasVisible = !progress.isHidden
+        let visibilityChanged = wasVisible != footer.showsProgress
+        if visibilityChanged {
+            progress.isHidden = !footer.showsProgress
+            label.textColor = footer.showsProgress ? .labelColor : .secondaryLabelColor
+            if !footer.showsProgress { progress.stopAnimation(nil) }
+        }
+        label.toolTip = footer.showsProgress ? footer.details : nil
+        guard footer.showsProgress else { return }
+        if let fraction = footer.fraction {
+            if progress.isIndeterminate {
+                progress.stopAnimation(nil)
+                progress.isIndeterminate = false
+            }
+            progress.doubleValue = fraction
+        } else if visibilityChanged || !progress.isIndeterminate {
+            progress.isIndeterminate = true
+            progress.startAnimation(nil)
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {

@@ -1,5 +1,117 @@
 [
   {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "if serverKind != nil, effectiveMode == .columns, columnController?.reloadActiveChild(invalidateCopy: true) == true { return }",
+    "replace": "// Only the first column reloads.",
+    "rule": "Server progress reloads the affected column without repeating the write",
+    "tests": "RemoteChangeTests/reloadingAFailedColumnRefresh"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard removals.allSatisfy({ expected[$0.1.server.id] == $0.1.server }) else { throw CancellationError() }",
+    "replace": "guard removals.allSatisfy({ expected[$0.1.server.id] != nil }) else { throw CancellationError() }",
+    "rule": "Server progress does not redirect an approved deletion to a replaced profile",
+    "tests": "RemoteChangeTests/changingTheServerBeforeExecution"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Servers.swift",
+    "find": "guard isOnShow(), targetDirectory?.fileViewKey == folder.fileViewKey else { return }",
+    "replace": "guard targetDirectory?.fileViewKey == folder.fileViewKey else { return }",
+    "rule": "Server progress defers hidden tabs until shown",
+    "tests": "RemoteChangeTests/aHiddenTabCatchesUp"
+  },
+  {
+    "file": "Strata/Browser/BrowserPresentations.swift",
+    "find": "browser.serverCommands.listingApplied(in: folder)",
+    "replace": "// Ignore the deeper column's new listing.",
+    "rule": "Server progress restores commands after the affected column displays the new listing",
+    "tests": "RemoteChangeTests/aDeeperColumnUpdates"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "try await client.delete(item.key)\n            progress.confirmed()",
+    "replace": "try await client.delete(item.key)",
+    "rule": "Server progress reports only confirmed objects within the chosen prefix",
+    "tests": "S3Tests/deletingAFolder"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "try client.removeFile(child)\n                    progress.confirmed()",
+    "replace": "try client.removeFile(child)",
+    "rule": "Server progress counts the link in an SFTP tree without following it",
+    "tests": "RemoteFilesTests/deletingALink"
+  },
+  {
+    "file": "Strata/Browser/ServerCommands.swift",
+    "find": "job.onFinish = { [weak context] job in\n            guard remote.servers",
+    "replace": "job.onFinish = { [context = Optional(context)] job in\n            guard remote.servers",
+    "rule": "Server progress allows the originating pane to close during deletion",
+    "tests": "RemoteChangeTests/aClosedPaneReleases"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Servers.swift",
+    "find": "let remaining = selection.filter { !scope.includes($0) }",
+    "replace": "let remaining = selection",
+    "rule": "Server progress retires a selection when another client reuses its name",
+    "tests": "RemoteChangeTests/oneConfirmationOwnsTheTree"
+  },
+  {
+    "file": "Strata/Queue/RemoteChangeScope.swift",
+    "find": "return !paths.isDisjoint(with: other.paths) || !paths.isDisjoint(with: other.ancestors) || !ancestors.isDisjoint(with: other.paths)",
+    "replace": "return false",
+    "rule": "Server progress keeps overlapping selections unavailable through refresh",
+    "tests": "RemoteChangeTests/oneConfirmationOwnsTheTree"
+  },
+  {
+    "file": "Strata/Queue/RemoteChangeScope.swift",
+    "find": "return creation == other.creation || other.covers(creation)",
+    "replace": "return other.covers(creation)",
+    "rule": "Server progress rejects a second creation while the first is running",
+    "tests": "RemoteChangeTests/creatingOnceSurvivesNavigation"
+  },
+  {
+    "file": "Strata/Queue/RemoteChange.swift",
+    "find": "RemoteChangeScope(items: urls + urls.map { folder.appending(path: $0.lastPathComponent) })",
+    "replace": "RemoteChangeScope(items: urls)",
+    "rule": "Server progress reserves the destination as well as a move source",
+    "tests": "RemoteChangeTests/aMoveReservesBothNames"
+  },
+  {
+    "file": "Strata/Remote/RemoteChangeProgress.swift",
+    "find": "if state.withLock({ $0.snapshot.stopRequested }) { throw CancellationError() }",
+    "replace": "// Continue after Stop.",
+    "rule": "Server progress stops before the next removal and before a cancelled request starts",
+    "tests": "RemoteChangeTests/stopping"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "progress.checkingRemoval(lastRoot: index == normalized.count - 1)",
+    "replace": "progress.checkingRemoval(lastRoot: true)",
+    "rule": "Server progress never claims the first tree is the whole batch",
+    "tests": "RemoteChangeTests/multipleRootsReportOnlyTheTotalKnown"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "_ = unverifiedFolders.withLock { $0.insert(FilePathKey(folder.url)) }",
+    "replace": "// Allow another action on a stale listing.",
+    "rule": "Server progress requires a new listing after an unconfirmed refresh",
+    "tests": "RemoteChangeTests/aFailedRefreshBlocksAnotherWrite"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "parents.insert(ChangedFolder(url.deletingLastPathComponent(), on: server))\n                try await backend.remove(path, progress: progress)",
+    "replace": "try await backend.remove(path, progress: progress)\n                parents.insert(ChangedFolder(url.deletingLastPathComponent(), on: server))",
+    "rule": "Server progress invalidates a partially removed tree",
+    "tests": "RemoteChangeTests/refusalCountsOnlyAcknowledgedFiles"
+  },
+  {
+    "file": "Strata/Remote/FTPPublishing.swift",
+    "find": "try await performMutation(entry.kind == .directory ? .rmdir(name) : .delete(name))\n            progress.confirmed()",
+    "replace": "progress.confirmed()\n            try await performMutation(entry.kind == .directory ? .rmdir(name) : .delete(name))",
+    "rule": "Server progress never counts a refused FTP removal",
+    "tests": "RemoteChangeTests/refusalCountsOnlyAcknowledgedFiles"
+  },
+  {
     "file": "Strata/Views/GridViewController.swift",
     "find": "item.entry?.fileViewKey == entries[index].fileViewKey else { return .unavailable }",
     "replace": "item.entry?.fileViewKey == entries[index].fileViewKey else { return .background }",
@@ -1167,15 +1279,15 @@
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
-    "find": "        guard try client.lstat(root).isDirectory else { return try client.removeFile(root) }",
-    "replace": "        guard try client.stat(root).isDirectory else { return try client.removeFile(root) }",
+    "find": "let directory = try client.lstat(root).isDirectory",
+    "replace": "let directory = try client.stat(root).isDirectory",
     "rule": "Deleting a link on a server deletes what it points to",
     "tests": "RemoteFilesTests/deletingALink"
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "            guard path != \"/\", destination != path, !destination.hasPrefix(path + \"/\") else { continue }",
-    "replace": "            guard path != \"/\" else { continue }",
+    "find": "guard path != \"/\", destination != path, !destination.hasPrefix(path + \"/\") else { return false }",
+    "replace": "guard path != \"/\" else { return false }",
     "rule": "A folder on a server is moved into itself",
     "tests": "RemoteFilesTests/movesOnAServer"
   },
@@ -1209,8 +1321,8 @@
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
-    "find": "        for item in try await client.listAll(prefix) where item.key.hasPrefix(prefix) {",
-    "replace": "        for item in try await client.listAll(prefix) {",
+    "find": "let items = try await client.listAll(prefix).filter { $0.key.hasPrefix(prefix) }",
+    "replace": "let items = try await client.listAll(prefix)",
     "rule": "An S3 delete trusts a listing that ignores the prefix",
     "tests": "S3Tests/deletingAFolder"
   },
@@ -1620,8 +1732,8 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "    package func rename(_ url: URL, to name: String) async throws -> URL {\n        guard ContainerCopies.isSafeName(name) else {",
-    "replace": "    package func rename(_ url: URL, to name: String) async throws -> URL {\n        guard true else {",
+    "find": "guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: \"That name can’t be used.\")) }\n        let (server, top, path) = try target(url)",
+    "replace": "let (server, top, path) = try target(url)",
     "rule": "A rename on a server accepts a path and moves the item",
     "tests": "RemoteFilesTests/renamingOnAServer"
   },
@@ -2665,8 +2777,8 @@
   },
   {
     "file": "Strata/Browser/ServerCommands.swift",
-    "find": "let ext = context?.preferences.newFileExtension ?? \"\"",
-    "replace": "let ext = Prefs.shared.newFileExtension",
+    "find": "preferences.newFileExtension",
+    "replace": "Prefs.shared.newFileExtension",
     "rule": "Browser preferences server New File uses another panes extension",
     "tests": "BrowserPreferencesTests/serverNewFileNamesUseTheirOwnSettingsAndAvoidExistingFilesAndLinks"
   },
@@ -4873,16 +4985,16 @@
     "tests": "BrowserCopyProviderTests/transfersAndUploadsUseTheirInjectedCopyProvidersAndRefusePlaceholders"
   },
   {
-    "file": "Strata/Browser/ServerCommands.swift",
-    "find": "let files = context.services.remote.files\n        run(in: folder) { [weak self] in\n            let existing = await Self.names(in: folder)",
-    "replace": "let files = RemoteFiles.shared\n        run(in: folder) { [weak self] in\n            let existing = await Self.names(in: folder)",
+    "file": "Strata/Queue/RemoteChange.swift",
+    "find": "files.makeFolder(named: name, in: folder, expected: server, progress: progress)",
+    "replace": "RemoteFiles.shared.makeFolder(named: name, in: folder, expected: server, progress: progress)",
     "rule": "Browser copy provider ownership New Folder on a server uses the global remote files",
     "tests": "BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices"
   },
   {
-    "file": "Strata/Browser/ServerCommands.swift",
-    "find": "let files = context.services.remote.files\n        run(in: folder) { [weak self] in\n            let renamed = try await files.rename(url, to: name)",
-    "replace": "let files = RemoteFiles.shared\n        run(in: folder) { [weak self] in\n            let renamed = try await files.rename(url, to: name)",
+    "file": "Strata/Queue/RemoteChange.swift",
+    "find": "files.rename(url, to: name, expected: server, progress: progress)",
+    "replace": "RemoteFiles.shared.rename(url, to: name, expected: server, progress: progress)",
     "rule": "Browser copy provider ownership server rename uses the global remote files",
     "tests": "BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices"
   },
@@ -9531,8 +9643,8 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "if !repeatRead { _ = try result.get(); return }",
-    "replace": "if !repeatRead { return }",
+    "find": "if !repeatRead {\n                _ = try result.get()",
+    "replace": "if !repeatRead {",
     "rule": "Copy preparation errors server preparation ignores a failed listing",
     "tests": "CopyPreparationTests/serverPreparationPropagatesNestedListingErrorsInsteadOfExportingStaleContents"
   },

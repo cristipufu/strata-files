@@ -56,7 +56,7 @@ struct RemoteConnectionTests {
                     progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { throw Failure.unexpected }
         func makeFolder(_ path: String) async throws { throw Failure.unexpected }
         func rename(_ path: String, to newPath: String) async throws { throw Failure.unexpected }
-        func remove(_ path: String) async throws { throw Failure.unexpected }
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws { throw Failure.unexpected }
     }
 
     private actor Factory {

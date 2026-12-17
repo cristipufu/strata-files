@@ -5,9 +5,51 @@ import AppKit
 /// server; moving within a server renames there. Duplicate, Compress, tags and the like stay off.
 final class ServerCommands {
     private weak var context: (any BrowserCommandContext)?
+    private let preferences: Prefs
+    private var awaitingListing: [FilePathKey: [RemoteChangeScope]] = [:]
+
+    /// Every affected pane retires its old selection. Only the originating visit may select a result.
+    struct FolderChange {
+        static let notification = Notification.Name("StrataServerFilesDidChange")
+        let scope: RemoteChangeScope
+        weak var origin: (any BrowserCommandContext)?
+
+        func post(on queue: TransferQueue) {
+            NotificationCenter.default.post(name: Self.notification, object: queue, userInfo: ["change": self])
+        }
+
+        static func received(_ note: Notification) -> Self? { note.userInfo?["change"] as? Self }
+    }
 
     init(context: any BrowserCommandContext) {
         self.context = context
+        preferences = context.preferences
+    }
+
+    func waitForListing(in folder: URL, after change: RemoteChangeScope) {
+        awaitingListing[FilePathKey(folder), default: []].append(change)
+    }
+
+    func listingApplied(in folder: URL) {
+        guard !awaitingListing.isEmpty, let context, !context.services.remote.files.needsReload([folder]) else { return }
+        awaitingListing[FilePathKey(folder)] = nil
+    }
+
+    func leaveFolder() { awaitingListing.removeAll() }
+
+    private var pendingChanges: [RemoteChangeScope] {
+        guard !awaitingListing.isEmpty, let folder = context?.targetDirectory else { return [] }
+        return awaitingListing[FilePathKey(folder)] ?? []
+    }
+
+    func resumePendingRefresh() {
+        if !pendingChanges.isEmpty { context?.refreshServerFolder() }
+    }
+
+    func canStart(_ change: RemoteChangeScope) -> Bool {
+        guard let context, !context.services.remote.files.needsReload(change.targets) else { return false }
+        if pendingChanges.contains(where: { $0.conflicts(with: change) }) { return false }
+        return context.services.transfers.canStart(change)
     }
 
     /// Whether `url` is a server's own top folder (its `/`), which can't be renamed or deleted.
@@ -25,73 +67,22 @@ final class ServerCommands {
         return context.targetDirectory.flatMap { context.services.remote.copies.server(containing: $0)?.server.name } ?? ""
     }
 
-    /// A new "untitled folder" on the server, then renaming it right away, as on this Mac.
     func newFolder(in folder: URL) {
-        guard let context else { return }
-        let base = FileOps.nameText(String(localized: "untitled folder", comment: "Name of a new folder, as Finder names it"), english: "untitled folder")
-        let files = context.services.remote.files
-        run(in: folder) { [weak self] in
-            let existing = await Self.names(in: folder)
-            var name = base
-            var number = 2
-            while existing.contains(name.lowercased()) {
-                name = "\(base) \(number)"
-                number += 1
-            }
-            let made = try await files.makeFolder(named: name, in: folder)
-            self?.context?.renameWhenShown(made, in: folder)
-        }
+        guard let server = context?.services.remote.copies.server(containing: folder)?.server else { return }
+        submit(.newFolder(in: folder), server: server)
     }
 
-    /// An empty "untitled.txt" on the server, like New File on this Mac.
+    var newFileName: RemoteItemName { .file(extension: preferences.newFileExtension) }
+
     func newFile(in folder: URL) {
-        guard let context else { return }
-        let files = context.services.remote.files
-        run(in: folder) { [weak self] in
-            guard let name = await self?.newFileName(in: folder) else { return }
-            let made = try await files.makeFile(named: name, in: folder)
-            self?.context?.renameWhenShown(made, in: folder)
-        }
-    }
-
-    /// A name from this pane's settings, not taken in the server's copy of `folder`.
-    func newFileName(in folder: URL) async -> String {
-        let ext = context?.preferences.newFileExtension ?? ""
-        return await Self.newFileName(extension: ext, in: folder)
-    }
-
-    /// The names in the server's copy of `folder`, lowercased: what a new item's name must not take.
-    @concurrent static func names(in folder: URL) async -> Set<String> {
-        Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map { $0.lowercased() })
-    }
-
-    private static func newFileName(extension ext: String, in folder: URL) async -> String {
-        let existing = await names(in: folder)
-        let base = FileOps.newFileName(extension: "")
-        var name = FileOps.newFileName(extension: ext)
-        var number = 2
-        while existing.contains(name.lowercased()) {
-            name = FileOps.newFileName(extension: ext, stem: "\(base) \(number)")
-            number += 1
-        }
-        return name
+        guard let server = context?.services.remote.copies.server(containing: folder)?.server else { return }
+        submit(.newFile(in: folder, name: newFileName), server: server)
     }
 
     func rename(_ url: URL, to name: String) {
-        guard let context else { return }
-        let copies = context.services.remote.copies
-        guard !Self.isServerTop(url, copies: copies) else { return Sounds.beep() }
-        let folder = url.deletingLastPathComponent()
-        let files = context.services.remote.files
-        run(in: folder) { [weak self] in
-            let renamed = try await files.rename(url, to: name)
-            guard let context = self?.context else { return }
-            if BrowserListing.key(folder) == context.targetDirectory.map(BrowserListing.key) {
-                context.selectWhenShown([renamed])
-            } else {
-                context.refresh()
-            }
-        }
+        guard let copies = context?.services.remote.copies else { return }
+        guard let (server, _) = copies.server(containing: url), !Self.isServerTop(url, copies: copies) else { return Sounds.beep() }
+        submit(.rename(url, to: name), server: server)
     }
 
     /// Asks (a server has no Trash), then deletes for good.
@@ -104,9 +95,12 @@ final class ServerCommands {
         }) else { return Sounds.beep() }
         let urls = Self.serverDeletionTargets(urls, copies: copies)
         guard !urls.isEmpty, let window = context.commandWindow else { return Sounds.beep() }
+        guard let (server, _) = copies.server(containing: urls[0]) else { return }
         let expected = Dictionary(urls.compactMap { copies.server(containing: $0).map { ($0.server.id, $0.server) } },
                                   uniquingKeysWith: { first, _ in first })
-        let serverName = copies.server(containing: urls[0])?.server.name ?? serverName
+        let change = RemoteChange.delete(urls, expected: expected)
+        guard canStart(change.scope) else { return }
+        let serverName = server.name
         let alert = NSAlert()
         alert.messageText = urls.count == 1
             ? String(localized: "Delete “\(urls[0].lastPathComponent)” from “\(serverName)”?", comment: "An item, then a server's name")
@@ -125,11 +119,7 @@ final class ServerCommands {
                 guard let (server, _) = currentCopies.server(containing: url) else { return false }
                 return expected[server.id] == server
             }) else { return }
-            let files = context.services.remote.files
-            self.run(in: urls[0].deletingLastPathComponent()) { [weak self] in
-                try await files.delete(urls, expected: expected)
-                self?.context?.refresh()
-            }
+            self.submit(change, server: server)
         }
     }
 
@@ -142,21 +132,22 @@ final class ServerCommands {
         let copies = context.services.remote.copies
         let files = context.services.remote.files
         let expected = copies.server(containing: folder)?.server
-        let server = expected?.id
-        if move, let server, urls.allSatisfy({ copies.server(containing: $0)?.server.id == server }) {
-            return run(in: folder) { [weak self] in
-                let moved = try await files.move(urls, into: folder, expected: expected)
-                guard let context = self?.context else { return }
-                if folder.lexicallyStandardized == context.targetDirectory?.lexicallyStandardized, !moved.isEmpty {
-                    context.selectWhenShown(moved)
-                } else {
-                    context.refresh()
-                }
-            }
+        if move, let expected, urls.allSatisfy({ copies.server(containing: $0)?.server.id == expected.id }) {
+            let destination = Self.isServerTop(folder, copies: copies) ? "/" : folder.lastPathComponent
+            return submit(.move(urls, into: folder, destination: destination), server: expected)
         }
-        run(in: folder) { [weak self] in
-            let existing = try await files.names(in: folder, expected: expected)
-            self?.askAndUpload(urls, into: folder, expected: expected, clashing: urls.map(\.lastPathComponent).filter(existing.contains))
+        let canPresent = context.currentPresentation()
+        context.commandWork = Task { [weak self, weak context] in
+            do {
+                let existing = try await files.names(in: folder, expected: expected)
+                self?.askAndUpload(urls, into: folder, expected: expected, clashing: urls.map(\.lastPathComponent).filter(existing.contains))
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let context, canPresent() else { return }
+                Self.report(RemoteFiles.message(for: error), server: expected?.name ?? "", in: context)
+                context.refresh()
+            }
         }
     }
 
@@ -229,31 +220,47 @@ final class ServerCommands {
         return true
     }
 
-    /// Runs a change on the server; what went wrong is said in a sheet, and the folder is shown as the server has it.
-    private func run(in folder: URL? = nil, _ body: @escaping () async throws -> Void) {
-        guard let context else { return }
-        let target = folder ?? context.targetDirectory
-        let expected = target.flatMap { context.services.remote.copies.server(containing: $0)?.server }
-        let serverName = expected?.name ?? ""
+    private func submit(_ change: RemoteChange, server: RemoteServer) {
+        guard let context, canStart(change.scope) else { return }
+        let queue = context.services.transfers
+        let remote = context.services.remote
+        let job = RemoteChangeJob(change, server: server, files: remote.files)
         let canPresent = context.currentPresentation()
-        context.commandWork = Task { [weak context] in
-            do {
-                if let target, let expected, context?.services.remote.copies.server(containing: target)?.server != expected {
-                    return
-                }
-                try await body()
-            } catch is CancellationError {
-                return
-            } catch {
-                guard let context else { return }
-                if canPresent(), let window = context.commandWindow, window.isVisible, window.attachedSheet == nil {
-                    let alert = NSAlert()
-                    alert.messageText = String(localized: "“\(serverName)” couldn’t make that change", comment: "A server's name")
-                    alert.informativeText = RemoteFiles.message(for: error)
-                    alert.beginSheetModal(for: window, completionHandler: nil)
-                }
-                context.refresh()
+        let selection = context.selectionRevision
+        job.onFinish = { [weak context] job in
+            guard remote.servers.server(id: server.id) == server else { return }
+            let maySelect = context?.selectionRevision == selection
+            if let scope = job.affectedScope {
+                FolderChange(scope: scope, origin: canPresent() ? context : nil).post(on: queue)
             }
+            guard let context, canPresent() else { return }
+            if job.state == .failed {
+                Self.report(job.statusText, server: server.name, in: context, refreshFailed: job.onlyRefreshFailed)
+            }
+            guard job.affectedScope != nil, canPresent() else { return }
+            Self.apply(job, in: context, maySelect: maySelect)
         }
+        guard queue.add(job) else { return }
+        context.commandWork = Task { await job.finished() }
+    }
+
+    private static func apply(_ job: RemoteChangeJob, in context: any BrowserCommandContext, maySelect: Bool) {
+        guard maySelect, job.state == .finished, let item = job.createdItems.first,
+              let folder = context.targetDirectory, FilePathKey(item.deletingLastPathComponent()) == FilePathKey(folder)
+        else { return context.refreshServerFolder() }
+        switch job.kind {
+        case .newFile, .newFolder: context.renameWhenShown(item, in: folder)
+        case .rename, .move: context.selectWhenShown(job.createdItems)
+        case .delete: context.refreshServerFolder()
+        }
+    }
+
+    private static func report(_ message: String, server: String, in context: any BrowserCommandContext, refreshFailed: Bool = false) {
+        guard let window = context.commandWindow, window.isVisible, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = refreshFailed ? String(localized: "Listing incomplete")
+            : String(localized: "“\(server)” couldn’t make that change", comment: "A server's name")
+        alert.informativeText = message
+        context.presentAlert(alert, window) { _ in }
     }
 }

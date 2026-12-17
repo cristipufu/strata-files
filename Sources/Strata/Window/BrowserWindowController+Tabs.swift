@@ -44,6 +44,7 @@ extension BrowserWindowController {
             tab.search.run()
         }
         services.git.invalidate(containing: tab.location)
+        tab.browser.serverCommands.resumePendingRefresh()
         tab.browser.rereadTags()
         tab.browser.refreshVolumeSpaceIfVisible()
     }

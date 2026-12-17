@@ -37,7 +37,7 @@ package nonisolated protocol RemoteBackend: AnyObject, Sendable {
     /// Fails when something is already at `newPath`.
     func rename(_ path: String, to newPath: String) async throws
     /// A folder goes with everything in it; a link is removed, never followed.
-    func remove(_ path: String) async throws
+    func remove(_ path: String, progress: RemoteChangeProgress) async throws
     /// What's at `path` now, or nil.
     func kind(of path: String) async throws -> RemoteItemKind?
     var isAlive: Bool { get }
@@ -56,6 +56,10 @@ package nonisolated protocol ObjectStorageBackend: RemoteBackend {
 package nonisolated enum RemoteItemKind: Sendable, Equatable { case file, folder, link, other }
 
 nonisolated extension RemoteBackend {
+    package func remove(_ path: String) async throws {
+        try await remove(path, progress: RemoteChangeProgress())
+    }
+
     package func exists(_ path: String) async throws -> Bool {
         try await kind(of: path) != nil
     }
@@ -263,23 +267,34 @@ package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, R
         }
     }
 
-    package func remove(_ path: String) async throws {
-        try await Self.run { [client] in try Self.removeTree(path, client: client) }
+    package func remove(_ path: String, progress: RemoteChangeProgress) async throws {
+        try await Self.run { [client] in try Self.removeTree(path, client: client, progress: progress) }
     }
 
     /// Depth first with a list of its own (no deep recursion). Whether each item is a folder is asked of the server
     /// itself (lstat), so a link to a folder is removed as a link: what it points to is never touched.
-    private static func removeTree(_ root: String, client: SFTPClient) throws {
-        guard try client.lstat(root).isDirectory else { return try client.removeFile(root) }
+    private static func removeTree(_ root: String, client: SFTPClient, progress: RemoteChangeProgress) throws {
+        try progress.checkCancellation()
+        let directory = try client.lstat(root).isDirectory
+        progress.changing()
+        if !directory {
+            try progress.checkCancellation()
+            try client.removeFile(root)
+            progress.confirmed()
+            return
+        }
         var stack: [(path: String, depth: Int, emptied: Bool)] = [(root, 0, false)]
         while let (path, depth, emptied) = stack.popLast() {
+            try progress.checkCancellation()
             if emptied {
                 try client.removeFolder(path)
+                progress.confirmed()
                 continue
             }
             guard depth < maxDepth else { throw RemoteError.refused(String(localized: "That folder goes too deep to delete from Strata Files.")) }
             stack.append((path, depth, true))
             for entry in try client.list(path) {
+                try progress.checkCancellation()
                 // A name that can't be one isn't followed anywhere; the folder then can't be emptied, and says so.
                 guard ContainerCopies.isSafeName(entry.name) else { continue }
                 let child = RemotePath.join(path, entry.name)
@@ -287,7 +302,9 @@ package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, R
                 if entry.attributes.isDirectory, try client.lstat(child).isDirectory {
                     stack.append((child, depth + 1, false))
                 } else {
+                    try progress.checkCancellation()
                     try client.removeFile(child)
+                    progress.confirmed()
                 }
             }
         }
@@ -431,12 +448,24 @@ package nonisolated final class ObjectBucketBackend: ObjectStorageBackend, Remot
         for source in copied { try await client.removeCopied(source) }
     }
 
-    package func remove(_ path: String) async throws {
+    package func remove(_ path: String, progress: RemoteChangeProgress) async throws {
         let key = try Self.changeable(path)
-        if try await client.head(key) != nil { return try await client.delete(key) }
+        try progress.checkCancellation()
+        if try await client.head(key) != nil {
+            progress.changing(count: 1)
+            try progress.checkCancellation()
+            try await client.delete(key)
+            progress.confirmed()
+            return
+        }
+        try progress.checkCancellation()
         let prefix = Self.prefix(path)
-        for item in try await client.listAll(prefix) where item.key.hasPrefix(prefix) {
+        let items = try await client.listAll(prefix).filter { $0.key.hasPrefix(prefix) }
+        progress.changing(count: items.count)
+        for item in items {
+            try progress.checkCancellation()
             try await client.delete(item.key)
+            progress.confirmed()
         }
     }
 

@@ -66,7 +66,7 @@ struct SecurityReviewTests {
         func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { Issue.record("No uploads expected") }
         func makeFolder(_ path: String) async throws { Issue.record("No server changes expected") }
         func rename(_ path: String, to newPath: String) async throws { Issue.record("No server changes expected") }
-        func remove(_ path: String) async throws { Issue.record("No server changes expected") }
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws { Issue.record("No server changes expected") }
         func kind(of path: String) async throws -> RemoteItemKind? { .folder }
         var isAlive: Bool { true }
         func close() {}

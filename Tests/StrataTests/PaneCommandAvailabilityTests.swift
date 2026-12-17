@@ -152,6 +152,8 @@ import Testing
     var isShowingTrash = false
     var isAtBucketDirectory = false
     var isOnServer = false
+    var canChangeServerSelection = true
+    var canCreateOnServer = true
     var serverKind: RemoteServer.Kind?
     var isInsideArchive = false
     var isInContainerCopy = false

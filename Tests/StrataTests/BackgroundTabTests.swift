@@ -387,7 +387,7 @@ import Testing
                     stop: StopFlag) async throws { lock.withLock { uploads.append(path) } }
         func makeFolder(_ path: String) async throws {}
         func rename(_ path: String, to newPath: String) async throws {}
-        func remove(_ path: String) async throws {}
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws {}
         func kind(of path: String) async throws -> RemoteItemKind? { .file }
         var isAlive: Bool { true }
         func close() {}

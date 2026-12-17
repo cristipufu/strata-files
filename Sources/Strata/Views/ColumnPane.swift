@@ -222,7 +222,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         return order.map { entries.sorted(by: $0) } ?? entries
     }
 
-    func reload(after watched: Task<Void, Never>? = nil) {
+    func reload(after watched: Task<Void, Never>? = nil, invalidateCopy: Bool = false) {
         deferred = nil
         listingFailed = false
         let gen = generation + 1
@@ -240,7 +240,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let sortedBy = sortedBy
         let progressive = !isLoaded && sortedBy != nil
         statuses.tags.invalidate(folder)
-        directoryReads.load(folder, showHidden: showHidden, applications: applications,
+        directoryReads.load(folder, showHidden: showHidden, applications: applications, invalidateCopy: invalidateCopy,
                             sortedBy: sortedBy, after: watched ?? listingWatch?.ready, progressive: progressive,
                             progress: { [weak self] listing, _ in
                                 guard let self else { return }

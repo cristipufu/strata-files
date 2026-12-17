@@ -106,7 +106,11 @@ nonisolated final class RecordingBackend: RemoteBackend, @unchecked Sendable {
                 stop: StopFlag) async throws { note("upload \(path)") }
     func makeFolder(_ path: String) async throws { note("make \(path)") }
     func rename(_ path: String, to newPath: String) async throws { note("rename \(path) \(newPath)") }
-    func remove(_ path: String) async throws { note("remove \(path)") }
+    func remove(_ path: String, progress: RemoteChangeProgress) async throws {
+        try progress.checkCancellation()
+        note("remove \(path)")
+        progress.confirmed()
+    }
     func kind(of path: String) async throws -> RemoteItemKind? { .file }
     var isAlive: Bool { true }
     func close() {}

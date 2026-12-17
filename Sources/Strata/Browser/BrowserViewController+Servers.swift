@@ -19,6 +19,41 @@ extension BrowserViewController: BrowserCommandContext {
         targetDirectory.flatMap { services.remote.copies.account(at: $0) } != nil
     }
 
+    var canChangeServerSelection: Bool { serverCommands.canStart(.init(items: selectedURLs)) }
+
+    var canCreateOnServer: Bool {
+        guard let targetDirectory else { return false }
+        return serverCommands.canStart(.init(creatingIn: targetDirectory))
+    }
+
+    /// Path-based selection restoration would silently select a replacement with the same name. Retire
+    /// outstanding approvals in every affected pane before the queue releases those paths.
+    @objc func serverFilesChanged(_ note: Notification) {
+        guard let change = ServerCommands.FolderChange.received(note), let folder = targetDirectory,
+              serverKind != nil, change.scope.affects(folder) else { return }
+        let scope = change.scope
+        serverCommands.waitForListing(in: folder, after: scope)
+        let visit = navigationRevision
+        let selection = selectedURLs
+        let remaining = selection.filter { !scope.includes($0) }
+        if remaining.count != selection.count {
+            invalidateSelectionDecisions()
+            if effectiveMode == .columns, remaining.isEmpty {
+                columnController?.clearActiveSelection()
+            } else {
+                select(remaining, scroll: false)
+            }
+        }
+        guard isOnShow(), targetDirectory?.fileViewKey == folder.fileViewKey else { return }
+        // Clearing a selected folder in Columns can end the presentation that requested the change.
+        if navigationRevision != visit || change.origin !== self { refreshServerFolder() }
+    }
+
+    func refreshServerFolder() {
+        if effectiveMode == .columns, columnController?.reloadActiveChild(invalidateCopy: false) == true { return }
+        refresh()
+    }
+
     var commandWindow: NSWindow? { viewIfLoaded?.window }
 
     /// Where a transfer the user started asks and reports, whichever tab is on show: its job's questions belong to it,

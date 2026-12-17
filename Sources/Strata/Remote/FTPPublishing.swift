@@ -110,11 +110,12 @@ nonisolated extension FTPBackend {
         }
     }
 
-    func remove(_ path: String) async throws {
+    func remove(_ path: String, progress: RemoteChangeProgress) async throws {
+        try progress.checkCancellation()
         guard let root = try await checkedItem(path) else { throw POSIXError(.ENOENT) }
         var pending = [(path, root)], planned: [(String, ListedEntry)] = []
         while let (name, entry) = pending.popLast() {
-            try Task.checkCancellation()
+            try progress.checkCancellation()
             guard planned.count < 25_000, [.file, .directory].contains(entry.kind) else { throw POSIXError(.EPERM) }
             planned.append((name, entry))
             if entry.kind == .directory {
@@ -122,10 +123,14 @@ nonisolated extension FTPBackend {
                 for child in try await entries(name, forMutation: true) { pending.append((RemotePath.join(name, child.name), child)) }
             }
         }
+        progress.changing(count: planned.count)
         for (name, entry) in planned.reversed() {
+            try progress.checkCancellation()
             let current = try await checkedItem(name)
             guard current?.kind == entry.kind, entry.kind == .directory || current == entry else { throw POSIXError(.ESTALE) }
+            try progress.checkCancellation()
             try await performMutation(entry.kind == .directory ? .rmdir(name) : .delete(name))
+            progress.confirmed()
         }
     }
 }

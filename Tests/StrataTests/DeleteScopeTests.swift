@@ -242,7 +242,9 @@ extension S3Tests {
             let bucket = Bucket(["photos/a.jpg", "photos/sub/b.jpg", "photos-old/c.jpg", "photos.txt", "other/photos/d.jpg"])
             bucket.sloppy = sloppy
             serve(bucket)
-            try await ObjectBucketBackend(client: client()).remove("/photos")
+            let progress = RemoteChangeProgress()
+            try await ObjectBucketBackend(client: client()).remove("/photos", progress: progress)
+            #expect(progress.snapshot.confirmed == 2 && progress.snapshot.total == 2)
             #expect(bucket.keys == ["photos-old/c.jpg", "photos.txt", "other/photos/d.jpg"], "sloppy: \(sloppy)")
         }
     }

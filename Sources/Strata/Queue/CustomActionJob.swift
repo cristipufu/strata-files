@@ -89,7 +89,6 @@ package final class CustomActionJob: ListedJob {
     package var canRetry: Bool { false }
     package var createdItems: [URL] { [] }
     package var revealDestination: URL? { nil }
-    package var totalWork: Double { 1_000_000 }
     package var completedWork: Double { state.isActive ? 0 : totalWork }
     package func pause() {}
     package func resume() {}

@@ -198,10 +198,12 @@ struct BrowserCopyProviderTests {
             renamedPaths.append((from: path, to: newPath))
         }
 
-        func remove(_ path: String) async throws {
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws {
             let target = localURL(path)
+            try progress.checkCancellation()
             try FileManager.default.removeItem(at: target)
             removedPaths.append(path)
+            progress.confirmed()
         }
     }
 
@@ -322,7 +324,10 @@ struct BrowserCopyProviderTests {
         await first.remote.files.refresh(createdFolder)
         await browserA.directoryReads.task?.value
         #expect(FileManager.default.fileExists(atPath: movedFile.path))
-        #expect(first.queue.jobs.isEmpty)
+        let changes = first.queue.jobs.compactMap { $0 as? RemoteChangeJob }
+        #expect(changes.map(\.kind) == [.newFolder, .newFile, .rename, .move])
+        #expect(changes.allSatisfy { $0.state == .finished && $0.snapshot.confirmed == 1 })
+        #expect(first.queue.jobs.count == changes.count && second.queue.jobs.isEmpty)
 
         // SFTP allows opening a terminal over SSH and renaming a single item, while S3 has no shell.
         let bucketChild = topB.appending(path: "object.txt")

@@ -111,7 +111,7 @@ struct CopyPreparationTests {
                     stop: StopFlag) async throws { Issue.record("Preparation never uploads") }
         func makeFolder(_ path: String) async throws { Issue.record("Preparation never creates server folders") }
         func rename(_ path: String, to newPath: String) async throws { Issue.record("Preparation never renames") }
-        func remove(_ path: String) async throws { Issue.record("Preparation never removes server files") }
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws { Issue.record("Preparation never removes server files") }
         func kind(of path: String) async throws -> RemoteItemKind? { .folder }
         nonisolated var isAlive: Bool { true }
         nonisolated func close() {}

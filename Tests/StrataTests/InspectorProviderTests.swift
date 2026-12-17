@@ -60,7 +60,7 @@ struct InspectorProviderTests {
         func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {}
         func makeFolder(_ path: String) async throws {}
         func rename(_ path: String, to newPath: String) async throws {}
-        func remove(_ path: String) async throws {}
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws {}
     }
 
     private final class Environment {

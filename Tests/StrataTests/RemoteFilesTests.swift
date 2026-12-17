@@ -430,7 +430,9 @@ struct RemoteFilesTests {
         try FileManager.default.createDirectory(at: server.appending(path: "holder"), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(atPath: server.appending(path: "holder/inner").path, withDestinationPath: outside.path)
         await files.refresh(folder)
-        try await files.delete([folder.appending(path: "holder")])
+        let progress = RemoteChangeProgress()
+        try await files.delete([folder.appending(path: "holder")], progress: progress)
+        #expect(progress.snapshot.confirmed == 2 && progress.snapshot.total == nil)
         #expect(!FileManager.default.fileExists(atPath: server.appending(path: "holder").path))
         #expect(FileManager.default.fileExists(atPath: outside.appending(path: "precious.txt").path))
     }
@@ -591,7 +593,7 @@ private actor HeldListingBackend: RemoteBackend {
     func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { throw CocoaError(.featureUnsupported) }
     func makeFolder(_ path: String) async throws { throw CocoaError(.featureUnsupported) }
     func rename(_ path: String, to newPath: String) async throws { throw CocoaError(.featureUnsupported) }
-    func remove(_ path: String) async throws { throw CocoaError(.featureUnsupported) }
+    func remove(_ path: String, progress: RemoteChangeProgress) async throws { throw CocoaError(.featureUnsupported) }
     func kind(of path: String) async throws -> RemoteItemKind? { nil }
     nonisolated var isAlive: Bool { closes.value == 0 }
     nonisolated func close() { closes.add(1) }
@@ -631,7 +633,7 @@ private actor HeldDownloadBackend: RemoteBackend {
     func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { throw CocoaError(.featureUnsupported) }
     func makeFolder(_ path: String) async throws { throw CocoaError(.featureUnsupported) }
     func rename(_ path: String, to newPath: String) async throws { throw CocoaError(.featureUnsupported) }
-    func remove(_ path: String) async throws { throw CocoaError(.featureUnsupported) }
+    func remove(_ path: String, progress: RemoteChangeProgress) async throws { throw CocoaError(.featureUnsupported) }
     func kind(of path: String) async throws -> RemoteItemKind? { nil }
     nonisolated var isAlive: Bool { true }
     nonisolated func close() {}

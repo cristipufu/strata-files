@@ -32,7 +32,7 @@ struct RemoteCopyOwnershipTests {
         }
         func makeFolder(_ path: String) async throws { lock.withLock { edits.append("mkdir " + path) } }
         func rename(_ path: String, to newPath: String) async throws { lock.withLock { edits.append("rename " + path + " " + newPath) } }
-        func remove(_ path: String) async throws { lock.withLock { edits.append("remove " + path) } }
+        func remove(_ path: String, progress: RemoteChangeProgress) async throws { lock.withLock { edits.append("remove " + path) } }
         func kind(of path: String) async throws -> RemoteItemKind? { .file }
         var isAlive: Bool { true }
         func close() {}

@@ -93,6 +93,10 @@ final class BrowserPresentations {
             guard let browser else { return }
             browser.delegate?.browser(browser, columnLocationChanged: url)
         }
+        controller.onChildListingApplied = { [weak browser] folder in
+            guard let browser, browser.effectiveMode == .columns else { return }
+            browser.serverCommands.listingApplied(in: folder)
+        }
         columnController = controller
         return controller
     }

@@ -101,7 +101,7 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 | Project cleanup and rechecking the selected folders when the sheet is accepted | `ProjectDetector.detectSync`, `isRealDirectory`, `ProjectInfo.confirmedCleanupURLs` | `ProjectCleanupTests/*`, `GitIntegrationSettingTests/*` |
 | Git for status badges (a browsed repository's own commands never run, and a disabled driver is no longer required) | `GitRunner.run`, `hardening`, `filterOverrides` | `GitSafetyTests/*` |
 
-## Servers (SFTP, S3)
+## Servers (FTP, SFTP and object storage)
 
 | Action | Code | Tests |
 |---|---|---|
@@ -113,7 +113,8 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 | Disconnect and removal serialize cache cleanup with reconnect publication, refuse stale confirmations, and keep readers out until cleanup finishes | `RemoteConnections.disconnect`, `remove`, `RemoteServices.remove` | `RemoteConnectionTests/staleRemovalAndDisconnectConfirmationsLeaveEditedServersAndPendingLoginsAlone`, `removalBlocksReadersUntilCleanupFinishesAndPreservesItsNeighbor`, `removalObserversCanReconnectWithoutOldCleanupErasingTheirConnection`, `disconnectWaitsForAnOlderHandoffAndReleasesItsCoordinator`; mutations: “Server retirement” |
 | Saved server metadata, registry and credentials share an owner; removal retires the old secret before observers can save its replacement | `RemoteServerStore.save`, `forget`, `persist`, `RemoteServerRegistry` | `RemoteServerStoreTests/*`; mutations: “Server store” |
 | Remote secrets are updated in place and kept on errors; all reads, writes and deletion target only their server and service | `RemoteKeychain`, `KeychainAccess`, `ObjectBucketBackend.init` | `RemoteKeychainTests/*`; mutations: “Remote credentials” |
-| Delete, move, rename, new items on a server | `RemoteFiles`, `SFTPBackend`, `ServerCommands.newFileName` | `ServerSafetyTests/*`; `RemoteFilesTests/newFilesAreMadeOnTheServerNeverOverAnything`, `deletingALinkLeavesWhatItPointsTo`; `SFTPClientTests/foldersRenamesAndRemoval`; `BrowserPreferencesTests/serverNewFileNamesUseTheirOwnSettingsAndAvoidExistingFilesAndLinks` |
+| Only one change can own overlapping paths through the server refresh. A stale confirmation cannot remove a new item with the same name. Stopping waits for the current reply and a failed subtree is invalidated. | `ServerCommands`, `RemoteChangeScope`, `RemoteChangeJob`, `RemoteFiles.reconcile`, `FTPBackend.remove` | `RemoteChangeTests/*` |
+| Delete, move, rename, new items on a server | `RemoteFiles`, `SFTPBackend`, `RemoteItemName.available` | `ServerSafetyTests/*`; `RemoteFilesTests/newFilesAreMadeOnTheServerNeverOverAnything`, `deletingALinkLeavesWhatItPointsTo`; `SFTPClientTests/foldersRenamesAndRemoval`; `BrowserPreferencesTests/serverNewFileNamesUseTheirOwnSettingsAndAvoidExistingFilesAndLinks` |
 | Upload (asks before replacing) | `ServerCommands.copy`, `ServerCommands.uploadChoice`, `RemoteFiles.upload` | `ServerSafetyTests/copyingOntoTakenNamesAsksOrLeavesThem`; `RemoteFilesTests/uploadsFilesAndFolders`, `uploadingOverALinkReplacesTheLink` |
 | Object uploads, moves and version restore | `ObjectWriteCondition`, `ObjectBucketBackend`, `S3ObjectCopy`, `AzureBlobClient`, `GoogleStorageClient` | `S3Tests` checks occupied small uploads, generation and ETag conditions, and all byte ranges of a 20 GiB version restore. |
 | Preview and publish a local folder to SFTP | `Remote/SFTPPublish :: apply`, `Remote/SFTPPublish :: publish`, `SFTPEditTransaction.install` | `SFTPPublishTests` checks stale inputs, concurrent creations, cancellation and exact destinations. |
@@ -240,7 +241,7 @@ on any function that is in neither this table nor a mutation.
 | `Containers/CopyWriter :: place`, `bringDown`, `write`, `endFile` | Arrange Strata Files’ copy of a container's files (`endFile` puts a file the stream wrote whole in its place there) (`theContainersFolderFollowsTheEngine`, `composeProjectsGroupTheirContainers`, `aLeftoverFolderNamedLikeAProjectMakesWay`; `aContainersFolderIsWrittenOnlyIntoItsCopy`). The copy is Strata Files’ own; what comes out of it is covered above. |
 | `Model/SecureStorage :: removeLegacy`, `commit` | Remove the old store names Strata Files itself used; swap its own temporary into place with `rename()`, which replaces a planted link without following it (`savingAStoreReplacesOnlyItsOwnFile`). |
 | `Model/TagStore :: apply`, `write` | `canTag` (mutated) keeps links and read-only copies out; tags are the item's own metadata. |
-| `Remote/RemoteFiles :: makeFile`, `place`; `Remote/RemoteSession :: upload` | Refuse a taken name, then rename under the server's own refusal (`SFTPBackend.rename`, mutated); swap a fetched file over its placeholder inside the copy; replace a file or link as asked (`uploadingOverALinkReplacesTheLink`), never a folder. |
+| `Remote/RemoteFiles :: publishEmptyFile`, `place`; `Remote/RemoteSession :: upload` | Refuse a taken name, then rename under the server's own refusal (`SFTPBackend.rename`, mutated); swap a fetched file over its placeholder inside the copy; replace a file or link as asked (`uploadingOverALinkReplacesTheLink`), never a folder. |
 | `Remote/S3Client :: writeDownload`; `Connections/SFTPClient :: init`, `rename`, `setTimes`, `download`, `upload` | Protocol calls and the copy's own temporary files; the refusals live in the backends (mutated). |
 | `Settings/CommandLineInstallation :: install` | Creates one link exclusively. Leaves all existing items and the old command alone. |
 | `Transfers/Archiver :: clearFlagsAndAccessList`, `checkedPermissions`, `markQuarantined`, `run` | Act on the extracted copy in Strata Files’ scratch folder before `check` (mutated) and `place` (mutated). |
@@ -307,7 +308,7 @@ belong to.
 | `App/StrataCommand :: init`; `App/MainMenu :: fileMenu`, `menuNeedsUpdate`, `rename` (menu items; `rename` is a workspace's name) | `WorkspaceTests/*` |
 | `Queue/FileCommands :: rename` | `FileCommandOwnershipTests/*` |
 | `Browser/ArchiveOpening :: prepareCopy` (makes the copy's folder) | `ArchiveSafetyTests/*` |
-| `Browser/ServerCommands :: rename` | `ServerSafetyTests/renamingOnAServerStaysInTheFolderAndReplacesNothing` |
+| `Browser/ServerCommands :: rename`, `Queue/RemoteChange :: rename` | `ServerSafetyTests/renamingOnAServerStaysInTheFolderAndReplacesNothing`, `BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices` |
 | `Browser/PutBack :: makeFolders` (remakes missing folders for Put Back); `Browser/Deletion :: deleteAll` | `PutBackTests/*`, `TrashUndoTests/undoingAPutBackRemovesOnlyTheFoldersItMadeOnceEmpty`, `FileCommandOwnershipTests/putBackFindsWhereAnItemCameFromInItsWindowsHistory`; `DeleteTests/*` |
 | `Browser/BrowserViewController :: resortAfterMetadata` (rows in a table, not files); `Browser/BrowserViewController+Actions :: renameItem` | `BrowserOrderingTests/*`; `InlineRenameTests/*` |
 | `Containers/ContainerCopies :: prepare`, `stackFolder`, `record`, `setAttribute`, `finishCopyingOut`, `setAsideForRemoval` | `ContainerTests/theContainersFolderFollowsTheEngine` … `aContainerCalledLikeAProjectKeepsItsFiles`; `RemoteFilesTests/copiedOutLinksLeadingOutsideAreDropped`, `mergingOutLeavesWhatWasThereAlone`; `CacheRemovalTests/settingCopiesAsideRemovesOnlyThemAtQuit` |
@@ -330,7 +331,7 @@ belong to.
 | `Remote/LazyCopies :: newFolder` (stages a clipboard copy) | `RemoteFilesTests/theClipboardGetsAFinishedCopy` |
 | `Remote/RemoteCopyStore :: setAsideForRemoval` | `RemoteFilesTests/listsIntoTheCopy`; `CacheRemovalTests/settingCopiesAsideRemovesOnlyThemAtQuit` |
 | `Remote/RemoteCopyStore :: withServerDirectory`, `openDirectory`, `remove` | `RemoteCopyOwnershipTests/preparingCopiesRefusesInvalidIDsAndReplacementLinks`, `removingCopiesNeverFollowsAReplacedRootOrAChildLink`; `RemoteEnvironmentTests/anSFTPListingCannotCreateItsCacheThroughAReplacedParent` |
-| `Remote/RemoteFiles :: makeFile`, `rename`, `move`, `fetch`, `place` | `RemoteFilesTests/*`; `ServerSafetyTests/*` |
+| `Remote/RemoteFiles :: publishEmptyFile`, `rename`, `move`, `fetch`, `place` | `RemoteFilesTests/*`; `ServerSafetyTests/*` |
 | `Remote/RemoteSession :: rename`, `upload` (S3) | `S3Tests` rows above (in `DeleteScopeTests`) |
 | `Model/ChosenFile :: removeCreatedEntry`, `Remote/FTPBackend :: download`, `rename` | `FTPTests/replacedPartialAndLinkTargetsSurviveAFailedDownload`, `transportChoiceAndPasswordStayOutOfFilePaths` |
 | `Remote/FTPPublishing :: scratch`, `requireExclusiveRename`, `makeFolder`, `rename`, `publish`, `remove`; `Remote/FTPWrite :: (top level)`, `argument`, `init` | `FTPPublishingTests/*` |

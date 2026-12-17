@@ -143,6 +143,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(indexPhaseChanged), name: .indexPhaseDidChange,
                                                object: services.index)
         NotificationCenter.default.addObserver(self, selector: #selector(indexChanged), name: .indexDidChange, object: services.index)
+        NotificationCenter.default.addObserver(self, selector: #selector(transfersChanged), name: TransferQueue.didChangeNotification,
+                                               object: services.transfers)
         NotificationCenter.default.addObserver(self, selector: #selector(indexSwitched), name: .indexDidSwitch, object: services.index)
         NotificationCenter.default.addObserver(self, selector: #selector(gitStatusChanged), name: .gitStatusDidChange, object: services.git)
         NotificationCenter.default.addObserver(self, selector: #selector(gitIntegrationChanged), name: .gitIntegrationDidChange, object: services.git)
@@ -953,10 +955,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         refreshInspector()
     }
 
+    @objc private func transfersChanged() {
+        guard !isClosed, panes.contains(where: { $0.browser.serverKind != nil }) else { return }
+        refreshStatus()
+    }
+
     func refreshStatus() {
         guard !isClosed else { return }
         var status = browser.footer
-        if case .scanning(let items) = services.index.phase {
+        if !status.showsProgress, case .scanning(let items) = services.index.phase {
             status.details += (status.details.isEmpty ? "" : "  ·  ") + String(localized: "Indexing \(items) items…", comment: "plural")
         }
         split.status.show(status, for: isDualPane ? nil : browser)

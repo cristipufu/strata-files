@@ -17,6 +17,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     /// The folder the user is "in": the selected folder, or the folder of the focused column. Drive the path bar
     /// and window title from it (without reloading the browser).
     var onLocationChange: ((URL) -> Void)?
+    var onChildListingApplied: ((URL) -> Void)?
     /// Order for columns this view loads itself (the first column keeps the browser's order).
     var sortComparator: @MainActor (FileEntry, FileEntry) -> Bool
     /// The same order, for sorting those columns away from the main thread as they're read; nil when it can't be.
@@ -125,6 +126,15 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     /// The folder shown by the focused column (new folders, pastes and background menus belong here).
     var activeDirectory: URL? { activePane?.folder }
     var hasCompleteListing: Bool { activePane?.hasCompleteListing == true }
+
+    /// Deselecting in the root would close all the columns to its right.
+    func clearActiveSelection() { activePane?.select([], scroll: false) }
+
+    func reloadActiveChild(invalidateCopy: Bool) -> Bool {
+        guard let activePane, !activePane.isRoot else { return false }
+        activePane.reload(invalidateCopy: invalidateCopy)
+        return true
+    }
 
     // MARK: - Content
 
@@ -338,6 +348,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
 
     func paneLoaded(_ pane: ColumnPane, firstLoad: Bool) {
         guard panes.contains(where: { $0 === pane }) else { return }
+        if !pane.isRoot, pane.hasCompleteListing { onChildListingApplied?(pane.folder) }
         if firstLoad {
             if focusWhenLoaded === pane {
                 focusWhenLoaded = nil

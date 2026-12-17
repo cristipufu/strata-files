@@ -65,9 +65,11 @@ struct FolderNotice: Equatable {
                             action: .show(first.folder))
     }
 
-    /// A container's folder couldn't be read, for `message`.
-    static func problem(_ message: String) -> FolderNotice {
-        FolderNotice(symbol: "exclamationmark.triangle", text: message,
-                     button: String(localized: "Try Again", comment: "Button: read a container's folder again"), action: .tryAgain)
+    /// On a server, Reload makes clear that recovery only reads the folder, even after a permanent change.
+    static func problem(_ message: String, in folder: URL, servers: RemoteCopyStore) -> FolderNotice {
+        let button = servers.server(containing: folder) != nil
+            ? String(localized: "Reload")
+            : String(localized: "Try Again", comment: "Button: read a container's folder again")
+        return FolderNotice(symbol: "exclamationmark.triangle", text: message, button: button, action: .tryAgain)
     }
 }
