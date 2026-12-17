@@ -11,16 +11,29 @@ Sandbox, lives for exactly one read, and can be stopped the moment it isn't need
 for Extract it sends what it read and Strata Files writes the files, checking everything it's sent. This page explains how
 that works and why it ended up this way.
 
-Creating a ZIP uses a separate path. Strata uses macOS’s `ditto` for ordinary ZIPs, including when you leave
-the password blank in Compress with Options. For password protection it uses libarchive’s ZIP writer through `CZIPWriter`.
-It streams the selected files into a private file and publishes the completed ZIP under an unused name.
-WinZip AES-256 protects file contents. File names, folder names and symbolic link targets remain visible.
-Encrypted ZIPs store standard ZIP metadata and omit Mac resource forks and extended attributes.
-Every read of the resulting archive still goes through the sandboxed worker.
-
 The service also starts separate workers for [SQLite previews](#sqlite-previews), [media analysis](#media-analysis)
 and [PDF text extraction](#pdf-text-extraction). Those sections describe where their limits and framework needs
 differ from the archive worker's.
+
+## Creating a ZIP
+
+**Compress** immediately creates one ordinary ZIP. Choose **Compress with Options…** from the File menu
+or the selection’s context menu to set a password or make separate ZIPs. Both commands are also available
+in the command palette and when you customize the toolbar.
+
+- Leave **Password** blank for an ordinary ZIP. To protect file contents, enter the same password in
+  **Password** and **Verify**. Strata Files doesn’t save the password.
+- Select multiple folders and check **Compress each separately** to get one ZIP per folder. For example,
+  Photos and Projects produce Photos.zip and Projects.zip. The same password choice applies to each ZIP.
+  If Photos.zip exists, the new ZIP takes an unused name such as Photos 2.zip.
+- To open a protected ZIP, use **Extract** in Strata Files or a tool that supports WinZip AES-256, such as
+  7-Zip. File names, folder names and symbolic link targets remain visible. If a ZIP would contain only
+  folders, empty files or links, Strata Files reports that there is no content to encrypt.
+
+Ordinary ZIPs use macOS’s `ditto`. For protected ZIPs, `CZIPWriter` exposes libarchive’s writer.
+It streams the selected files into a private file and publishes the completed ZIP under an unused name.
+Encrypted ZIPs store standard ZIP metadata and omit Mac resource forks and extended attributes.
+Every read of the resulting archive still goes through the sandboxed worker.
 
 ## Where we started
 

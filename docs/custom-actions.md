@@ -49,8 +49,9 @@ input, even when the selection spans several folders. It uses NFC names inside t
 After a tool update, edit the action and choose the executable again to approve the new version.
 
 The tool controls archive names, excluded files and collision handling. The browser passes the original paths
-unchanged. Native compression options, an undoable NFC batch rename and preserving name spelling during copies
-and moves remain separate work.
+unchanged. For password protection or one ZIP per selected folder, use Strata Files’ built-in
+[Compress with Options…](archive-sandbox.md#creating-a-zip). It has no NFC conversion setting.
+An undoable NFC batch rename and preserving name spelling during copies and moves remain separate work.
 
 ## Creating and managing actions
 
