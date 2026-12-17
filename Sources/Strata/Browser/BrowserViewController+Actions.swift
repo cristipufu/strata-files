@@ -63,7 +63,7 @@ extension BrowserViewController {
     @objc func moveToTrash(_ sender: Any?) {
         let urls = selectedURLs
         // A server has no Trash: deleting there asks first.
-        if !urls.isEmpty, isOnServer { return serverCommands.delete(urls) }
+        if !urls.isEmpty, serverKind != nil { return serverCommands.delete(urls) }
         guard !urls.isEmpty, !isInsideArchive else { return }
         // In the Trash, ⌘⌫ puts things back (Finder does the same). Trashing what's already in a Trash again would lose
         // where it came from.
@@ -427,16 +427,16 @@ extension BrowserViewController {
 
     func refreshVolumeSpaceIfVisible() {
         guard showsVolumeSpace else { loading.space.cancelReads(); return }
-        loading.space.refresh { [weak self] in self?.volumeSpaceChanged() }
+        loading.space.refresh { [weak self] in self?.footerDidChange() }
     }
 
     func requestVolumeSpaceDetails() {
         guard showsVolumeSpace else { return }
-        loading.space.requestDetails { [weak self] in self?.volumeSpaceChanged() }
+        loading.space.requestDetails { [weak self] in self?.footerDidChange() }
     }
 
-    private func volumeSpaceChanged() {
-        delegate?.browserCapacityDidChange(self)
+    func footerDidChange() {
+        delegate?.browserStatusDidChange(self)
     }
 
     /// Status arrived or changed: redraw visible rows (badges and ignored-dimming).

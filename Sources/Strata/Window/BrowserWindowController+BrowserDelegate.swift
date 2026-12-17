@@ -93,7 +93,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         if browser === pane.browser { refreshPanels() }
     }
 
-    func browserCapacityDidChange(_ browser: BrowserViewController) {
+    func browserStatusDidChange(_ browser: BrowserViewController) {
         guard panes.contains(where: { $0.browser === browser }) else { return }
         refreshStatus()
     }

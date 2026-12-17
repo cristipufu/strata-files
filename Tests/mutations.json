@@ -1,5 +1,40 @@
 [
   {
+    "file": "Strata/Browser/ServerDeletionPlan.swift",
+    "find": "!server.browsesBuckets || FilePathKey(url.deletingLastPathComponent()) != FilePathKey(top) else { return nil }",
+    "replace": "true else { return nil }",
+    "rule": "Server progress refuses a bucket before presenting a delete confirmation",
+    "tests": "BrowserCopyProviderTests/aServerConfirmationNeverIncludesAnAccountOrBucketRoot"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "serverCommands.cancelDeletionCheck()",
+    "replace": "// Leave the previous selection's check running.",
+    "rule": "Server progress cancels a batch check when its selection changes",
+    "tests": "RemoteChangeTests/aBatchCheckBelongs"
+  },
+  {
+    "file": "Strata/Browser/ServerCommands.swift",
+    "find": "let plan = await ServerDeletionPlan.batch(urls, on: server, copies: copies)",
+    "replace": "let plan = await ServerDeletionPlan.batch(urls, on: copies.server(containing: origin)?.server ?? server, copies: copies)",
+    "rule": "Server progress checks that a batch still belongs to the original saved server",
+    "tests": "RemoteChangeTests/aBatchCheckCannotOffer"
+  },
+  {
+    "file": "Strata/Browser/ServerDeletionPlan.swift",
+    "find": "owner == server,",
+    "replace": "!owner.id.isEmpty,",
+    "rule": "Server progress refuses a selection that includes another saved server",
+    "tests": "BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices"
+  },
+  {
+    "file": "Strata/Browser/ServerCommands.swift",
+    "find": "guard response == .alertFirstButtonReturn, decision.isCurrent(), registry.server(id: server.id) == server,",
+    "replace": "guard response == .alertFirstButtonReturn, decision.isCurrent(),",
+    "rule": "Server progress discards a confirmation after the saved server changes",
+    "tests": "RemoteChangeTests/changingTheServerWhileConfirming"
+  },
+  {
     "file": "Strata/Remote/RemoteFiles.swift",
     "find": "guard target.path != \"/\", emitted[id, default: []].insert(target.path).inserted else { return false }",
     "replace": "guard target.path != \"/\", emitted[\"all\", default: []].insert(target.path).inserted else { return false }",
@@ -71,7 +106,7 @@
   },
   {
     "file": "Strata/Queue/RemoteChangeScope.swift",
-    "find": "return !paths.isDisjoint(with: other.paths) || !paths.isDisjoint(with: other.ancestors) || !ancestors.isDisjoint(with: other.paths)",
+    "find": "return !index.paths.isDisjoint(with: other.index.paths)\n            || !index.paths.isDisjoint(with: other.index.ancestors)\n            || !index.ancestors.isDisjoint(with: other.index.paths)",
     "replace": "return false",
     "rule": "Server progress keeps overlapping selections unavailable through refresh",
     "tests": "RemoteChangeTests/oneConfirmationOwnsTheTree"
@@ -351,8 +386,8 @@
   },
   {
     "file": "Strata/Browser/ServerCommands.swift",
-    "find": "guard response == .alertFirstButtonReturn, canDelete() else { return }",
-    "replace": "guard response == .alertFirstButtonReturn else { return }",
+    "find": "guard response == .alertFirstButtonReturn, decision.isCurrent(), registry.server(id: server.id) == server,",
+    "replace": "guard response == .alertFirstButtonReturn, registry.server(id: server.id) == server,",
     "rule": "Pane tab approval can delete a remote file after leaving its tab",
     "tests": "PaneTabSessionTests/serverDeletionApprovalExpiresWhenItsTabIsHidden"
   },
@@ -5013,9 +5048,9 @@
     "tests": "BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices"
   },
   {
-    "file": "Strata/Browser/ServerCommands.swift",
-    "find": "static func serverDeletionTargets(_ urls: [URL], copies: RemoteCopyStore) -> [URL] {\n        FileOps.outermost(urls).filter { copies.server(containing: $0) != nil && !isServerTop($0, copies: copies) }",
-    "replace": "static func serverDeletionTargets(_ urls: [URL], copies: RemoteCopyStore) -> [URL] {\n        FileOps.outermost(urls).filter { RemoteCopyStore.shared.server(containing: $0) != nil && !isServerTop($0, copies: RemoteCopyStore.shared) }",
+    "file": "Strata/Browser/ServerDeletionPlan.swift",
+    "find": "let (owner, top) = copies.server(containing: url),",
+    "replace": "let (owner, top) = RemoteCopyStore.shared.server(containing: url),",
     "rule": "Browser copy provider ownership server deletion targets check the global server store",
     "tests": "BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices"
   },

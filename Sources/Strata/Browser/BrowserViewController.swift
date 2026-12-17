@@ -5,7 +5,7 @@ protocol BrowserViewControllerDelegate: AnyObject {
     func browserShowInspector(_ browser: BrowserViewController)
     func browserSelectionDidChange(_ browser: BrowserViewController)
     func browserContentDidChange(_ browser: BrowserViewController)
-    func browserCapacityDidChange(_ browser: BrowserViewController)
+    func browserStatusDidChange(_ browser: BrowserViewController)
     /// Column view moved deeper without changing the browser's folder.
     func browser(_ browser: BrowserViewController, columnLocationChanged url: URL)
     /// The browser, asked to show `asked`, has listed `folder` for the first time since: `asked` itself, or where a
@@ -156,6 +156,7 @@ final class BrowserViewController: NSViewController {
         let sheet = compressionSheet
         compressionSheet = nil
         actionSession.cancel()
+        serverCommands.cancelDeletionCheck()
         sheet?.cancelOperation(nil)
     }
 
@@ -1060,6 +1061,9 @@ final class BrowserViewController: NSViewController {
     }
 
     var footer: BrowserFooter {
+        if serverCommands.isCheckingDeletion {
+            return BrowserFooter(details: String(localized: "Checking…"), showsProgress: true)
+        }
         if let folder = targetDirectory, serverKind != nil {
             if let change = services.transfers.remoteChange(in: folder) {
                 return BrowserFooter(details: change.title + "  ·  " + change.statusText, showsProgress: true, fraction: change.fractionCompleted)

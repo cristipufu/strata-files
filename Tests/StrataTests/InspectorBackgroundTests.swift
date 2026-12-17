@@ -62,7 +62,7 @@ import Testing
         let editor = window.split.inspector.infoEditor
         let reading = try #require(editor.factsTask)
         NotificationCenter.default.post(name: .indexPhaseDidChange, object: environment.services.index)
-        window.browserCapacityDidChange(window.browser)
+        window.browserStatusDidChange(window.browser)
         #expect(editor.factsTask == reading && !reading.isCancelled)
         #expect(window.split.status.text == window.browser.footer.text)
         #expect(tree.snapshot() == ["note.txt"])

@@ -273,6 +273,21 @@ struct BrowserCopyProviderTests {
         }
     }
 
+    @Test func aServerConfirmationNeverIncludesAnAccountOrBucketRoot() throws {
+        let account = RemoteServer(id: UUID().uuidString, kind: .s3, name: "Objects", host: "s3.amazonaws.com",
+                                   bucket: "", region: "eu-west-1", accessKeyID: "example")
+        let tree = try TestTree("keep.txt")
+        let copies = RemoteCopyStore(root: tree.url("copies")) { $0 == account.id ? account : nil }
+        let top = copies.top(of: account.id)
+        let bucket = top.appending(path: "drafts", directoryHint: .isDirectory)
+        let object = bucket.appending(path: "one.txt")
+        let otherBucket = top.appending(path: "archive", directoryHint: .isDirectory)
+        #expect(ServerDeletionPlan([object], on: account, copies: copies)?.items.urls == [object])
+        #expect(ServerDeletionPlan([object, top], on: account, copies: copies) == nil)
+        #expect(ServerDeletionPlan([object, bucket], on: account, copies: copies) == nil)
+        #expect(ServerDeletionPlan([object, otherBucket], on: account, copies: copies) == nil)
+    }
+
     @Test func serverCommandsAndDeletionsStayInTheirOwnBrowserServices() async throws {
         _ = NSApplication.shared
         let tree = try TestTree("first/keep.txt", "second/keep.txt", "local/file.txt")
@@ -346,12 +361,19 @@ struct BrowserCopyProviderTests {
         let renameMenuItem = NSMenuItem(title: "Rename", action: #selector(BrowserViewController.renameSelection(_:)), keyEquivalent: "")
         #expect(browserA.validateMenuItem(renameMenuItem))
 
-        // Server deletion target filtering deduplicates nested selections, rejects the server root, and excludes other environments.
+        // A single confirmation must cover every target on the server it names.
         let nested = [createdFolder, movedFile, createdFolder]
-        #expect(ServerCommands.serverDeletionTargets(nested, copies: first.remote.copies) == [createdFolder.standardizedFileURL])
-        #expect(ServerCommands.serverDeletionTargets([topA], copies: first.remote.copies).isEmpty)
-        #expect(ServerCommands.serverDeletionTargets([createdFolder, bucketChild], copies: first.remote.copies) == [createdFolder.standardizedFileURL])
-        #expect(ServerCommands.serverDeletionTargets([tree.url("local/file.txt")], copies: first.remote.copies).isEmpty)
+        let copies = first.remote.copies
+        let plan = try #require(ServerDeletionPlan(nested, on: serverA, copies: copies))
+        #expect(plan.items.urls == [createdFolder.standardizedFileURL])
+        #expect(plan.server == serverA)
+        #expect(ServerDeletionPlan([topA], on: serverA, copies: copies) == nil)
+        #expect(ServerDeletionPlan([createdFolder, bucketChild], on: serverA, copies: copies) == nil)
+        #expect(ServerDeletionPlan([tree.url("local/file.txt")], on: serverA, copies: copies) == nil)
+        let other = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Other", host: "other.example.com", user: "bob")
+        try first.remote.servers.save(other)
+        let otherFile = try copies.prepare(other).appending(path: "notes.md")
+        #expect(ServerDeletionPlan([createdFolder, otherFile], on: serverA, copies: copies) == nil)
 
         // Local deletionPlan and FileOps.canTrash refuse items in injected copies while accepting ordinary local files.
         let refusedPlan = await Deletion.plan([createdFolder], copies: first.copies)

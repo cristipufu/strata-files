@@ -99,6 +99,59 @@ import Testing
         }
     }
 
+    @Test func aBatchCheckBelongsToItsSelectionUntilTheUserConfirms() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.windows.detach() }
+        let browser = fixture.browser
+        let chosen = [fixture.target, fixture.top.appending(path: "draft.txt")]
+        browser.select(chosen)
+        browser.moveToTrash(nil)
+        let first = try #require(browser.commandWork)
+        #expect(browser.serverCommands.isCheckingDeletion && browser.footer.showsProgress)
+        #expect(!browser.validateMenuItem(StrataCommand.deleteImmediately.menuItem()))
+        #expect(fixture.queue.jobs.isEmpty && fixture.windows.alerts.isEmpty)
+        browser.select([fixture.sibling])
+        #expect(first.isCancelled && !browser.serverCommands.isCheckingDeletion)
+
+        browser.select(chosen)
+        browser.deleteImmediately(nil)
+        let cancelled = try #require(browser.commandWork)
+        cancelled.cancel()
+        await first.value
+        await cancelled.value
+        #expect(!browser.serverCommands.isCheckingDeletion && !browser.footer.showsProgress)
+        #expect(fixture.windows.alerts.isEmpty && fixture.queue.jobs.isEmpty)
+
+        browser.moveToTrash(nil)
+        browser.deleteImmediately(nil)
+        await browser.commandWork?.value
+        try #require(fixture.windows.alerts.count == 1 && fixture.queue.jobs.isEmpty)
+        let confirmation = try #require(fixture.windows.alerts.first)
+        confirmation.answer(.alertFirstButtonReturn)
+        let job = try #require(fixture.queue.jobs.first as? RemoteChangeJob)
+        await job.finished()
+        #expect(job.state == .finished && job.snapshot.confirmed == 4 && job.snapshot.total == 4)
+        let items = fixture.volume.contents.withLock { $0 }
+        #expect(items["/draft"] == nil && items["/draft.txt"] == nil)
+        #expect(items["/drafts/a"] == .file(Data("keep".utf8)))
+    }
+
+    @Test func aBatchCheckCannotOfferDeletionOnAnEditedServer() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.windows.detach() }
+        let remote = fixture.services.remote
+        var changed = try #require(remote.copies.server(containing: fixture.top)?.server)
+        fixture.browser.select([fixture.target, fixture.sibling])
+        fixture.browser.moveToTrash(nil)
+        let pending = try #require(fixture.browser.commandWork)
+        changed.name = "Replacement"
+        try remote.servers.save(changed)
+        await pending.value
+        #expect(fixture.windows.alerts.isEmpty && fixture.queue.jobs.isEmpty)
+        #expect(!fixture.browser.serverCommands.isCheckingDeletion)
+        fixture.expectNeighborsIntact()
+    }
+
     @Test func oneConfirmationOwnsTheTreeThroughRefreshAndInvalidatesEarlierApprovals() async throws {
         let second = Reply(), listing = Reply()
         defer { second.release(); listing.release() }
@@ -439,6 +492,20 @@ import Testing
         #expect(source.browser.node(for: fixture.target) == nil)
         #expect(source.browser.node(for: fixture.sibling) != nil)
         #expect(source.browser.serverCommands.canStart(.init(items: [fixture.target])))
+        fixture.expectNeighborsIntact()
+    }
+
+    @Test func changingTheServerWhileConfirmingInvalidatesThePrompt() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.windows.detach() }
+        let remote = fixture.services.remote
+        let confirmation = try fixture.confirmation(in: fixture.browser)
+        var changed = try #require(remote.copies.server(containing: fixture.top)?.server)
+        changed.name = "Replacement"
+        try remote.servers.save(changed)
+        confirmation.answer(.alertFirstButtonReturn)
+        #expect(fixture.queue.jobs.isEmpty)
+        #expect(fixture.volume.contents.withLock { $0["/draft/a"] } != nil)
         fixture.expectNeighborsIntact()
     }
 

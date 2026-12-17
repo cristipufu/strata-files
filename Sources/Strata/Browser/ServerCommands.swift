@@ -3,9 +3,10 @@ import AppKit
 /// A server's files (see `RemoteCopies`): Strata's own commands change the server, then the folder is listed again.
 /// New Folder, Rename, Delete (there's no Trash on a server, so it asks first), Paste and dropping files copy onto the
 /// server; moving within a server renames there. Duplicate, Compress, tags and the like stay off.
-final class ServerCommands {
+@MainActor final class ServerCommands {
     private weak var context: (any BrowserCommandContext)?
     private let preferences: Prefs
+    private var deletionCheck: (id: UUID, task: Task<Void, Never>)?
     private var awaitingListing: [FilePathKey: [RemoteChangeScope]] = [:]
 
     /// Every affected pane retires its old selection. Only the originating visit may select a result.
@@ -25,6 +26,8 @@ final class ServerCommands {
         self.context = context
         preferences = context.preferences
     }
+
+    isolated deinit { deletionCheck?.task.cancel() }
 
     func waitForListing(in folder: URL, after change: RemoteChangeScope) {
         awaitingListing[FilePathKey(folder), default: []].append(change)
@@ -58,10 +61,6 @@ final class ServerCommands {
         return top.lexicallyStandardized == url.lexicallyStandardized
     }
 
-    static func serverDeletionTargets(_ urls: [URL], copies: RemoteCopyStore) -> [URL] {
-        FileOps.outermost(urls).filter { copies.server(containing: $0) != nil && !isServerTop($0, copies: copies) }
-    }
-
     private var serverName: String {
         guard let context else { return "" }
         return context.targetDirectory.flatMap { context.services.remote.copies.server(containing: $0)?.server.name } ?? ""
@@ -85,20 +84,49 @@ final class ServerCommands {
         submit(.rename(url, to: name), server: server)
     }
 
-    /// Asks (a server has no Trash), then deletes for good.
+    var isCheckingDeletion: Bool { deletionCheck != nil }
+
+    func cancelDeletionCheck() {
+        guard let check = deletionCheck else { return }
+        deletionCheck = nil
+        check.task.cancel()
+        context?.footerDidChange()
+    }
+
+    /// Planning belongs to this selection. Only after confirmation does the queue own a change.
     func delete(_ urls: [URL]) {
-        guard let context else { return }
+        guard !isCheckingDeletion, let first = urls.first, let context, let window = context.commandWindow else { return }
         let copies = context.services.remote.copies
-        guard !urls.contains(where: { url in
-            guard let (server, top) = copies.server(containing: url), server.browsesBuckets else { return false }
-            return url.lexicallyStandardized == top || url.deletingLastPathComponent().lexicallyStandardized == top
-        }) else { return Sounds.beep() }
-        let urls = Self.serverDeletionTargets(urls, copies: copies)
-        guard !urls.isEmpty, let window = context.commandWindow else { return Sounds.beep() }
-        guard let (server, _) = copies.server(containing: urls[0]) else { return }
-        let expected = Dictionary(urls.compactMap { copies.server(containing: $0).map { ($0.server.id, $0.server) } },
-                                  uniquingKeysWith: { first, _ in first })
-        let change = RemoteChange.delete(urls, expected: expected)
+        // Results have no target directory. The first item names the server that must own all the others.
+        let origin = context.targetDirectory ?? first
+        guard let server = copies.server(containing: origin)?.server else { return }
+        let decision = context.currentSelectionDecision()
+        if urls.count == 1 {
+            return confirm(ServerDeletionPlan(urls, on: server, copies: copies), decision: decision, in: window)
+        }
+        guard canStart(.init(items: urls)) else { return }
+        let id = UUID()
+        let check = Task { [weak self, weak window] in
+            let plan = await ServerDeletionPlan.batch(urls, on: server, copies: copies)
+            guard let self, deletionCheck?.id == id else { return }
+            deletionCheck = nil
+            self.context?.footerDidChange()
+            guard !Task.isCancelled, let window, !isCheckingDeletion else { return }
+            confirm(plan, decision: decision, in: window)
+        }
+        deletionCheck = (id, check)
+        context.commandWork = check
+        context.footerDidChange()
+    }
+
+    private func confirm(_ plan: ServerDeletionPlan?, decision: PaneSelectionDecision, in window: NSWindow) {
+        guard decision.isCurrent(), let context, context.commandWindow === window else { return }
+        guard let plan else { return Sounds.beep() }
+        let server = plan.server
+        let registry = context.services.remote.servers.registry
+        guard registry.server(id: server.id) == server else { return }
+        let urls = plan.items.urls
+        let change = RemoteChange.delete(plan.items)
         guard canStart(change.scope) else { return }
         let serverName = server.name
         let alert = NSAlert()
@@ -110,15 +138,9 @@ final class ServerCommands {
         alert.addButton(withTitle: String(localized: "Delete", comment: "Alert button: delete for good"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.buttons[0].hasDestructiveAction = true
-        let canDelete = context.currentSelectionDecision().isCurrent
-        context.services.windows.sheet(alert, window) { [weak self] response in
-            guard response == .alertFirstButtonReturn, canDelete() else { return }
-            guard let self, let context = self.context else { return }
-            let currentCopies = context.services.remote.copies
-            guard urls.allSatisfy({ url in
-                guard let (server, _) = currentCopies.server(containing: url) else { return false }
-                return expected[server.id] == server
-            }) else { return }
+        context.services.windows.sheet(alert, window) { [weak self, weak window] response in
+            guard response == .alertFirstButtonReturn, decision.isCurrent(), registry.server(id: server.id) == server,
+                  let self, let window, self.context?.commandWindow === window else { return }
             self.submit(change, server: server)
         }
     }
@@ -228,7 +250,7 @@ final class ServerCommands {
         let canPresent = context.currentPresentation()
         let selection = context.selectionRevision
         job.onFinish = { [weak context] job in
-            guard remote.servers.server(id: server.id) == server else { return }
+            guard remote.servers.registry.server(id: server.id) == server else { return }
             let maySelect = context?.selectionRevision == selection
             if let scope = job.affectedScope {
                 FolderChange(scope: scope, origin: canPresent() ? context : nil).post(on: queue)

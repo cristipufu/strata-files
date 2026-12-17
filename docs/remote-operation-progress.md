@@ -65,6 +65,11 @@ These counts illustrate the work in this fixture. They are neither timings nor a
 
 ## How Strata handles a change
 
+For multiple items, the footer shows “Checking…” while the pane prepares the Delete confirmation in the
+background. Changing the selection, navigating or hiding the tab cancels this check. The confirmation names
+one saved server. Strata refuses the whole selection if it contains an item from another server, the server
+root or a bucket root. Only confirmation hands the deletion to Transfers.
+
 The folder footer shows the current operation and its progress. The Transfers button opens a list of active
 and completed jobs, so switching folders or closing the original pane does not hide the outcome.
 
@@ -96,6 +101,8 @@ create or rename has no safe intermediate stopping point.
 
 - [ServerCommands](../Sources/Strata/Browser/ServerCommands.swift) captures the originating pane’s decision
   and server definition. Only a current presentation may select or start renaming a result.
+- [ServerDeletionPlan](../Sources/Strata/Browser/ServerDeletionPlan.swift) checks ownership, excludes nested
+  duplicates and rejects a batch that cannot be covered by one confirmation.
 - [RemoteChangeScope](../Sources/Strata/Queue/RemoteChangeScope.swift) checks names and their ancestors within
   the owning queue. A move protects both ends. New File and New Folder reserve creation in their folder.
 - [RemoteChangeJob](../Sources/Strata/Queue/RemoteChangeJob.swift) lives in Transfers for the duration of
@@ -107,6 +114,9 @@ create or rename has no safe intermediate stopping point.
 
 ## Acceptance checks
 
+- Change the selection during preparation, edit the saved server while the sheet is open and switch tabs
+  before approving. Verify each case leaves the server untouched. Include a protected root or an item from
+  another server in an otherwise valid batch and verify no confirmation appears.
 - Hold the initial check, a child deletion and the final listing independently. Verify each visible state and
   that another Delete cannot reach the server for the same selection.
 - Reuse a deleted name from another client. Verify the replacement, its children and neighboring names survive

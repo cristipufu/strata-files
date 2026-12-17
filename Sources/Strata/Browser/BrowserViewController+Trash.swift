@@ -33,7 +33,7 @@ extension BrowserViewController {
     /// Deletes the selection for good, skipping the Trash, after asking (Finder's ⌥⌘⌫).
     @objc func deleteImmediately(_ sender: Any?) {
         guard !isLoadingFolder else { return }
-        if isOnServer { return serverCommands.delete(selectedURLs) }
+        if serverKind != nil { return serverCommands.delete(selectedURLs) }
         commandWork = Deletion.confirm(selectedURLs, in: view.window, files: services.files,
                                        canAsk: currentSelectionDecision().isCurrent, present: presentAlert) { [weak self] in self?.refresh() }
     }

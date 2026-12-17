@@ -132,7 +132,7 @@ import Testing
         #expect(inspected.map(PathSpelling.short) == [PathSpelling.short(fixture.url("b"))] && !status.isEmpty)
         // The hidden tab's own folder entry and a change of its disk's free space say nothing in the window.
         await hidden.folderEntryRead?.value
-        controller.browserCapacityDidChange(hidden.browser)
+        controller.browserStatusDidChange(hidden.browser)
         #expect(controller.window?.title == title && controller.pathBar.url == path)
         #expect(controller.split.inspector.shownURLs == inspected && controller.split.status.text == status)
         #expect(fixture.tree.snapshot() == Self.files)

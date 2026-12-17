@@ -22,11 +22,12 @@ package struct RemoteChange {
     let allowsStop: Bool
     let perform: @Sendable (RemoteFiles, RemoteServer, RemoteChangeProgress) async throws -> [URL]
 
-    package static func delete(_ urls: [URL], expected: [String: RemoteServer]) -> Self {
+    package static func delete(_ items: RemoteChangeScope.Items) -> Self {
+        let urls = items.urls
         let subject = urls.count == 1 ? "“\(urls[0].lastPathComponent)”" : String(localized: "\(urls.count) items", comment: "plural")
         let label = String(localized: "Deleting \(subject)", comment: "A quoted item name or number of selected items on a server")
-        return Self(kind: .delete, label: label, scope: .init(items: urls), allowsStop: true) { files, _, progress in
-            try await files.delete(urls, expected: expected, progress: progress)
+        return Self(kind: .delete, label: label, scope: .init(items), allowsStop: true) { files, server, progress in
+            try await files.delete(urls, expected: [server.id: server], progress: progress)
             return []
         }
     }

@@ -19,7 +19,9 @@ extension BrowserViewController: BrowserCommandContext {
         targetDirectory.flatMap { services.remote.copies.account(at: $0) } != nil
     }
 
-    var canChangeServerSelection: Bool { serverCommands.canStart(.init(items: selectedURLs)) }
+    var canChangeServerSelection: Bool {
+        !serverCommands.isCheckingDeletion && serverCommands.canStart(.init(items: selectedURLs))
+    }
 
     var canCreateOnServer: Bool {
         guard let targetDirectory else { return false }
