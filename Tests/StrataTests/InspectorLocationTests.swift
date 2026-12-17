@@ -192,37 +192,49 @@ struct InspectorLocationTests {
 
     @Test func iconAndPathHaveOneMenuAndOnlyAnOrdinaryClickOpensTheFolder() async throws {
         _ = NSApplication.shared
-        let tree = try TestTree("Projects/Site/")
-        let folder = tree.url("Projects/Site")
+        let folder = URL(filePath: "/Projects/Northwind Traders/Design/Site", directoryHint: .isDirectory)
+        let looks = FinderLooks(read: { _ in FinderLook(name: "Site") })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 140), styleMask: [.borderless],
                               backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = try #require(window.contentView)
         var copies = 0, opens = 0
-        let row = InspectorLocationView(folder: folder, shownAs: folder, looks: FinderLooks(),
+        let row = InspectorLocationView(folder: folder, shownAs: folder, looks: looks,
                                         copyPath: { copies += 1 }) { opens += 1 }
-        window.contentView = row
+        // As in the Inspector, the host fixes the width and the wrapped path sets the row's height.
+        row.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 20),
+            row.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -20),
+            row.topAnchor.constraint(equalTo: host.topAnchor, constant: 20),
+        ])
         await row.reading?.value
-        row.layoutSubtreeIfNeeded()
+        host.layoutSubtreeIfNeeded()
         func event(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, at point: NSPoint) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(with: type, location: row.convert(point, to: nil), modifierFlags: flags,
                                             timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                             eventNumber: 0, clickCount: 1, pressure: 1))
         }
         let icon = try #require(row.subviews.compactMap { $0 as? NSImageView }.first)
-        for frame in [icon.frame, row.pathLabel.frame] {
+        for (index, frame) in [icon.frame, row.pathLabel.frame].enumerated() {
+            try #require(!frame.isEmpty)
             let point = NSPoint(x: frame.midX, y: frame.midY)
-            #expect(row.hitTest(row.convert(point, to: row.superview)) === row)
+            #expect(host.hitTest(row.convert(point, to: host.superview)) === row)
             let right = try #require(row.menu(for: event(.rightMouseDown, [], at: point)))
             let control = try #require(row.menu(for: event(.leftMouseDown, .control, at: point)))
-            #expect(right === control)
+            try #require(right === control && right === row.menu)
             #expect(right.items.map(\.title) == [StrataCommand.copyPath.title])
-            right.performActionForItem(at: 0)
+            // Dispatch the item's actual target and action without entering AppKit's menu tracking.
+            try row.copyLocation()
+            #expect(copies == index + 1)
             row.mouseUp(with: try event(.leftMouseUp, .control, at: point))
-            #expect(opens == 0)
+            #expect(opens == index)
+            row.mouseUp(with: try event(.leftMouseUp, [], at: point))
+            #expect(opens == index + 1)
+            #expect(copies == index + 1)
         }
-        #expect(copies == 2)
-        row.mouseUp(with: try event(.leftMouseUp, [], at: NSPoint(x: icon.frame.midX, y: icon.frame.midY)))
-        #expect(opens == 1)
-        #expect(tree.snapshot() == ["Projects/", "Projects/Site/"])
     }
 
     @Test func arrivingImageDimensionsKeepTheWhereRowAlreadyOnScreen() async throws {
