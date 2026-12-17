@@ -415,6 +415,21 @@ struct RemoteFilesTests {
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "new\nline \\ name.txt").path))
     }
 
+    @Test func stoppingAnSFTPDeleteLeavesTheTreeAndConnectionIntact() async throws {
+        defer { cleanUp() }
+        let backend = SFTPBackend(client: client)
+        let progress = RemoteChangeProgress()
+        let before = TestTree.listing(of: server)
+        let folder = server.appending(path: "docs").path
+        progress.stop()
+        await #expect(throws: CancellationError.self) {
+            try await backend.remove(folder, progress: progress)
+        }
+        #expect(progress.snapshot.confirmed == 0)
+        #expect(TestTree.listing(of: server) == before)
+        #expect(try client.lstat(folder).isDirectory)
+    }
+
     @Test func deletingALinkLeavesWhatItPointsTo() async throws {
         defer { cleanUp() }
         let outside = FileManager.default.temporaryDirectory.appending(path: "strata-outside-\(UUID().uuidString)")

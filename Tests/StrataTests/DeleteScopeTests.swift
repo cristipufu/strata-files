@@ -189,7 +189,7 @@ extension S3Tests {
     }
 
     /// Nonisolated: URLSession asks from its own thread.
-    nonisolated private func serve(_ bucket: Bucket) {
+    nonisolated private func serve(_ bucket: Bucket, afterDelete: @escaping @Sendable () -> Void = {}) {
         FakeS3.answer = { request in
             // As sent: a folder's marker keeps its trailing "/".
             let path = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.percentEncodedPath } ?? "/"
@@ -199,6 +199,7 @@ extension S3Tests {
                 return (bucket.keys.contains(key) ? 200 : 404, ["Content-Length": "1", "ETag": "\"version\""], Data())
             case "DELETE":
                 bucket.keys.remove(key)
+                afterDelete()
                 return (204, [:], Data())
             case "PUT":
                 // A copy names its source ("/bucket/key"); anything else is an upload (or a folder's marker).
@@ -247,6 +248,19 @@ extension S3Tests {
             #expect(progress.snapshot.confirmed == 2 && progress.snapshot.total == 2)
             #expect(bucket.keys == ["photos-old/c.jpg", "photos.txt", "other/photos/d.jpg"], "sloppy: \(sloppy)")
         }
+    }
+
+    @Test func stoppingADeleteCountsTheOutstandingObjectAndKeepsTheNextKey() async throws {
+        let progress = RemoteChangeProgress()
+        let bucket = Bucket(["photos/a", "photos/b", "photos-old/a"])
+        bucket.sloppy = true
+        serve(bucket) { progress.stop() }
+        let backend = ObjectBucketBackend(client: client())
+        await #expect(throws: CancellationError.self) {
+            try await backend.remove("/photos", progress: progress)
+        }
+        #expect(progress.snapshot.confirmed == 1 && progress.snapshot.total == 2)
+        #expect(bucket.keys == ["photos/b", "photos-old/a"])
     }
 
     @Test func deletingAFileTakesOnlyThatKey() async throws {

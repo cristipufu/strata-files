@@ -124,6 +124,9 @@ create or rename has no safe intermediate stopping point.
 - Refuse a child deletion. Verify the count includes only confirmed removals and a subsequent read shows
   exactly what remains. Separately fail a listing after the last removal. Restore the connection, choose
   Reload in List and in a deeper column, and verify no new deletion starts.
+- Stop during the first rename of a batch move. Verify that both folders show the confirmed move and that
+  later items stay put. Stop during an object deletion and before the SFTP worker starts. Verify the count,
+  surviving items and continued access to the server.
 - Navigate away or close the originating pane. Keep progress in Transfers and keep completion from selecting
   or renaming an item in another location.
 - Exercise both creation commands, Rename and a same-server move. Check an independent server and an

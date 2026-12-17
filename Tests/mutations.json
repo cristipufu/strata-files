@@ -1,5 +1,26 @@
 [
   {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "for (url, source) in normalized {\n                try progress.checkCancellation()",
+    "replace": "for (url, source) in normalized {",
+    "rule": "Server progress stops a move after the outstanding rename",
+    "tests": "RemoteChangeTests/stoppingABatchMove"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "try Self.removeTree(path, client: client, progress: progress)",
+    "replace": "try Self.removeTree(path, client: client, progress: RemoteChangeProgress())",
+    "rule": "Server progress stops the SFTP worker without closing its session",
+    "tests": "RemoteFilesTests/stoppingAnSFTPDelete"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "for item in items {\n            try progress.checkCancellation()\n            try await client.delete(item.key)",
+    "replace": "for item in items {\n            try await client.delete(item.key)",
+    "rule": "Server progress stops before the next object key",
+    "tests": "S3Tests/stoppingADeleteCounts"
+  },
+  {
     "file": "Strata/Browser/ServerDeletionPlan.swift",
     "find": "!server.browsesBuckets || FilePathKey(url.deletingLastPathComponent()) != FilePathKey(top) else { return nil }",
     "replace": "true else { return nil }",

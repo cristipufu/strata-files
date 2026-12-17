@@ -420,6 +420,36 @@ import Testing
         #expect(items["/drafts/a"] == .file(Data("keep".utf8)) && items["/draft/a"] == .file(Data()))
     }
 
+    @Test func stoppingABatchMoveCountsTheReplyAndRefreshesBothFolders() async throws {
+        let sent = Reply()
+        defer { sent.release() }
+        let fixture = try await Fixture(beforeWrite: { operation in
+            if case .rename("/draft/b", "/drafts/b") = operation { try sent.hold() }
+        })
+        defer { fixture.windows.detach() }
+        let files = fixture.services.remote.files
+        let source = fixture.target.appending(path: "b"), target = fixture.sibling.appending(path: "b")
+        let next = fixture.top.appending(path: "draft.txt")
+        await files.refresh(fixture.target)
+        await files.refresh(fixture.sibling)
+        try #require(FileManager.default.fileExists(atPath: source.path))
+        fixture.browser.serverCommands.copy([source, next], into: fixture.sibling, move: true)
+        let job = try #require(fixture.queue.jobs.last as? RemoteChangeJob)
+        try await sent.wait()
+        job.sample(0)
+        #expect(job.canCancel && job.snapshot.total == 2 && job.snapshot.confirmed == 0)
+        job.cancel()
+        sent.release()
+        await job.finished()
+        #expect(job.state == .cancelled && job.snapshot.confirmed == 1 && !job.canRetry)
+        let items = fixture.volume.contents.withLock { $0 }
+        #expect(items["/draft/b"] == nil && items["/drafts/b"] == .file(Data()))
+        #expect(items["/draft/a"] == .file(Data()) && items["/drafts/draft.txt"] == nil)
+        fixture.expectNeighborsIntact()
+        #expect(!FileManager.default.fileExists(atPath: source.path))
+        #expect(FileManager.default.fileExists(atPath: target.path))
+    }
+
     @Test func aDeeperColumnUpdatesItsOwnRowsBeforeAcceptingAnotherChange() async throws {
         let fixture = try await Fixture()
         defer { fixture.windows.detach() }
