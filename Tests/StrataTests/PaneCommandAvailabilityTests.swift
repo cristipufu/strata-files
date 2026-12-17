@@ -94,7 +94,7 @@ import Testing
     @Test func aReadOnlyCopyChangesNothingAndAServerDeletesForGood() {
         let changes = [#selector(Pane.moveToTrash(_:)), #selector(Pane.deleteImmediately(_:)), #selector(Pane.renameSelection(_:)),
                        #selector(Pane.newFolder(_:)), #selector(Pane.paste(_:)), #selector(Pane.cut(_:)), #selector(Pane.duplicate(_:)),
-                       #selector(Pane.compress(_:)), #selector(Pane.editTags(_:))]
+                       #selector(Pane.compress(_:)), #selector(Pane.compressWithOptions(_:)), #selector(Pane.editTags(_:))]
         let archive = FakePane(isInsideArchive: true, selectedEntries: [entry(here)], clipboardHasFiles: true, canTagSelection: true)
         for command in changes { #expect(!answer(command, archive).isEnabled, "\(command)") }
         #expect(answer(#selector(Pane.copy(_:)), archive).isEnabled)
@@ -107,11 +107,30 @@ import Testing
         #expect(delete.isEnabled && delete.title != nil && delete.title != moveToTrash.title)
         #expect(answer(#selector(Pane.renameSelection(_:)), server).isEnabled)
         #expect(answer(#selector(Pane.paste(_:)), server).isEnabled)
-        for command in [#selector(Pane.cut(_:)), #selector(Pane.duplicate(_:)), #selector(Pane.compress(_:))] {
+        for command in [#selector(Pane.cut(_:)), #selector(Pane.duplicate(_:)), #selector(Pane.compress(_:)), #selector(Pane.compressWithOptions(_:))] {
             #expect(!answer(command, server).isEnabled, "\(command)")
         }
         server.selectedEntries.append(entry(here.deletingLastPathComponent().appending(path: "b.txt")))
         #expect(!answer(#selector(Pane.renameSelection(_:)), server).isEnabled)
+    }
+
+    @Test func bothCompressCommandsRequireALocalSelectionOutsideTheTrash() {
+        let volume = FileEntry(url: here, name: "Disk", isDirectory: true, isPackage: false, isHidden: false, isSymlink: false,
+                               isVolume: true, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+        let ready = FakePane(selectedEntries: [entry(here)])
+        var loading = ready, editing = ready, map = ready, server = ready
+        loading.isLoadingFolder = true
+        editing.isEditingText = true
+        map.effectiveMode = .treemap
+        server.isOnServer = true
+        let trashed = FakePane(selectedEntries: [entry(Trash.home.appending(path: "folder/note"))])
+        let disk = FakePane(selectedEntries: [entry(here), volume])
+        for command in [StrataCommand.compress, .compressWithOptions] {
+            #expect(answer(command.action, ready).isEnabled)
+            for unavailable in [FakePane(), loading, editing, map, server, trashed, disk] {
+                #expect(!answer(command.action, unavailable).isEnabled)
+            }
+        }
     }
 
     private func answer(_ action: Selector, _ pane: FakePane) -> PaneCommandAvailability.Answer {
@@ -143,7 +162,6 @@ import Testing
     var selectedContainers: [ContainerInfo] = []
     var clipboardHasFiles = false
     var canTagSelection = false
-    var canWriteBesideSelection = true
     var isStackContext = false
     var hasStackProjects = false
     var canOpenTerminalInContainer: Bool?

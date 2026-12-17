@@ -205,6 +205,7 @@ extension BrowserWindowController {
         commands.add(.renameSelection, shortcut: commands.selection.count > 1 ? nil : "↩", keywords: ["Batch", "Replace", "Number"])
         commands.add(.deleteImmediately, keywords: ["Remove", "Erase"])
         commands.add(.compress, keywords: ["Zip", "Archive"])
+        commands.add(.compressWithOptions, keywords: ["Zip", "Archive", "Password", "Encrypt", "Separately"])
         commands.add(.checkAppsForUpdates, keywords: ["Update", "Upgrade", "Version", "App Store"])
         commands.add(.extract, keywords: ["Unzip", "Expand", "Decompress"])
         commands.add(.moveToTrash, keywords: ["Remove", "Erase", "Trash"])

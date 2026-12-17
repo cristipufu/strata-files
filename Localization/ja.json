@@ -355,6 +355,7 @@
     "Add:": "追加:",
     "Added": "追加",
     "Address bar in each pane": "各ペインにアドレスバーを表示",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256でファイルの内容を暗号化します。名前とリンク先は表示されます。",
     "after name": "名前の後ろ",
     "AI Changes": "AIによる変更",
     "AI Move": "AIによる移動",
@@ -595,6 +596,8 @@
     "Compress %lld Items": {
       "other": "%lld項目を圧縮"
     },
+    "Compress each separately": "フォルダごとに圧縮",
+    "Compress with Options…": "オプションを指定して圧縮…",
     "Compress “%@”": "「%@」を圧縮",
     "Compressed %lld items": {
       "other": "%lld項目を圧縮しました"
@@ -1031,6 +1034,7 @@
     "Large Files": "大きなファイル",
     "Larger": "大きい",
     "Later": "あとで",
+    "Leave the password blank to create a ZIP without encryption.": "パスワードを空欄にすると、暗号化せずにZIPを作成します。",
     "Left to Right": "左から右",
     "Left: %@": "左: %@",
     "Left: %@\nRight: %@": "左: %@\n右: %@",
@@ -1779,6 +1783,7 @@
     "The original tool or shortcut will be kept.": "元のツールやショートカットは残ります。",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "元のファイルは「%@」に保存されています。アップロードが完了したファイルは「%@」に保存されています。",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "移動中に変更されたため、元の項目は残しました（%@）。変更内容をコピーするには、もう一度移動してください。",
+    "The passwords don’t match.": "パスワードが一致しません。",
     "the pattern took too long on some names, so they’re left out": "一部の名前でパターンの処理に時間がかかりすぎたため、それらは除外されています",
     "The port has to be a number from 1 to 65535.": "ポートには1から65535までの数字を指定してください。",
     "The secret key couldn’t be saved in your keychain.": "シークレットキーをキーチェーンに保存できませんでした。",
@@ -1817,6 +1822,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "インストール後は、`stratafiles .`で現在のフォルダをStrata Filesで開き、`stratafiles -s \"ext:pdf invoice\"`で検索できます。",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "「%@」を展開するための空き容量が足りません: 必要%@、使用可能%@。",
     "There’s already a workspace named “%@”": "「%@」という名前のワークスペースがすでにあります",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "暗号化するファイルの内容がありません。パスワードを空欄にしてZIPを作成してください。",
     "There’s no readable text in this file.": "このファイルには読み取れるテキストがありません。",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "キーチェーンにこのバケットのシークレットキーがありません。サーバを編集して追加してください。",
     "There’s no such bucket at this address.": "このアドレスにそのようなバケットはありません。",
@@ -1955,6 +1961,7 @@
     "Value": "値",
     "Values only; formulas aren’t recalculated.": "値のみを表示します。数式は再計算されません。",
     "verified": "検証済み",
+    "Verify": "確認",
     "Verify copies": "コピーを検証",
     "Verifying · %@ of %@": "検証中 · %@ / %@",
     "Verifying · %@ of %lld items": {

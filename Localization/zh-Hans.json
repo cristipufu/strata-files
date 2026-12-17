@@ -355,6 +355,7 @@
     "Add:": "添加：",
     "Added": "已添加",
     "Address bar in each pane": "每个窗格显示地址栏",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 会加密文件内容。名称和链接目标仍然可见。",
     "after name": "名称之后",
     "AI Changes": "AI更改",
     "AI Move": "AI移动",
@@ -595,6 +596,8 @@
     "Compress %lld Items": {
       "other": "压缩%lld个项目"
     },
+    "Compress each separately": "分别压缩每个文件夹",
+    "Compress with Options…": "使用选项压缩…",
     "Compress “%@”": "压缩“%@”",
     "Compressed %lld items": {
       "other": "已压缩%lld个项目"
@@ -1031,6 +1034,7 @@
     "Large Files": "大文件",
     "Larger": "较大",
     "Later": "以后",
+    "Leave the password blank to create a ZIP without encryption.": "将密码留空即可创建未加密的 ZIP 文件。",
     "Left to Right": "从左到右",
     "Left: %@": "左侧：%@",
     "Left: %@\nRight: %@": "左侧：%@\n右侧：%@",
@@ -1779,6 +1783,7 @@
     "The original tool or shortcut will be kept.": "原始工具或快捷指令将会保留。",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "原始文件保留在“%@”。已完整上传的文件保留在“%@”。",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "原始项目在移动过程中有更改，因此予以保留（%@）。请再次移动以拷贝这些更改。",
+    "The passwords don’t match.": "两次输入的密码不一致。",
     "the pattern took too long on some names, so they’re left out": "该模式在某些名称上耗时过长，因此已将其排除",
     "The port has to be a number from 1 to 65535.": "端口必须是1到65535之间的数字。",
     "The secret key couldn’t be saved in your keychain.": "无法将私有访问密钥存储到你的钥匙串中。",
@@ -1817,6 +1822,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "之后，`stratafiles .`可在Strata Files中打开当前文件夹，`stratafiles -s \"ext:pdf invoice\"`可进行搜索。",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "没有足够的空间解压缩“%@”：需要%@，可用%@。",
     "There’s already a workspace named “%@”": "已存在名为“%@”的工作区",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "没有可加密的文件内容。请将密码留空以创建 ZIP 文件。",
     "There’s no readable text in this file.": "此文件中没有可读取的文本。",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "你的钥匙串中没有此存储桶的私有访问密钥。请编辑服务器以添加。",
     "There’s no such bucket at this address.": "此地址上没有该存储桶。",
@@ -1955,6 +1961,7 @@
     "Value": "值",
     "Values only; formulas aren’t recalculated.": "仅显示值；不重新计算公式。",
     "verified": "已验证",
+    "Verify": "验证",
     "Verify copies": "验证拷贝",
     "Verifying · %@ of %@": "正在验证 · %@/%@",
     "Verifying · %@ of %lld items": {

@@ -11,6 +11,13 @@ Sandbox, lives for exactly one read, and can be stopped the moment it isn't need
 for Extract it sends what it read and Strata Files writes the files, checking everything it's sent. This page explains how
 that works and why it ended up this way.
 
+Creating a ZIP uses a separate path. Strata uses macOS’s `ditto` for ordinary ZIPs, including when you leave
+the password blank in Compress with Options. For password protection it uses libarchive’s ZIP writer through `CZIPWriter`.
+It streams the selected files into a private file and publishes the completed ZIP under an unused name.
+WinZip AES-256 protects file contents. File names, folder names and symbolic link targets remain visible.
+Encrypted ZIPs store standard ZIP metadata and omit Mac resource forks and extended attributes.
+Every read of the resulting archive still goes through the sandboxed worker.
+
 The service also starts separate workers for [SQLite previews](#sqlite-previews), [media analysis](#media-analysis)
 and [PDF text extraction](#pdf-text-extraction). Those sections describe where their limits and framework needs
 differ from the archive worker's.

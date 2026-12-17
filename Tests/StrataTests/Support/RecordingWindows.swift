@@ -16,6 +16,7 @@ import Testing
 
     var opened: [BrowserWindowController] = []
     var alerts: [Alert] = []
+    var sheets: [NSViewController] = []
     var systemPreviews = 0
     var shown: [NSWindow] = []
     var framesAtOpening: [NSRect] = []
@@ -57,6 +58,7 @@ import Testing
         boundary.sheet = { [weak self] alert, window, answer in
             self?.alerts.append(Alert(message: alert.messageText, window: window, answer: answer))
         }
+        boundary.presentSheet = { [weak self] _, sheet in self?.sheets.append(sheet) }
         boundary.openSystemPreview = { [weak self] _ in
             self?.systemPreviews += 1
             return true
@@ -78,6 +80,7 @@ import Testing
         opened.removeAll()
         shown.removeAll()
         alerts.removeAll()
+        sheets.removeAll()
         systemPreviews = 0
         groups.removeAll()
         selected.removeAll()

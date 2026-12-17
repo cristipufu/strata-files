@@ -618,6 +618,7 @@
     "Add:": "Добавить:",
     "Added": "Добавлено",
     "Address bar in each pane": "Адресная строка в каждой панели",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 шифрует содержимое файлов. Имена и цели ссылок остаются видимыми.",
     "after name": "после имени",
     "AI Changes": "Изменения (ИИ)",
     "AI Move": "Перемещение (ИИ)",
@@ -888,6 +889,8 @@
       "many": "Сжать %lld объектов",
       "other": "Сжать %lld объекта"
     },
+    "Compress each separately": "Сжимать каждую папку отдельно",
+    "Compress with Options…": "Сжать с параметрами…",
     "Compress “%@”": "Сжать «%@»",
     "Compressed %lld items": {
       "one": "Сжат %lld объект",
@@ -1360,6 +1363,7 @@
     "Large Files": "Большие файлы",
     "Larger": "Больше",
     "Later": "Позже",
+    "Leave the password blank to create a ZIP without encryption.": "Оставьте поле пароля пустым, чтобы создать ZIP-архив без шифрования.",
     "Left to Right": "Слева направо",
     "Left: %@": "Слева: %@",
     "Left: %@\nRight: %@": "Слева: %@\nСправа: %@",
@@ -2189,6 +2193,7 @@
     "The original tool or shortcut will be kept.": "Исходный инструмент или быстрая команда сохранится.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Оригинал сохранен по пути «%@». Полностью загруженный файл сохранен по пути «%@».",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Оригинал сохранен, так как он изменился во время перемещения (%@). Переместите его еще раз, чтобы скопировать изменения.",
+    "The passwords don’t match.": "Пароли не совпадают.",
     "the pattern took too long on some names, so they’re left out": "шаблон слишком долго обрабатывал некоторые имена, поэтому они пропущены",
     "The port has to be a number from 1 to 65535.": "Порт должен быть числом от 1 до 65535.",
     "The secret key couldn’t be saved in your keychain.": "Не удалось сохранить секретный ключ в вашей связке ключей.",
@@ -2230,6 +2235,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "После этого `stratafiles .` открывает текущую папку в Strata Files, а `stratafiles -s \"ext:pdf invoice\"` выполняет поиск.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Недостаточно места, чтобы распаковать «%@»: нужно %@, а доступно %@.",
     "There’s already a workspace named “%@”": "Рабочее пространство с именем «%@» уже существует",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Нет данных для шифрования. Оставьте поле пароля пустым, чтобы создать ZIP-архив.",
     "There’s no readable text in this file.": "В этом файле нет читаемого текста.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "В вашей связке ключей нет секретного ключа для этого бакета. Измените сервер, чтобы добавить его.",
     "There’s no such bucket at this address.": "По этому адресу нет такого бакета.",
@@ -2380,6 +2386,7 @@
     "Value": "Значение",
     "Values only; formulas aren’t recalculated.": "Только значения; формулы не пересчитываются.",
     "verified": "проверено",
+    "Verify": "Подтвердить",
     "Verify copies": "Проверять копии",
     "Verifying · %@ of %@": "Проверка · %@ из %@",
     "Verifying · %@ of %lld items": {

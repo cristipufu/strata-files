@@ -19,6 +19,7 @@ class ReadOnlyPreviewController: NSViewController {
     @objc func putBack(_ sender: Any?) {}
     @objc func duplicate(_ sender: Any?) {}
     @objc func compress(_ sender: Any?) {}
+    @objc func compressWithOptions(_ sender: Any?) {}
     @objc func extract(_ sender: Any?) {}
     @objc func editTags(_ sender: Any?) {}
     @objc func copyToOtherPane(_ sender: Any?) {}

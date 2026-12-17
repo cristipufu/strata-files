@@ -449,14 +449,20 @@ package enum FileOps {
 
     /// `urls` in order without duplicates or items inside another of them, keeping each item's original URL spelling.
     package nonisolated static func outermost(_ urls: [URL]) -> [URL] {
-        let pairs = urls.map { (url: $0, path: $0.lexicallyStandardized.path) }
-        var seen: Set<String> = []
-        return pairs.filter { item in
-            guard seen.insert(item.path).inserted else { return false }
-            return !pairs.contains { other in
-                other.path != item.path && item.path.hasPrefix(other.path == "/" ? "/" : other.path + "/")
+        guard urls.count > 1 else { return urls }
+        // Check the few ancestors of each name, even for Select All. Distinct UTF-8 spellings can coexist on disk.
+        let paths = urls.map(FilePathKey.init)
+        let selected = Set(paths)
+        var seen = Set<FilePathKey>()
+        return zip(urls, paths).compactMap { url, path in
+            guard seen.insert(path).inserted else { return nil }
+            var ancestor = path.spelling
+            while ancestor != "/" && !ancestor.isEmpty {
+                ancestor = (ancestor as NSString).deletingLastPathComponent
+                if selected.contains(FilePathKey(ancestor)) { return nil }
             }
-        }.map(\.url)
+            return url
+        }
     }
 
     @concurrent

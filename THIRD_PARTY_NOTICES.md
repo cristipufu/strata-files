@@ -179,8 +179,9 @@ POSSIBILITY OF SUCH DAMAGE.
 
 ## libarchive
 
-Archive previews use the libarchive library that ships with macOS; Strata Files does not bundle it. The declarations in
-`Sources/CArchivePreview/ArchiveAPI.h` follow libarchive 3.7.4's `archive.h` and `archive_entry.h`, and the
+Archive previews, extraction and encrypted ZIP creation use the libarchive library that ships with macOS.
+The declarations in `Sources/CArchivePreview/ArchiveAPI.h` and `Sources/CZIPWriter/ArchiveWriteAPI.h`
+follow libarchive 3.7.4's `archive.h` and `archive_entry.h`, and the
 encrypted-header 7z and the cabinet test fixtures come from libarchive's tests.
 <https://github.com/libarchive/libarchive/tree/v3.7.4/libarchive>
 

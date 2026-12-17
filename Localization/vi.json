@@ -446,6 +446,7 @@
     "Add:": "Thêm:",
     "Added": "Ngày thêm",
     "Address bar in each pane": "Thanh địa chỉ trong mỗi khung",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 mã hóa nội dung tệp. Tên và đích của liên kết vẫn hiển thị.",
     "after name": "sau tên",
     "AI Changes": "Thay đổi bằng AI",
     "AI Move": "Di chuyển bằng AI",
@@ -696,6 +697,8 @@
       "one": "Nén %lld mục",
       "other": "Nén %lld mục"
     },
+    "Compress each separately": "Nén riêng từng thư mục",
+    "Compress with Options…": "Nén với tùy chọn…",
     "Compress “%@”": "Nén “%@”",
     "Compressed %lld items": {
       "one": "Đã nén %lld mục",
@@ -1144,6 +1147,7 @@
     "Large Files": "Tệp lớn",
     "Larger": "Lớn hơn",
     "Later": "Để sau",
+    "Leave the password blank to create a ZIP without encryption.": "Để trống mật khẩu để tạo tệp ZIP không mã hóa.",
     "Left to Right": "Từ trái sang phải",
     "Left: %@": "Trái: %@",
     "Left: %@\nRight: %@": "Trái: %@\nPhải: %@",
@@ -1919,6 +1923,7 @@
     "The original tool or shortcut will be kept.": "Công cụ hoặc phím tắt gốc sẽ được giữ lại.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Bản gốc được giữ ở “%@”. Tệp đã tải lên hoàn tất được giữ ở “%@”.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Bản gốc được giữ lại vì đã thay đổi trong khi di chuyển (%@). Hãy di chuyển lại để sao chép các thay đổi.",
+    "The passwords don’t match.": "Mật khẩu không khớp.",
     "the pattern took too long on some names, so they’re left out": "đã bỏ qua một số tên vì việc so khớp mẫu mất quá nhiều thời gian",
     "The port has to be a number from 1 to 65535.": "Cổng phải là số từ 1 đến 65535.",
     "The secret key couldn’t be saved in your keychain.": "Không thể lưu khóa bí mật vào Chuỗi khóa của bạn.",
@@ -1958,6 +1963,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Sau đó, `stratafiles .` mở thư mục hiện tại trong Strata Files và `stratafiles -s \"ext:pdf invoice\"` thực hiện tìm kiếm.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Không đủ dung lượng để giải nén “%@”. Cần %@, hiện có %@.",
     "There’s already a workspace named “%@”": "Đã có không gian làm việc tên “%@”",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Không có nội dung tệp để mã hóa. Hãy để trống mật khẩu để tạo tệp ZIP.",
     "There’s no readable text in this file.": "Không có văn bản đọc được trong tệp này.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Chuỗi khóa của bạn không có khóa bí mật cho vùng chứa này. Sửa thông tin máy chủ để thêm khóa.",
     "There’s no such bucket at this address.": "Không có vùng chứa đó tại địa chỉ này.",
@@ -2100,6 +2106,7 @@
     "Value": "Giá trị",
     "Values only; formulas aren’t recalculated.": "Chỉ hiển thị giá trị. Công thức không được tính lại.",
     "verified": "đã xác minh",
+    "Verify": "Xác nhận",
     "Verify copies": "Xác minh bản sao",
     "Verifying · %@ of %@": "Đang xác minh · %@ trên %@",
     "Verifying · %@ of %lld items": {

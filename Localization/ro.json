@@ -529,6 +529,7 @@
     "Add:": "Adaugă:",
     "Added": "Adăugat",
     "Address bar in each pane": "Bară de adrese în fiecare panou",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 criptează conținutul fișierelor. Numele și destinațiile legăturilor rămân vizibile.",
     "after name": "după nume",
     "AI Changes": "Modificări cu IA",
     "AI Move": "Mutare cu IA",
@@ -789,6 +790,8 @@
       "few": "Comprimă %lld articole",
       "other": "Comprimă %lld de articole"
     },
+    "Compress each separately": "Comprimă fiecare dosar separat",
+    "Compress with Options…": "Comprimă cu opțiuni…",
     "Compress “%@”": "Comprimă „%@”",
     "Compressed %lld items": {
       "one": "%lld articol comprimat",
@@ -1249,6 +1252,7 @@
     "Large Files": "Fișiere mari",
     "Larger": "Mai mare",
     "Later": "Mai târziu",
+    "Leave the password blank to create a ZIP without encryption.": "Lasă câmpul parolei gol pentru a crea o arhivă ZIP necriptată.",
     "Left to Right": "De la stânga la dreapta",
     "Left: %@": "Stânga: %@",
     "Left: %@\nRight: %@": "Stânga: %@\nDreapta: %@",
@@ -2051,6 +2055,7 @@
     "The original tool or shortcut will be kept.": "Instrumentul sau scurtătura inițială se păstrează.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Originalul a fost păstrat la „%@”. Fișierul încărcat complet a fost păstrat la „%@”.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Originalul a fost păstrat deoarece s-a modificat în timpul mutării (%@). Mută-l din nou pentru a copia modificările.",
+    "The passwords don’t match.": "Parolele nu coincid.",
     "the pattern took too long on some names, so they’re left out": "modelul a durat prea mult pe unele nume, așa că acestea sunt excluse",
     "The port has to be a number from 1 to 65535.": "Portul trebuie să fie un număr între 1 și 65535.",
     "The secret key couldn’t be saved in your keychain.": "Cheia secretă nu a putut fi salvată în portchei.",
@@ -2091,6 +2096,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Apoi `stratafiles .` deschide dosarul curent în Strata Files, iar `stratafiles -s \"ext:pdf invoice\"` caută.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Nu există suficient spațiu pentru a extrage „%@”: sunt necesari %@ și se pot folosi %@.",
     "There’s already a workspace named “%@”": "Există deja un spațiu de lucru numit „%@”",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Nu există conținut de criptat. Lasă câmpul parolei gol pentru a crea o arhivă ZIP.",
     "There’s no readable text in this file.": "Acest fișier nu conține text lizibil.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Nu există nicio cheie secretă pentru acest bucket în portchei. Editează serverul pentru a o adăuga.",
     "There’s no such bucket at this address.": "Nu există un astfel de bucket la această adresă.",
@@ -2237,6 +2243,7 @@
     "Value": "Valoare",
     "Values only; formulas aren’t recalculated.": "Doar valori; formulele nu sunt recalculate.",
     "verified": "verificat",
+    "Verify": "Confirmă",
     "Verify copies": "Verifică copiile",
     "Verifying · %@ of %@": "Se verifică · %@ din %@",
     "Verifying · %@ of %lld items": {

@@ -8,6 +8,12 @@ struct BrowserContextMenuTests {
     private let here = URL(fileURLWithPath: "/strata-menu-fixture/a.txt")
     private let trash = Trash.home
 
+    @Test func compressionOptionsAppearJustBelowCompress() throws {
+        let local = actions([entry(here)])
+        let immediate = try #require(local.firstIndex(of: StrataCommand.compress.action))
+        #expect(local.firstIndex(of: StrataCommand.compressWithOptions.action) == immediate + 1)
+    }
+
     @Test func anItemOnThisMacIsMovedToTheTrashAndOneInATrashIsPutBackOrDeleted() {
         let local = actions([entry(here)])
         #expect(local.contains(StrataCommand.moveToTrash.action))
@@ -30,7 +36,7 @@ struct BrowserContextMenuTests {
         let onServer = actions(server)
         #expect(onServer.contains(StrataCommand.moveToTrash.action))
         #expect(onServer.contains(StrataCommand.getInfo.action))
-        for command in [StrataCommand.cut, .duplicate, .compress, .addToShelf] {
+        for command in [StrataCommand.cut, .duplicate, .compress, .compressWithOptions, .addToShelf] {
             #expect(!onServer.contains(command.action), "\(command.id)")
         }
         // An archive's or a container's copy is read-only: copying out, nothing that changes it.
@@ -39,7 +45,7 @@ struct BrowserContextMenuTests {
         let inArchive = actions(archive)
         #expect(inArchive.contains(StrataCommand.copy.action))
         #expect(inArchive.contains(StrataCommand.getInfo.action))
-        for command in [StrataCommand.moveToTrash, .renameSelection, .cut, .duplicate, .compress] {
+        for command in [StrataCommand.moveToTrash, .renameSelection, .cut, .duplicate, .compress, .compressWithOptions] {
             #expect(!inArchive.contains(command.action), "\(command.id)")
         }
     }

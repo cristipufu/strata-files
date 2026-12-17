@@ -21,17 +21,39 @@ extension BrowserViewController {
                                    : String(localized: "Extract", comment: "Menu command: unpack the selected archive")
     }
 
-    /// Whether what Compress or Extract makes next to the selection has somewhere to go.
-    var canWriteBesideSelection: Bool {
-        guard let first = selectedURLs.first, !isReadOnlyCopy(first) else { return false }
-        return access(first.deletingLastPathComponent().path, W_OK) == 0
+    private func compressionItems(for command: StrataCommand, sender: Any?) -> [FileEntry]? {
+        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return nil }
+        guard PaneCommandAvailability.answer(for: command.action, represented: nil, in: self).isEnabled else { return nil }
+        return selectedEntries
     }
 
-    /// Zips the selection next to it: `Name.zip` for one item, `Archive.zip` for several. Selected once it's made.
     @objc func compress(_ sender: Any?) {
-        let urls = selectedURLs
-        guard !urls.isEmpty, !isShowingTrash, !isInsideArchive else { return }
-        run([ArchiveJob(.compress(urls), undo: undoManager)])
+        guard let entries = compressionItems(for: .compress, sender: sender) else { return }
+        run([ArchiveJob(.compress(entries.map(\.url)), undo: undoManager)])
+    }
+
+    @objc func compressWithOptions(_ sender: Any?) {
+        guard let window = commandWindow, window.attachedSheet == nil,
+              let entries = compressionItems(for: .compressWithOptions, sender: sender) else { return }
+        let decision = currentSelectionDecision(), folder = targetDirectory, copies = services.copies
+        fetches.afterReading(checking: { isCancelled in
+            Result { try Archiver.Compression(entries.map(\.url), in: folder, copies: copies, isCancelled: isCancelled) }
+        }) { [weak self, weak window] result in
+            guard let self, let window, commandWindow === window, window.attachedSheet == nil,
+                  FileAlerts.canStillAsk(in: window), decision.isCurrent() else { return }
+            switch result {
+            case .success(let selection):
+                let sheet = CompressionController(title: compressTitle, items: selection.items,
+                                                  foldersOnly: entries.allSatisfy(\.isFolder)) { [weak self, weak window] separately, password in
+                    guard let self, let window, commandWindow === window, FileAlerts.canStillAsk(in: window), decision.isCurrent() else { return }
+                    run(selection.groups(separately: separately).map { ArchiveJob(compressing: $0, password: password, undo: undoManager) })
+                }
+                compressionSheet = sheet
+                services.windows.presentSheet(self, sheet)
+            case .failure(let error):
+                presentAlert(NSAlert(error: error), window) { _ in }
+            }
+        }
     }
 
     /// Extracts each selected archive next to it, like Archive Utility.
@@ -51,16 +73,17 @@ extension BrowserViewController {
     /// folder (or column) it lands in.
     private func run(_ jobs: [ArchiveJob]) {
         let made = MadeItems()
+        let revision = navigationRevision
         for job in jobs {
             job.onFinish = { [weak self] job in
-                guard let self, let result = job.result else { return }
+                guard let self, navigationRevision == revision, let result = job.result,
+                      let shown = targetDirectory ?? directory,
+                      FilePathKey(result.deletingLastPathComponent()) == FilePathKey(shown) else { return }
                 made.urls.append(result)
-                let shown = (targetDirectory ?? directory)?.lexicallyStandardized
-                let here = made.urls.filter { $0.deletingLastPathComponent().lexicallyStandardized == shown }
-                if !here.isEmpty { selectWhenShown(here) }
+                selectWhenShown(made.urls)
             }
-            services.transfers.add(job)
         }
+        services.transfers.add(jobs)
     }
 }
 

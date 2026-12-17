@@ -442,6 +442,7 @@
     "Add:": "Hozzáadás:",
     "Added": "Hozzáadva",
     "Address bar in each pane": "Címsor minden panelen",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "Az AES-256 a fájlok tartalmát titkosítja. A nevek és a hivatkozások céljai láthatók maradnak.",
     "after name": "név után",
     "AI Changes": "MI-módosítások",
     "AI Move": "MI-áthelyezés",
@@ -692,6 +693,8 @@
       "one": "%lld elem tömörítése",
       "other": "%lld elem tömörítése"
     },
+    "Compress each separately": "Mappák tömörítése külön-külön",
+    "Compress with Options…": "Tömörítés beállításokkal…",
     "Compress “%@”": "„%@” tömörítése",
     "Compressed %lld items": {
       "one": "%lld elem tömörítve",
@@ -1140,6 +1143,7 @@
     "Large Files": "Nagy fájlok",
     "Larger": "Nagyobb",
     "Later": "Később",
+    "Leave the password blank to create a ZIP without encryption.": "Titkosítatlan ZIP-archívum létrehozásához hagyja üresen a jelszómezőt.",
     "Left to Right": "Balról jobbra",
     "Left: %@": "Bal: %@",
     "Left: %@\nRight: %@": "Bal: %@\nJobb: %@",
@@ -1915,6 +1919,7 @@
     "The original tool or shortcut will be kept.": "Az eredeti eszköz vagy parancs megmarad.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Az eredeti fájl megmaradt itt: „%@”. A teljesen feltöltött fájl megmaradt itt: „%@”.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Az eredeti megmaradt, mert az áthelyezés közben módosult (%@). A módosítások átmásolásához helyezze át újra.",
+    "The passwords don’t match.": "A jelszavak nem egyeznek.",
     "the pattern took too long on some names, so they’re left out": "a minta egyes neveken túl lassú volt, ezért ezek kimaradtak",
     "The port has to be a number from 1 to 65535.": "A portnak 1 és 65535 közötti számnak kell lennie.",
     "The secret key couldn’t be saved in your keychain.": "Nem sikerült menteni a titkos kulcsot a kulcskarikába.",
@@ -1954,6 +1959,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Ezután a `stratafiles .` megnyitja az aktuális mappát a Strata Files alkalmazásban, a `stratafiles -s \"ext:pdf invoice\"` pedig keres.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Nincs elég hely „%@” kibontásához: %@ szükséges, és %@ használható fel.",
     "There’s already a workspace named “%@”": "Már létezik „%@” nevű munkaterület",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Nincs titkosítható fájltartalom. ZIP-archívum létrehozásához hagyja üresen a jelszómezőt.",
     "There’s no readable text in this file.": "Ebben a fájlban nincs olvasható szöveg.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "A kulcskarikában nincs titkos kulcs ehhez a tárolóhoz. Szerkessze a szervert, és adja hozzá.",
     "There’s no such bucket at this address.": "Ezen a címen nincs ilyen tároló.",
@@ -2096,6 +2102,7 @@
     "Value": "Érték",
     "Values only; formulas aren’t recalculated.": "Csak értékek; a képletek nem számítódnak újra.",
     "verified": "ellenőrizve",
+    "Verify": "Megerősítés",
     "Verify copies": "Másolatok ellenőrzése",
     "Verifying · %@ of %@": "Ellenőrzés · %@ / %@",
     "Verifying · %@ of %lld items": {

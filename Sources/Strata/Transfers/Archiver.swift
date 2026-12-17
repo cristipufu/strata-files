@@ -36,6 +36,10 @@ package nonisolated enum Archiver {
         package init() {}
 
         package var isCancelled: Bool { lock.withLock { cancelled } }
+        func checkCancellation() throws {
+            if isCancelled { throw CancellationError() }
+        }
+
         /// Entries written so far.
         package var entriesDone: Int { lock.withLock { done } }
 
@@ -78,22 +82,99 @@ package nonisolated enum Archiver {
 
     // MARK: - Compress
 
-    /// Zips `items` next to the first one: `Name.zip` for one item, `Archive.zip` for several (a taken name gets a
-    /// number). Returns the zip.
-    package static func compress(_ items: [URL], copies: CopyProviders, control: Control) throws -> URL {
-        guard let first = items.first else { throw Failure(message: String(localized: "Nothing to compress.")) }
+    /// What was selected before the sheet opened. A waiting job mustn't pick up replacement items or a new destination.
+    package struct Compression: Sendable {
+        package let items: [URL]
+        package let folder: URL
+        private let sources: [FileIdentity]
+        private let destination: FileIdentity
+        var inputs: Zip2Sequence<[URL], [FileIdentity]> { zip(items, sources) }
+
+        package init(_ urls: [URL], in folder: URL? = nil, copies: CopyProviders,
+                     isCancelled: () -> Bool = { false }) throws {
+            guard !isCancelled() else { throw CancellationError() }
+            items = FileOps.outermost(urls)
+            guard let first = items.first else { throw Failure(message: String(localized: "Nothing to compress.")) }
+            self.folder = folder ?? first.deletingLastPathComponent()
+            try requireWritable(self.folder)
+            try requireOutsideCopies(self.folder, copies: copies)
+            destination = try Self.folderIdentity(self.folder)
+            let resolved = self.folder.resolvingSymlinksInPath()
+            try requireOutsideCopies(resolved, copies: copies)
+            guard !Trash.isInTrash(resolved), !Trash.isTrash(resolved) else { throw POSIXError(.EPERM) }
+            let folderKey = FilePathKey(resolved)
+            sources = try items.map { [destination] item in
+                guard !isCancelled() else { throw CancellationError() }
+                try requireOutsideCopies(item, copies: copies)
+                guard !Trash.isInTrash(item), !Trash.isTrash(item) else { throw POSIXError(.EPERM) }
+                var info = stat()
+                guard lstat(item.path, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                if info.st_mode & S_IFMT == S_IFDIR {
+                    guard !FileOps.isWholeDisk(item), !FilePathKey(item.resolvingSymlinksInPath()).contains(folderKey) else {
+                        throw POSIXError(.EPERM)
+                    }
+                }
+                let identity = FileIdentity.from(info)
+                guard identity != destination else { throw POSIXError(.EINVAL) }
+                return identity
+            }
+        }
+
+        private init(_ selection: Self, index: Int) {
+            items = [selection.items[index]]
+            sources = [selection.sources[index]]
+            folder = selection.folder
+            destination = selection.destination
+        }
+
+        package func groups(separately: Bool) -> [Self] {
+            separately ? items.indices.map { Self(self, index: $0) } : [self]
+        }
+
+        private static func folderIdentity(_ folder: URL) throws -> FileIdentity {
+            var info = stat()
+            guard stat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { throw POSIXError(.ENOTDIR) }
+            return FileIdentity.from(info)
+        }
+
+        fileprivate func verify(control: Control) throws {
+            try control.checkCancellation()
+            guard try Self.folderIdentity(folder) == destination else { throw POSIXError(.ESTALE) }
+            for (item, identity) in inputs {
+                try control.checkCancellation()
+                guard FileIdentity.read(item.path) == identity else { throw POSIXError(.ESTALE) }
+            }
+        }
+    }
+
+    package static func zipName(for items: [URL]) -> String {
+        if items.count == 1, let first = items.first {
+            return FileOps.name(first.lastPathComponent, adding: ".zip", keepingExtension: false)
+        }
+        let name = String(localized: "Archive", comment: "Name of the zip made from several items, as Finder names it (“Archive.zip”); the .zip is added")
+        return FileOps.nameText(name, english: "Archive") + ".zip"
+    }
+
+    package static func compress(_ items: [URL], copies: CopyProviders, control: Control, password: ZIPPassword? = nil) throws -> URL {
+        try control.checkCancellation()
+        let selection = try Compression(items, copies: copies, isCancelled: { control.isCancelled })
+        return try compress(selection, password: password, control: control).zip
+    }
+
+    package static func compress(_ selection: Compression, password: ZIPPassword?, control: Control,
+                                 read: @escaping FileRead.Reader = { try $0.read(upToCount: $1) }) throws
+        -> (zip: URL, bytes: Int64, identity: FileIdentity) {
+        try selection.verify(control: control)
+        let items = selection.items, folder = selection.folder
+        let first = items[0]
         let fm = FileManager.default
-        let folder = first.deletingLastPathComponent()
-        try requireWritable(folder)
-        try requireOutsideCopies(folder, copies: copies)
-        let name = items.count == 1 ? first.lastPathComponent + ".zip"
-            // The name is translated; the extension stays .zip whatever the translation.
-            : FileOps.nameText(String(localized: "Archive", comment: "Name of the zip made from several items, as Finder names it (“Archive.zip”); the .zip is added"),
-                               english: "Archive") + ".zip"
+        let name = zipName(for: items)
         let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
         defer { removeTree(work) }
         let zip = work.appending(path: name)
-        if items.count == 1, !isSymlink(first) {
+        if let password {
+            try EncryptedZIP.write(selection, to: zip, password: password, control: control, read: read)
+        } else if items.count == 1, !isSymlink(first) {
             try run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", "-V", first.path, zip.path],
                     control: control)
         } else {
@@ -108,7 +189,11 @@ package nonisolated enum Archiver {
             try run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "-V", staging.path, zip.path],
                     control: control)
         }
-        return try place(zip, in: folder, as: name)
+        // The private file's identity belongs to Undo even if the published name is immediately reused.
+        var info = stat()
+        guard lstat(zip.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw POSIXError(.EIO) }
+        try selection.verify(control: control)
+        return (try place(zip, in: folder, as: name), info.st_size, .from(info))
     }
 
     // MARK: - Extract

@@ -358,6 +358,7 @@
     "Add:": "Tambahkan:",
     "Added": "Ditambahkan",
     "Address bar in each pane": "Bar alamat di setiap panel",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 mengenkripsi isi file. Nama dan tujuan tautan tetap terlihat.",
     "after name": "setelah nama",
     "AI Changes": "Perubahan AI",
     "AI Move": "Pemindahan oleh AI",
@@ -598,6 +599,8 @@
     "Compress %lld Items": {
       "other": "Kompresi %lld Item"
     },
+    "Compress each separately": "Kompres setiap folder secara terpisah",
+    "Compress with Options…": "Kompresi dengan Opsi…",
     "Compress “%@”": "Kompresi “%@”",
     "Compressed %lld items": {
       "other": "%lld item dikompresi"
@@ -1034,6 +1037,7 @@
     "Large Files": "File Besar",
     "Larger": "Lebih Besar",
     "Later": "Nanti",
+    "Leave the password blank to create a ZIP without encryption.": "Kosongkan kata sandi untuk membuat ZIP tanpa enkripsi.",
     "Left to Right": "Kiri ke Kanan",
     "Left: %@": "Kiri: %@",
     "Left: %@\nRight: %@": "Kiri: %@\nKanan: %@",
@@ -1782,6 +1786,7 @@
     "The original tool or shortcut will be kept.": "Alat atau pintasan asli akan tetap disimpan.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "File asli tetap di “%@”. Hasil unggahan yang selesai disimpan di “%@”.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Item asli dipertahankan karena berubah saat dipindahkan (%@). Pindahkan lagi untuk menyalin perubahannya.",
+    "The passwords don’t match.": "Kata sandi tidak cocok.",
     "the pattern took too long on some names, so they’re left out": "beberapa nama dilewati karena pencocokan pola terlalu lama",
     "The port has to be a number from 1 to 65535.": "Port harus berupa angka dari 1 hingga 65535.",
     "The secret key couldn’t be saved in your keychain.": "Kunci rahasia tidak dapat disimpan di Rantai Kunci Anda.",
@@ -1820,6 +1825,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Kemudian `stratafiles .` membuka folder saat ini di Strata Files dan `stratafiles -s \"ext:pdf invoice\"` melakukan pencarian.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Ruang tidak cukup untuk mengekstrak “%@”. Diperlukan %@, tersedia %@.",
     "There’s already a workspace named “%@”": "Ruang kerja bernama “%@” sudah ada",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Tidak ada isi file yang bisa dienkripsi. Kosongkan kata sandi untuk membuat ZIP.",
     "There’s no readable text in this file.": "Tidak ada teks yang dapat dibaca di file ini.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Tidak ada kunci rahasia untuk bucket ini di Rantai Kunci Anda. Edit server untuk menambahkannya.",
     "There’s no such bucket at this address.": "Bucket itu tidak ada di alamat ini.",
@@ -1958,6 +1964,7 @@
     "Value": "Nilai",
     "Values only; formulas aren’t recalculated.": "Hanya nilai. Rumus tidak dihitung ulang.",
     "verified": "terverifikasi",
+    "Verify": "Verifikasi",
     "Verify copies": "Verifikasi Salinan",
     "Verifying · %@ of %@": "Memverifikasi · %@ dari %@",
     "Verifying · %@ of %lld items": {

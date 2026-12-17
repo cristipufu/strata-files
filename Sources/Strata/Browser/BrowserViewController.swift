@@ -139,16 +139,24 @@ final class BrowserViewController: NSViewController {
     private(set) var visibilityRevision = 0
     private(set) var selectionRevision = 0
     let actionSession = CustomActionSession()
+    weak var compressionSheet: CompressionController?
 
     func tabWillHide() {
         visibilityRevision += 1
-        actionSession.cancel()
+        cancelSelectionActions()
     }
 
     /// A different view can inherit the same URLs without sending a selection change.
     func invalidateSelectionDecisions() {
         selectionRevision += 1
+        cancelSelectionActions()
+    }
+
+    private func cancelSelectionActions() {
+        let sheet = compressionSheet
+        compressionSheet = nil
         actionSession.cancel()
+        sheet?.cancelOperation(nil)
     }
 
     func selectionDidChange() {
@@ -821,7 +829,7 @@ final class BrowserViewController: NSViewController {
     func ordered(_ a: FileEntry, _ b: FileEntry) -> Bool { ordering.ordered(a, b) }
 
     func noteNavigationContextChanged() {
-        actionSession.cancel()
+        cancelSelectionActions()
         objectActions?.cancel()
         objectActions = nil
         cancelEditorPreparation?()

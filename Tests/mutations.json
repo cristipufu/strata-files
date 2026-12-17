@@ -590,10 +590,10 @@
   },
   {
     "file": "Strata/Model/FileOps.swift",
-    "find": "                other.path != item.path && item.path.hasPrefix(other.path == \"/\" ? \"/\" : other.path + \"/\")",
-    "replace": "                false",
+    "find": "                if selected.contains(FilePathKey(ancestor)) { return nil }",
+    "replace": "                if selected.isEmpty { return nil }",
     "rule": "Delete handles an item and something inside it twice",
-    "tests": "DeleteTests"
+    "tests": "DeleteTests|ZIPCompressionTests/selectionKeeps"
   },
   {
     "file": "Strata/Browser/Deletion.swift",
@@ -922,10 +922,108 @@
   },
   {
     "file": "Strata/Transfers/Archiver.swift",
-    "find": "        if items.count == 1, !isSymlink(first) {",
-    "replace": "        if items.count == 1 {",
+    "find": "        } else if items.count == 1, !isSymlink(first) {",
+    "replace": "        } else if items.count == 1 {",
     "rule": "Compressing a lone link follows it",
     "tests": "MetadataEditTests"
+  },
+  {
+    "file": "Strata/Transfers/EncryptedZIP.swift",
+    "find": "newlocale(LC_CTYPE_MASK, \"en_US.UTF-8\", nil)",
+    "replace": "newlocale(LC_CTYPE_MASK, \"C\", nil)",
+    "rule": "ZIP options: other tools cannot tell how to read Unicode names",
+    "tests": "ZIPCompressionTests/encryptedZIPMarksUnicode"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "            let folderKey = FilePathKey(resolved)",
+    "replace": "            let folderKey = FilePathKey(self.folder)",
+    "rule": "ZIP options: a link allows a folder to be compressed inside itself",
+    "tests": "ZIPCompressionTests/preparationStops"
+  },
+  {
+    "file": "Strata/Transfers/EncryptedZIP.swift",
+    "find": "        try check(archive_write_set_format_option(writer, \"zip\", \"encryption\", \"aes256\"))",
+    "replace": "        try check(archive_write_set_format_option(writer, \"zip\", \"compression\", \"deflate\"))",
+    "rule": "ZIP options: a password produces an ordinary ZIP",
+    "tests": "ZIPCompressionTests/encryptedZIP|CompressionOptionsTests/toolbarSeparates"
+  },
+  {
+    "file": "Strata/Transfers/EncryptedZIP.swift",
+    "find": "        guard hasContents else {",
+    "replace": "        guard !control.isCancelled else {",
+    "rule": "ZIP options: empty inputs publish an unprotected ZIP",
+    "tests": "ZIPCompressionTests/emptyInputsAndLinks"
+  },
+  {
+    "file": "Strata/Transfers/EncryptedZIP.swift",
+    "find": "        while remaining > 0 {\n            try control.checkCancellation()",
+    "replace": "        while remaining > 0 {",
+    "rule": "ZIP options: stopping a large file continues to read it",
+    "tests": "ZIPCompressionTests/interruptedReads"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "            separately ? items.indices.map { Self(self, index: $0) } : [self]",
+    "replace": "            [self]",
+    "rule": "ZIP options: separate folders are compressed together",
+    "tests": "CompressionOptionsTests/immediateCompressAndBlank|CompressionOptionsTests/deeperColumn"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "            return FileOps.name(first.lastPathComponent, adding: \".zip\", keepingExtension: false)",
+    "replace": "            return first.lastPathComponent + \".zip\"",
+    "rule": "ZIP options: a long folder name leaves no space for the extension",
+    "tests": "ZIPCompressionTests/longNames"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "            guard try Self.folderIdentity(folder) == destination else { throw POSIXError(.ESTALE) }",
+    "replace": "            guard FileIdentity.read(folder.path) != nil else { throw POSIXError(.ESTALE) }",
+    "rule": "ZIP options: a replaced destination receives the ZIP",
+    "tests": "ZIPCompressionTests/preparedCompressionRefuses"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "        try selection.verify(control: control)\n        return (try place(zip, in: folder, as: name), info.st_size, .from(info))",
+    "replace": "        return (try place(zip, in: folder, as: name), info.st_size, .from(info))",
+    "rule": "ZIP options: a destination redirected during compression receives the ZIP",
+    "tests": "ZIPCompressionTests/redirectingTheDestination"
+  },
+  {
+    "file": "Strata/Transfers/Archiver.swift",
+    "find": "                guard !isCancelled() else { throw CancellationError() }\n                try requireOutsideCopies(item, copies: copies)",
+    "replace": "                try requireOutsideCopies(item, copies: copies)",
+    "rule": "ZIP options: stopping the selection check still starts a batch",
+    "tests": "ZIPCompressionTests/preparationStops"
+  },
+  {
+    "file": "Strata/Queue/ArchiveJob.swift",
+    "find": "        compression = nil",
+    "replace": "        if state == .finished { compression = nil }",
+    "rule": "ZIP options: a stopped job keeps its password",
+    "tests": "ZIPCompressionTests/stoppedJobsRelease"
+  },
+  {
+    "file": "Strata/Queue/ArchiveJob.swift",
+    "find": "                await register(url, made.identity, actionName: \"Compress\", queue: queue)",
+    "replace": "                await register(url, nil, actionName: \"Compress\", queue: queue)",
+    "rule": "ZIP options: Undo and History lose track of each created ZIP",
+    "tests": "ZIPCompressionTests/separateZIPsHaveIndependentUndo"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Archives.swift",
+    "find": "        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return nil }",
+    "replace": "        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, captured.browser !== self { return nil }",
+    "rule": "ZIP options: a stale menu acts on the new selection",
+    "tests": "CompressionOptionsTests/staleMenu"
+  },
+  {
+    "file": "Strata/Window/CompressionController.swift",
+    "find": "        let matches = text.utf8.elementsEqual(verification.stringValue.utf8)",
+    "replace": "        let matches = text == verification.stringValue",
+    "rule": "ZIP options: verification accepts different password bytes",
+    "tests": "CompressionOptionsTests/toolbarSeparates"
   },
   {
     "file": "Strata/Transfers/Archiver.swift",

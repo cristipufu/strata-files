@@ -442,6 +442,7 @@
     "Add:": "Tilføj:",
     "Added": "Tilføjet",
     "Address bar in each pane": "Adresselinje i hvert panel",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 krypterer filernes indhold. Navne og henvisningers mål er stadig synlige.",
     "after name": "efter navn",
     "AI Changes": "AI-ændringer",
     "AI Move": "AI: Flyt",
@@ -692,6 +693,8 @@
       "one": "Komprimer %lld emne",
       "other": "Komprimer %lld emner"
     },
+    "Compress each separately": "Komprimer hver mappe for sig",
+    "Compress with Options…": "Komprimer med indstillinger…",
     "Compress “%@”": "Komprimer »%@«",
     "Compressed %lld items": {
       "one": "%lld emne komprimeret",
@@ -1140,6 +1143,7 @@
     "Large Files": "Store filer",
     "Larger": "Større",
     "Later": "Senere",
+    "Leave the password blank to create a ZIP without encryption.": "Lad adgangskoden være tom for at oprette et ZIP-arkiv uden kryptering.",
     "Left to Right": "Venstre til højre",
     "Left: %@": "Venstre: %@",
     "Left: %@\nRight: %@": "Venstre: %@\nHøjre: %@",
@@ -1915,6 +1919,7 @@
     "The original tool or shortcut will be kept.": "Det oprindelige værktøj eller den oprindelige genvej bevares.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Originalen blev bevaret på “%@”. Den færdige upload blev bevaret på “%@”.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Originalen blev beholdt, fordi den blev ændret under flytningen (%@). Flyt den igen for at kopiere ændringerne.",
+    "The passwords don’t match.": "Adgangskoderne er ikke ens.",
     "the pattern took too long on some names, so they’re left out": "mønsteret tog for lang tid for nogle navne, så de er udeladt",
     "The port has to be a number from 1 to 65535.": "Porten skal være et tal fra 1 til 65535.",
     "The secret key couldn’t be saved in your keychain.": "Den hemmelige nøgle kunne ikke gemmes i din nøglering.",
@@ -1954,6 +1959,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Derefter åbner `stratafiles .` den aktuelle mappe i Strata Files, og `stratafiles -s \"ext:pdf invoice\"` søger.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Der er ikke nok plads til at udpakke »%@«: Der kræves %@, og %@ kan bruges.",
     "There’s already a workspace named “%@”": "Der findes allerede et arbejdsområde med navnet »%@«",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Der er intet filindhold at kryptere. Lad adgangskoden være tom for at oprette et ZIP-arkiv.",
     "There’s no readable text in this file.": "Der er ingen læsbar tekst i denne fil.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Der er ingen hemmelig nøgle til denne bucket i din nøglering. Rediger serveren for at tilføje den.",
     "There’s no such bucket at this address.": "Der findes ingen sådan bucket på denne adresse.",
@@ -2096,6 +2102,7 @@
     "Value": "Værdi",
     "Values only; formulas aren’t recalculated.": "Kun værdier; formler genberegnes ikke.",
     "verified": "bekræftet",
+    "Verify": "Bekræft",
     "Verify copies": "Bekræft kopier",
     "Verifying · %@ of %@": "Bekræfter · %@ af %@",
     "Verifying · %@ of %lld items": {

@@ -127,9 +127,14 @@ import AppKit
     /// answer. It replaces the action waiting before it, and going elsewhere meanwhile drops it.
     func afterReading<Answer: Sendable>(_ read: @escaping @Sendable () -> Answer, from origin: Origin = .pane,
                                         _ action: @escaping (Answer) -> Void) {
+        afterReading(checking: { _ in read() }, from: origin, action)
+    }
+
+    func afterReading<Answer: Sendable>(checking read: @escaping @Sendable (_ isCancelled: @Sendable () -> Bool) -> Answer,
+                                        from origin: Origin = .pane, _ action: @escaping (Answer) -> Void) {
         replaceAction(from: origin)
         self.action = Task { [weak self] in
-            let answer = await OwnThread.runUnlessCancelled(read)
+            let answer = await OwnThread.runUnlessCancelled(checking: read)
             guard let answer, let self, !Task.isCancelled else { return }
             self.action = nil
             action(answer)

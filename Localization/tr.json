@@ -442,6 +442,7 @@
     "Add:": "Ekle:",
     "Added": "Eklendi",
     "Address bar in each pane": "Her bölmede adres çubuğu",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 dosya içeriklerini şifreler. Adlar ve bağlantı hedefleri görünür kalır.",
     "after name": "addan sonra",
     "AI Changes": "Yapay Zekâ Değişiklikleri",
     "AI Move": "Yapay Zekâ ile Taşıma",
@@ -692,6 +693,8 @@
       "one": "%lld Öğeyi Sıkıştır",
       "other": "%lld Öğeyi Sıkıştır"
     },
+    "Compress each separately": "Her klasörü ayrı ayrı sıkıştır",
+    "Compress with Options…": "Seçeneklerle Sıkıştır…",
     "Compress “%@”": "“%@” Öğesini Sıkıştır",
     "Compressed %lld items": {
       "one": "%lld öğe sıkıştırıldı",
@@ -1140,6 +1143,7 @@
     "Large Files": "Büyük Dosyalar",
     "Larger": "Daha büyük",
     "Later": "Daha Sonra",
+    "Leave the password blank to create a ZIP without encryption.": "Şifrelenmemiş bir ZIP oluşturmak için parola alanını boş bırakın.",
     "Left to Right": "Soldan Sağa",
     "Left: %@": "Sol: %@",
     "Left: %@\nRight: %@": "Sol: %@\nSağ: %@",
@@ -1915,6 +1919,7 @@
     "The original tool or shortcut will be kept.": "Özgün araç veya kestirme korunacak.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Özgün dosya “%@” konumunda korundu. Yüklemesi tamamlanan dosya “%@” konumunda korundu.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Taşıma sırasında değiştiği için orijinal tutuldu (%@). Değişiklikleri kopyalamak için yeniden taşıyın.",
+    "The passwords don’t match.": "Parolalar eşleşmiyor.",
     "the pattern took too long on some names, so they’re left out": "desen bazı adlarda çok uzun sürdü, bu yüzden bu adlar dışarıda bırakıldı",
     "The port has to be a number from 1 to 65535.": "Bağlantı noktası 1 ile 65535 arasında bir sayı olmalı.",
     "The secret key couldn’t be saved in your keychain.": "Gizli anahtar, anahtar zincirinize kaydedilemedi.",
@@ -1954,6 +1959,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Ardından `stratafiles .` geçerli klasörü Strata Files’da açar, `stratafiles -s \"ext:pdf invoice\"` ise arama yapar.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "“%@” ayıklamak için yeterli alan yok: %@ gerekli, kullanılabilir alan %@.",
     "There’s already a workspace named “%@”": "“%@” adlı bir çalışma alanı zaten var",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Şifrelenecek dosya içeriği yok. ZIP oluşturmak için parola alanını boş bırakın.",
     "There’s no readable text in this file.": "Bu dosyada okunabilir metin yok.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Anahtar zincirinizde bu bucket için gizli anahtar yok. Eklemek için sunucuyu düzenleyin.",
     "There’s no such bucket at this address.": "Bu adreste böyle bir bucket yok.",
@@ -2096,6 +2102,7 @@
     "Value": "Değer",
     "Values only; formulas aren’t recalculated.": "Yalnızca değerler; formüller yeniden hesaplanmaz.",
     "verified": "doğrulandı",
+    "Verify": "Doğrula",
     "Verify copies": "Kopyaları doğrula",
     "Verifying · %@ of %@": "Doğrulanıyor · %@ / %@",
     "Verifying · %@ of %lld items": {

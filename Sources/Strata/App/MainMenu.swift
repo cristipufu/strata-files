@@ -55,6 +55,7 @@ enum MainMenu {
             StrataCommand.renameSelection.menuItem(),
             StrataCommand.editTags.menuItem(),
             StrataCommand.compress.menuItem(),
+            StrataCommand.compressWithOptions.menuItem(),
             StrataCommand.extract.menuItem(),
             StrataCommand.duplicate.menuItem(),
             StrataCommand.copyToOtherPane.menuItem(),

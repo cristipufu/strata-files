@@ -99,6 +99,7 @@ nonisolated package struct ArchiveReadListing: Sendable {
 nonisolated package enum ArchiveReader {
     /// The most member data one selection reads.
     package static let memberLimit = ArchiveService.byteLimit
+    private static let passwordByteLimit = 1024
     /// Where a streamed file's contents go, a chunk at a time.
     package typealias Sink = (UnsafeRawBufferPointer) throws -> Void
     /// What a worker counts against a streamed file's limit besides its contents: its mark and the record's fields.
@@ -139,9 +140,9 @@ nonisolated package enum ArchiveReader {
         return path
     }
 
-    private static func validate(password: String?) throws {
+    package static func validate(password: String?) throws {
         guard let password else { return }
-        guard password.utf8.count <= 1024, !password.utf8.contains(0) else { throw ArchiveReadError.password }
+        guard password.utf8.count <= passwordByteLimit, !password.utf8.contains(0) else { throw ArchiveReadError.password }
     }
 
     /// Reads a worker's copy of the file at `path` from `output` as it comes, and says whether it was all of it, read

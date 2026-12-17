@@ -74,6 +74,7 @@ struct BrowserContextMenu {
             addEmptyTrash(to: menu)
         } else {
             add(.compress, title: facts.compressTitle, to: menu)
+            add(.compressWithOptions, to: menu)
             if facts.hasArchives { add(.extract, title: facts.extractTitle, to: menu) }
             add(.duplicate, to: menu)
             if !reachesIntoTrash { add(.moveToTrash, to: menu) }

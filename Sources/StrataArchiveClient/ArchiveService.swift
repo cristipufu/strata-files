@@ -39,6 +39,13 @@ nonisolated package enum ArchiveService {
 
         package convenience init(_ text: String) { self.init(text.utf8) }
 
+        package convenience init(nullTerminated text: String) {
+            self.init(count: text.utf8.count + 1) { buffer in
+                buffer.copyBytes(from: text.utf8)
+                buffer[buffer.count - 1] = 0
+            }
+        }
+
         package init(_ source: some Collection<UInt8>) {
             bytes = .allocate(byteCount: source.count, alignment: 1)
             bytes.copyBytes(from: source)

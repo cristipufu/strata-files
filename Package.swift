@@ -159,6 +159,7 @@ let package = Package(
                 linkerSettings: [.linkedFramework("AppKit")]),
         .target(name: "CArchiveSandbox", linkerSettings: [.linkedFramework("CoreFoundation"), .linkedFramework("Security")]),
         .target(name: "CArchivePreview", dependencies: ["CArchiveSandbox"], linkerSettings: [.linkedLibrary("archive.2")]),
+        .systemLibrary(name: "CZIPWriter"),
         // The archive service, an XPC service in the app sandboxed by its entitlement, and the worker it starts for each
         // read, which inherits that sandbox (scripts/archive-service.sh assembles and signs both). The service links only
         // CArchiveSandbox, never the parser.
@@ -274,7 +275,7 @@ let package = Package(
         .target(
             name: "StrataFiles",
             dependencies: ["StrataSupport", "StrataModel", "StrataArchives", "StrataIndex",
-                           "StrataArchiveClient", "StrataConnections", "CFTPRead", "CNativeReaders", sqlCipher],
+                           "StrataArchiveClient", "StrataConnections", "CFTPRead", "CNativeReaders", "CZIPWriter", sqlCipher],
             path: "Sources/Strata",
             exclude: ["Actions", "Archives", "AI", "App", "AppUpdates", "Browser", "Connections", "Dev", "Dock", "Index", "Inspector", "main.swift",
                       "Palette", "Queue",

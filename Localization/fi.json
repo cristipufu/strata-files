@@ -446,6 +446,7 @@
     "Add:": "Lisää:",
     "Added": "Lisätty",
     "Address bar in each pane": "Osoitepalkki kummassakin paneelissa",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 salaa tiedostojen sisällön. Nimet ja linkkien kohteet jäävät näkyviin.",
     "after name": "nimen jälkeen",
     "AI Changes": "Tekoälyn muutokset",
     "AI Move": "Tekoälyn tekemä siirto",
@@ -696,6 +697,8 @@
       "one": "Pakkaa %lld kohde",
       "other": "Pakkaa %lld kohdetta"
     },
+    "Compress each separately": "Pakkaa jokainen kansio erikseen",
+    "Compress with Options…": "Pakkaa valinnoilla…",
     "Compress “%@”": "Pakkaa ”%@”",
     "Compressed %lld items": {
       "one": "Pakattu %lld kohde",
@@ -1144,6 +1147,7 @@
     "Large Files": "Suuret tiedostot",
     "Larger": "Suurempi",
     "Later": "Myöhemmin",
+    "Leave the password blank to create a ZIP without encryption.": "Jos haluat luoda salaamattoman ZIP-arkiston, jätä salasana tyhjäksi.",
     "Left to Right": "Vasemmalta oikealle",
     "Left: %@": "Vasen: %@",
     "Left: %@\nRight: %@": "Vasen: %@\nOikea: %@",
@@ -1919,6 +1923,7 @@
     "The original tool or shortcut will be kept.": "Alkuperäinen työkalu tai pikakomento säilytetään.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Alkuperäinen säilytettiin sijainnissa ”%@”. Valmis lähetys säilytettiin sijainnissa ”%@”.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Alkuperäinen säilytettiin, koska se muuttui siirron aikana (%@). Kopioi muutokset siirtämällä kohde uudelleen.",
+    "The passwords don’t match.": "Salasanat eivät täsmää.",
     "the pattern took too long on some names, so they’re left out": "mallin tarkistus kesti liian kauan joidenkin nimien kohdalla, joten ne jätettiin pois",
     "The port has to be a number from 1 to 65535.": "Portin on oltava luku väliltä 1–65535.",
     "The secret key couldn’t be saved in your keychain.": "Salaista avainta ei voitu tallentaa avainnippuusi.",
@@ -1958,6 +1963,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Tämän jälkeen `stratafiles .` avaa nykyisen kansion Strata Filesissa ja `stratafiles -s \"ext:pdf invoice\"` käynnistää haun.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Arkiston ”%@” purkamiseen ei ole tarpeeksi tilaa. Tarvitaan %@, käytettävissä %@.",
     "There’s already a workspace named “%@”": "Työtila nimeltä ”%@” on jo olemassa",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Tiedostoissa ei ole salattavaa sisältöä. Luo ZIP-arkisto jättämällä salasana tyhjäksi.",
     "There’s no readable text in this file.": "Tiedostossa ei ole luettavaa tekstiä.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Avainnipussasi ei ole tämän säilön salaista avainta. Lisää se muokkaamalla palvelimen asetuksia.",
     "There’s no such bucket at this address.": "Tässä osoitteessa ei ole kyseistä säilöä.",
@@ -2100,6 +2106,7 @@
     "Value": "Arvo",
     "Values only; formulas aren’t recalculated.": "Vain arvot näytetään. Kaavoja ei lasketa uudelleen.",
     "verified": "tarkistettu",
+    "Verify": "Vahvista",
     "Verify copies": "Tarkista kopiot",
     "Verifying · %@ of %@": "Tarkistetaan · %@ / %@",
     "Verifying · %@ of %lld items": {

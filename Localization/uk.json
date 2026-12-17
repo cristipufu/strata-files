@@ -616,6 +616,7 @@
     "Add:": "Додати:",
     "Added": "Додано",
     "Address bar in each pane": "Рядок адреси на кожній панелі",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 шифрує вміст файлів. Назви й цілі посилань залишаються видимими.",
     "after name": "після назви",
     "AI Changes": "Зміни (ШІ)",
     "AI Move": "Переміщення (ШІ)",
@@ -886,6 +887,8 @@
       "many": "Створити архів із %lld елементів",
       "other": "Створити архів із %lld елемента"
     },
+    "Compress each separately": "Архівувати кожну папку окремо",
+    "Compress with Options…": "Створити архів із параметрами…",
     "Compress “%@”": "Створити архів «%@»",
     "Compressed %lld items": {
       "one": "Заархівовано %lld елемент",
@@ -1358,6 +1361,7 @@
     "Large Files": "Великі файли",
     "Larger": "Більший",
     "Later": "Пізніше",
+    "Leave the password blank to create a ZIP without encryption.": "Залиште поле пароля порожнім, щоб створити ZIP-архів без шифрування.",
     "Left to Right": "Зліва направо",
     "Left: %@": "Ліворуч: %@",
     "Left: %@\nRight: %@": "Ліворуч: %@\nПраворуч: %@",
@@ -2187,6 +2191,7 @@
     "The original tool or shortcut will be kept.": "Початковий інструмент або швидка команда залишиться.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Оригінал збережено в «%@». Повністю переданий файл збережено в «%@».",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Оригінал залишено, бо він змінився під час переміщення (%@). Перемістіть його ще раз, щоб скопіювати зміни.",
+    "The passwords don’t match.": "Паролі не збігаються.",
     "the pattern took too long on some names, so they’re left out": "шаблон обробляв деякі назви надто довго, тому їх пропущено",
     "The port has to be a number from 1 to 65535.": "Порт має бути числом від 1 до 65535.",
     "The secret key couldn’t be saved in your keychain.": "Не вдалося зберегти секретний ключ у вашій звʼязці ключів.",
@@ -2228,6 +2233,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Тоді `stratafiles .` відкриває поточну папку в Strata Files, а `stratafiles -s \"ext:pdf invoice\"` виконує пошук.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Недостатньо місця, щоб розпакувати «%@»: потрібно %@, а доступно %@.",
     "There’s already a workspace named “%@”": "Робочий простір із назвою «%@» уже існує",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Немає даних для шифрування. Залиште поле пароля порожнім, щоб створити ZIP-архів.",
     "There’s no readable text in this file.": "У цьому файлі немає тексту, який можна прочитати.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "У вашій звʼязці ключів немає секретного ключа для цього бакета. Відредагуйте сервер, щоб додати його.",
     "There’s no such bucket at this address.": "За цією адресою немає такого бакета.",
@@ -2378,6 +2384,7 @@
     "Value": "Значення",
     "Values only; formulas aren’t recalculated.": "Лише значення; формули не перераховуються.",
     "verified": "перевірено",
+    "Verify": "Підтвердити",
     "Verify copies": "Перевіряти копії",
     "Verifying · %@ of %@": "Перевірка · %@ із %@",
     "Verifying · %@ of %lld items": {

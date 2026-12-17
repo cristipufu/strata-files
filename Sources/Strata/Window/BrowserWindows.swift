@@ -39,6 +39,7 @@ struct BrowserWindows {
         $0.beginSheetModal(for: $1, completionHandler: $2)
     }
     var present: (URL, URL?, Placement, SavedWindowFrame?) -> BrowserWindowController?
+    var presentSheet: (NSViewController, NSViewController) -> Void = { _, _ in }
     var preview: (NSPanel, NSView) -> Bool = { _, _ in true }
     var togglePreviewFullScreen: (NSWindow) -> Void = { _ in }
     var visibleSystemPreview: () -> QLPreviewPanel? = { nil }
@@ -101,6 +102,7 @@ struct BrowserWindows {
         present: { location, second, placement, frame in
             (NSApp.delegate as? AppDelegate)?.openBrowser(at: location, secondPane: second, placement: placement, frame: frame)
         },
+        presentSheet: { owner, sheet in owner.presentAsSheet(sheet) },
         preview: { panel, source in presentPreview(panel, from: source) },
         togglePreviewFullScreen: { $0.toggleFullScreen(nil) },
         visibleSystemPreview: {

@@ -5,7 +5,7 @@ import AppKit
 /// made to the Trash). The work runs on its own thread: the tools it waits on can take minutes.
 package final class ArchiveJob {
     package enum Operation {
-        case compress([URL])
+        case compress([URL], into: URL? = nil)
         case extract(URL, into: URL)
         /// Extract into `at`, a new folder, to browse the archive like a folder. Not recorded in History.
         case browse(URL, at: URL)
@@ -30,6 +30,7 @@ package final class ArchiveJob {
     package var onChange: ((ArchiveJob) -> Void)?
     package var onFinish: ((ArchiveJob) -> Void)?
     private var requestPassword: ArchivePasswordSession.Prompt?
+    private var compression: (selection: Archiver.Compression, password: ZIPPassword?)?
     private let finishWaiters = Waiters()
 
     package init(_ operation: Operation, undo: UndoManager?, requestPassword: ArchivePasswordSession.Prompt? = nil) {
@@ -38,9 +39,14 @@ package final class ArchiveJob {
         self.undoManager = undo
     }
 
+    package convenience init(compressing selection: Archiver.Compression, password: ZIPPassword?, undo: UndoManager?) {
+        self.init(.compress(selection.items, into: selection.folder), undo: undo)
+        compression = (selection, password)
+    }
+
     package var sources: [URL] {
         switch operation {
-        case .compress(let items): items
+        case .compress(let items, _): items
         case .extract(let archive, _), .browse(let archive, _): [archive]
         }
     }
@@ -48,7 +54,7 @@ package final class ArchiveJob {
     /// Where results go.
     package var destination: URL {
         switch operation {
-        case .compress(let items): items.first?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/")
+        case .compress(let items, let folder): folder ?? items.first?.deletingLastPathComponent() ?? URL(filePath: "/", directoryHint: .isDirectory)
         case .extract(_, let folder): folder
         case .browse(_, let folder): folder.deletingLastPathComponent()
         }
@@ -88,10 +94,13 @@ package final class ArchiveJob {
     }
 
     private func finish() {
+        compression = nil
         requestPassword = nil
         task = nil
+        let completion = onFinish
+        onFinish = nil
         onChange?(self)
-        onFinish?(self)
+        completion?(self)
         finishWaiters.release()
     }
 
@@ -105,9 +114,13 @@ package final class ArchiveJob {
             try Task.checkCancellation()
             let url: URL
             switch operation {
-            case .compress(let items):
-                let control = control, copies = queue.copies
-                let made = try await Self.onWorkerThread { try Self.compress(items, copies: copies, control: control) }
+            case .compress(let items, let folder):
+                let control = control, copies = queue.copies, compression = compression
+                let made = try await Self.onWorkerThread {
+                    let selection = try compression?.selection ?? Archiver.Compression(items, in: folder, copies: copies,
+                                                                                      isCancelled: { control.isCancelled })
+                    return try Archiver.compress(selection, password: compression?.password, control: control)
+                }
                 url = made.zip
                 resultBytes = made.bytes
                 await register(url, made.identity, actionName: "Compress", queue: queue)
@@ -194,13 +207,6 @@ package final class ArchiveJob {
     }
 
     /// Runs blocking work on a thread of its own rather than tying up one of the task pool's few threads.
-    /// The zip, and its size and what it is, read where it was made.
-    nonisolated private static func compress(_ items: [URL], copies: CopyProviders, control: Archiver.Control) throws
-        -> (zip: URL, bytes: Int64?, identity: FileIdentity?) {
-        let zip = try Archiver.compress(items, copies: copies, control: control)
-        return (zip, (try? zip.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init), FileIdentity.read(zip.path))
-    }
-
     private static func onWorkerThread<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -217,7 +223,7 @@ extension ArchiveJob {
     package var title: String {
         let done = state == .finished
         // Extracting and opening always have one archive.
-        if case .compress(let items) = operation, items.count != 1 {
+        if case .compress(let items, _) = operation, items.count != 1 {
             return done ? String(localized: "Compressed \(items.count) items", comment: "plural")
                 : String(localized: "Compressing \(items.count) items", comment: "plural")
         }

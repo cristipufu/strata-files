@@ -1,0 +1,5 @@
+module CZIPWriter [system] {
+    header "ArchiveWriteAPI.h"
+    link "archive.2"
+    export *
+}

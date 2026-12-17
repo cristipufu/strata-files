@@ -358,6 +358,7 @@
     "Add:": "เพิ่ม:",
     "Added": "วันที่เพิ่ม",
     "Address bar in each pane": "แถบที่อยู่ในแต่ละบานหน้าต่าง",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 เข้ารหัสเนื้อหาไฟล์ แต่ยังคงมองเห็นชื่อและปลายทางของลิงก์ได้",
     "after name": "หลังชื่อ",
     "AI Changes": "การเปลี่ยนแปลงโดย AI",
     "AI Move": "ย้ายโดย AI",
@@ -598,6 +599,8 @@
     "Compress %lld Items": {
       "other": "บีบอัด %lld รายการ"
     },
+    "Compress each separately": "บีบอัดแต่ละโฟลเดอร์แยกกัน",
+    "Compress with Options…": "บีบอัดพร้อมตัวเลือก…",
     "Compress “%@”": "บีบอัด “%@”",
     "Compressed %lld items": {
       "other": "บีบอัดแล้ว %lld รายการ"
@@ -1034,6 +1037,7 @@
     "Large Files": "ไฟล์ขนาดใหญ่",
     "Larger": "ใหญ่กว่า",
     "Later": "ภายหลัง",
+    "Leave the password blank to create a ZIP without encryption.": "เว้นช่องรหัสผ่านว่างไว้เพื่อสร้างไฟล์ ZIP โดยไม่เข้ารหัส",
     "Left to Right": "จากซ้ายไปขวา",
     "Left: %@": "ซ้าย: %@",
     "Left: %@\nRight: %@": "ซ้าย: %@\nขวา: %@",
@@ -1782,6 +1786,7 @@
     "The original tool or shortcut will be kept.": "เครื่องมือหรือคำสั่งลัดเดิมจะยังคงอยู่",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "เก็บต้นฉบับไว้ที่ “%@” และเก็บไฟล์ที่อัปโหลดเสร็จแล้วไว้ที่ “%@”",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "เก็บต้นฉบับไว้เนื่องจากมีการเปลี่ยนแปลงระหว่างย้าย (%@) ย้ายอีกครั้งเพื่อคัดลอกการเปลี่ยนแปลง",
+    "The passwords don’t match.": "รหัสผ่านไม่ตรงกัน",
     "the pattern took too long on some names, so they’re left out": "ข้ามบางชื่อเนื่องจากใช้เวลาจับคู่รูปแบบนานเกินไป",
     "The port has to be a number from 1 to 65535.": "พอร์ตต้องเป็นตัวเลขตั้งแต่ 1 ถึง 65535",
     "The secret key couldn’t be saved in your keychain.": "ไม่สามารถบันทึกคีย์ลับในพวงกุญแจของคุณได้",
@@ -1820,6 +1825,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "จากนั้นใช้ `stratafiles .` เพื่อเปิดโฟลเดอร์ปัจจุบันใน Strata Files และ `stratafiles -s \"ext:pdf invoice\"` เพื่อค้นหา",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "พื้นที่ไม่พอสำหรับแตกไฟล์ “%@” ต้องใช้ %@ แต่ใช้ได้ %@",
     "There’s already a workspace named “%@”": "มีพื้นที่ทำงานชื่อ “%@” อยู่แล้ว",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "ไม่มีเนื้อหาไฟล์ให้เข้ารหัส เว้นช่องรหัสผ่านว่างไว้เพื่อสร้างไฟล์ ZIP",
     "There’s no readable text in this file.": "ไม่มีข้อความที่อ่านได้ในไฟล์นี้",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "ไม่มีคีย์ลับสำหรับบัคเก็ตนี้ในพวงกุญแจของคุณ แก้ไขเซิร์ฟเวอร์เพื่อเพิ่มคีย์",
     "There’s no such bucket at this address.": "ไม่มีบัคเก็ตนี้ที่ที่อยู่ดังกล่าว",
@@ -1958,6 +1964,7 @@
     "Value": "ค่า",
     "Values only; formulas aren’t recalculated.": "แสดงเฉพาะค่า ไม่มีการคำนวณสูตรใหม่",
     "verified": "ตรวจสอบแล้ว",
+    "Verify": "ยืนยัน",
     "Verify copies": "ตรวจสอบสำเนา",
     "Verifying · %@ of %@": "กำลังตรวจสอบ · %@ จาก %@",
     "Verifying · %@ of %lld items": {

@@ -442,6 +442,7 @@
     "Add:": "Aggiungi:",
     "Added": "Aggiunto",
     "Address bar in each pane": "Barra degli indirizzi in ogni riquadro",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 cifra il contenuto dei file. I nomi e le destinazioni dei link restano visibili.",
     "after name": "dopo il nome",
     "AI Changes": "Modifiche con IA",
     "AI Move": "Spostamento con IA",
@@ -692,6 +693,8 @@
       "one": "Comprimi %lld elemento",
       "other": "Comprimi %lld elementi"
     },
+    "Compress each separately": "Comprimi ogni cartella separatamente",
+    "Compress with Options…": "Comprimi con opzioni…",
     "Compress “%@”": "Comprimi “%@”",
     "Compressed %lld items": {
       "one": "%lld elemento compresso",
@@ -1140,6 +1143,7 @@
     "Large Files": "File di grandi dimensioni",
     "Larger": "Più grande",
     "Later": "Più tardi",
+    "Leave the password blank to create a ZIP without encryption.": "Lascia vuoto il campo della password per creare uno ZIP non cifrato.",
     "Left to Right": "Da sinistra a destra",
     "Left: %@": "Sinistra: %@",
     "Left: %@\nRight: %@": "Sinistra: %@\nDestra: %@",
@@ -1915,6 +1919,7 @@
     "The original tool or shortcut will be kept.": "Lo strumento o il comando rapido originale verrà conservato.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "L’originale è stato conservato in “%@”. Il file caricato completo è stato conservato in “%@”.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "L’originale è stato mantenuto perché è cambiato durante lo spostamento (%@). Spostalo di nuovo per copiare le modifiche.",
+    "The passwords don’t match.": "Le password non corrispondono.",
     "the pattern took too long on some names, so they’re left out": "lo schema ha richiesto troppo tempo su alcuni nomi, che sono stati esclusi",
     "The port has to be a number from 1 to 65535.": "La porta deve essere un numero da 1 a 65535.",
     "The secret key couldn’t be saved in your keychain.": "Impossibile salvare la chiave segreta nel portachiavi.",
@@ -1954,6 +1959,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Poi `stratafiles .` apre la cartella attuale in Strata Files e `stratafiles -s \"ext:pdf invoice\"` esegue una ricerca.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Spazio insufficiente per estrarre “%@”: servono %@ e se ne possono usare %@.",
     "There’s already a workspace named “%@”": "Esiste già uno spazio di lavoro chiamato “%@”",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Non ci sono dati da cifrare. Lascia vuoto il campo della password per creare uno ZIP.",
     "There’s no readable text in this file.": "Questo file non contiene testo leggibile.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Nel portachiavi non c’è una chiave segreta per questo bucket. Modifica il server per aggiungerla.",
     "There’s no such bucket at this address.": "Questo bucket non esiste a questo indirizzo.",
@@ -2096,6 +2102,7 @@
     "Value": "Valore",
     "Values only; formulas aren’t recalculated.": "Solo valori; le formule non vengono ricalcolate.",
     "verified": "verificato",
+    "Verify": "Verifica",
     "Verify copies": "Verifica le copie",
     "Verifying · %@ of %@": "Verifica · %@ di %@",
     "Verifying · %@ of %lld items": {

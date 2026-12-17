@@ -529,6 +529,7 @@
     "Add:": "Přidat:",
     "Added": "Přidáno",
     "Address bar in each pane": "Adresní řádek v každém podokně",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 šifruje obsah souborů. Názvy a cíle odkazů zůstanou viditelné.",
     "after name": "za název",
     "AI Changes": "Změny (AI)",
     "AI Move": "Přesun (AI)",
@@ -789,6 +790,8 @@
       "few": "Komprimovat %lld položky",
       "other": "Komprimovat %lld položek"
     },
+    "Compress each separately": "Komprimovat každou složku zvlášť",
+    "Compress with Options…": "Komprimovat s volbami…",
     "Compress “%@”": "Komprimovat „%@“",
     "Compressed %lld items": {
       "one": "Zkomprimována %lld položka",
@@ -1249,6 +1252,7 @@
     "Large Files": "Velké soubory",
     "Larger": "Větší",
     "Later": "Později",
+    "Leave the password blank to create a ZIP without encryption.": "Pokud chcete vytvořit nešifrovaný ZIP, nechte heslo prázdné.",
     "Left to Right": "Zleva doprava",
     "Left: %@": "Vlevo: %@",
     "Left: %@\nRight: %@": "Vlevo: %@\nVpravo: %@",
@@ -2051,6 +2055,7 @@
     "The original tool or shortcut will be kept.": "Původní nástroj nebo zkratka zůstane zachována.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Původní soubor byl zachován v „%@“. Dokončený nahraný soubor byl zachován v „%@“.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Originál byl ponechán, protože se během přesunu změnil (%@). Přesuňte ho znovu, aby se zkopírovaly i změny.",
+    "The passwords don’t match.": "Hesla se neshodují.",
     "the pattern took too long on some names, so they’re left out": "vzor u některých názvů trval příliš dlouho, proto byly vynechány",
     "The port has to be a number from 1 to 65535.": "Port musí být číslo od 1 do 65535.",
     "The secret key couldn’t be saved in your keychain.": "Tajný klíč se nepodařilo uložit do vaší klíčenky.",
@@ -2091,6 +2096,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Pak `stratafiles .` otevře aktuální složku v aplikaci Strata Files a `stratafiles -s \"ext:pdf invoice\"` vyhledává.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Pro rozbalení „%@“ není dost místa: je potřeba %@ a k dispozici je %@.",
     "There’s already a workspace named “%@”": "Pracovní prostor s názvem „%@“ již existuje",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Žádný soubor nemá obsah, který by šlo zašifrovat. Pro vytvoření ZIPu nechte heslo prázdné.",
     "There’s no readable text in this file.": "Tento soubor neobsahuje žádný čitelný text.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Ve vaší klíčence není tajný klíč pro tento bucket. Upravte server a přidejte ho.",
     "There’s no such bucket at this address.": "Na této adrese takový bucket není.",
@@ -2237,6 +2243,7 @@
     "Value": "Hodnota",
     "Values only; formulas aren’t recalculated.": "Pouze hodnoty; vzorce se nepřepočítávají.",
     "verified": "ověřeno",
+    "Verify": "Ověření",
     "Verify copies": "Ověřovat kopie",
     "Verifying · %@ of %@": "Ověřování · %@ z %@",
     "Verifying · %@ of %lld items": {

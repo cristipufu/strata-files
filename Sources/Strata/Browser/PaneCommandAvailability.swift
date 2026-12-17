@@ -20,7 +20,6 @@ import AppKit
     var selectedContainers: [ContainerInfo] { get }
     var clipboardHasFiles: Bool { get }
     var canTagSelection: Bool { get }
-    var canWriteBesideSelection: Bool { get }
     var isStackContext: Bool { get }
     var hasStackProjects: Bool { get }
     /// A shell in the container whose files are shown: nil outside a container's files, else whether it's running.
@@ -76,14 +75,15 @@ enum PaneCommandAvailability {
         #selector(Pane.getInfo(_:)), #selector(Pane.openSelection(_:)), #selector(Pane.moveToTrash(_:)), #selector(Pane.duplicate(_:)), #selector(Pane.newFolder(_:)),
         #selector(Pane.newFile(_:)), #selector(Pane.renameSelection(_:)), #selector(Pane.toggleQuickLook(_:)), #selector(Pane.previewWithMacOS(_:)), #selector(Pane.pasteAndMove(_:)),
         #selector(Pane.copy(_:)), #selector(Pane.cut(_:)), #selector(Pane.paste(_:)), #selector(Pane.share(_:)),
-        #selector(Pane.putBack(_:)), #selector(Pane.deleteImmediately(_:)), #selector(Pane.compress(_:)), #selector(Pane.extract(_:)),
+        #selector(Pane.putBack(_:)), #selector(Pane.deleteImmediately(_:)), #selector(Pane.compress(_:)), #selector(Pane.compressWithOptions(_:)),
+        #selector(Pane.extract(_:)),
     ]
 
     /// An archive opened as a folder is a copy that isn't saved back: nothing in it is changed from Strata.
     private static let changes: Set<Selector> = [
         #selector(Pane.newFolder(_:)), #selector(Pane.newFile(_:)), #selector(Pane.paste(_:)), #selector(Pane.pasteAndMove(_:)),
         #selector(Pane.renameSelection(_:)), #selector(Pane.moveToTrash(_:)), #selector(Pane.deleteImmediately(_:)),
-        #selector(Pane.duplicate(_:)), #selector(Pane.cut(_:)), #selector(Pane.compress(_:)), #selector(Pane.extract(_:)),
+        #selector(Pane.duplicate(_:)), #selector(Pane.cut(_:)), #selector(Pane.compress(_:)), #selector(Pane.compressWithOptions(_:)), #selector(Pane.extract(_:)),
         #selector(Pane.putBack(_:)), #selector(Pane.editTags(_:)), #selector(Pane.addToSidebar(_:)),
     ]
 
@@ -142,12 +142,14 @@ enum PaneCommandAvailability {
             return Answer(isEnabled: hasSelection && !pane.isShowingTrash)
         case #selector(Pane.editTags(_:)):
             return Answer(isEnabled: pane.canTagSelection)
-        case #selector(Pane.compress(_:)):
-            // Finder names what it compresses: "Compress “Photos”", "Compress 3 Items".
-            return Answer(isEnabled: hasSelection && !pane.isShowingTrash && pane.effectiveMode != .treemap && pane.canWriteBesideSelection,
-                          title: hasSelection ? pane.compressTitle : String(localized: "Compress", comment: "Menu command: zip the selected items"))
+        case #selector(Pane.compress(_:)), #selector(Pane.compressWithOptions(_:)):
+            // Archiver checks disk permissions on the worker. Validating a menu mustn't wait for a disk.
+            let enabled = hasSelection && !pane.isOnServer && !pane.isShowingTrash && pane.effectiveMode != .treemap
+                && !selected.contains { $0.isVolume || Trash.isInTrash($0.url) || Trash.isTrash($0.url) }
+            if action == #selector(Pane.compressWithOptions(_:)) { return Answer(isEnabled: enabled) }
+            return Answer(isEnabled: enabled, title: hasSelection ? pane.compressTitle : StrataCommand.compress.title)
         case #selector(Pane.extract(_:)):
-            return Answer(isEnabled: !pane.selectedArchives.isEmpty && !pane.isShowingTrash && pane.canWriteBesideSelection,
+            return Answer(isEnabled: !pane.selectedArchives.isEmpty && !pane.isShowingTrash && !pane.isOnServer,
                           title: pane.extractTitle)
         case #selector(Pane.getInfo(_:)), #selector(Pane.openSelection(_:)), #selector(Pane.deleteImmediately(_:)),
              #selector(Pane.copy(_:)), #selector(Pane.cut(_:)), #selector(Pane.toggleQuickLook(_:)), #selector(Pane.previewWithMacOS(_:)), #selector(Pane.share(_:)):

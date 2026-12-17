@@ -355,6 +355,7 @@
     "Add:": "加入：",
     "Added": "已加入",
     "Address bar in each pane": "每個窗格顯示位址列",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 會加密檔案內容。名稱和連結目標仍然可見。",
     "after name": "於名稱之後",
     "AI Changes": "AI更改",
     "AI Move": "AI搬移",
@@ -595,6 +596,8 @@
     "Compress %lld Items": {
       "other": "壓縮%lld個項目"
     },
+    "Compress each separately": "分別壓縮每個檔案夾",
+    "Compress with Options…": "使用選項壓縮…",
     "Compress “%@”": "壓縮「%@」",
     "Compressed %lld items": {
       "other": "已壓縮%lld個項目"
@@ -1031,6 +1034,7 @@
     "Large Files": "大型檔案",
     "Larger": "較大",
     "Later": "稍後",
+    "Leave the password blank to create a ZIP without encryption.": "將密碼留空即可建立未加密的 ZIP 檔案。",
     "Left to Right": "由左至右",
     "Left: %@": "左側：%@",
     "Left: %@\nRight: %@": "左側：%@\n右側：%@",
@@ -1779,6 +1783,7 @@
     "The original tool or shortcut will be kept.": "原始工具或捷徑會保留。",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "原始檔案保留在「%@」。已完整上傳的檔案保留在「%@」。",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "原項目在搬移過程中有更改，因此予以保留（%@）。請再次搬移以拷貝這些更改。",
+    "The passwords don’t match.": "兩次輸入的密碼不相符。",
     "the pattern took too long on some names, so they’re left out": "該模式在某些名稱上耗時過長，因此已將其排除",
     "The port has to be a number from 1 to 65535.": "埠號必須是1到65535之間的數字。",
     "The secret key couldn’t be saved in your keychain.": "無法將私密存取金鑰儲存到你的鑰匙圈中。",
@@ -1817,6 +1822,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "之後，`stratafiles .`可在Strata Files中打開目前的檔案夾，`stratafiles -s \"ext:pdf invoice\"`可進行搜尋。",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "沒有足夠的空間解壓縮「%@」：需要%@，可用%@。",
     "There’s already a workspace named “%@”": "已有名為「%@」的工作區",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "沒有可加密的檔案內容。請將密碼留空以建立 ZIP 檔案。",
     "There’s no readable text in this file.": "此檔案中沒有可讀取的文字。",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "你的鑰匙圈中沒有此儲存貯體的私密存取金鑰。請編輯伺服器以加入。",
     "There’s no such bucket at this address.": "此位址上沒有該儲存貯體。",
@@ -1955,6 +1961,7 @@
     "Value": "值",
     "Values only; formulas aren’t recalculated.": "僅顯示值；不重新計算公式。",
     "verified": "已驗證",
+    "Verify": "驗證",
     "Verify copies": "驗證拷貝",
     "Verifying · %@ of %@": "正在驗證 · %@/%@",
     "Verifying · %@ of %lld items": {

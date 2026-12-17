@@ -442,6 +442,7 @@
     "Add:": "Voeg toe:",
     "Added": "Toegevoegd",
     "Address bar in each pane": "Adresbalk in elk paneel",
+    "AES-256 encrypts file contents. Names and link targets stay visible.": "AES-256 versleutelt de inhoud van bestanden. Namen en linkdoelen blijven zichtbaar.",
     "after name": "na naam",
     "AI Changes": "AI-wijzigingen",
     "AI Move": "AI: Verplaats",
@@ -692,6 +693,8 @@
       "one": "Comprimeer %lld onderdeel",
       "other": "Comprimeer %lld onderdelen"
     },
+    "Compress each separately": "Comprimeer elke map afzonderlijk",
+    "Compress with Options…": "Comprimeer met opties…",
     "Compress “%@”": "Comprimeer “%@”",
     "Compressed %lld items": {
       "one": "%lld onderdeel gecomprimeerd",
@@ -1140,6 +1143,7 @@
     "Large Files": "Grote bestanden",
     "Larger": "Groter",
     "Later": "Later",
+    "Leave the password blank to create a ZIP without encryption.": "Laat het wachtwoord leeg om een ZIP-archief zonder versleuteling te maken.",
     "Left to Right": "Links naar rechts",
     "Left: %@": "Links: %@",
     "Left: %@\nRight: %@": "Links: %@\nRechts: %@",
@@ -1915,6 +1919,7 @@
     "The original tool or shortcut will be kept.": "Het oorspronkelijke hulpmiddel of de opdracht blijft behouden.",
     "The original was kept at “%@”. The completed upload was kept at “%@”.": "Het origineel is bewaard op ‘%@’. Het volledig geüploade bestand is bewaard op ‘%@’.",
     "The original was kept because it changed during the move (%@). Move it again to copy the changes.": "Het origineel is behouden omdat het tijdens het verplaatsen is gewijzigd (%@). Verplaats het opnieuw om de wijzigingen te kopiëren.",
+    "The passwords don’t match.": "De wachtwoorden komen niet overeen.",
     "the pattern took too long on some names, so they’re left out": "het patroon duurde bij sommige namen te lang, dus die zijn weggelaten",
     "The port has to be a number from 1 to 65535.": "De poort moet een getal van 1 tot en met 65535 zijn.",
     "The secret key couldn’t be saved in your keychain.": "De geheime sleutel kon niet in je sleutelhanger worden bewaard.",
@@ -1954,6 +1959,7 @@
     "Then `stratafiles .` opens the current folder in Strata Files, and `stratafiles -s \"ext:pdf invoice\"` searches.": "Daarna opent `stratafiles .` de huidige map in Strata Files en zoekt `stratafiles -s \"ext:pdf invoice\"`.",
     "There isn’t enough space to extract “%@”: it needs %@, and %@ can be used.": "Er is niet genoeg ruimte om “%@” uit te pakken: er is %@ nodig en %@ kan worden gebruikt.",
     "There’s already a workspace named “%@”": "Er bestaat al een werkruimte met de naam “%@”",
+    "There’s no file content to encrypt. Leave the password blank to create a ZIP.": "Er is geen bestandsinhoud om te versleutelen. Laat het wachtwoord leeg om een ZIP-archief te maken.",
     "There’s no readable text in this file.": "Dit bestand bevat geen leesbare tekst.",
     "There’s no secret key for this bucket in your keychain. Edit the server to add it.": "Er staat geen geheime sleutel voor deze bucket in je sleutelhanger. Wijzig de server om er een toe te voegen.",
     "There’s no such bucket at this address.": "Die bucket bestaat niet op dit adres.",
@@ -2096,6 +2102,7 @@
     "Value": "Waarde",
     "Values only; formulas aren’t recalculated.": "Alleen waarden; formules worden niet opnieuw berekend.",
     "verified": "geverifieerd",
+    "Verify": "Controleer",
     "Verify copies": "Verifieer kopieën",
     "Verifying · %@ of %@": "Verifiëren · %@ van %@",
     "Verifying · %@ of %lld items": {

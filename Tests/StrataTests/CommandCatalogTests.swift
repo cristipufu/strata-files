@@ -54,7 +54,7 @@ struct CommandCatalogTests {
                 let context = browser.contextMenu()
                 let canGroup = [.list, .grid, .columns].contains(mode)
                 #expect(offered(.groupBy(.fileExtension), by: controller) == canGroup)
-                for command in [StrataCommand.duplicate, .renameSelection, .newFolder, .compress, .extract, .share, .moveToTrash] {
+                for command in [StrataCommand.duplicate, .renameSelection, .newFolder, .compress, .compressWithOptions, .extract, .share, .moveToTrash] {
                     let native = command.menuItem()
                     let available = browser.validateMenuItem(native)
                     #expect(offered(command, by: controller) == available, "\(command.id) in \(mode)")
@@ -185,7 +185,8 @@ struct CommandCatalogTests {
         try #require(controller.browser.isInsideArchive)
         try #require(controller.browser.selectedURLs.map(\.standardizedFileURL) == [file.standardizedFileURL])
         #expect(controller.paletteCommand(.askStrata) == nil)
-        for command in [StrataCommand.duplicate, .newFolder, .newFile, .renameSelection, .moveToTrash, .deleteImmediately, .editTags] {
+        for command in [StrataCommand.duplicate, .newFolder, .newFile, .renameSelection, .moveToTrash, .deleteImmediately, .editTags,
+                        .compress, .compressWithOptions] {
             #expect(controller.paletteCommand(command, title: "Unrelated translated display text") == nil)
             #expect(!offered(command, by: controller))
         }

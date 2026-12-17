@@ -82,8 +82,11 @@ package final class TransferQueue {
 
     /// Runs a Compress or Extract in the list, with the copies. Archive jobs run one at a time (several tools on one disk
     /// only slow each other down, and their free-space checks would race); the rest wait in the list.
-    package func add(_ job: ArchiveJob) {
-        list(job, starting: startNextArchiveJob) { queue in
+    package func add(_ job: ArchiveJob) { add([job]) }
+
+    /// Schedule once for the selection. Scanning the whole queue after each folder makes a large batch quadratic.
+    package func add(_ archives: [ArchiveJob]) {
+        list(archives, starting: startNextArchiveJob) { queue in
             queue.startNextArchiveJob()
             queue.notifyNow()
         }
@@ -91,17 +94,17 @@ package final class TransferQueue {
 
     /// Reading from a provider starts right away, alongside other transfers.
     package func add(_ job: CopyFetchJob) {
-        list(job, starting: job.start) { $0.notifyNow() }
+        list([job], starting: job.start) { $0.notifyNow() }
     }
 
     package func add(_ job: CustomActionJob) {
         guard job.state == .queued else { return }
-        list(job, starting: { job.start(on: self) }) { $0.notifyNow() }
+        list([job], starting: { job.start(on: self) }) { $0.notifyNow() }
     }
 
     /// Copying onto a server: starts right away, alongside copies on this Mac.
     package func add(_ job: RemoteUploadJob) {
-        list(job, starting: { job.start(using: uploadTickets) }) { $0.notifyNow() }
+        list([job], starting: { job.start(using: uploadTickets) }) { $0.notifyNow() }
     }
 
     package func restoreUploads(files: RemoteFiles) async throws {
@@ -110,22 +113,23 @@ package final class TransferQueue {
             guard !jobs.contains(where: { ($0 as? RemoteUploadJob)?.ticket?.id == ticket.id }) else { continue }
             let job = RemoteUploadJob([ticket.source], into: ticket.folder, skipping: [], expected: ticket.server, files: files, copies: copies)
             job.restore(ticket, tickets: uploadTickets)
-            list(job, starting: {}) { $0.notifyNow() }
+            list([job], starting: {}) { $0.notifyNow() }
         }
     }
 
-    /// Lists `job`, hears whenever it changes, and starts it with `start`; once it ends, after what it was already set
-    /// to do then, `finished` runs.
-    private func list<Job: ListedJob>(_ job: Job, starting start: () -> Void, finished: @escaping (TransferQueue) -> Void) {
-        jobs.append(job)
-        job.onChange = { [weak self] _ in self?.notify() }
-        job.onFinish = { [weak self, previous = job.onFinish] job in
-            previous?(job)
-            if let self { finished(self) }
+    /// Install every completion before starting work. Each job's own completion runs before the queue advances.
+    private func list<Job: ListedJob>(_ batch: [Job], starting start: () -> Void, finished: @escaping (TransferQueue) -> Void) {
+        guard !batch.isEmpty else { return }
+        for job in batch {
+            jobs.append(job)
+            job.onChange = { [weak self] _ in self?.notify() }
+            job.onFinish = { [weak self, previous = job.onFinish] job in
+                previous?(job)
+                if let self { finished(self) }
+            }
         }
         start()
         notify()
-        startTicking()
     }
 
     private func startNextArchiveJob() {

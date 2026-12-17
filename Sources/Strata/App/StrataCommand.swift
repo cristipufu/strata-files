@@ -85,6 +85,7 @@ struct StrataCommand {
     static let renameSelection = Self(String(localized: "Rename"), #selector(BrowserViewController.renameSelection(_:)), .browser, symbol: "pencil")
     static let editTags = Self(String(localized: "Tags…"), #selector(BrowserViewController.editTags(_:)), .browser, symbol: "tag")
     static let compress = Self(String(localized: "Compress"), #selector(BrowserViewController.compress(_:)), .browser, symbol: "doc.zipper")
+    static let compressWithOptions = Self(String(localized: "Compress with Options…"), #selector(BrowserViewController.compressWithOptions(_:)), .browser, symbol: "slider.horizontal.3")
     static let extract = Self(String(localized: "Extract"), #selector(BrowserViewController.extract(_:)), .browser, symbol: "archivebox")
     static let duplicate = Self(String(localized: "Duplicate"), #selector(BrowserViewController.duplicate(_:)), .browser, "d")
     static let share = Self(String(localized: "Share…"), #selector(BrowserViewController.share(_:)), .browser, symbol: "square.and.arrow.up")

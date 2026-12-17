@@ -173,7 +173,9 @@ struct QueueOrderingTests {
         let environment = try PreviewEnvironment(state), queue = environment.services.transfers
         let jobs = ["a.txt", "b.txt", "c.txt"].map { ArchiveJob(.compress([tree.url($0)]), undo: nil) }
         var completed: [Int] = []
-        for (index, job) in jobs.enumerated() { job.onFinish = { _ in completed.append(index) }; queue.add(job) }
+        for (index, job) in jobs.enumerated() { job.onFinish = { _ in completed.append(index) } }
+        queue.add(jobs)
+        #expect(jobs.map(\.state) == [.running, .queued, .queued])
         #expect(queue.reorder(jobs[2], .next))
         await drain(queue)
         #expect(completed == [0, 2, 1])
