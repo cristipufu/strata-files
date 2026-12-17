@@ -186,5 +186,6 @@ final class OpenWithMenu: NSObject, NSMenuDelegate {
             item.image = app.image
             menu.addItem(item)
         }
+        MenuImages.show(in: menu)
     }
 }
