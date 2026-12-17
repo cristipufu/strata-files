@@ -86,4 +86,60 @@ struct PaneDividerTests {
             if bottom > 0 { #expect(try isBackground(at: split.bounds.height - bottom / 2)) }
         }
     }
+
+    @Test func draggingTheDividerNearTheMiddleMakesBothPanesTheSameWidth() async throws {
+        let (window, panes) = try await twoPanes(width: 1001)
+        defer { window.contentViewController = nil }
+        let even: CGFloat = 500, snap = PaneContainerViewController.snapDistance
+        for position in [even - snap, even + snap, even + 1] {
+            panes.splitView.setPosition(400, ofDividerAt: 0)
+            #expect(widths(panes) == [400, 600])
+            panes.splitView.setPosition(position, ofDividerAt: 0)
+            #expect(widths(panes) == [500, 500], "\(position)")
+        }
+        for position in [even - snap - 1, even + snap + 1] {
+            panes.splitView.setPosition(position, ofDividerAt: 0)
+            let expected: [CGFloat] = [position, 1000 - position]
+            #expect(widths(panes) == expected)
+        }
+        panes.splitView.setPosition(100, ofDividerAt: 0)
+        #expect(widths(panes) == [300, 700], "A pane keeps its minimum width.")
+    }
+
+    @Test func doubleClickingOnlyTheDividerMakesBothPanesTheSameWidth() async throws {
+        let (window, panes) = try await twoPanes(width: 1001)
+        defer { window.contentViewController = nil }
+        panes.splitView.setPosition(400, ofDividerAt: 0)
+        func doubleClick(x: CGFloat) throws {
+            let point = panes.splitView.convert(NSPoint(x: x, y: 300), to: nil)
+            panes.splitView.mouseDown(with: try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 2, pressure: 1)))
+        }
+        // A double-click a pane doesn't handle reaches the split view too.
+        try doubleClick(x: 200)
+        try doubleClick(x: 700)
+        #expect(widths(panes) == [400, 600])
+        try doubleClick(x: 400.5)
+        #expect(widths(panes) == [500, 500])
+    }
+
+    private func twoPanes(width: CGFloat) async throws -> (NSWindow, PaneContainerViewController) {
+        func pane() -> PaneHostViewController { PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services)) }
+        let panes = PaneContainerViewController(first: pane())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled, .resizable],
+                              backing: .buffered, defer: false)
+        window.contentViewController = panes
+        window.setContentSize(NSSize(width: width, height: 600))
+        panes.add(pane())
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        window.contentView?.layoutSubtreeIfNeeded()
+        try #require(widths(panes) == [(width - 1) / 2, (width - 1) / 2], "A new second pane starts as an even split.")
+        return (window, panes)
+    }
+
+    private func widths(_ panes: PaneContainerViewController) -> [CGFloat] {
+        panes.splitView.layoutSubtreeIfNeeded()
+        return panes.splitView.arrangedSubviews.map { $0.frame.width.rounded() }
+    }
 }
