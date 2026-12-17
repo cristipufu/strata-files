@@ -130,6 +130,29 @@ import Testing
         #expect(tree.snapshot() == before)
     }
 
+    @Test func aFileAddedDuringUndoRemainsInAVisibleFolder() async throws {
+        let tree = try TestTree("Project/keep", "Projectx/other")
+        let fixture = try Fixture(), picked = tree.url("Project"), root = tree.root
+        let owner = Mutex<FileIdentity?>(nil)
+        let group = try await fixture.group([picked]) { landed in
+            guard landed.path == picked.path, let identity = owner.withLock({ $0 }) else { return }
+            do {
+                let siblings = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+                let container = try #require(siblings.first { FileIdentity.read($0.path) == identity })
+                try Data("new".utf8).write(to: container.appending(path: "arrival"), options: .withoutOverwriting)
+            } catch { Issue.record(error) }
+        }
+        let named = try await group.name("Project")
+        let identity = try #require(FileIdentity.read(named.path))
+        owner.withLock { $0 = identity }
+        await fixture.undoGroup()
+        let arrival = try #require(tree.snapshot().first { $0.hasSuffix("/arrival") })
+        #expect(!arrival.hasPrefix(".") && tree.text(arrival) == "new")
+        #expect(tree.text("Project/keep") == "Project/keep" && tree.text("Projectx/other") == "Projectx/other")
+        await fixture.redoGroup()
+        #expect(tree.text("Project/Project/keep") == "Project/keep" && tree.text(arrival) == "new")
+    }
+
     @Test(arguments: ["APFS", "ExFAT"])
     func anExternalDiskKeepsItsOwnItemsAndUndo(fileSystem: String) async throws {
         let volume = try await ScratchVolume.make(fileSystem: fileSystem)
@@ -175,7 +198,11 @@ import Testing
         let first = try await fixture.group([tree.url("picked")])
         let base = first.url.lastPathComponent
         await fixture.undoGroup()
-        try tree.add(["\(base)/other", "\(base) 2 -> missing"])
+        try tree.add(["\(base)/other"])
+        let second = try await fixture.group([tree.url("picked")])
+        #expect(second.url.lastPathComponent == base + " 2")
+        await fixture.undoGroup()
+        try tree.add(["\(base) 2 -> missing"])
         let before = tree.snapshot()
         let group = try await fixture.group([tree.url("picked")])
         #expect(group.url.lastPathComponent == base + " 3")
@@ -260,8 +287,12 @@ import Testing
                 if blockRollback { try "new".write(to: a, atomically: true, encoding: .utf8) }
             } catch { Issue.record(error) }
         }
-        await #expect(throws: POSIXError.self) { try await fixture.group([a, tree.url("b")], didMove: afterMove) }
+        let conflict = await #expect(throws: CocoaError.self) {
+            try await fixture.group([a, tree.url("b")], didMove: afterMove)
+        }
+        #expect(conflict?.code == .fileWriteFileExists)
         let folder = try #require(tree.snapshot().first { $0.hasSuffix("/") && $0 != "other/" })
+        #expect(conflict?.filePath == tree.url(folder + "b").path)
         #expect(tree.text(folder + "b") == "incoming")
         #expect(tree.text("b") == "b" && tree.text("ab") == "ab" && tree.text("other/a") == "other/a")
         if blockRollback {
@@ -276,6 +307,52 @@ import Testing
             #expect(tree.text("a") == "a" && !tree.snapshot().contains(folder + "a"))
             #expect(fixture.history.entries.isEmpty && !fixture.undo.canUndo)
         }
+    }
+
+    @Test(arguments: [false, true])
+    func interruptedReplayKeepsUndoForJustTheItemsThatMoved(undoing: Bool) async throws {
+        let tree = try TestTree("a", "b", "ab")
+        let fixture = try Fixture(), a = tree.url("a"), b = tree.url("b")
+        let intercept = Mutex<URL?>(nil)
+        let group = try await fixture.group([a, b]) { landed in
+            guard landed.lastPathComponent == "a",
+                  let origin = intercept.withLock({ source in
+                      defer { source = nil }
+                      return source
+                  }) else { return }
+            do {
+                // Both the next move and rollback of the first find new occupants.
+                try Data("arrival".utf8).write(to: landed.deletingLastPathComponent().appending(path: "b"), options: .withoutOverwriting)
+                try Data("another".utf8).write(to: origin, options: .withoutOverwriting)
+            } catch { Issue.record(error) }
+        }
+        let folder = group.url
+        if !undoing { await fixture.undoGroup() }
+        let source = undoing ? folder.appending(path: "a") : a
+        let destination = undoing ? b : folder.appending(path: "b")
+        intercept.withLock { $0 = source }
+        if undoing { await fixture.undoGroup() }
+        else { await fixture.redoGroup() }
+        #expect(try Data(contentsOf: source) == Data("another".utf8))
+        #expect(try Data(contentsOf: destination) == Data("arrival".utf8))
+        #expect(tree.text("ab") == "ab")
+        let saved = fixture.reopened
+        let active = try #require(saved.entries.first { !$0.undone })
+        let returned = try #require(saved.entries.first { $0.undone })
+        #expect(active.moves.map(\.from) == [(undoing ? b : a).path])
+        #expect(returned.moves.map(\.from) == [(undoing ? a : b).path])
+        #expect(await !saved.canUndo(active))
+        try FileManager.default.moveItem(at: source, to: tree.url("another"))
+        try FileManager.default.moveItem(at: destination, to: tree.url("arrival"))
+        #expect(await saved.canUndo(active))
+        if undoing {
+            await fixture.redoGroup()
+            #expect(tree.text(folder.lastPathComponent + "/a") == "a" && tree.text(folder.lastPathComponent + "/b") == "b")
+        } else {
+            await fixture.undoGroup()
+            #expect(tree.text("a") == "a" && tree.text("b") == "b")
+        }
+        #expect(tree.text("another") == "another" && tree.text("arrival") == "arrival")
     }
 
     @Test func cancellationAfterAMoveRestoresEverythingAndCleansUp() async throws {

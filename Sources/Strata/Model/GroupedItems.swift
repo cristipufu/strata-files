@@ -106,21 +106,35 @@ nonisolated struct GroupedItems: Sendable {
         return true
     }
 
-    @concurrent func undo(copies: CopyProviders) async throws {
+    struct InterruptedUndo: Sendable {
+        let returned: GroupedItems
+        let stillGrouped: GroupedItems
+        let failure: Error
+    }
+
+    @concurrent func undo(copies: CopyProviders) async throws -> InterruptedUndo? {
         try SiblingSelection.validate(folder.url, copies: copies)
-        try selection.withParent { parent in
+        return try selection.withParent { parent in
             try Self.open(folder, in: parent) { fd in
                 try selection.checkItems(in: fd)
                 for item in selection.items { try SiblingSelection.validate(item.url, copies: copies) }
                 let park = try needsParking(in: parent, contents: fd)
                 try Task.checkCancellation()
-                let source = park ? try Self.rename(folder, to: FileOps.parkingName(for: folder.url), in: parent) : folder
+                let source = park
+                    ? try Self.rename(folder, to: FileOps.parkingName(for: folder.url, hidden: false), in: parent)
+                    : folder
                 do {
-                    let (_, failure) = try selection.move(from: fd, to: parent, into: selection.parent) {
+                    let (returned, failure) = try selection.move(from: fd, to: parent, into: selection.parent) {
                         try selection.withParent { try Self.verify(source, in: $0) }
                     }
-                    if let failure { throw failure }
+                    if let failure {
+                        // A new occupant prevented rollback. The inverse may take only what actually returned.
+                        let remaining = selection.excluding(returned)
+                        return InterruptedUndo(returned: Self(selection: returned, folder: folder),
+                                               stillGrouped: Self(selection: remaining, folder: source), failure: failure)
+                    }
                     Self.removeIfEmpty(source)
+                    return nil
                 } catch {
                     if park { _ = try Self.rename(source, to: folder.url, in: parent) }
                     throw error

@@ -55,8 +55,8 @@ package final class SelectionFolder {
     static func undo(_ entry: OperationLog.Entry, history: OperationLog, copies: CopyProviders, undo: UndoManager?) async throws {
         let group = try await reopen(entry)
         let receipt = SelectionFolder(group, id: entry.id, history: history, copies: copies)
+        defer { if !receipt.isGrouped { receipt.register(in: undo, undoing: false) } }
         try await receipt.reverse()
-        receipt.register(in: undo, undoing: false)
     }
 
     @concurrent private static func reopen(_ entry: OperationLog.Entry) async throws -> GroupedItems {
@@ -87,16 +87,24 @@ package final class SelectionFolder {
     }
 
     private func reverse() async throws {
-        try await group.undo(copies: copies)
+        let interrupted = try await group.undo(copies: copies)
         isGrouped = false
+        if let interrupted {
+            group = interrupted.returned
+            await history.splitGroup(id, stillGrouped: interrupted.stillGrouped, undoing: true)
+            throw interrupted.failure
+        }
         history.setUndone(id, true)
     }
 
     private func redo() async throws {
         let (restored, failure) = try await GroupedItems.make(group.selection, copies: copies, reusing: group.folder)
-        if let failure { throw failure }
         group = restored
         isGrouped = true
+        if let failure {
+            await history.splitGroup(id, stillGrouped: group, undoing: false)
+            throw failure
+        }
         history.updateContainerIdentities(id, [url.path: group.folder.historyIdentity ?? ""])
         history.setUndone(id, false)
     }

@@ -208,6 +208,38 @@ package final class OperationLog {
         save()
     }
 
+    /// When both a replay and its rollback meet new occupants, keep one receipt per actual result.
+    /// The original ID stays with the items that moved, since that is what the native inverse owns.
+    func splitGroup(_ id: UUID, stillGrouped: GroupedItems, undoing duringUndo: Bool) async {
+        guard undoing.contains(id), let original = entries.first(where: { $0.id == id && $0.kind == .group }) else { return }
+        let grouped = await stillGrouped.historyEntry()
+        let returned = await Self.returnedItems(of: original, excluding: grouped)
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        var moved = duringUndo ? returned : grouped
+        var unmoved = duringUndo ? grouped : returned
+        moved.id = id
+        moved.date = original.date
+        moved.changed = Date()
+        entries[index] = moved
+        retiredEntries.insert(id)
+        if unmoved.moves.isEmpty {
+            save(changed: moved)
+        } else {
+            unmoved.id = UUID()
+            _ = append(unmoved)
+        }
+    }
+
+    @concurrent private static func returnedItems(of original: Entry, excluding grouped: Entry) async -> Entry {
+        let retained = Set(grouped.moves.map(\.from))
+        var returned = original
+        returned.moves = original.moves.filter { !retained.contains($0.from) }
+        for move in original.moves where retained.contains(move.from) { returned.ownership[move.to] = nil }
+        returned.undone = true
+        returned.changed = Date()
+        return returned
+    }
+
     private static func moves(_ pairs: [(from: URL, to: URL)]) -> [HistoryMove] {
         pairs.map { HistoryMove(from: $0.from, to: $0.to) }
     }

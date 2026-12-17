@@ -8,6 +8,41 @@
   },
   {
     "file": "Strata/Model/SiblingSelection.swift",
+    "find": "FileOps.nameTaken(item.name, at: target)",
+    "replace": "FileOps.nameTaken(item.name, at: item.url)",
+    "rule": "New Folder with Selection reports the source instead of the occupied name",
+    "tests": "SelectionFolderTests/midBatchConflictsRollBack"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "FileOps.parkingName(for: folder.url, hidden: false)",
+    "replace": "FileOps.parkingName(for: folder.url)",
+    "rule": "New Folder with Selection hides a new arrival when Undo needs the folder name",
+    "tests": "SelectionFolderTests/aFileAddedDuringUndo"
+  },
+  {
+    "file": "Strata/Model/OperationLog.swift",
+    "find": "var moved = duringUndo ? returned : grouped",
+    "replace": "var moved = duringUndo ? grouped : returned",
+    "rule": "New Folder with Selection gives the native inverse a receipt for unmoved items",
+    "tests": "SelectionFolderTests/interruptedReplayKeepsUndo"
+  },
+  {
+    "file": "Strata/Model/SelectionFolder.swift",
+    "find": "            group = interrupted.returned",
+    "replace": "",
+    "rule": "New Folder with Selection retries every item after a partial Undo",
+    "tests": "SelectionFolderTests/interruptedReplayKeepsUndo"
+  },
+  {
+    "file": "Strata/Model/SelectionFolder.swift",
+    "find": "            await history.splitGroup(id, stillGrouped: group, undoing: false)",
+    "replace": "",
+    "rule": "New Folder with Selection forgets items that moved on an interrupted Redo",
+    "tests": "SelectionFolderTests/interruptedReplayKeepsUndo"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
     "find": "let outermost = FileOps.outermost(urls)",
     "replace": "let outermost = urls",
     "rule": "New Folder with Selection takes a nested child twice",
@@ -81,8 +116,8 @@
     "file": "Strata/Model/SiblingSelection.swift",
     "edits": [
       {
-        "find": "                try Task.checkCancellation()\n                try Self.move(item, from: source",
-        "replace": "                try Self.move(item, from: source"
+        "find": "                try Task.checkCancellation()\n                let target = folder.appending(path: item.name)",
+        "replace": "                let target = folder.appending(path: item.name)"
       },
       {
         "find": "            try Task.checkCancellation()\n            try finish()",

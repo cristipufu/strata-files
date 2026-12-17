@@ -201,10 +201,10 @@ package enum FileOps {
         try Archiver.place(parked, in: original.deletingLastPathComponent(), as: original.lastPathComponent)
     }
 
-    /// A hidden name beside `url` that still says what the item was called (".strata-1a2b3c4d-Photo.jpg"), so an
-    /// interrupted swap leaves nothing anonymous.
-    package nonisolated static func parkingName(for url: URL) -> URL {
-        let prefix = ".strata-" + UUID().uuidString.prefix(8).lowercased() + "-"
+    /// Keep the original name recognizable if interrupted. An ungrouped folder can receive new files
+    /// while its members move out, so its temporary name must stay visible.
+    package nonisolated static func parkingName(for url: URL, hidden: Bool = true) -> URL {
+        let prefix = (hidden ? ".strata-" : "strata-") + UUID().uuidString.prefix(8).lowercased() + "-"
         var name = url.lastPathComponent
         while !name.isEmpty, (prefix + name).utf8.count > 255 { name.removeLast() }
         return url.deletingLastPathComponent().appending(path: prefix + name)

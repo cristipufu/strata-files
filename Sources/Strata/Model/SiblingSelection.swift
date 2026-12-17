@@ -81,6 +81,12 @@ package nonisolated struct SiblingSelection: Sendable {
         return try body(fd)
     }
 
+    func excluding(_ moved: Self) -> Self {
+        let names = Set(moved.items.map(\.name))
+        return Self(parent: parent, parentIdentity: parentIdentity,
+                    items: items.filter { !names.contains($0.name) }, didMove: didMove)
+    }
+
     func checkItems(in source: Int32) throws {
         for item in items {
             try Task.checkCancellation()
@@ -112,9 +118,11 @@ package nonisolated struct SiblingSelection: Sendable {
         do {
             for item in items {
                 try Task.checkCancellation()
-                try Self.move(item, from: source, to: destination)
+                let target = folder.appending(path: item.name)
+                do { try Self.move(item, from: source, to: destination) }
+                catch POSIXError.EEXIST { throw FileOps.nameTaken(item.name, at: target) }
                 done.append(item)
-                didMove?(folder.appending(path: item.name))
+                didMove?(target)
             }
             try Task.checkCancellation()
             try finish()

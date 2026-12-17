@@ -4049,7 +4049,7 @@
     "“%@” can’t be read": "Compare Folders: why a folder can’t be compared · FolderCompare.swift:292",
     "“%@” can’t be read.": "FolderCompare.swift:146",
     "“%@” can’t be replaced by an item inside it": "TransferJob.swift:554",
-    "“%@” can’t be undone: its items have moved or changed since.": "OperationLog.swift:315",
+    "“%@” can’t be undone: its items have moved or changed since.": "OperationLog.swift:347",
     "“%@” couldn’t be changed.": "A container action (start, stop…) failed · ContainerControl.swift:19",
     "“%@” couldn’t be deleted.": "FileAlerts.swift:12",
     "“%@” couldn’t be downloaded.": "FileAlerts.swift:15",
