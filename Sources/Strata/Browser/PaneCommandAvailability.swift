@@ -79,10 +79,10 @@ enum PaneCommandAvailability {
         guard pane.hasFolder, pane.showsEditableFolder, !pane.isLoadingFolder, !pane.isEditingText,
               !pane.isShowingTrash, !pane.isOnServer, !pane.isInContainerCopy, !pane.isInsideArchive else { return unavailable }
         let entries = pane.selectedEntries
-        guard !entries.contains(where: { $0.isVolume || Trash.isTrash($0.url) || Trash.isInTrash($0.url) }),
+        guard !entries.contains(where: { $0.isVolume || Trash.protects($0) }),
               let items = SiblingSelection.siblings(in: entries) else { return unavailable }
         if items.count == 1 {
-            return Answer(isEnabled: true, title: String(localized: "New Folder with “\(items[0].lastPathComponent)”",
+            return Answer(isEnabled: true, title: String(localized: "New Folder with “\(items[0].url.lastPathComponent)”",
                                                          comment: "Menu command: put the selected item in a new folder"))
         }
         return Answer(isEnabled: true, title: String(localized: "New Folder with Selection (\(items.count) Items)", comment: "plural"))

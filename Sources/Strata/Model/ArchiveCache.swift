@@ -77,7 +77,7 @@ package nonisolated enum ArchiveCache {
         contains(path: PathSpelling.short(url))
     }
 
-    private static func contains(path: String) -> Bool {
+    static func contains(path: String) -> Bool {
         path == rootPath || path.hasPrefix(rootPath + "/")
     }
 

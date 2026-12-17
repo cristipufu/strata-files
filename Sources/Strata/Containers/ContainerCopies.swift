@@ -122,9 +122,10 @@ package nonisolated final class ContainerCopyStore: Sendable {
     }
 
     /// Whether `url` is the cache or inside it.
-    package func contains(_ url: URL) -> Bool {
-        let path = url.lexicallyStandardized.path
-        return path == rootPath || path.hasPrefix(rootPath + "/")
+    package func contains(_ url: URL) -> Bool { contains(path: url.lexicallyStandardized.path) }
+
+    func contains(path: String) -> Bool {
+        path == rootPath || path.hasPrefix(rootPath + "/")
     }
 
     /// For an engine's Containers folder itself: the engine.
@@ -384,8 +385,18 @@ package nonisolated enum ContainerCopies {
 /// refusing a change inside a copy Strata keeps is never wrong.
 package nonisolated enum ReadOnlyCopies {
     package static func contains(_ url: URL, copies: CopyProviders) -> Bool {
-        ArchiveCache.contains(url) || ContainerCopyStore.shared.contains(url) || RemoteCopyStore.shared.contains(url)
-            || copies.isClipboardStaging(url)
-            || copies.contains(url) || copies.remoteCopies.contains(url) || copies.containerCopies.contains(url)
+        contains(path: PathSpelling.short(url), copies: copies) || copies.contains(url)
+    }
+
+    /// Menu validation already has the listing's lexical spelling. Use the same roots as the file operation.
+    package static func containsListedItem(_ entry: FileEntry, copies: CopyProviders) -> Bool {
+        contains(path: entry.locationKey, copies: copies) || copies.containsListedItem(entry)
+    }
+
+    private static func contains(path: String, copies: CopyProviders) -> Bool {
+        ArchiveCache.contains(path: path)
+            || ContainerCopyStore.shared.contains(path: path) || RemoteCopyStore.shared.contains(path: path)
+            || copies.isClipboardStaging(path: path)
+            || copies.remoteCopies.contains(path: path) || copies.containerCopies.contains(path: path)
     }
 }

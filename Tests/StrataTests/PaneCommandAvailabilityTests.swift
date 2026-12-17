@@ -158,6 +158,30 @@ import Testing
         }
     }
 
+    @Test func onlySelectedAncestorsCoverDeeperRowsWhenGrouping() {
+        let root = here.deletingLastPathComponent()
+        let folder = entry(root.appending(path: "a"), fileNumber: 1)
+        let child = entry(root.appending(path: "a/child"), fileNumber: 2)
+        let next = entry(root.appending(path: "ab"), fileNumber: 3)
+        let cousin = entry(root.appending(path: "ab/child"), fileNumber: 4)
+        let nested = SiblingSelection.siblings(in: [child, next, folder, child, cousin])
+        #expect(nested?.map(\.url) == [next.url, folder.url])
+        #expect(SiblingSelection.siblings(in: [folder, cousin]) == nil)
+        #expect(SiblingSelection.siblings(in: [child, cousin]) == nil)
+        let other = entry(root.appending(path: "b/child"), fileNumber: 5)
+        #expect(SiblingSelection.siblings(in: [child, other]) == nil)
+        let command = StrataCommand.newFolderWithSelection
+        let single = FakePane(selectedEntries: [child, folder, folder])
+        #expect(answer(command.action, single).title == answer(command.action, FakePane(selectedEntries: [folder])).title)
+        let roots = ["\u{212B}", "\u{00C5}"].map { root.appending(path: $0) }
+        let first = entry(roots[0].appending(path: "a"), fileNumber: 5)
+        let second = entry(roots[1].appending(path: "b"), fileNumber: 6)
+        #expect(SiblingSelection.siblings(in: [first, second]) == nil)
+        for url in [Trash.home, Trash.home.appending(path: "one/two")] {
+            #expect(!answer(command.action, FakePane(selectedEntries: [entry(url, fileNumber: 7)])).isEnabled)
+        }
+    }
+
     private func answer(_ action: Selector, _ pane: FakePane) -> PaneCommandAvailability.Answer {
         PaneCommandAvailability.answer(for: action, represented: nil, in: pane)
     }

@@ -58,12 +58,14 @@ package enum Trash {
     /// thread. The home Trash is any spelling of its path where the home disk ignores case; another disk's is
     /// `.Trashes/<your user id>` at the top of a disk the kernel lists.
     package nonisolated static func isTrash(_ folder: URL) -> Bool {
-        let path = PathSpelling.short(folder)
+        isTrash(path: PathSpelling.short(folder))
+    }
+
+    private nonisolated static func isTrash(path: String) -> Bool {
         if namesHomeTrash(path) { return true }
+        guard path.hasSuffix("/" + uid) else { return false }
         let trashes = (path as NSString).deletingLastPathComponent
-        guard (path as NSString).lastPathComponent == uid, (trashes as NSString).lastPathComponent.lowercased() == ".trashes" else {
-            return false
-        }
+        guard (trashes as NSString).lastPathComponent.lowercased() == ".trashes" else { return false }
         // A disk's own Trash: the folder above is where the kernel says a disk is mounted (in its spelling), asked at
         // once, never of the disk (on a share that stopped answering, the disk can't say). Mount points are named on
         // the startup disk, compared as it compares names.
@@ -85,7 +87,14 @@ package enum Trash {
 
     /// Whether `url` is in a Trash at any depth (any spelling of its path's case).
     package nonisolated static func isInTrash(_ url: URL) -> Bool {
-        let path = PathSpelling.short(url)
+        isInTrash(path: PathSpelling.short(url))
+    }
+
+    package nonisolated static func protects(_ entry: FileEntry) -> Bool {
+        isTrash(path: entry.locationKey) || isInTrash(path: entry.locationKey)
+    }
+
+    private nonisolated static func isInTrash(path: String) -> Bool {
         if namesHomeTrash(path, within: true) { return true }
         // Other disks' Trashes: `/Volumes/<disk>/.Trashes/<uid>/…`.
         guard path.lowercased().contains("/.trashes/") else { return false }

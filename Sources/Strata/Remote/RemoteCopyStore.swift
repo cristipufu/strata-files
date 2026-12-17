@@ -17,9 +17,10 @@ package nonisolated struct RemoteCopyStore: Sendable {
         lookup = server
     }
 
-    package func contains(_ url: URL) -> Bool {
-        let path = url.lexicallyStandardized.path
-        return path == rootPath || path.hasPrefix(rootPath + "/")
+    package func contains(_ url: URL) -> Bool { contains(path: url.lexicallyStandardized.path) }
+
+    func contains(path: String) -> Bool {
+        path == rootPath || path.hasPrefix(rootPath + "/")
     }
 
     package func server(containing url: URL) -> (server: RemoteServer, top: URL)? {

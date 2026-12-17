@@ -1,7 +1,7 @@
 [
   {
     "file": "Strata/Model/SiblingSelection.swift",
-    "find": "guard entries.allSatisfy({ $0.fileNumber != nil }) else { return nil }",
+    "find": "guard entry.fileNumber != nil else { return nil }",
     "replace": "",
     "rule": "New Folder with Selection offers an irreversible move without a stable file number",
     "tests": "PaneCommandAvailabilityTests/groupingNeedsOneEditable|SelectionFolderTests/anExternalDiskKeeps"
@@ -43,17 +43,45 @@
   },
   {
     "file": "Strata/Model/SiblingSelection.swift",
-    "find": "let outermost = FileOps.outermost(urls)",
-    "replace": "let outermost = urls",
+    "find": "required.insert(FilePathKey(String(decoding: bytes[..<next], as: UTF8.self)))",
+    "replace": "items.append(entry)",
     "rule": "New Folder with Selection takes a nested child twice",
-    "tests": "SelectionFolderTests/inlineNameAndAllMovesShare"
+    "tests": "SelectionFolderTests/inlineNameAndAllMovesShare|PaneCommandAvailabilityTests/onlySelectedAncestorsCover"
   },
   {
     "file": "Strata/Model/SiblingSelection.swift",
-    "find": "guard outermost.allSatisfy({ FilePathKey($0.deletingLastPathComponent()) == parent }) else { return nil }",
-    "replace": "_ = parent",
+    "find": "guard required.isSubset(of: roots) else { return nil }",
+    "replace": "",
+    "rule": "New Folder with Selection leaves out a child with no selected ancestor",
+    "tests": "PaneCommandAvailabilityTests/onlySelectedAncestorsCover"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "guard bytes.starts(with: prefix), bytes.count > prefix.count else",
+    "replace": "guard bytes.count > prefix.count else",
     "rule": "New Folder with Selection accepts selections from unrelated parents",
-    "tests": "NewFolderWithSelectionTests/noGroupingInResultsDiskUsageOrMixedParents|PaneCommandAvailabilityTests/groupingNeedsOneEditable"
+    "tests": "NewFolderWithSelectionTests/noGroupingInResultsDiskUsageOrMixedParents|PaneCommandAvailabilityTests/groupingNeedsOneEditable|PaneCommandAvailabilityTests/onlySelectedAncestorsCover"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
+    "find": "isTrash(path: entry.locationKey) || isInTrash(path: entry.locationKey)",
+    "replace": "isInTrash(path: entry.locationKey)",
+    "rule": "New Folder with Selection offers to move a protected Trash folder",
+    "tests": "PaneCommandAvailabilityTests/onlySelectedAncestorsCover"
+  },
+  {
+    "file": "Strata/Containers/ContainerCopies.swift",
+    "find": "contains(path: entry.locationKey, copies: copies) || copies.containsListedItem(entry)",
+    "replace": "contains(path: entry.locationKey, copies: copies)",
+    "rule": "New Folder with Selection ignores a custom copy owner in a listing",
+    "tests": "CopyProvidersTests/listedItemsHaveTheSameOwner"
+  },
+  {
+    "file": "Strata/Remote/CopyProviders.swift",
+    "find": "providers.contains { $0.containsListedItem(entry) }",
+    "replace": "false",
+    "rule": "New Folder with Selection takes listed files away from a custom provider",
+    "tests": "CopyProvidersTests/listedItemsHaveTheSameOwner"
   },
   {
     "file": "Strata/Model/SiblingSelection.swift",
@@ -7628,7 +7656,7 @@
   },
   {
     "file": "Strata/Containers/ContainerCopies.swift",
-    "find": "|| copies.isClipboardStaging(url)",
+    "find": "|| copies.isClipboardStaging(path: path)",
     "replace": "",
     "rule": "Book previews: dragged pages stay read-only and a requested move copies them instead",
     "tests": "BookPreviewTests/draggingAPreviewedPageKeepsItsReadOnlyCopyAndRejectsOtherRowsAndReplacements"

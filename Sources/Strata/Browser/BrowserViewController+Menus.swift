@@ -35,7 +35,7 @@ extension BrowserViewController {
     }
 
     var isInContainerCopy: Bool {
-        targetDirectory.map(services.copies.contains) == true || selectedURLs.contains(where: services.copies.contains)
+        targetDirectory.map(services.copies.contains) == true || selectedEntries.contains(where: services.copies.containsListedItem)
     }
 
     var canTagSelection: Bool {

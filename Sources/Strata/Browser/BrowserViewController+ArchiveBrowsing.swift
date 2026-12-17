@@ -13,7 +13,9 @@ extension BrowserViewController: ArchiveOpeningPane {
     }
 
     var isInsideArchive: Bool {
-        targetDirectory.map(isReadOnlyCopy) == true || selectedURLs.contains(where: isReadOnlyCopy)
+        let copies = services.copies
+        return targetDirectory.map(isReadOnlyCopy) == true
+            || selectedEntries.contains { ReadOnlyCopies.containsListedItem($0, copies: copies) }
     }
 
     /// Whether opening `entry` shows its contents (zip, tar, 7z, rar, unless turned off in Settings). Disk images,

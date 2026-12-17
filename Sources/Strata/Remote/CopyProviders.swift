@@ -4,6 +4,7 @@ import Foundation
 /// and error messages. Server writes and container archives remain separate from this interface.
 package nonisolated protocol CopyProvider: Sendable {
     func contains(_ url: URL) -> Bool
+    func containsListedItem(_ entry: FileEntry) -> Bool
     func isPlaceholder(_ url: URL) -> Bool
     func previewFolder(_ folder: URL) async throws
     func refresh(_ folder: URL) async
@@ -18,6 +19,7 @@ package nonisolated protocol CopyProvider: Sendable {
 }
 
 extension CopyProvider {
+    package nonisolated func containsListedItem(_ entry: FileEntry) -> Bool { contains(entry.url) }
     package func previewFolder(_ folder: URL) async throws { await refresh(folder) }
 }
 
@@ -31,6 +33,7 @@ package nonisolated struct CopyProviders: Sendable {
     package let remoteCopies: RemoteCopyStore
     package let containerCopies: ContainerCopyStore
     package let clipboardRoot: URL
+    private let clipboardPath: String
     package let promisedDrops: PromisedDropFolders
 
     package init(_ providers: [any CopyProvider], remoteCopies: RemoteCopyStore, containerCopies: ContainerCopyStore,
@@ -43,6 +46,7 @@ package nonisolated struct CopyProviders: Sendable {
         self.remoteCopies = remoteCopies
         self.containerCopies = containerCopies
         self.clipboardRoot = clipboardRoot
+        clipboardPath = clipboardRoot.lexicallyStandardized.path
         promisedDrops = PromisedDropFolders(root: clipboardRoot.deletingLastPathComponent()
             .appending(path: "Promised Files.noindex", directoryHint: .isDirectory))
     }
@@ -59,9 +63,11 @@ package nonisolated struct CopyProviders: Sendable {
     private func provider(for url: URL) -> (any CopyProvider)? { providers.first { $0.contains(url) } }
 
     package func contains(_ url: URL) -> Bool { provider(for: url) != nil }
-    package func isClipboardStaging(_ url: URL) -> Bool {
-        let root = clipboardRoot.lexicallyStandardized.path, path = url.lexicallyStandardized.path
-        return path == root || path.hasPrefix(root + "/")
+    package func containsListedItem(_ entry: FileEntry) -> Bool { providers.contains { $0.containsListedItem(entry) } }
+
+    package func isClipboardStaging(_ url: URL) -> Bool { isClipboardStaging(path: url.lexicallyStandardized.path) }
+    func isClipboardStaging(path: String) -> Bool {
+        path == clipboardPath || path.hasPrefix(clipboardPath + "/")
     }
     package var previewRoot: URL { clipboardRoot.deletingLastPathComponent().appendingPathComponent("Previews.noindex", isDirectory: true) }
     package func isPlaceholder(_ url: URL) -> Bool { provider(for: url)?.isPlaceholder(url) ?? false }
@@ -151,6 +157,7 @@ package nonisolated struct CopyProviders: Sendable {
 package nonisolated struct ServerCopyProvider: CopyProvider {
     package let files: RemoteFiles
     package func contains(_ url: URL) -> Bool { files.copies.contains(url) }
+    package func containsListedItem(_ entry: FileEntry) -> Bool { files.copies.contains(path: entry.locationKey) }
     package func isPlaceholder(_ url: URL) -> Bool { files.copies.isPlaceholder(url) }
     package func previewFolder(_ folder: URL) async throws { try await files.previewFolder(folder) }
     package func refresh(_ folder: URL) async { await files.refresh(folder) }
@@ -167,6 +174,7 @@ package nonisolated struct ServerCopyProvider: CopyProvider {
 private nonisolated struct ContainerCopyProvider: CopyProvider {
     let files: ContainerFiles
     func contains(_ url: URL) -> Bool { files.copies.contains(url) }
+    func containsListedItem(_ entry: FileEntry) -> Bool { files.copies.contains(path: entry.locationKey) }
     func isPlaceholder(_ url: URL) -> Bool { files.copies.isPlaceholder(url) }
     func previewFolder(_ folder: URL) async throws { try await files.previewFolder(folder) }
     func refresh(_ folder: URL) async { await files.refresh(folder) }

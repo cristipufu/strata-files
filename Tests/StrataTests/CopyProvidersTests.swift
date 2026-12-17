@@ -65,6 +65,26 @@ struct CopyProvidersTests {
         }
     }
 
+    @Test func listedItemsHaveTheSameOwnerAndProtectionAsTheirURLs() {
+        let custom = Provider(name: "additional", calls: Calls())
+        let injected = CopyProviders([custom])
+        for copies in [injected, CopyProviders.live] {
+            var roots = [ArchiveCache.root, copies.containerCopies.root, copies.remoteCopies.root, copies.clipboardRoot]
+            if copies.contains(custom.root) { roots.append(custom.root) }
+            for root in roots {
+                let neighbor = root.deletingLastPathComponent().appending(path: root.lastPathComponent + "-other/file")
+                for url in [root, root.appending(path: "child/item"), neighbor] {
+                    let entry = FileEntry(url: url, name: url.lastPathComponent, isDirectory: false, isPackage: false,
+                                          isHidden: false, isSymlink: false, isVolume: false, size: nil,
+                                          modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+                    #expect(copies.containsListedItem(entry) == copies.contains(url))
+                    #expect(ReadOnlyCopies.containsListedItem(entry, copies: copies) == (url != neighbor))
+                    #expect(ReadOnlyCopies.contains(url, copies: copies) == (url != neighbor))
+                }
+            }
+        }
+    }
+
     /// A folder copied out of a server or a container is searched for items not fetched yet away from the main
     /// thread, as deep as it goes and only inside the provider's copies.
     @Test func placeholdersAreFoundAnywhereInsideACopy() async throws {
