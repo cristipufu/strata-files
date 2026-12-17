@@ -41,6 +41,13 @@ package final class CreatedFolders {
         package let identity: FileIdentity?
         package let historyIdentity: String?
 
+        /// A descriptor already identified the new directory. Never adopt a later occupant of its name.
+        init(_ url: URL, identity: FileIdentity) {
+            self.url = url
+            self.identity = identity
+            historyIdentity = identity.historyKey(at: url.path)
+        }
+
         package init(_ url: URL) {
             let identity = FileIdentity.read(url.path)
             let saved = FileIdentity.historyKey(at: url.path)

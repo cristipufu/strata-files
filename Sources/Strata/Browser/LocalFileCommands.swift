@@ -11,6 +11,11 @@ final class LocalFileCommands {
     private weak var context: (any LocalFileCommandContext)?
     private let files: FileCommands
     let newFolderInside: NewFolderInside
+    private var grouping: Grouping?
+
+    private final class Grouping {
+        var preparation: Task<Void, Never>?
+    }
 
     init(context: any LocalFileCommandContext, files: FileCommands) {
         self.context = context
@@ -21,6 +26,42 @@ final class LocalFileCommands {
     @discardableResult
     func newFolder(in directory: URL) -> URL? {
         create(in: directory, using: files.newFolder)
+    }
+
+    /// Selection changes cancel preparation. Once the move starts it owns its result and Undo even if the
+    /// pane closes; only the originating presentation may take the result into its inline editor.
+    func cancelGrouping() {
+        let previous = grouping
+        grouping = nil
+        previous?.preparation?.cancel()
+    }
+
+    typealias PrepareGroup = @Sendable ([FileEntry], CopyProviders) async throws -> SiblingSelection
+
+    func group(_ entries: [FileEntry], prepare: @escaping PrepareGroup = { try await SiblingSelection.prepare($0, copies: $1) },
+               name: @escaping (SelectionFolder) -> Void) {
+        guard let context, !entries.isEmpty, context.selectedURLs == entries.map(\.url) else { return }
+        cancelGrouping()
+        let request = Grouping()
+        grouping = request
+        let decision = context.currentSelectionDecision(), current = context.currentPresentation()
+        let undo = context.undoManager
+        let work = Task { [weak self, weak request, weak context, files] in
+            defer { if self?.grouping === request { self?.grouping = nil } }
+            do {
+                let selection = try await prepare(entries, files.copies)
+                guard !Task.isCancelled, let request, self?.grouping === request, decision.isCurrent() else { return }
+                request.preparation = nil
+                let folder = try await files.group(selection, undo: undo)
+                guard self?.grouping === request, current(), !Task.isCancelled else { return }
+                name(folder)
+            } catch {
+                guard let request, self?.grouping === request, current(), !Task.isCancelled else { return }
+                context?.presentFileError(error)
+            }
+        }
+        request.preparation = work
+        context.commandWork = work
     }
 
     @discardableResult

@@ -1270,6 +1270,13 @@
     "New folder": "Ny mapp",
     "New Folder Inside “%@”": "Ny mapp i ”%@”",
     "New Folder Inside…": "Ny mapp inuti…",
+    "New Folder With Items": "Ny mapp med objekt",
+    "New Folder with Selection": "Ny mapp från markering",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Ny mapp från markering (%lld objekt)",
+      "other": "Ny mapp från markering (%lld objekt)"
+    },
+    "New Folder with “%@”": "Ny mapp med ”%@”",
     "New Tab": "Ny flik",
     "New tab": "Ny flik",
     "New Tag": "Ny tagg",

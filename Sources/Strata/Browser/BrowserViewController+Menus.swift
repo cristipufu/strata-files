@@ -8,6 +8,7 @@ extension BrowserViewController {
         private let results: Bool
         private let mode: BrowserViewMode
         let urls: [URL]
+        private let fileNumbers: [UInt64?]
 
         init(browser: BrowserViewController, urls: [URL]) {
             self.browser = browser
@@ -16,11 +17,13 @@ extension BrowserViewController {
             results = browser.isShowingResults
             mode = browser.effectiveMode
             self.urls = urls
+            fileNumbers = browser.selectedEntries.map(\.fileNumber)
         }
 
         func matches(_ browser: BrowserViewController) -> Bool {
             self.browser === browser && current() && mode == browser.effectiveMode
                 && folder == browser.targetDirectory && results == browser.isShowingResults && urls == browser.selectedURLs
+                && browser.selectedEntries.lazy.map(\.fileNumber).elementsEqual(fileNumbers)
         }
     }
 
@@ -44,6 +47,8 @@ extension BrowserViewController {
     func makeContextMenu(applications: FileApplications = FileApplications(), background: Bool = false) -> NSMenu {
         let calculation = contextSizeCalculation
         var facts = contextMenuFacts
+        let grouping = PaneCommandAvailability.answer(for: StrataCommand.newFolderWithSelection.action, represented: nil, in: self)
+        if grouping.isEnabled { facts.groupSelectionTitle = grouping.title }
         facts.offersDownloadLink = PaneCommandAvailability.answer(for: StrataCommand.copyDownloadLink.action, represented: nil, in: self).isEnabled
         facts.offersCalculateSize = calculation != nil
         let urls = facts.selection.map(\.url)
@@ -55,7 +60,7 @@ extension BrowserViewController {
             self?.toggle(tag, on: urls)
         }.make(in: contextMenu)
         let boundCommands: [StrataCommand] = [.getInfo, .copyPath, .editRemoteFile, .copyDownloadLink, .objectDetails,
-                                              .showPackageContents, .openArchiveAsFolder, .compress, .compressWithOptions]
+                                              .showPackageContents, .openArchiveAsFolder, .compress, .compressWithOptions, .newFolderWithSelection]
         for command in boundCommands {
             menu.items.first { $0.action == command.action }?.representedObject = selection
         }

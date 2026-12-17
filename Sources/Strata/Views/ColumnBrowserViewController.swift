@@ -46,7 +46,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     private var focusWhenLoaded: ColumnPane?
     private var lastReportedSelection: [URL] = []
     private var renameField: InlineRenameField?
-    private var pendingRename: URL?
+    private var pendingRename: InlineRenameRequest?
     private weak var renameWhenLoaded: ColumnPane?
     private var selectWhenLoaded: (pane: ColumnPane, urls: [URL], scroll: Bool)?
 
@@ -365,10 +365,10 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
                 pane.select(pending.urls, scroll: pending.scroll)
             }
         }
-        if renameWhenLoaded === pane, let url = pendingRename, pane.row(for: url) != nil {
+        if renameWhenLoaded === pane, let request = pendingRename, pane.row(for: request.url) != nil {
             cancelPendingRename()
-            pane.select([url], scroll: true)
-            if isOnShow() { _ = beginRename(url) }
+            pane.select([request.url], scroll: true)
+            if isOnShow() { _ = beginRename(request.url, commit: request.commit) }
         }
     }
 
@@ -559,11 +559,11 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
 
     // MARK: - Rename
 
-    func renameWhenShown(_ url: URL, in folder: URL) {
+    func renameWhenShown(_ url: URL, in folder: URL, commit: ((String) -> Void)? = nil) {
         guard let pane = panes.first(where: { $0.folder.lexicallyStandardized.fileViewKey == folder.lexicallyStandardized.fileViewKey }) else { return }
         pendingReveal = []
         if focusWhenLoaded === pane { focusWhenLoaded = nil }
-        pendingRename = url
+        pendingRename = InlineRenameRequest(url: url, commit: commit)
         renameWhenLoaded = pane
         pane.reload()
     }
@@ -579,7 +579,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     }
 
     @discardableResult
-    func beginRename(_ url: URL) -> Bool {
+    func beginRename(_ url: URL, commit: ((String) -> Void)?) -> Bool {
         if let existing = renameField {
             existing.cancel()
         }
@@ -596,7 +596,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
                              width: max(pane.tableView.bounds.width - labelFrame.minX - 8, 80), height: height)
         cell.nameCell.textField?.isHidden = true
         pane.renamingRow = row
-        field.onCommit = { [weak self] name in
+        field.onCommit = commit ?? { [weak self] name in
             guard let self, name != entry.name else { return }
             self.fileDelegate?.fileView(self, rename: entry, to: name)
         }

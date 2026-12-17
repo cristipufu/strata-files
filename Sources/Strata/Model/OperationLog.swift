@@ -21,6 +21,7 @@ package final class OperationLog {
         case "Rename": String(localized: "Rename", comment: "Undo and History action name")
         case "Move to Trash": String(localized: "Move to Trash", comment: "Undo and History action name")
         case "New Folder": String(localized: "New Folder", comment: "Undo and History action name")
+        case SelectionFolder.actionName: String(localized: "New Folder with Selection", comment: "Group selected items in a new folder")
         case "New File": String(localized: "New File", comment: "Undo and History action name")
         case "Compress": String(localized: "Compress", comment: "Undo and History action name: making a zip")
         case "Extract": String(localized: "Extract", comment: "Undo and History action name: unpacking an archive")
@@ -45,7 +46,7 @@ package final class OperationLog {
     package let storage: SecureStorage.Context
     private nonisolated static let entryLimit = 500
     private var undoing: Set<UUID> = []
-    private var retiredTransfers: Set<UUID> = []
+    private var retiredEntries: Set<UUID> = []
     package typealias Mover = @MainActor ([FileOps.Move], String) async throws -> Void
     private let moveItems: Mover
     private let unsaved = Unsaved()
@@ -148,9 +149,15 @@ package final class OperationLog {
                           containerIdentities: containerIdentities,
                           fileIdentities: fileIdentities)
         entry.recoveryDeadline = recoveryDeadline
-        guard let id else { return append(entry) }
-        // A retry updates its original operation, never an entry that has been undone or cleared meanwhile.
-        guard canUpdateTransfer(id), let index = entries.firstIndex(where: { $0.id == id }) else { return nil }
+        return record(entry, updating: id)
+    }
+
+    /// A retry or the initial inline name updates its original operation, never an undone or cleared entry.
+    @discardableResult
+    func record(_ recorded: Entry, updating id: UUID? = nil) -> UUID? {
+        guard let id else { return append(recorded) }
+        var entry = recorded
+        guard canUpdateEntry(id), let index = entries.firstIndex(where: { $0.id == id }) else { return nil }
         entry.id = id
         entry.date = entries[index].date
         entry.changed = entries[index].changed
@@ -159,9 +166,16 @@ package final class OperationLog {
         return id
     }
 
-    /// A transfer being undone is already retired, even while its cross-volume moves are still running.
-    package func canUpdateTransfer(_ id: UUID) -> Bool {
-        !retiredTransfers.contains(id) && entries.contains { $0.id == id && !$0.undone }
+    /// An entry being undone is already retired, even while its cross-volume moves are still running.
+    package func canUpdateEntry(_ id: UUID) -> Bool {
+        !retiredEntries.contains(id) && entries.contains { $0.id == id && !$0.undone }
+    }
+
+    /// Native Undo and the inline editor own the same entry as a History button.
+    func whileChanging<T>(_ id: UUID, _ work: () async throws -> T) async throws -> T {
+        guard undoing.insert(id).inserted else { throw POSIXError(.EBUSY) }
+        defer { undoing.remove(id) }
+        return try await work()
     }
 
     /// One entry for an applied Ask Strata plan: its moves (Trash included) and the folders it made for them.
@@ -177,7 +191,7 @@ package final class OperationLog {
     /// Keeps an entry in step with ⌘Z and ⇧⌘Z (undoing marks it undone; redoing marks it done again).
     package func setUndone(_ id: UUID, _ undone: Bool) {
         guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].undone != undone else { return }
-        if undone { retiredTransfers.insert(id) }
+        if undone { retiredEntries.insert(id) }
         entries[index].undone = undone
         entries[index].changed = Date()
         save(changed: entries[index])
@@ -272,18 +286,20 @@ package final class OperationLog {
     }
 
     nonisolated private static func itemsAllowUndo(_ entry: Entry) -> Bool {
+        switch entry.kind {
+        case .group: return (try? GroupedItems.recorded(entry)) != nil
+        case .move: return canMoveBack(entry)
+        case .create: return entry.created.contains { holdsOriginal(entry, $0) } || canMoveBack(entry)
+        }
+    }
+
+    nonisolated private static func canMoveBack(_ entry: Entry) -> Bool {
         // A place counts as free when nothing is there, it's the item itself (a case-only rename), or another move in
         // the same entry will vacate it first ("trash X, rename Y to X").
         let destinations = Set(entry.moves.map { $0.to })
-        let movesBack = !entry.moves.isEmpty && entry.moves.allSatisfy { pair in
+        return !entry.moves.isEmpty && entry.moves.allSatisfy { pair in
             holdsOriginal(entry, pair.to)
                 && (identity(pair.from) == nil || Self.identity(pair.from) == Self.identity(pair.to) || destinations.contains(pair.from))
-        }
-        switch entry.kind {
-        case .move:
-            return movesBack
-        case .create:
-            return entry.created.contains { holdsOriginal(entry, $0) } || movesBack
         }
     }
 
@@ -301,8 +317,12 @@ package final class OperationLog {
         }
         let entry = current
         undoing.insert(entry.id)
-        retiredTransfers.insert(entry.id)
+        retiredEntries.insert(entry.id)
         defer { undoing.remove(entry.id) }
+        if entry.kind == .group {
+            try await SelectionFolder.undo(entry, history: self, copies: copies, undo: undoManager)
+            return
+        }
         let access = try await recovery.access(for: entry.replacements)
         defer { withExtendedLifetime(access) {} }
         let containers = await CreatedFolders.recorded(paths: entry.containers, recorded: entry.identityKeys)
@@ -347,7 +367,7 @@ package final class OperationLog {
 
     package func clear() {
         entries.removeAll()
-        retiredTransfers.removeAll()
+        retiredEntries.removeAll()
         save()
     }
 
@@ -355,7 +375,7 @@ package final class OperationLog {
         entries.append(entry)
         if entries.count > Self.entryLimit {
             entries.removeFirst(entries.count - Self.entryLimit)
-            retiredTransfers.formIntersection(Set(entries.map(\.id)))
+            retiredEntries.formIntersection(Set(entries.map(\.id)))
         }
         save(changed: entry)
         return entry.id

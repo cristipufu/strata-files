@@ -1270,6 +1270,13 @@
     "New folder": "Neuer Ordner",
     "New Folder Inside “%@”": "Neuer Ordner in „%@“",
     "New Folder Inside…": "Neuer Ordner darin …",
+    "New Folder With Items": "Neuer Ordner mit Objekten",
+    "New Folder with Selection": "Neuer Ordner mit Auswahl",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Neuer Ordner mit Auswahl (%lld Objekt)",
+      "other": "Neuer Ordner mit Auswahl (%lld Objekte)"
+    },
+    "New Folder with “%@”": "Neuer Ordner mit „%@“",
     "New Tab": "Neuer Tab",
     "New tab": "Neuer Tab",
     "New Tag": "Neuer Tag",

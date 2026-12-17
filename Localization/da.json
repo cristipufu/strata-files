@@ -1270,6 +1270,13 @@
     "New folder": "Ny mappe",
     "New Folder Inside “%@”": "Ny mappe i “%@”",
     "New Folder Inside…": "Ny mappe indeni…",
+    "New Folder With Items": "Ny mappe med emner",
+    "New Folder with Selection": "Ny mappe med det valgte",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Ny mappe med det valgte (%lld emne)",
+      "other": "Ny mappe med det valgte (%lld emner)"
+    },
+    "New Folder with “%@”": "Ny mappe med “%@”",
     "New Tab": "Ny fane",
     "New tab": "Ny fane",
     "New Tag": "Nyt tag",

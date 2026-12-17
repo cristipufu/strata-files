@@ -475,7 +475,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
     }
 
     @discardableResult
-    func beginRename(_ url: URL) -> Bool {
+    func beginRename(_ url: URL, commit: ((String) -> Void)?) -> Bool {
         guard let (index, entry) = prepareRename(url) else { return false }
         collectionView.layoutSubtreeIfNeeded()
         guard let path = sections.path(for: index), let item = collectionView.item(at: path) as? GridItem else { return false }
@@ -490,7 +490,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         let origin = item.itemView.convert(NSPoint(x: area.midX - width / 2, y: area.minY - 2), to: collectionView)
         field.frame = NSRect(x: origin.x, y: origin.y, width: width, height: height)
         item.itemView.isRenaming = true
-        field.onCommit = { [weak self] name in
+        field.onCommit = commit ?? { [weak self] name in
             guard let self, name != entry.name else { return }
             self.fileDelegate?.fileView(self, rename: entry, to: name)
         }

@@ -1160,6 +1160,12 @@
     "New folder": "Folder baru",
     "New Folder Inside “%@”": "Folder Baru di dalam “%@”",
     "New Folder Inside…": "Folder Baru di Dalamnya…",
+    "New Folder With Items": "Folder Baru dengan Item",
+    "New Folder with Selection": "Folder Baru dengan Pilihan",
+    "New Folder with Selection (%lld Items)": {
+      "other": "Folder Baru dengan Pilihan (%lld item)"
+    },
+    "New Folder with “%@”": "Folder Baru dengan “%@”",
     "New Tab": "Tab Baru",
     "New tab": "Tab baru",
     "New Tag": "Label Baru",

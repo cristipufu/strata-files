@@ -25,6 +25,10 @@ package final class FileCommands {
         try await FileOps.newFolder(named: name, inside: folder, undo: undo, copies: copies, history: history)
     }
 
+    package func group(_ selection: SiblingSelection, undo: UndoManager?) async throws -> SelectionFolder {
+        try await SelectionFolder.make(selection, undo: undo, history: history, copies: copies)
+    }
+
     package func newFile(in directory: URL, undo: UndoManager?) throws -> URL {
         try FileOps.newFile(in: directory, extension: transfers.preferences.newFileExtension, undo: undo,
                             copies: copies, history: history)

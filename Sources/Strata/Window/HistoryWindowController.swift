@@ -121,11 +121,11 @@ final class HistoryWindowController: NSWindowController {
     }
 
     fileprivate func summary(_ entry: OperationLog.Entry) -> String {
-        let items = entry.kind == .move ? entry.moves.map(\.from) : entry.created
+        let items = entry.kind == .create ? entry.created : entry.moves.map(\.from)
         let first = (items.first as NSString?)?.lastPathComponent ?? ""
         let more = max(0, items.count - 1)
         switch entry.kind {
-        case .move:
+        case .move, .group:
             let destination = entry.moves.first.map { Format.tildePath(URL(fileURLWithPath: $0.to).deletingLastPathComponent()) } ?? ""
             // Renames (every item stays in its folder) show the new name, not a destination.
             let inPlace = !entry.moves.isEmpty && entry.moves.allSatisfy {
@@ -225,7 +225,7 @@ private final class HistoryCell: NSTableCellView {
         case "Move to Trash": symbol = "trash"
         case "Rename": symbol = "pencil"
         case "Copy", "Duplicate": symbol = "plus.square.on.square"
-        case "New Folder": symbol = "folder.badge.plus"
+        case "New Folder", SelectionFolder.actionName: symbol = "folder.badge.plus"
         case "New File": symbol = "doc.badge.plus"
         case "Compress": symbol = "doc.zipper"
         case "Extract": symbol = "archivebox"

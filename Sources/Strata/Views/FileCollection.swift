@@ -168,15 +168,23 @@ protocol FileCollectionController: NSViewController {
     /// Where `url` is drawn, in screen coordinates (Quick Look zooms from it). Nil when not visible.
     func screenRect(for url: URL) -> NSRect?
     /// Starts inline rename of `url`; false when the item isn't shown or the view can't rename.
-    @discardableResult func beginRename(_ url: URL) -> Bool
+    @discardableResult func beginRename(_ url: URL, commit: ((String) -> Void)?) -> Bool
     func cancelRename()
     /// The view is back in the window: restores what leaving it cleared.
     func reattached()
 }
 
+/// A newly created item can have its own naming transaction. Carry it with that one editor, including
+/// while a deeper column waits for its listing. Without a commit, the view uses ordinary Rename.
+@MainActor struct InlineRenameRequest {
+    let url: URL
+    let commit: ((String) -> Void)?
+}
+
 extension FileCollectionController {
     var insetsContentToSafeArea: Bool { false }
     var selectedURLs: [URL] { selectedEntries.map(\.url) }
+    @discardableResult func beginRename(_ url: URL) -> Bool { beginRename(url, commit: nil) }
     func cancelRename() {}
     func reattached() {}
 }
@@ -594,6 +602,8 @@ final class InlineRenameField: NSTextField, NSTextFieldDelegate {
         let name = stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let commit = onCommit
         let end = onEnd
+        onCommit = nil
+        onEnd = nil
         removeFromSuperview()
         end?()
         if !cancelled, !name.isEmpty { commit?(name) }

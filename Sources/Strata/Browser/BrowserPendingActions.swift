@@ -6,12 +6,12 @@ import Foundation
     /// Selected once the folder shows them (after the reload a change brings).
     var selection: [URL]?
     /// Renamed in place once the folder shows it: a new folder or file.
-    private(set) var rename: URL?
+    private(set) var rename: InlineRenameRequest?
 
     /// A new item: selected and renamed in place once it's shown.
-    func renameWhenShown(_ url: URL) {
+    func renameWhenShown(_ url: URL, commit: ((String) -> Void)? = nil) {
         selection = [url]
-        rename = url
+        rename = InlineRenameRequest(url: url, commit: commit)
     }
 
     /// The selection waiting, if any; none waits after.
@@ -21,8 +21,8 @@ import Foundation
     }
 
     /// The item waiting to be renamed, once `isShown` says its row is there; it no longer waits after.
-    func takeRename(ifShown isShown: (URL) -> Bool) -> URL? {
-        guard let rename, isShown(rename) else { return nil }
+    func takeRename(ifShown isShown: (URL) -> Bool) -> InlineRenameRequest? {
+        guard let rename, isShown(rename.url) else { return nil }
         self.rename = nil
         return rename
     }

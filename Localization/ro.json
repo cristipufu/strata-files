@@ -1383,6 +1383,14 @@
     "New folder": "Dosar nou",
     "New Folder Inside “%@”": "Dosar nou în „%@”",
     "New Folder Inside…": "Dosar nou în interior…",
+    "New Folder With Items": "Dosar nou cu articole",
+    "New Folder with Selection": "Dosar nou cu selecția",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Dosar nou cu selecția (%lld articol)",
+      "few": "Dosar nou cu selecția (%lld articole)",
+      "other": "Dosar nou cu selecția (%lld de articole)"
+    },
+    "New Folder with “%@”": "Dosar nou cu „%@”",
     "New Tab": "Filă nouă",
     "New tab": "Filă nouă",
     "New Tag": "Etichetă nouă",

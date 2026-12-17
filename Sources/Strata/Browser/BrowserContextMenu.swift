@@ -34,6 +34,7 @@ struct BrowserContextMenu {
         /// For each standard tag, whether every selected item has it (empty for a huge selection), read only when the
         /// tag row is shown.
         var appliedTags: () -> [String: Bool]
+        var groupSelectionTitle: String?
         var offersDownloadLink = false
         var offersCalculateSize = false
         var favoriteTags: [FinderTag] = []
@@ -70,6 +71,7 @@ struct BrowserContextMenu {
             return menu
         }
         add(.renameSelection, title: facts.renameTitle, to: menu)
+        if let title = facts.groupSelectionTitle { add(.newFolderWithSelection, title: title, to: menu) }
         if !facts.isInContainerCopy, NewFolderInside.destination(in: selected) != nil {
             addTitled(String(localized: "New Folder Inside…", comment: "Context menu: make a folder inside the selected folder"),
                       #selector(BrowserViewController.newFolderInside(_:)), "folder.badge.plus", to: menu)

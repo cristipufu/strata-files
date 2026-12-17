@@ -90,6 +90,35 @@ extension BrowserViewController {
         localCommands.newFolder(in: directory)
     }
 
+    @objc func newFolderWithSelection(_ sender: Any?) {
+        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return }
+        guard PaneCommandAvailability.answer(for: StrataCommand.newFolderWithSelection.action, represented: nil, in: self).isEnabled else { return }
+        localCommands.group(selectedEntries) { [weak self] folder in
+            self?.nameSelectionFolder(folder)
+        }
+    }
+
+    private func nameSelectionFolder(_ folder: SelectionFolder) {
+        let url = folder.url
+        if !filter.isEmpty { clearFilter() }
+        renameWhenShown(url, in: url.deletingLastPathComponent()) { [weak self] typed in
+            guard let self, isOnShow(), typed != url.lastPathComponent,
+                  let name = BrowserRename.newName(typed, refuse: { [weak self] alert in
+                      guard let self, let window = commandWindow else { return }
+                      services.windows.sheet(alert, window) { _ in }
+                  }) else { return }
+            let current = currentPresentation()
+            commandWork = Task { [weak self] in
+                do {
+                    let renamed = try await folder.name(name)
+                    if current() { self?.selectWhenShown([renamed]) }
+                } catch {
+                    if current() { self?.presentFileError(error) }
+                }
+            }
+        }
+    }
+
     @objc func newFolderInside(_ sender: Any?) {
         if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return }
         guard PaneCommandAvailability.answer(for: #selector(newFolderInside(_:)), represented: nil, in: self).isEnabled,
@@ -106,13 +135,19 @@ extension BrowserViewController {
 
     /// An item just made in `directory`: selected, and renamed once it's shown.
     func renameWhenShown(_ url: URL, in directory: URL) {
+        renameWhenShown(url, in: directory, commit: nil)
+    }
+
+    private func renameWhenShown(_ url: URL, in directory: URL, commit: ((String) -> Void)?) {
         guard !isShowingResults, !isLoadingFolder else { return }
         if effectiveMode == .columns, Self.key(directory) != self.directory.map(Self.key) {
-            columns.renameWhenShown(url, in: directory)
+            columns.renameWhenShown(url, in: directory, commit: commit)
             return
         }
-        guard Self.key(directory) == self.directory.map(Self.key) else { return }
-        pending.renameWhenShown(url)
+        if Self.key(directory) != self.directory.map(Self.key) {
+            guard effectiveMode == .list, let node = node(for: directory), outlineView.isItemExpanded(node) else { return }
+        }
+        pending.renameWhenShown(url, commit: commit)
         refresh()
     }
 
@@ -564,12 +599,12 @@ extension BrowserViewController {
         }
     }
 
-    func beginRename(_ url: URL) {
+    func beginRename(_ url: URL, commit: ((String) -> Void)? = nil) {
         // An archive opened as a folder isn't changed (a server's files are, through the server).
         let remoteCopies = services.remote.copies
         guard !isReadOnlyCopy(url) || (remoteCopies.contains(url) && RemoteCopies.remotePath(of: url, top: remoteCopies.server(containing: url)?.top ?? url) != "/") else { return }
         if let activeView {
-            activeView.beginRename(rowURL(url))
+            activeView.beginRename(rowURL(url), commit: commit)
             return
         }
         guard let node = node(for: url) else { return }
@@ -580,7 +615,7 @@ extension BrowserViewController {
         outlineView.scrollRowToVisible(row)
         guard let cell = outlineView.view(atColumn: column, row: row, makeIfNecessary: true) as? NSTableCellView,
               let field = cell.textField else { return }
-        inlineRename.begin(node, in: field, delegate: self, window: view.window)
+        inlineRename.begin(node, in: field, delegate: self, window: view.window, commit: commit)
     }
 }
 

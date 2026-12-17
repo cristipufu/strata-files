@@ -21,9 +21,26 @@ nonisolated package struct FileIdentity: Sendable, Equatable {
         return from(info)
     }
 
+    package static func read(in directory: Int32, named name: String) throws -> FileIdentity {
+        var info = stat()
+        guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        return from(info)
+    }
+
     package static func from(_ info: stat) -> FileIdentity {
         FileIdentity(device: info.st_dev, inode: info.st_ino,
                             birthSeconds: info.st_birthtimespec.tv_sec, birthNanoseconds: info.st_birthtimespec.tv_nsec)
+    }
+
+    /// URL resource dates have floating-point precision. Compare to the listed instant within a microsecond,
+    /// retaining the exact seconds and nanoseconds for all subsequent ownership checks.
+    package func matchesListing(number: UInt64?, created: Date?) -> Bool {
+        guard number == inode else { return false }
+        guard let created, birthSeconds != 0 else { return true }
+        let birth = TimeInterval(birthSeconds) - Date.timeIntervalBetween1970AndReferenceDate + TimeInterval(birthNanoseconds) / 1e9
+        return abs(created.timeIntervalSinceReferenceDate - birth) < 1e-6
     }
 
     package func historyKey(volumeID: String?) -> String { "\(volumeID ?? String(device))/\(inode)" }

@@ -79,7 +79,7 @@ package final class TransferJournal {
         package func canExtend(in history: OperationLog) -> Bool {
             guard !wasUndone else { return false }
             guard let historyEntry else { return true }
-            return history.canUpdateTransfer(historyEntry)
+            return history.canUpdateEntry(historyEntry)
         }
 
         fileprivate func apply(_ result: TransferItemResult, source: URL, originalKept: Bool) {

@@ -1496,6 +1496,15 @@
     "New folder": "Нова папка",
     "New Folder Inside “%@”": "Нова папка в «%@»",
     "New Folder Inside…": "Нова папка всередині…",
+    "New Folder With Items": "Нова папка з елементами",
+    "New Folder with Selection": "Нова папка з вибраним",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Нова папка з вибраним (%lld елемент)",
+      "few": "Нова папка з вибраним (%lld елементи)",
+      "many": "Нова папка з вибраним (%lld елементів)",
+      "other": "Нова папка з вибраним (%lld елемента)"
+    },
+    "New Folder with “%@”": "Нова папка з «%@»",
     "New Tab": "Нова вкладка",
     "New tab": "Нова вкладка",
     "New Tag": "Новий тег",

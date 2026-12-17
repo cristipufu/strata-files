@@ -1157,6 +1157,12 @@
     "New folder": "新增檔案夾",
     "New Folder Inside “%@”": "在「%@」中新增檔案夾",
     "New Folder Inside…": "在其中新增檔案夾…",
+    "New Folder With Items": "新增包含項目的檔案夾",
+    "New Folder with Selection": "新增包含所選項目的檔案夾",
+    "New Folder with Selection (%lld Items)": {
+      "other": "新增包含所選 %lld 個項目的檔案夾"
+    },
+    "New Folder with “%@”": "新增包含「%@」的檔案夾",
     "New Tab": "新增標籤頁",
     "New tab": "新增標籤頁",
     "New Tag": "新增標籤",

@@ -1270,6 +1270,13 @@
     "New folder": "Új mappa",
     "New Folder Inside “%@”": "Új mappa ebben: „%@”",
     "New Folder Inside…": "Új mappa benne…",
+    "New Folder With Items": "Új mappa elemekkel",
+    "New Folder with Selection": "Új mappa a kijelöléssel",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Új mappa a kijelöléssel (%lld elem)",
+      "other": "Új mappa a kijelöléssel (%lld elem)"
+    },
+    "New Folder with “%@”": "Új mappa a következővel: „%@”",
     "New Tab": "Új lap",
     "New tab": "Új lap",
     "New Tag": "Új címke",

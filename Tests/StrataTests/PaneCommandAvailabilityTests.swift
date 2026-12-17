@@ -133,13 +133,38 @@ import Testing
         }
     }
 
+    @Test func groupingNeedsOneEditableLocalParentAndACompleteSelection() {
+        let command = StrataCommand.newFolderWithSelection
+        let single = FakePane(selectedEntries: [entry(here, fileNumber: 1)])
+        #expect(answer(command.action, single).isEnabled)
+        #expect(answer(command.action, single).title?.contains("a.txt") == true)
+        let second = here.deletingLastPathComponent().appending(path: "b.txt")
+        let pair = FakePane(selectedEntries: [entry(here, fileNumber: 1), entry(second, fileNumber: 2)])
+        let unknown = FakePane(selectedEntries: [entry(here, fileNumber: 1), entry(second)])
+        #expect(answer(command.action, pair).title?.contains("2") == true)
+        let disk = FileEntry(url: here, name: "Disk", isDirectory: true, isPackage: false, isHidden: false, isSymlink: false,
+                             isVolume: true, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+        var archive = pair, container = pair, server = pair, editing = pair, loading = pair, unavailable = pair
+        archive.isInsideArchive = true
+        container.isInContainerCopy = true
+        server.isOnServer = true
+        editing.isEditingText = true
+        loading.isLoadingFolder = true
+        unavailable.showsEditableFolder = false
+        let trash = FakePane(selectedEntries: [entry(Trash.home.appending(path: "folder/note"), fileNumber: 2)])
+        for invalid in [FakePane(), archive, container, server, editing, loading, unavailable, trash, unknown,
+                        FakePane(selectedEntries: [disk]), FakePane(selectedEntries: [entry(here, fileNumber: 1), entry(URL(filePath: "/other/a.txt"), fileNumber: 2)])] {
+            #expect(answer(command.action, invalid) == .init(isEnabled: false, title: command.title))
+        }
+    }
+
     private func answer(_ action: Selector, _ pane: FakePane) -> PaneCommandAvailability.Answer {
         PaneCommandAvailability.answer(for: action, represented: nil, in: pane)
     }
 
-    private func entry(_ url: URL) -> FileEntry {
+    private func entry(_ url: URL, fileNumber: UInt64? = nil) -> FileEntry {
         FileEntry(url: url, name: url.lastPathComponent, isDirectory: false, isPackage: false, isHidden: false, isSymlink: false,
-                  isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
+                  isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil, fileNumber: fileNumber)
     }
 }
 

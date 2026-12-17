@@ -1270,6 +1270,13 @@
     "New folder": "Nieuwe map",
     "New Folder Inside “%@”": "Nieuwe map in ‘%@’",
     "New Folder Inside…": "Nieuwe map erin…",
+    "New Folder With Items": "Nieuwe map met inhoud",
+    "New Folder with Selection": "Nieuwe map met selectie",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Nieuwe map met selectie (%lld onderdeel)",
+      "other": "Nieuwe map met selectie (%lld onderdelen)"
+    },
+    "New Folder with “%@”": "Nieuwe map met ‘%@’",
     "New Tab": "Nieuw tabblad",
     "New tab": "Nieuw tabblad",
     "New Tag": "Nieuwe tag",

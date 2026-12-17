@@ -62,6 +62,7 @@ enum PaneCommandAvailability {
         if action == #selector(Pane.reloadFolder(_:)) {
             return Answer(isEnabled: pane.hasFolder && !pane.isShowingResults)
         }
+        if action == StrataCommand.newFolderWithSelection.action { return grouping(in: pane) }
         // While a name is being edited, ⌘⌫, ⌘D, ⇧⌘N and ⌥⌘N belong to the text, not the file. While another folder loads,
         // the rows on screen are the previous folder's.
         if fileCommands.contains(action), pane.isEditingText || pane.isLoadingFolder { return Answer(isEnabled: false) }
@@ -71,6 +72,20 @@ enum PaneCommandAvailability {
             return Answer(isEnabled: false, title: action == #selector(Pane.moveToTrash(_:)) ? String(localized: "Move to Trash") : nil)
         }
         return command(action, represented: represented, pane)
+    }
+
+    private static func grouping(in pane: some PaneCommandState) -> Answer {
+        let unavailable = Answer(isEnabled: false, title: StrataCommand.newFolderWithSelection.title)
+        guard pane.hasFolder, pane.showsEditableFolder, !pane.isLoadingFolder, !pane.isEditingText,
+              !pane.isShowingTrash, !pane.isOnServer, !pane.isInContainerCopy, !pane.isInsideArchive else { return unavailable }
+        let entries = pane.selectedEntries
+        guard !entries.contains(where: { $0.isVolume || Trash.isTrash($0.url) || Trash.isInTrash($0.url) }),
+              let items = SiblingSelection.siblings(in: entries) else { return unavailable }
+        if items.count == 1 {
+            return Answer(isEnabled: true, title: String(localized: "New Folder with “\(items[0].lastPathComponent)”",
+                                                         comment: "Menu command: put the selected item in a new folder"))
+        }
+        return Answer(isEnabled: true, title: String(localized: "New Folder with Selection (\(items.count) Items)", comment: "plural"))
     }
 
     private static let fileCommands: Set<Selector> = [

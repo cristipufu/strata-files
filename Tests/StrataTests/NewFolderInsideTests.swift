@@ -5,63 +5,34 @@ import Testing
 @testable import StrataModel
 @testable import StrataQueue
 
-@MainActor struct NewFolderInsideTests {
-    private struct Fixture {
-        let windows = RecordingWindows()
-        let environment: IndependentEnvironment
-        let browser: BrowserViewController
-        let owner: BrowserWindowController
-
-        init(_ folder: URL, other: URL? = nil) async throws {
-            environment = try IndependentEnvironment(windows: windows.boundary)
-            owner = try windows.open(folder, services: environment.services, second: other)
-            browser = owner.browser
-            await browser.directoryReads.task?.value
-        }
-
-        func item() throws -> NSMenuItem {
-            let menu = try selectionMenu()
-            return try #require(menu.items.first { $0.action == #selector(BrowserViewController.newFolderInside(_:)) })
-        }
-
-        // Icons and Gallery finish reporting their selection when the native context menu opens.
-        private func selectionMenu() throws -> NSMenu {
-            guard let collection = browser.focusView as? NSCollectionView else { return browser.contextMenu() }
-            browser.view.layoutSubtreeIfNeeded()
-            let path = try #require(collection.selectionIndexPaths.first)
-            let cell = try #require(collection.item(at: path))
-            let rect = (cell as? GridItem)?.itemView.iconBoxRect ?? cell.view.bounds
-            let point = cell.view.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
-            let window = try #require(owner.window)
-            let click = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [],
-                                                        timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                                        eventNumber: 0, clickCount: 1, pressure: 1))
-            return try #require(collection.menu(for: click))
-        }
-
-        func ask(for folder: URL, name: String = "Red") async throws -> RecordingWindows.Alert {
-            browser.select([folder])
-            let item = try item()
-            try #require(browser.validateMenuItem(item))
-            let previous = windows.alerts.count
-            browser.newFolderInside(item)
-            await browser.commandWork?.value
-            try #require(windows.alerts.count == previous + 1)
-            let question = try #require(windows.alerts.last)
-            let field = try #require(question.accessoryView as? NSTextField)
-            #expect(question.window === owner.window && question.message.contains(folder.lastPathComponent))
-            field.stringValue = name
-            return question
-        }
-
-        var history: OperationLog { environment.services.transfers.history }
+private extension BrowserSelectionFixture {
+    func item() throws -> NSMenuItem {
+        let menu = try selectionMenu()
+        return try #require(menu.items.first { $0.action == #selector(BrowserViewController.newFolderInside(_:)) })
     }
 
+    func ask(for folder: URL, name: String = "Red") async throws -> RecordingWindows.Alert {
+        browser.select([folder])
+        let item = try item()
+        try #require(browser.validateMenuItem(item))
+        let previous = windows.alerts.count
+        browser.newFolderInside(item)
+        await browser.commandWork?.value
+        try #require(windows.alerts.count == previous + 1)
+        let question = try #require(windows.alerts.last)
+        let field = try #require(question.accessoryView as? NSTextField)
+        #expect(question.window === owner.window && question.message.contains(folder.lastPathComponent))
+        field.stringValue = name
+        return question
+    }
+}
+
+@MainActor struct NewFolderInsideTests {
     @Test(arguments: [BrowserViewMode.list, .grid, .columns, .gallery, .treemap])
     func chosenFolderStaysWithItsPaneAndView(_ mode: BrowserViewMode) async throws {
         let tree = try TestTree("left/Nature/clip", "left/Naturex/other", "right/Nature/clip")
         let before = tree.snapshot()
-        let fixture = try await Fixture(tree.url("left"), other: tree.url("right"))
+        let fixture = try await BrowserSelectionFixture(tree.url("left"), other: tree.url("right"))
         defer { fixture.windows.detach() }
         let source = fixture.browser, other = try #require(fixture.owner.otherBrowser)
         await other.directoryReads.task?.value
@@ -85,7 +56,7 @@ import Testing
     @Test(arguments: [false, true])
     func expandedRowsAndResultsKeepTheSelectedPath(results: Bool) async throws {
         let tree = try TestTree("Nature/file", "Footage/Nature/clip", "Footage/Naturex/keep")
-        let fixture = try await Fixture(tree.root)
+        let fixture = try await BrowserSelectionFixture(tree.root)
         defer { fixture.windows.detach() }
         let browser = fixture.browser, selected = tree.url("Footage/Nature")
         if results {
@@ -107,7 +78,7 @@ import Testing
     @Test func aDeeperColumnCreatesInsideOnlyItsSelection() async throws {
         let tree = try TestTree("Nature/file", "Footage/Nature/file", "Footage/Naturex/keep")
         let before = tree.snapshot()
-        let fixture = try await Fixture(tree.root)
+        let fixture = try await BrowserSelectionFixture(tree.root)
         defer { fixture.windows.detach() }
         let browser = fixture.browser
         browser.setMode(.columns, remember: false)
@@ -129,7 +100,7 @@ import Testing
         enum Dismissal: CaseIterable { case cancel, changeSelection, navigate, hideTab, changeView, close }
         let tree = try TestTree("Nature/clip", "Other/clip")
         let before = tree.snapshot()
-        let fixture = try await Fixture(tree.root)
+        let fixture = try await BrowserSelectionFixture(tree.root)
         defer { fixture.windows.detach() }
         let browser = fixture.browser, selected = tree.url("Nature")
         browser.select([selected])
@@ -161,7 +132,7 @@ import Testing
     @Test func anOldDirectoryCheckCannotOpenOrDismissTheNewerSheet() async throws {
         let tree = try TestTree("Nature/", "Other/")
         let before = tree.snapshot()
-        let fixture = try await Fixture(tree.root)
+        let fixture = try await BrowserSelectionFixture(tree.root)
         defer { fixture.windows.detach() }
         let browser = fixture.browser, selected = tree.url("Nature")
         let gate = PreviewReadGate<ChosenFile>()
@@ -184,7 +155,7 @@ import Testing
 
     @Test func aCachedListingNeverMakesALinkIntoADestination() async throws {
         let tree = try TestTree("Nature/clip", "Other/keep")
-        let fixture = try await Fixture(tree.root)
+        let fixture = try await BrowserSelectionFixture(tree.root)
         defer { fixture.windows.detach() }
         let browser = fixture.browser
         browser.watching.stop()
@@ -203,7 +174,7 @@ import Testing
 
     @Test func replacingTheFolderWhileNamingAChildRefusesTheWrite() async throws {
         let tree = try TestTree("Nature/clip", "Other/keep")
-        let fixture = try await Fixture(tree.root)
+        let fixture = try await BrowserSelectionFixture(tree.root)
         defer { fixture.windows.detach() }
         fixture.browser.watching.stop()
         let sheet = try await fixture.ask(for: tree.url("Nature"))

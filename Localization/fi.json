@@ -1274,6 +1274,13 @@
     "New folder": "Uusi kansio",
     "New Folder Inside “%@”": "Uusi kansio kansioon ”%@”",
     "New Folder Inside…": "Uusi kansio sisälle…",
+    "New Folder With Items": "Uusi kansio sisällöllä",
+    "New Folder with Selection": "Uusi kansio valinnalla",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Uusi kansio valinnalla (%lld kohde)",
+      "other": "Uusi kansio valinnalla (%lld kohdetta)"
+    },
+    "New Folder with “%@”": "Uusi kansio sisällöllä ”%@”",
     "New Tab": "Uusi välilehti",
     "New tab": "Uusi välilehti",
     "New Tag": "Uusi tunniste",

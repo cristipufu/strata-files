@@ -6,12 +6,12 @@ package enum FileOps {
     package typealias Move = (from: URL, to: URL)
 
     /// An archive opened as a folder is a temporary copy: nothing inside it is changed from Strata.
-    package static let insideArchiveError = CocoaError(.fileWriteNoPermission, userInfo: [
+    package nonisolated static let insideArchiveError = CocoaError(.fileWriteNoPermission, userInfo: [
         NSLocalizedDescriptionKey: String(localized: "Items in a read-only copy (an archive opened as a folder, or a container’s files) can’t be changed. Copy them out first."),
     ])
 
     /// The filesystem reads separators even when a combining mark joins them into a single Character.
-    private nonisolated static func validateName(_ name: String) throws {
+    nonisolated static func validateName(_ name: String) throws {
         guard !name.isEmpty, name != ".", name != "..", !name.unicodeScalars.contains("/") else {
             throw CocoaError(.fileWriteInvalidFileName, userInfo: [NSFilePathErrorKey: name])
         }
@@ -21,7 +21,7 @@ package enum FileOps {
         }
     }
 
-    private nonisolated static func nameTaken(_ name: String, at destination: URL) -> CocoaError {
+    nonisolated static func nameTaken(_ name: String, at destination: URL) -> CocoaError {
         CocoaError(.fileWriteFileExists, userInfo: [
             NSFilePathErrorKey: destination.path,
             NSLocalizedDescriptionKey: String(localized: "The name “\(name)” is already taken. Please choose a different name."),
@@ -222,10 +222,11 @@ package enum FileOps {
     /// place an item somewhere else (nor a leading "." hide it).
     package nonisolated static func nameText(_ translated: String, english: String) -> String {
         let trimmed = translated.trimmingCharacters(in: .whitespaces)
-        let unsafe = translated.contains("/") || translated.contains(":")
+        let unsafe = translated.unicodeScalars.contains("/") || translated.unicodeScalars.contains(":")
             || translated.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) || $0 == "\u{0}" }
         // Nor "~…", which a plan would read as a path in your home folder.
-        guard !unsafe, !trimmed.isEmpty, !trimmed.hasPrefix("."), !trimmed.hasPrefix("~"), translated.utf8.count <= 100 else { return english }
+        guard !unsafe, !trimmed.isEmpty, trimmed.unicodeScalars.first != ".", trimmed.unicodeScalars.first != "~",
+              translated.utf8.count <= 100 else { return english }
         return translated
     }
 
@@ -615,7 +616,7 @@ package enum FileOps {
         }
     }
 
-    private static func register(_ actionName: String, _ undo: UndoManager?, _ handler: @escaping (UndoManager) -> Void) {
+    static func register(_ actionName: String, _ undo: UndoManager?, _ handler: @escaping (UndoManager) -> Void) {
         guard let undo else { return }
         undo.registerUndo(withTarget: undo) { target in
             MainActor.assumeIsolated { handler(target) }

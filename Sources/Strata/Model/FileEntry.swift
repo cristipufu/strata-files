@@ -23,6 +23,8 @@ package nonisolated struct FileEntry: Sendable, Hashable {
     /// alias isn't known.
     package let isListed: Bool
     package let isVolume: Bool
+    /// The inode reported with the listing. A command compares it with the item it finds at execution time.
+    package let fileNumber: UInt64?
     package let size: Int64?
     package let allocatedSize: Int64?
     package let modified: Date?
@@ -129,12 +131,12 @@ package nonisolated struct FileEntry: Sendable, Hashable {
     package static let resourceKeys: [URLResourceKey] = [
         .nameKey, .localizedNameKey, .isDirectoryKey, .isPackageKey, .isHiddenKey, .isSymbolicLinkKey, .fileSizeKey, .totalFileAllocatedSizeKey,
         .contentModificationDateKey, .creationDateKey, .addedToDirectoryDateKey, .localizedTypeDescriptionKey,
-        .contentTypeKey, .isVolumeKey, .isAliasFileKey, .isRegularFileKey,
+        .contentTypeKey, .isVolumeKey, .isAliasFileKey, .isRegularFileKey, .fileIdentifierKey,
     ]
 
     package init(url: URL, name: String, isDirectory: Bool, isPackage: Bool, isHidden: Bool, isSymlink: Bool, isVolume: Bool,
          size: Int64?, modified: Date?, created: Date?, added: Date?, kind: String, contentType: UTType?, displayName: String? = nil,
-         isAlias: Bool = false, isRegular: Bool? = nil, isListed: Bool = true, allocatedSize: Int64? = nil) {
+         isAlias: Bool = false, isRegular: Bool? = nil, isListed: Bool = true, allocatedSize: Int64? = nil, fileNumber: UInt64? = nil) {
         self.url = url
         locationKey = PathSpelling.short(url)
         fileExtension = url.pathExtension
@@ -149,6 +151,7 @@ package nonisolated struct FileEntry: Sendable, Hashable {
         self.isRegular = isRegular ?? (!isDirectory && !isSymlink)
         self.isListed = isListed
         self.isVolume = isVolume
+        self.fileNumber = fileNumber
         self.size = size
         self.allocatedSize = allocatedSize
         self.modified = modified
@@ -171,6 +174,7 @@ package nonisolated struct FileEntry: Sendable, Hashable {
         isRegular = values.isRegularFile == true
         isListed = true
         isVolume = values.isVolume ?? false
+        fileNumber = values.fileIdentifier
         var isDirectory = values.isDirectory ?? false
         var isPackage = values.isPackage ?? false
         if isSymlink, let target = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]) {
@@ -197,7 +201,7 @@ package nonisolated struct FileEntry: Sendable, Hashable {
         FileEntry(url: url, name: name, isDirectory: isDirectory, isPackage: isPackage, isHidden: isHidden, isSymlink: isSymlink,
                   isVolume: isVolume, size: size, modified: modified, created: created, added: added, kind: kind ?? self.kind,
                   contentType: contentType, displayName: displayName ?? self.displayName, isAlias: isAlias,
-                  isRegular: isRegular, isListed: isListed, allocatedSize: allocatedSize)
+                  isRegular: isRegular, isListed: isListed, allocatedSize: allocatedSize, fileNumber: fileNumber)
     }
 
     /// Filtering accepts both the name on disk and the visible label, without highlighting offsets from another name.

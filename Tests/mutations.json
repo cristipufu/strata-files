@@ -1,5 +1,294 @@
 [
   {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "guard entries.allSatisfy({ $0.fileNumber != nil }) else { return nil }",
+    "replace": "",
+    "rule": "New Folder with Selection offers an irreversible move without a stable file number",
+    "tests": "PaneCommandAvailabilityTests/groupingNeedsOneEditable|SelectionFolderTests/anExternalDiskKeeps"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "let outermost = FileOps.outermost(urls)",
+    "replace": "let outermost = urls",
+    "rule": "New Folder with Selection takes a nested child twice",
+    "tests": "SelectionFolderTests/inlineNameAndAllMovesShare"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "guard outermost.allSatisfy({ FilePathKey($0.deletingLastPathComponent()) == parent }) else { return nil }",
+    "replace": "_ = parent",
+    "rule": "New Folder with Selection accepts selections from unrelated parents",
+    "tests": "NewFolderWithSelectionTests/noGroupingInResultsDiskUsageOrMixedParents|PaneCommandAvailabilityTests/groupingNeedsOneEditable"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "guard !ReadOnlyCopies.contains(url, copies: copies) else { throw FileOps.insideArchiveError }",
+    "replace": "",
+    "rule": "New Folder with Selection ignores a read-only copy",
+    "tests": "SelectionFolderTests/everySourceIsChecked"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "guard info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND) == 0 else {",
+    "replace": "guard true else {",
+    "rule": "New Folder with Selection ignores a locked later source",
+    "tests": "SelectionFolderTests/everySourceIsChecked"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "found.matchesListing(number: entry.fileNumber, created: entry.created) else",
+    "replace": "true else",
+    "rule": "New Folder with Selection accepts a replacement in a cached listing",
+    "tests": "NewFolderWithSelectionTests/aMenuCannotActOnTheNextOccupant|SelectionFolderTests/aListedItem"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "guard try FileIdentity.read(in: fd, named: \".\") == parentIdentity else { throw POSIXError(.ESTALE) }",
+    "replace": "",
+    "rule": "New Folder with Selection adopts a different parent holding the same items",
+    "tests": "SelectionFolderTests/replacingAnItemOrParentAfterPreparation"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "edits": [
+      {
+        "find": "            guard try FileIdentity.read(in: source, named: item.name) == item.identity else { throw POSIXError(.ESTALE) }",
+        "replace": "            _ = item"
+      },
+      {
+        "find": "to: item.name, in: destination, expected: item.identity)",
+        "replace": "to: item.name, in: destination, expected: nil)"
+      }
+    ],
+    "rule": "New Folder with Selection takes a different item after preparation",
+    "tests": "SelectionFolderTests/replacingAnItemOrParentAfterPreparation"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "renameatx_np(from, source, to, target, UInt32(RENAME_EXCL))",
+    "replace": "renameatx_np(from, source, to, target, 0)",
+    "rule": "New Folder with Selection replaces an item that arrived during a move",
+    "tests": "SelectionFolderTests/midBatchConflictsRollBack|ExclusiveRenameTests/occupiedNames"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "find": "let remaining = done.reversed().filter",
+    "replace": "let remaining = done.reversed().prefix(0).filter",
+    "rule": "New Folder with Selection abandons a move instead of rolling it back",
+    "tests": "SelectionFolderTests/midBatchConflictsRollBack|SelectionFolderTests/cancellationAfterAMove"
+  },
+  {
+    "file": "Strata/Model/SiblingSelection.swift",
+    "edits": [
+      {
+        "find": "                try Task.checkCancellation()\n                try Self.move(item, from: source",
+        "replace": "                try Self.move(item, from: source"
+      },
+      {
+        "find": "            try Task.checkCancellation()\n            try finish()",
+        "replace": "            try finish()"
+      }
+    ],
+    "rule": "New Folder with Selection ignores cancellation after starting",
+    "tests": "SelectionFolderTests/cancellationAfterAMove"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "try selection.withParent { try verify(folder, in: $0) }",
+    "replace": "_ = parent",
+    "rule": "New Folder with Selection finishes a move into a redirected folder",
+    "tests": "SelectionFolderTests/changingTheDestinationDuringTheMove"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "if !created { _ = try selection.checkDestinations(in: fd) }",
+    "replace": "",
+    "rule": "New Folder with Selection starts Redo before checking the last destination",
+    "tests": "SelectionFolderTests/redoRefusesAnOccupiedMember"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "number += 1",
+    "replace": "number += 2",
+    "rule": "New Folder with Selection misses the first free folder name",
+    "tests": "SelectionFolderTests/occupiedDefaultNames"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "if occupant == original.identity { return (original, false) }",
+    "replace": "if occupant != original.identity { return (CreatedFolders.Made(url, identity: occupant), false) }",
+    "rule": "New Folder with Selection reuses a replacement on Redo",
+    "tests": "SelectionFolderTests/namingAndRedoNeverAdopt"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "to: url.lastPathComponent, in: parent, expected: identity)",
+    "replace": "to: url.lastPathComponent, in: parent, expected: nil)",
+    "rule": "New Folder with Selection names a replacement in the inline editor",
+    "tests": "SelectionFolderTests/namingAndRedoNeverAdopt"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "        try FileOps.validateName(name)",
+    "replace": "",
+    "rule": "New Folder with Selection accepts path components as an inline name",
+    "tests": "SelectionFolderTests/initialNameCannotRedirect"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "                    Self.removeIfEmpty(source)",
+    "replace": "                    _ = source",
+    "rule": "New Folder with Selection leaves its empty folder on Undo",
+    "tests": "SelectionFolderTests/inlineNameAndAllMovesShare|SelectionFolderTests/anExternalDiskKeeps"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "guard name == \".DS_Store\" || members.contains(FilePathKey(name)) else {",
+    "replace": "guard true || members.contains(FilePathKey(name)) else {",
+    "rule": "New Folder with Selection moves unrelated contents when the new folder uses a member name",
+    "tests": "SelectionFolderTests/aSharedNameNeverCarries"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "result = try rename(folder, to: original.url, in: parent)",
+    "replace": "result = folder",
+    "rule": "New Folder with Selection loses the shared name on Redo",
+    "tests": "SelectionFolderTests/aMemberCanLendItsName"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "identities[target.path] = item.identity",
+    "replace": "identities[target.path] = FileIdentity.read(target.path)",
+    "rule": "New Folder with Selection claims a replacement while recording History",
+    "tests": "SelectionFolderTests/replacementDuringLanding"
+  },
+  {
+    "file": "Strata/Model/GroupedItems.swift",
+    "find": "let folder = CreatedFolders.Made(url, identity: try matched(path))",
+    "replace": "let folder = CreatedFolders.Made(url)",
+    "rule": "New Folder with Selection reopens another container holding the same members",
+    "tests": "SelectionFolderTests/bothUndosRefuseReplacements"
+  },
+  {
+    "file": "Strata/Model/SelectionFolder.swift",
+    "find": "history.record(await group.historyEntry(), updating: id)",
+    "replace": "history.record(await group.historyEntry())",
+    "rule": "New Folder with Selection records a second action for the initial name",
+    "tests": "SelectionFolderTests/inlineNameAndAllMovesShare|NewFolderWithSelectionTests/inlineNamingWraps"
+  },
+  {
+    "file": "Strata/Model/SelectionFolder.swift",
+    "find": "guard acceptsName, history.canUpdateEntry(id) else",
+    "replace": "guard acceptsName else",
+    "rule": "New Folder with Selection names a folder after History was cleared",
+    "tests": "SelectionFolderTests/aLateInlineName"
+  },
+  {
+    "file": "Strata/Model/SelectionFolder.swift",
+    "find": "history.updateContainerIdentities(id, [url.path: group.folder.historyIdentity ?? \"\"])",
+    "replace": "",
+    "rule": "New Folder with Selection forgets the identity of the folder Redo recreates",
+    "tests": "SelectionFolderTests/inlineNameAndAllMovesShare"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
+    "find": ".compress, .compressWithOptions, .newFolderWithSelection]",
+    "replace": ".compress, .compressWithOptions]",
+    "rule": "New Folder with Selection redirects a captured menu to a newer selection",
+    "tests": "NewFolderWithSelectionTests/shortcutPaletteAndMenuStayBound"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
+    "find": "&& browser.selectedEntries.lazy.map(\\.fileNumber).elementsEqual(fileNumbers)",
+    "replace": "",
+    "rule": "New Folder with Selection rebinds a menu to a new file under the old name",
+    "tests": "NewFolderWithSelectionTests/aMenuCannotActOnTheNextOccupant"
+  },
+  {
+    "file": "Strata/Browser/LocalFileCommands.swift",
+    "find": "previous?.preparation?.cancel()",
+    "replace": "_ = previous",
+    "rule": "New Folder with Selection keeps preparing an abandoned selection",
+    "tests": "NewFolderWithSelectionTests/latePreparationNeverChanges"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "if pending.rename != nil { pending.cancel() }",
+    "replace": "",
+    "rule": "New Folder with Selection a late editor takes over a new selection",
+    "tests": "NewFolderWithSelectionTests/aNewExplicitSelectionCancels"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Outline.swift",
+    "find": "if let commit = ended.commit { commit(newName) }",
+    "replace": "if false, let commit = ended.commit { commit(newName) }",
+    "rule": "New Folder with Selection commits an independent list rename",
+    "tests": "NewFolderWithSelectionTests/inlineNamingWraps|NewFolderWithSelectionTests/childrenInAnExpanded"
+  },
+  {
+    "file": "Strata/Views/ColumnBrowserViewController.swift",
+    "find": "beginRename(request.url, commit: request.commit)",
+    "replace": "beginRename(request.url, commit: nil)",
+    "rule": "New Folder with Selection drops the deeper column naming action",
+    "tests": "NewFolderWithSelectionTests/childrenInAnExpanded"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "if !filter.isEmpty { clearFilter() }",
+    "replace": "",
+    "rule": "New Folder with Selection leaves the inline editor hidden behind the active filter",
+    "tests": "NewFolderWithSelectionTests/filteringCannotHide"
+  },
+  {
+    "file": "Strata/Browser/PaneCommandAvailability.swift",
+    "find": "!pane.isInContainerCopy, !pane.isInsideArchive else { return unavailable }",
+    "replace": "!pane.isInContainerCopy else { return unavailable }",
+    "rule": "New Folder with Selection allows a read-only archive selection",
+    "tests": "PaneCommandAvailabilityTests/groupingNeedsOneEditable"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "if let expected, try FileIdentity.read(in: from, named: source) != expected { throw POSIXError(.ESTALE) }",
+    "replace": "",
+    "rule": "New Folder with Selection moves a different source under the same name",
+    "tests": "ExclusiveRenameTests/aReplacedSource"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC",
+    "replace": "O_CREAT | O_WRONLY | O_NOFOLLOW | O_CLOEXEC",
+    "rule": "New Folder with Selection reserves over a file on a disk without exclusive renames",
+    "tests": "EdgeCaseSafetyTests/nonExclusiveRenameFallbacks|ExclusiveRenameTests/occupiedNames"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "== identity, reservation.stillOwned else {",
+    "replace": "== identity else {",
+    "rule": "New Folder with Selection publishes over a replacement for its reservation",
+    "tests": "ExclusiveRenameTests/aReservationNever"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "guard try FileIdentity.read(in: from, named: source) == identity, reservation.stillOwned else {",
+    "replace": "guard reservation.stillOwned else {",
+    "rule": "New Folder with Selection publishes a source replaced during reservation",
+    "tests": "ExclusiveRenameTests/aReservationNever"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "if stillOwned { unlinkat(parent, name, directory ? AT_REMOVEDIR : 0) }",
+    "replace": "unlinkat(parent, name, directory ? AT_REMOVEDIR : 0)",
+    "rule": "New Folder with Selection discards a filled or replaced reservation",
+    "tests": "ExclusiveRenameTests/aReservationNever"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "            reservation.discard()",
+    "replace": "",
+    "rule": "New Folder with Selection leaves an empty reservation on failure",
+    "tests": "ExclusiveRenameTests/reservationCleanup"
+  },
+  {
     "file": "Strata/Remote/RemoteFiles.swift",
     "find": "for (url, source) in normalized {\n                try progress.checkCancellation()",
     "replace": "for (url, source) in normalized {",
@@ -919,10 +1208,10 @@
   },
   {
     "file": "Strata/Transfers/TransferEngine+Operations.swift",
-    "find": "        if renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return 0 }",
-    "replace": "        if Darwin.rename(source.path, destination.path) == 0 { return 0 }",
+    "find": "            try ExclusiveRename.move(source.path, in: AT_FDCWD, to: destination.path, in: AT_FDCWD,\n                                     expected: nil, supportsExclusiveRename: supportsExclusiveRename)",
+    "replace": "            if Darwin.rename(source.path, destination.path) != 0 { throw POSIXError(.EIO) }",
     "rule": "A move replaces what has its name without asking",
-    "tests": "TransferTests|TransferJobTests"
+    "tests": "ExclusiveRenameTests/occupiedNames|TransferTests|TransferJobTests"
   },
   {
     "file": "Strata/Transfers/TransferEngine.swift",
@@ -1097,10 +1386,10 @@
   },
   {
     "file": "Strata/Transfers/Archiver.swift",
-    "find": "            if renamex_np(item.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return destination }",
-    "replace": "            if rename(item.path, destination.path) == 0 { return destination }",
+    "find": "            let code = TransferEngine.rename(item, to: destination, supportsExclusiveRename: supportsExclusiveRename)",
+    "replace": "            let code = Darwin.rename(item.path, destination.path) == 0 ? 0 : errno",
     "rule": "Compress or extract replaces an existing item",
-    "tests": "MetadataEditTests|ArchiveSafetyTests"
+    "tests": "EdgeCaseSafetyTests/nonExclusiveRenameFallbacks|MetadataEditTests|ArchiveSafetyTests"
   },
   {
     "file": "Strata/Transfers/Archiver.swift",
@@ -2573,8 +2862,8 @@
   },
   {
     "file": "Strata/Views/ColumnBrowserViewController.swift",
-    "find": "if renameWhenLoaded === pane, let url = pendingRename, pane.row(for: url) != nil {",
-    "replace": "if false, let url = pendingRename, pane.row(for: url) != nil {",
+    "find": "if renameWhenLoaded === pane, let request = pendingRename, pane.row(for: request.url) != nil {",
+    "replace": "if false, let request = pendingRename, pane.row(for: request.url) != nil {",
     "rule": "Applied browser actions deeper rename never starts when the item arrives",
     "tests": "DirectoryReadSessionTests/deeperColumnRenameWaitsUntilTheItemIsApplied"
   },
@@ -2657,8 +2946,8 @@
   },
   {
     "file": "Strata/Views/ColumnBrowserViewController.swift",
-    "find": "        pendingReveal = []\n        if focusWhenLoaded === pane { focusWhenLoaded = nil }\n        pendingRename = url",
-    "replace": "        pendingRename = url",
+    "find": "        pendingReveal = []\n        if focusWhenLoaded === pane { focusWhenLoaded = nil }\n        pendingRename = InlineRenameRequest(url: url, commit: commit)",
+    "replace": "        pendingRename = InlineRenameRequest(url: url, commit: commit)",
     "rule": "Applied browser actions earlier reveal and keyboard requests override the new rename",
     "tests": "DirectoryReadSessionTests/aPendingColumnRevealDoesNotOverrideARenameRequestedWhileItLoads"
   },
@@ -3443,7 +3732,7 @@
   },
   {
     "file": "Strata/Model/OperationLog.swift",
-    "find": "!retiredTransfers.contains(id) && entries.contains { $0.id == id && !$0.undone }",
+    "find": "!retiredEntries.contains(id) && entries.contains { $0.id == id && !$0.undone }",
     "replace": "entries.contains { $0.id == id && !$0.undone }",
     "rule": "Retry journal retires a History record before asynchronous Undo finishes",
     "tests": "TransferTests/retryFinishingDuringHistoryUndoStartsItsOwnRecord"
@@ -14308,8 +14597,8 @@
   },
   {
     "file": "Strata/Views/ColumnBrowserViewController.swift",
-    "find": "if isOnShow() { _ = beginRename(url) }",
-    "replace": "_ = beginRename(url)",
+    "find": "if isOnShow() { _ = beginRename(request.url, commit: request.commit) }",
+    "replace": "_ = beginRename(request.url, commit: request.commit)",
     "rule": "A deeper column's rename begins in a tab that is not on show",
     "tests": "BackgroundTabTests/aColumnsRenameIsCancelledWhenItsListingLandsHidden"
   },

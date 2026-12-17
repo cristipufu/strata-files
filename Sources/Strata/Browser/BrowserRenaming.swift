@@ -16,6 +16,7 @@ import AppKit
 
     private(set) var node: FileNode?
     private(set) weak var field: NSTextField?
+    private var commit: ((String) -> Void)?
     /// The folder read again while a name was being edited in place: shown once the edit ends.
     private var held: HeldListing?
     var hasHeldListing: Bool { held != nil }
@@ -23,7 +24,9 @@ import AppKit
     /// Whether a name in the list is being edited right now.
     var isEditing: Bool { node != nil && field?.currentEditor() != nil }
 
-    func begin(_ node: FileNode, in field: NSTextField, delegate: NSTextFieldDelegate, window: NSWindow?) {
+    func begin(_ node: FileNode, in field: NSTextField, delegate: NSTextFieldDelegate, window: NSWindow?,
+               commit: ((String) -> Void)? = nil) {
+        self.commit = commit
         self.node = node
         self.field = field
         field.isEditable = true
@@ -42,13 +45,15 @@ import AppKit
     }
 
     /// The edit in `field` ended: the item and the name typed, trimmed.
-    func end(_ field: NSTextField) -> (node: FileNode, name: String)? {
-        guard let node else { return nil }
+    func end(_ field: NSTextField) -> (node: FileNode, name: String, commit: ((String) -> Void)?)? {
+        guard self.field === field, let node else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         self.node = nil
         self.field = nil
+        let commit = self.commit
+        self.commit = nil
         Self.showAsLabel(field)
-        return (node, name)
+        return (node, name, commit)
     }
 
     /// Returns the edited row so its owner can restore the current display label.
@@ -57,6 +62,7 @@ import AppKit
         let node = self.node, field = self.field
         self.node = nil
         self.field = nil
+        commit = nil
         if let field, let node {
             field.stringValue = node.entry.name
             field.abortEditing()

@@ -6,31 +6,15 @@ nonisolated extension TransferEngine {
 
     /// `rename(2)` that refuses to overwrite. Returns 0 or an errno.
     package static func rename(_ source: URL, to destination: URL, supportsExclusiveRename: Bool = true) -> Int32 {
-        if !supportsExclusiveRename { errno = ENOTSUP } else
-        if renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return 0 }
-        let code = errno
-        guard code == ENOTSUP || code == EINVAL else { return code }
-        // File systems without RENAME_EXCL: claim the name with an exclusive placeholder, then replace only that.
-        var srcInfo = stat()
-        guard lstat(source.path, &srcInfo) == 0 else { return errno }
-        let isFolder = (srcInfo.st_mode & S_IFMT) == S_IFDIR
-        let placeholderIdentity: FileIdentity?
-        if isFolder {
-            if mkdir(destination.path, 0o700) != 0 { return errno }
-            placeholderIdentity = FileIdentity.read(destination.path)
-        } else {
-            let fd = open(destination.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600)
-            if fd < 0 { return errno }
-            var dstInfo = stat()
-            placeholderIdentity = fstat(fd, &dstInfo) == 0 ? FileIdentity.from(dstInfo) : nil
-            close(fd)
+        do {
+            try ExclusiveRename.move(source.path, in: AT_FDCWD, to: destination.path, in: AT_FDCWD,
+                                     expected: nil, supportsExclusiveRename: supportsExclusiveRename)
+            return 0
+        } catch let error as POSIXError {
+            return error.code.rawValue
+        } catch {
+            return EIO
         }
-        if Darwin.rename(source.path, destination.path) == 0 { return 0 }
-        let error = errno
-        if let placeholderIdentity, FileIdentity.read(destination.path) == placeholderIdentity {
-            if isFolder { rmdir(destination.path) } else { unlink(destination.path) }
-        }
-        return error
     }
 
     package static func trash(_ url: URL) throws -> URL {

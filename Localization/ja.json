@@ -1157,6 +1157,12 @@
     "New folder": "新規フォルダ",
     "New Folder Inside “%@”": "“%@”内に新規フォルダ",
     "New Folder Inside…": "中に新規フォルダ…",
+    "New Folder With Items": "選択項目から作成したフォルダ",
+    "New Folder with Selection": "選択項目から新規フォルダ",
+    "New Folder with Selection (%lld Items)": {
+      "other": "選択項目（%lld項目）から新規フォルダ"
+    },
+    "New Folder with “%@”": "“%@”から新規フォルダ",
     "New Tab": "新規タブ",
     "New tab": "新規タブ",
     "New Tag": "新規タグ",

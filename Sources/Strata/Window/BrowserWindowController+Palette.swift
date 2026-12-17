@@ -117,10 +117,11 @@ extension BrowserWindowController {
     /// The palette uses the same validator as native menus, both when offered and immediately before dispatch.
     /// Controls still receive actions through AppKit; a translated title is never used to identify a command.
     func paletteCommand(_ command: StrataCommand, title: String? = nil, subtitle: String = "",
-                        shortcut: String? = nil, keywords: [String] = [], selection: [URL]? = nil) -> PaletteItem? {
+                        shortcut: String? = nil, keywords: [String] = [],
+                        selection: BrowserViewController.SelectionTarget? = nil) -> PaletteItem? {
         let item = command.menuItem()
         if command.action == StrataCommand.showGitChanges.action {
-            item.representedObject = BrowserViewController.SelectionTarget(browser: browser, urls: browser.selectedURLs)
+            item.representedObject = selection ?? BrowserViewController.SelectionTarget(browser: browser, urls: browser.selectedURLs)
         }
         if command.action == StrataCommand.compareSelectedFiles.action {
             item.representedObject = SelectedFilePair(panes: panes)
@@ -129,7 +130,7 @@ extension BrowserWindowController {
         let image = (command.image ?? NSImage(systemSymbolName: "command", accessibilityDescription: nil) ?? NSImage())
             .withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? NSImage()
         let origin = command.owner == .browser
-            ? BrowserViewController.SelectionTarget(browser: browser, urls: selection ?? browser.selectedURLs)
+            ? selection ?? BrowserViewController.SelectionTarget(browser: browser, urls: browser.selectedURLs)
             : nil
         return PaletteItem(title: title ?? item.title, subtitle: subtitle, icon: image, kind: .action,
                            shortcut: shortcut ?? command.shortcut, keywords: keywords, commandID: command.id) { [weak self] in
@@ -156,7 +157,8 @@ extension BrowserWindowController {
     }
 
     func commandItems() -> [PaletteItem] {
-        var commands = PaletteCommands(window: self, selection: browser.selectedURLs)
+        let selection = BrowserViewController.SelectionTarget(browser: browser, urls: browser.selectedURLs)
+        var commands = PaletteCommands(window: self, selection: selection)
         addSelectionCommands(to: &commands)
         addCreateAndViewCommands(to: &commands)
         addGoCommands(to: &commands)
@@ -172,7 +174,7 @@ extension BrowserWindowController {
     /// The palette's items in the order they're listed: the window's commands it can run now, and its own actions.
     private struct PaletteCommands {
         let window: BrowserWindowController
-        let selection: [URL]
+        let selection: BrowserViewController.SelectionTarget
         private(set) var items: [PaletteItem] = []
 
         mutating func add(_ command: StrataCommand, title: String? = nil, shortcut: String? = nil, keywords: [String] = []) {
@@ -191,7 +193,7 @@ extension BrowserWindowController {
     }
 
     private func addSelectionCommands(to commands: inout PaletteCommands) {
-        guard !commands.selection.isEmpty else { return }
+        guard !commands.selection.urls.isEmpty else { return }
         commands.add(.editRemoteFile)
         commands.add(.copyDownloadLink)
         commands.add(.objectDetails)
@@ -202,7 +204,7 @@ extension BrowserWindowController {
         commands.add(.share, keywords: ["AirDrop", "Send", "Mail", "Messages"])
         commands.add(.duplicate)
         commands.add(.showPackageContents, keywords: ["Bundle", "App", "Contents", "Inside"])
-        commands.add(.renameSelection, shortcut: commands.selection.count > 1 ? nil : "↩", keywords: ["Batch", "Replace", "Number"])
+        commands.add(.renameSelection, shortcut: commands.selection.urls.count > 1 ? nil : "↩", keywords: ["Batch", "Replace", "Number"])
         commands.add(.deleteImmediately, keywords: ["Remove", "Erase"])
         commands.add(.compress, keywords: ["Zip", "Archive"])
         commands.add(.compressWithOptions, keywords: ["Zip", "Archive", "Password", "Encrypt", "Separately"])
@@ -214,6 +216,7 @@ extension BrowserWindowController {
     /// New items and windows, and what the window shows: hidden files, folder order, its panels and view.
     private func addCreateAndViewCommands(to commands: inout PaletteCommands) {
         commands.add(.newFolder)
+        commands.add(.newFolderWithSelection, keywords: ["Group", "Move", "Selection", "Items"])
         commands.add(.newFile, keywords: ["Text", "Empty", "Document"])
         commands.add(.newWindowForTab)
         commands.add(.showNextTab)

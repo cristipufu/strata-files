@@ -38,6 +38,7 @@ enum MainMenu {
             StrataCommand.newWindow.menuItem(),
             StrataCommand.newWindowForTab.menuItem(),
             StrataCommand.newFolder.menuItem(),
+            StrataCommand.newFolderWithSelection.menuItem(),
             StrataCommand.newFile.menuItem(),
             .separator(),
             StrataCommand.openSelection.menuItem(),

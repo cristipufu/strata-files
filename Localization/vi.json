@@ -1274,6 +1274,13 @@
     "New folder": "Thư mục mới",
     "New Folder Inside “%@”": "Thư mục mới trong “%@”",
     "New Folder Inside…": "Thư mục mới bên trong…",
+    "New Folder With Items": "Thư mục mới với các mục",
+    "New Folder with Selection": "Thư mục mới với lựa chọn",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Thư mục mới với lựa chọn (%lld mục)",
+      "other": "Thư mục mới với lựa chọn (%lld mục)"
+    },
+    "New Folder with “%@”": "Thư mục mới với “%@”",
     "New Tab": "Tab mới",
     "New tab": "Tab mới",
     "New Tag": "Thẻ mới",

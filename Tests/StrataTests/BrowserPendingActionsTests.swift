@@ -11,7 +11,7 @@ import Testing
         pending.renameWhenShown(url)
         #expect(pending.selection == [url])
         #expect(pending.takeRename(ifShown: { _ in false }) == nil)
-        #expect(pending.takeRename(ifShown: { $0 == url }) == url)
+        #expect(pending.takeRename(ifShown: { $0 == url })?.url == url)
         #expect(pending.takeRename(ifShown: { _ in true }) == nil)
         #expect(pending.takeSelection() == [url] && pending.takeSelection() == nil)
     }

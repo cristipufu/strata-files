@@ -1160,6 +1160,12 @@
     "New folder": "โฟลเดอร์ใหม่",
     "New Folder Inside “%@”": "โฟลเดอร์ใหม่ใน “%@”",
     "New Folder Inside…": "โฟลเดอร์ใหม่ข้างใน…",
+    "New Folder With Items": "โฟลเดอร์ใหม่จากรายการ",
+    "New Folder with Selection": "โฟลเดอร์ใหม่จากรายการที่เลือก",
+    "New Folder with Selection (%lld Items)": {
+      "other": "โฟลเดอร์ใหม่จากรายการที่เลือก (%lld รายการ)"
+    },
+    "New Folder with “%@”": "โฟลเดอร์ใหม่ที่มี “%@”",
     "New Tab": "แถบใหม่",
     "New tab": "แถบใหม่",
     "New Tag": "แท็กใหม่",

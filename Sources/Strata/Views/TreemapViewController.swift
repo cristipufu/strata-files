@@ -154,7 +154,7 @@ final class TreemapViewController: NSViewController, FileCollectionController {
         return window.convertToScreen(treemapView.convert(frame, to: nil))
     }
 
-    @discardableResult func beginRename(_ url: URL) -> Bool { false }
+    @discardableResult func beginRename(_ url: URL, commit: ((String) -> Void)?) -> Bool { false }
 
     // MARK: - From the map
 

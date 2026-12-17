@@ -1496,6 +1496,15 @@
     "New folder": "Nowy folder",
     "New Folder Inside “%@”": "Nowy folder w „%@”",
     "New Folder Inside…": "Nowy folder w środku…",
+    "New Folder With Items": "Nowy folder z rzeczami",
+    "New Folder with Selection": "Nowy folder z zaznaczeniem",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Nowy folder z zaznaczeniem (%lld rzecz)",
+      "few": "Nowy folder z zaznaczeniem (%lld rzeczy)",
+      "many": "Nowy folder z zaznaczeniem (%lld rzeczy)",
+      "other": "Nowy folder z zaznaczeniem (%lld rzeczy)"
+    },
+    "New Folder with “%@”": "Nowy folder z „%@”",
     "New Tab": "Nowa karta",
     "New tab": "Nowa karta",
     "New Tag": "Nowy tag",

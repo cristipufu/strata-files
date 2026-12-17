@@ -67,6 +67,8 @@ struct StrataCommand {
     static let showPreviousTabAlias = Self(String(localized: "Show Previous Tab"), #selector(BrowserWindowController.showPreviousPaneTab(_:)), .window, "\t", [.control, .shift], id: "showPreviousPaneTab:~1", symbol: "arrow.left.square")
     static let moveTabToOtherPane = Self(String(localized: "Move Tab to Other Pane", comment: "Menu: moves a pane's tab to the other pane"), #selector(BrowserWindowController.moveTabToOtherPane(_:)), .window, symbol: "rectangle.2.swap")
     static let newFolder = Self(String(localized: "New Folder"), #selector(BrowserViewController.newFolder(_:)), .browser, "n", [.command, .shift], symbol: "folder.badge.plus")
+    static let newFolderWithSelection = Self(OperationLog.displayName(SelectionFolder.actionName),
+        #selector(BrowserViewController.newFolderWithSelection(_:)), .browser, "n", [.command, .control], symbol: "folder.badge.plus")
     static let newFile = Self(String(localized: "New File"), #selector(BrowserViewController.newFile(_:)), .browser, "n", [.command, .option], symbol: "doc.badge.plus")
     static let openSelection = Self(String(localized: "Open"), #selector(BrowserViewController.openSelection(_:)), .browser, "o", symbol: "arrow.up.forward.app")
     static let showPackageContents = Self(String(localized: "Show Package Contents"), #selector(BrowserViewController.showPackageContents(_:)), .browser, symbol: "shippingbox")

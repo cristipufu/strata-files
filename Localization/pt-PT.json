@@ -1270,6 +1270,13 @@
     "New folder": "Nova pasta",
     "New Folder Inside “%@”": "Nova pasta dentro de “%@”",
     "New Folder Inside…": "Nova pasta dentro…",
+    "New Folder With Items": "Nova pasta com elementos",
+    "New Folder with Selection": "Nova pasta com a seleção",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Nova pasta com a seleção (%lld elemento)",
+      "other": "Nova pasta com a seleção (%lld elementos)"
+    },
+    "New Folder with “%@”": "Nova pasta com “%@”",
     "New Tab": "Novo separador",
     "New tab": "Novo separador",
     "New Tag": "Nova etiqueta",

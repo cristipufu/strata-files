@@ -1157,6 +1157,12 @@
     "New folder": "새로운 폴더",
     "New Folder Inside “%@”": "“%@” 안에 새로운 폴더",
     "New Folder Inside…": "안에 새로운 폴더…",
+    "New Folder With Items": "항목을 포함하는 새로운 폴더",
+    "New Folder with Selection": "선택 항목을 포함하는 새로운 폴더",
+    "New Folder with Selection (%lld Items)": {
+      "other": "선택 항목을 포함하는 새로운 폴더(%lld개 항목)"
+    },
+    "New Folder with “%@”": "‘%@’을(를) 포함하는 새로운 폴더",
     "New Tab": "새로운 탭",
     "New tab": "새로운 탭",
     "New Tag": "새 태그",

@@ -1383,6 +1383,14 @@
     "New folder": "Nová složka",
     "New Folder Inside “%@”": "Nová složka uvnitř „%@“",
     "New Folder Inside…": "Nová složka uvnitř…",
+    "New Folder With Items": "Nová složka s položkami",
+    "New Folder with Selection": "Nová složka s výběrem",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Nová složka s výběrem (%lld položka)",
+      "few": "Nová složka s výběrem (%lld položky)",
+      "other": "Nová složka s výběrem (%lld položek)"
+    },
+    "New Folder with “%@”": "Nová složka s „%@“",
     "New Tab": "Nový panel",
     "New tab": "Nový panel",
     "New Tag": "Nový štítek",

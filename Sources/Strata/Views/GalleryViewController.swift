@@ -314,7 +314,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     }
 
     @discardableResult
-    func beginRename(_ url: URL) -> Bool {
+    func beginRename(_ url: URL, commit: ((String) -> Void)?) -> Bool {
         guard let (_, entry) = prepareRename(url) else { return false }
         schedulePreview(now: true)
         let field = InlineRenameField(name: entry.name, isFolder: entry.isFolder, centered: true, wraps: false,
@@ -324,7 +324,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         let width = min(max(frame.width * 0.6, 240), frame.width)
         field.frame = NSRect(x: frame.midX - width / 2, y: frame.minY - 3, width: width, height: frame.height + 6)
         nameLabel.isHidden = true
-        field.onCommit = { [weak self] name in
+        field.onCommit = commit ?? { [weak self] name in
             guard let self, name != entry.name else { return }
             fileDelegate?.fileView(self, rename: entry, to: name)
         }

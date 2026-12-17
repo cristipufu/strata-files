@@ -42,7 +42,7 @@ nonisolated package enum HistoryIdentity: Codable, Equatable, Sendable {
 
 extension OperationLog {
     package nonisolated struct Entry: Codable, Identifiable, Sendable {
-        package enum Kind: String, Codable, Sendable { case move, create }
+        package enum Kind: String, Codable, Sendable { case move, create, group }
 
         package var id = UUID()
         package var date = Date()

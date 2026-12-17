@@ -600,37 +600,9 @@ package nonisolated enum Archiver {
         for n in 1...10_000 {
             let candidate = n == 1 ? name : FileOps.name(name, adding: " \(n)", keepingExtension: keepsExtension)
             let destination = folder.appending(path: candidate, directoryHint: isFolder ? .isDirectory : .notDirectory)
-            if !supportsExclusiveRename { errno = ENOTSUP } else
-            if renamex_np(item.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return destination }
-            let code = errno
-            if code == EEXIST { continue }
-            guard code == ENOTSUP || code == EINVAL else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
-            // The placeholder takes the name or fails because it's taken; then the item replaces only that.
-            let placeholderIdentity: FileIdentity?
-            if isFolder {
-                if mkdir(destination.path, 0o700) != 0 {
-                    let mkdirErr = errno
-                    if mkdirErr == EEXIST { continue }
-                    throw POSIXError(POSIXErrorCode(rawValue: mkdirErr) ?? .EIO)
-                }
-                placeholderIdentity = FileIdentity.read(destination.path)
-            } else {
-                let fd = open(destination.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600)
-                if fd < 0 {
-                    let openErr = errno
-                    if openErr == EEXIST { continue }
-                    throw POSIXError(POSIXErrorCode(rawValue: openErr) ?? .EIO)
-                }
-                var info = stat()
-                placeholderIdentity = fstat(fd, &info) == 0 ? FileIdentity.from(info) : nil
-                close(fd)
-            }
-            if rename(item.path, destination.path) == 0 { return destination }
-            let error = errno
-            if let placeholderIdentity, FileIdentity.read(destination.path) == placeholderIdentity {
-                if isFolder { rmdir(destination.path) } else { unlink(destination.path) }
-            }
-            throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO)
+            let code = TransferEngine.rename(item, to: destination, supportsExclusiveRename: supportsExclusiveRename)
+            if code == 0 { return destination }
+            if code != EEXIST { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         }
         throw Failure(message: String(localized: "No free name for “\(name)”."))
     }

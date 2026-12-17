@@ -1270,6 +1270,13 @@
     "New folder": "Yeni klasör",
     "New Folder Inside “%@”": "“%@” İçinde Yeni Klasör",
     "New Folder Inside…": "İçinde Yeni Klasör…",
+    "New Folder With Items": "Öğelerle Yeni Klasör",
+    "New Folder with Selection": "Seçimden Yeni Klasör",
+    "New Folder with Selection (%lld Items)": {
+      "one": "Seçimden Yeni Klasör (%lld Öğe)",
+      "other": "Seçimden Yeni Klasör (%lld Öğe)"
+    },
+    "New Folder with “%@”": "“%@” ile Yeni Klasör",
     "New Tab": "Yeni Sekme",
     "New tab": "Yeni sekme",
     "New Tag": "Yeni Etiket",

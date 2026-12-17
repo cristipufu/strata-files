@@ -149,6 +149,7 @@ final class BrowserViewController: NSViewController {
     /// A different view can inherit the same URLs without sending a selection change.
     func invalidateSelectionDecisions() {
         selectionRevision += 1
+        if pending.rename != nil { pending.cancel() }
         cancelSelectionActions()
     }
 
@@ -157,6 +158,7 @@ final class BrowserViewController: NSViewController {
         compressionSheet = nil
         actionSession.cancel()
         localCommands.newFolderInside.cancel()
+        localCommands.cancelGrouping()
         serverCommands.cancelDeletionCheck()
         sheet?.cancelOperation(nil)
     }
@@ -740,7 +742,7 @@ final class BrowserViewController: NSViewController {
     /// no editing starts.
     private func beginPendingRename() {
         guard let rename = pending.takeRename(ifShown: { node(for: $0) != nil }), isOnShow() else { return }
-        beginRename(rename)
+        beginRename(rename.url, commit: rename.commit)
     }
 
     static func key(_ url: URL) -> FilePathKey { BrowserListing.key(url) }
