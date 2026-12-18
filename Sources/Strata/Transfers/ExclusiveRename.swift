@@ -3,16 +3,27 @@ import Foundation
 /// A move that never asks to replace an existing item. Paths can be relative to pinned directories,
 /// or absolute for a transfer that already owns its paths.
 nonisolated enum ExclusiveRename {
+    typealias Attempt = @Sendable (_ from: Int32, _ source: String, _ to: Int32, _ target: String) throws -> Void
+
+    static func native(_ from: Int32, _ source: String, _ to: Int32, _ target: String) throws {
+        guard renameatx_np(from, source, to, target, UInt32(RENAME_EXCL)) == 0 else { throw error() }
+    }
+
     static func move(_ source: String, in from: Int32, to target: String, in to: Int32, expected: FileIdentity?,
-                     supportsExclusiveRename: Bool = true, afterReservation: () throws -> Void = {}) throws {
+                     using attempt: Attempt? = native, beforeReservation: () throws -> Void = {},
+                     afterReservation: () throws -> Void = {}) throws {
         if let expected, try FileIdentity.read(in: from, named: source) != expected { throw POSIXError(.ESTALE) }
-        if supportsExclusiveRename {
-            if renameatx_np(from, source, to, target, UInt32(RENAME_EXCL)) == 0 { return }
-            let code = errno
-            guard code == ENOTSUP || code == EINVAL else { throw error(code) }
+        if let attempt {
+            do {
+                try attempt(from, source, to, target)
+                return
+            } catch let error as POSIXError {
+                guard unsupported(error) else { throw error }
+            }
         }
 
-        // ExFAT has no exclusive rename. Claim the name first, then replace only our empty reservation.
+        // Claim the name first, then replace only our empty reservation.
+        try beforeReservation()
         var info = stat()
         guard fstatat(from, source, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw error() }
         let identity = FileIdentity.from(info)
@@ -29,6 +40,29 @@ nonisolated enum ExclusiveRename {
             reservation.discard()
             throw error
         }
+    }
+
+    static func unsupported(_ error: POSIXError) -> Bool {
+        [.ENOTSUP, .EOPNOTSUPP, .ENOSYS, .EINVAL].contains(error.code)
+    }
+
+    /// Shares with name-based file numbers cannot identify a version after a move. Check a disposable
+    /// file inside the new recovery directory before moving either version of the user's file.
+    static func verifyStableIdentity(in directory: Int32) throws {
+        let probe = try Reservation("probe", in: directory, directory: false)
+        defer { close(probe.descriptor) }
+        let destination = "moved-probe"
+        var name = probe.name
+        do {
+            let identity = try probe.identity(at: name)
+            try move(name, in: directory, to: destination, in: directory, expected: identity, using: nil)
+            name = destination
+            guard try probe.identity(at: name) == identity else { throw POSIXError(.ENOTSUP) }
+        } catch {
+            probe.discard(at: name)
+            throw error
+        }
+        try probe.remove(at: name)
     }
 
     private struct Reservation {
@@ -50,19 +84,28 @@ nonisolated enum ExclusiveRename {
             guard descriptor >= 0 else { throw error() }
         }
 
-        var stillOwned: Bool {
-            var held = stat(), named = stat()
-            guard fstat(descriptor, &held) == 0, directory || held.st_size == 0,
-                  fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
-            return FileIdentity.from(held) == FileIdentity.from(named)
+        var stillOwned: Bool { (try? identity(at: name)) != nil }
+
+        func identity(at path: String) throws -> FileIdentity {
+            var held = stat()
+            guard fstat(descriptor, &held) == 0 else { throw error() }
+            let identity = FileIdentity.from(held)
+            guard directory || held.st_size == 0,
+                  try FileIdentity.read(in: parent, named: path) == identity else { throw POSIXError(.ESTALE) }
+            return identity
         }
 
-        func discard() {
-            if stillOwned { unlinkat(parent, name, directory ? AT_REMOVEDIR : 0) }
+        func remove(at path: String) throws {
+            _ = try identity(at: path)
+            guard unlinkat(parent, path, directory ? AT_REMOVEDIR : 0) == 0 else { throw error() }
+        }
+
+        func discard(at path: String? = nil) {
+            try? remove(at: path ?? name)
         }
     }
 
-    private static func error(_ code: Int32 = errno) -> POSIXError {
-        POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+    private static func error() -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 }

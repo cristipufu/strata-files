@@ -4,9 +4,11 @@ import Foundation
 private nonisolated final class RecoveryDirectory {
     let fd: Int32
     let url: URL
+    private let rename: ExclusiveRename.Attempt
 
-    init(_ url: URL, parent: Int32 = AT_FDCWD) throws {
+    init(_ url: URL, parent: Int32 = AT_FDCWD, rename: @escaping ExclusiveRename.Attempt = ExclusiveRename.native) throws {
         self.url = url
+        self.rename = rename
         fd = openat(parent, parent == AT_FDCWD ? url.path : url.lastPathComponent,
                     O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw Self.error() }
@@ -22,11 +24,16 @@ private nonisolated final class RecoveryDirectory {
         return info
     }
 
-    func identityKey() throws -> String {
+    func identity() throws -> FileIdentity {
         var info = stat()
         guard fstat(fd, &info) == 0 else { throw Self.error() }
         let identity = FileIdentity.from(info)
         guard FileIdentity.read(url.path) == identity else { throw POSIXError(.ESTALE) }
+        return identity
+    }
+
+    func identityKey() throws -> String {
+        let identity = try identity()
         var volume = statfs()
         guard fstatfs(fd, &volume) == 0 else { throw Self.error() }
         // Network device numbers can change across mounts. Bind the inode to the mounted share.
@@ -45,16 +52,12 @@ private nonisolated final class RecoveryDirectory {
     }
 
     func discard(_ name: String, matching revision: ReplacementRevision) throws {
-        guard revision.matches(try info(name)) else { throw POSIXError(.ESTALE) }
         let disposable = "discard-" + name
-        try move(name, to: self, as: disposable)
-        guard revision.matches(try info(disposable)) else {
-            try move(disposable, to: self, as: name)
-            throw POSIXError(.ESTALE)
-        }
+        try move(name, to: self, as: disposable, matching: revision)
+        guard revision.matches(try info(disposable)) else { throw POSIXError(.ESTALE) }
         guard unlinkat(fd, disposable, 0) == 0 else {
             let error = Self.error()
-            try move(disposable, to: self, as: name)
+            try move(disposable, to: self, as: name, matching: revision)
             throw error
         }
     }
@@ -66,9 +69,18 @@ private nonisolated final class RecoveryDirectory {
         guard unlinkat(fd, disposable, 0) == 0 else { throw Self.error() }
     }
 
-    func move(_ name: String, to other: RecoveryDirectory, as target: String) throws {
-        // Never use a check followed by an overwriting rename on a shared filesystem.
-        guard renameatx_np(fd, name, other.fd, target, UInt32(RENAME_EXCL)) == 0 else { throw Self.error() }
+    func move(_ name: String, to other: RecoveryDirectory, as target: String, matching revision: ReplacementRevision,
+              control: TransferControl? = nil, beforeReservation: () throws -> Void = {}) throws {
+        let subject = try info(name)
+        guard revision.matches(subject) else { throw POSIXError(.ESTALE) }
+        if control?.isCancelled == true { throw CancellationError() }
+        try ExclusiveRename.move(name, in: fd, to: target, in: other.fd, expected: FileIdentity.from(subject),
+                                 using: rename, beforeReservation: beforeReservation) {
+            _ = try identity()
+            if other !== self { _ = try other.identity() }
+            guard revision.matches(try info(name)) else { throw POSIXError(.ESTALE) }
+            if control?.isCancelled == true { throw CancellationError() }
+        }
     }
 }
 
@@ -100,12 +112,19 @@ package nonisolated struct ReplacementRevision: Codable, Equatable, Sendable {
 package nonisolated final class ReplacementRecovery: Sendable {
     package static let retention: TimeInterval = 7 * 24 * 60 * 60
     private static let prefix = ".strata-recovery-"
-    private let storage: SecureStorage.Context
+    let storage: SecureStorage.Context
+    private let rename: ExclusiveRename.Attempt
     private let ledger: URL
     private let now: @Sendable () -> Date
 
-    package init(storage: SecureStorage.Context, now: @escaping @Sendable () -> Date = Date.init) {
+    package convenience init(storage: SecureStorage.Context, now: @escaping @Sendable () -> Date = Date.init) {
+        self.init(storage: storage, now: now, rename: ExclusiveRename.native)
+    }
+
+    init(storage: SecureStorage.Context, now: @escaping @Sendable () -> Date = Date.init,
+         rename: @escaping ExclusiveRename.Attempt) {
         self.storage = storage
+        self.rename = rename
         ledger = storage.directory.appending(path: "Replacements", directoryHint: .isDirectory)
         self.now = now
     }
@@ -210,13 +229,13 @@ package nonisolated final class ReplacementRecovery: Sendable {
     }
 
     private func ownedParent(_ receipt: Receipt) throws -> RecoveryDirectory {
-        let parent = try RecoveryDirectory(receipt.destination.deletingLastPathComponent())
+        let parent = try RecoveryDirectory(receipt.destination.deletingLastPathComponent(), rename: rename)
         guard try parent.identityKey() == receipt.parentKey else { throw POSIXError(.ESTALE) }
         return parent
     }
 
     private func directory(_ receipt: Receipt, parent: RecoveryDirectory) throws -> RecoveryDirectory {
-        let dir = try RecoveryDirectory(receipt.folder, parent: parent.fd)
+        let dir = try RecoveryDirectory(receipt.folder, parent: parent.fd, rename: rename)
         guard try dir.identityKey() == receipt.directoryKey else { throw POSIXError(.ESTALE) }
         return dir
     }
@@ -227,7 +246,7 @@ package nonisolated final class ReplacementRecovery: Sendable {
         let parentKey = try parent.identityKey()
         let url = parent.url.appending(path: name)
         guard mkdirat(parent.fd, name, 0o700) == 0 else { throw RecoveryDirectory.error() }
-        let dir = try RecoveryDirectory(url, parent: parent.fd)
+        let dir = try RecoveryDirectory(url, parent: parent.fd, rename: rename)
         var info = stat()
         guard fstat(dir.fd, &info) == 0 else { throw RecoveryDirectory.error() }
         do {
@@ -244,9 +263,12 @@ package nonisolated final class ReplacementRecovery: Sendable {
         }
     }
 
-    func install(_ source: URL, at destination: URL, previous: ReplacementRevision, incoming: ReplacementRevision) throws -> (backup: URL, expires: Date) {
-        let parent = try RecoveryDirectory(destination.deletingLastPathComponent())
-        let sourceParent = try RecoveryDirectory(source.deletingLastPathComponent())
+    func install(_ source: URL, at destination: URL, previous: ReplacementRevision, incoming: ReplacementRevision,
+                 expectedParent: FileIdentity?, control: TransferControl) throws -> (backup: URL, expires: Date) {
+        if control.isCancelled { throw CancellationError() }
+        let parent = try RecoveryDirectory(destination.deletingLastPathComponent(), rename: rename)
+        if let expectedParent, try parent.identity() != expectedParent { throw POSIXError(.ESTALE) }
+        let sourceParent = try RecoveryDirectory(source.deletingLastPathComponent(), rename: rename)
         let name = destination.lastPathComponent
         guard previous.matches(try parent.info(name)), incoming.matches(try sourceParent.info(source.lastPathComponent)) else {
             throw POSIXError(.ESTALE)
@@ -255,28 +277,27 @@ package nonisolated final class ReplacementRecovery: Sendable {
         let lease: Lease
         do { lease = try lock(id, create: true) } catch { throw Unavailable(underlying: error) }
         defer { withExtendedLifetime(lease) {} }
-        let reservation: (Receipt, RecoveryDirectory)
-        do { reservation = try reserve(id: id, destination: destination, previous: previous, incoming: incoming, parent: parent) }
-        catch {
+        var receipt: Receipt
+        let dir: RecoveryDirectory
+        do {
+            (receipt, dir) = try reserve(id: id, destination: destination, previous: previous, incoming: incoming, parent: parent)
+        } catch {
             _ = unlink(lease.file.path)
             throw Unavailable(underlying: error)
         }
-        var receipt = reservation.0
-        let dir = reservation.1
+
+        var parked = false
         do {
-            try parent.move(name, to: dir, as: "previous")
-            guard previous.matches(try dir.info("previous")) else { throw POSIXError(.ESTALE) }
-            guard incoming.matches(try sourceParent.info(source.lastPathComponent)) else { throw POSIXError(.ESTALE) }
-            try sourceParent.move(source.lastPathComponent, to: parent, as: name)
-        } catch {
-            if let parked = try? dir.info("previous") {
-                guard previous.matches(parked), (try? dir.move("previous", to: parent, as: name)) != nil else {
-                    throw Uncertain(backup: receipt.backup)
-                }
+            try parent.move(name, to: dir, as: "previous", matching: previous, control: control) {
+                try ExclusiveRename.verifyStableIdentity(in: dir.fd)
             }
-            guard let restored = try? parent.info(name), previous.matches(restored) else { throw Uncertain(backup: receipt.backup) }
+            parked = true
+            guard previous.matches(try dir.info("previous")) else { throw POSIXError(.ESTALE) }
+            try sourceParent.move(source.lastPathComponent, to: parent, as: name, matching: incoming, control: control)
+        } catch {
+            try restore(receipt, parent: parent, dir: dir, parked: parked)
             retireEmpty(receipt, parent: parent, lease: lease)
-            if let error = error as? POSIXError, [.ENOTSUP, .ENOSYS, .EINVAL].contains(error.code) {
+            if let error = error as? POSIXError, ExclusiveRename.unsupported(error) {
                 throw Unavailable(underlying: error)
             }
             throw error
@@ -287,6 +308,17 @@ package nonisolated final class ReplacementRecovery: Sendable {
             try save(receipt)
         } catch { throw Uncertain(backup: receipt.backup) }
         return (receipt.backup, receipt.expires)
+    }
+
+    /// The server may have parked the original even if its reply was lost.
+    /// A refusal before it moved leaves the recovery slot empty.
+    private func restore(_ receipt: Receipt, parent: RecoveryDirectory, dir: RecoveryDirectory, parked: Bool) throws {
+        let name = receipt.destination.lastPathComponent
+        do {
+            if !parked, try dir.itemIfPresent("previous") == nil { return }
+            try dir.move("previous", to: parent, as: name, matching: receipt.previous)
+            guard receipt.previous.matches(try parent.info(name)) else { throw POSIXError(.ESTALE) }
+        } catch { throw Uncertain(backup: receipt.backup) }
     }
 
     private func record(for backup: URL) -> Receipt? {
@@ -321,12 +353,9 @@ package nonisolated final class ReplacementRecovery: Sendable {
             receipt.tracksUndo = true
             try save(receipt)
         }
-        try parent.move(destination.lastPathComponent, to: dir, as: "incoming")
+        try parent.move(destination.lastPathComponent, to: dir, as: "incoming", matching: receipt.incoming)
         guard let moved = try? dir.info("incoming"), receipt.incoming.matches(moved) else {
-            guard (try? dir.move("incoming", to: parent, as: destination.lastPathComponent)) != nil else {
-                throw Uncertain(backup: parked)
-            }
-            throw POSIXError(.ESTALE)
+            throw Uncertain(backup: parked)
         }
         return parked
     }
@@ -362,7 +391,7 @@ package nonisolated final class ReplacementRecovery: Sendable {
                         attention.append(dir.url)
                         continue
                     }
-                    try dir.move("previous", to: parent, as: receipt.destination.lastPathComponent)
+                    try dir.move("previous", to: parent, as: receipt.destination.lastPathComponent, matching: receipt.previous)
                 }
                 guard now() >= receipt.expires else { continue }
                 try dir.finishDisposal("previous", matching: receipt.previous)
@@ -389,7 +418,7 @@ package nonisolated final class ReplacementRecovery: Sendable {
             let installed = try parent.itemIfPresent(name)
             if let previous {
                 guard receipt.previous.matches(previous), installed == nil else { return receipt.backup }
-                try dir.move("previous", to: parent, as: name)
+                try dir.move("previous", to: parent, as: name, matching: receipt.previous)
             }
             guard receipt.previous.matches(try parent.info(name)) else { return dir.url }
             retireEmpty(receipt, parent: parent, lease: lease)

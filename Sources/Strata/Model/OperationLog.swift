@@ -81,8 +81,13 @@ package final class OperationLog {
     /// The environment's server and container copies: undo and redo refuse to change what's inside them.
     private let copies: CopyProviders
 
-    package nonisolated init(storage: SecureStorage.Context, copies: CopyProviders, moveItems: Mover? = nil) {
-        recovery = ReplacementRecovery(storage: storage)
+    package nonisolated convenience init(storage: SecureStorage.Context, copies: CopyProviders, moveItems: Mover? = nil) {
+        self.init(recovery: ReplacementRecovery(storage: storage), copies: copies, moveItems: moveItems)
+    }
+
+    nonisolated init(recovery: ReplacementRecovery, copies: CopyProviders, moveItems: Mover? = nil) {
+        let storage = recovery.storage
+        self.recovery = recovery
         self.storage = storage
         self.copies = copies
         self.moveItems = moveItems ?? { pairs, name in

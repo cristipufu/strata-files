@@ -8,7 +8,7 @@ nonisolated extension TransferEngine {
     package static func rename(_ source: URL, to destination: URL, supportsExclusiveRename: Bool = true) -> Int32 {
         do {
             try ExclusiveRename.move(source.path, in: AT_FDCWD, to: destination.path, in: AT_FDCWD,
-                                     expected: nil, supportsExclusiveRename: supportsExclusiveRename)
+                                     expected: nil, using: supportsExclusiveRename ? ExclusiveRename.native : nil)
             return 0
         } catch let error as POSIXError {
             return error.code.rawValue

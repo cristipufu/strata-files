@@ -313,10 +313,13 @@ package nonisolated enum TransferEngine {
             guard let store = options.recovery, let previous = destinationRevision, let identity,
                   FileIdentity.read(incoming.path) == identity, let revision = ReplacementRevision.read(incoming) else { return .ineligible }
             do {
-                let kept = try store.install(incoming, at: item.destination, previous: previous, incoming: revision)
+                let kept = try store.install(incoming, at: item.destination, previous: previous, incoming: revision,
+                                             expectedParent: item.replacementParent, control: control)
                 result.replaced = TransferMove(from: item.destination, to: kept.backup)
                 result.recoveryDeadline = kept.expires
                 return .installed
+            } catch is CancellationError {
+                _ = finish(.cancelled)
             } catch let error as ReplacementRecovery.Unavailable {
                 let volume = try? item.destination.resourceValues(forKeys: [.volumeSupportsSwapRenamingKey])
                 let choices: ReplacementChoices = volume?.volumeSupportsSwapRenaming == true ? .replaceWithoutUndo : .keepBothOrSkip

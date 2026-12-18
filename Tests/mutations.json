@@ -367,8 +367,8 @@
   },
   {
     "file": "Strata/Transfers/ExclusiveRename.swift",
-    "find": "if stillOwned { unlinkat(parent, name, directory ? AT_REMOVEDIR : 0) }",
-    "replace": "unlinkat(parent, name, directory ? AT_REMOVEDIR : 0)",
+    "find": "            _ = try identity(at: path)\n            guard unlinkat",
+    "replace": "            guard unlinkat",
     "rule": "New Folder with Selection discards a filled or replaced reservation",
     "tests": "ExclusiveRenameTests/aReservationNever"
   },
@@ -793,6 +793,90 @@
     "tests": "PaneTabSessionTests/serverDeletionApprovalExpiresWhenItsTabIsHidden"
   },
   {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "guard unsupported(error) else { throw error }",
+    "replace": "throw error",
+    "rule": "Shared volume replacement uses the existing Replace decision after the driver refuses exclusive rename",
+    "tests": "SharedVolumeReplacementTests/oneReplaceKeeps|SharedVolumeReplacementTests/reservationSupportsNative"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "[.ENOTSUP, .EOPNOTSUPP, .ENOSYS, .EINVAL]",
+    "replace": "[.ENOTSUP, .EOPNOTSUPP, .ENOSYS, .EINVAL, .EACCES]",
+    "rule": "Shared volume replacement never treats a permission failure as a missing capability",
+    "tests": "SharedVolumeReplacementTests/failureToParkOrPublishKeeps"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "guard try probe.identity(at: name) == identity else { throw POSIXError(.ENOTSUP) }",
+    "replace": "",
+    "rule": "Shared volume replacement requires stable file numbers before parking the previous file",
+    "tests": "ReplacementRecoveryTests/aVolumeWithoutAtomicExchangeOffersOnlyChoicesItCanHonor"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "        try probe.remove(at: name)",
+    "replace": "",
+    "rule": "Shared volume replacement cleans up its probe without leaving extra files for Undo",
+    "tests": "SharedVolumeReplacementTests/reservationSupportsNative"
+  },
+  {
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC",
+    "replace": "O_CREAT | O_WRONLY | O_CLOEXEC",
+    "rule": "Shared volume replacement never reserves over another writer or a link in the Undo slot",
+    "tests": "SharedVolumeReplacementTests/anotherWriterTakes|SharedVolumeReplacementTests/occupiedUndoSlotIsNever"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "            guard revision.matches(try info(name)) else { throw POSIXError(.ESTALE) }",
+    "replace": "",
+    "rule": "Shared volume replacement rechecks a version edited in place during reservation",
+    "tests": "SharedVolumeReplacementTests/reservationNeverAuthorizes"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "        if let expectedParent, try parent.identity() != expectedParent { throw POSIXError(.ESTALE) }",
+    "replace": "",
+    "rule": "Shared volume replacement binds a decision to the destination parent through a refused Trash operation",
+    "tests": "SharedVolumeReplacementTests/aReplacedParentCannot"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "\n            if control?.isCancelled == true { throw CancellationError() }",
+    "replace": "",
+    "rule": "Shared volume replacement honors Stop while waiting for the reserved name",
+    "tests": "SharedVolumeReplacementTests/cancellationDuringReservation"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "            try restore(receipt, parent: parent, dir: dir, parked: parked)",
+    "replace": "",
+    "rule": "Shared volume replacement puts the original back after publication fails",
+    "tests": "SharedVolumeReplacementTests/failureToParkOrPublishKeeps|SharedVolumeReplacementTests/cancellationDuringReservation"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "if !parked, try dir.itemIfPresent(\"previous\") == nil { return }",
+    "replace": "if !parked { return }",
+    "rule": "Shared volume replacement locates the previous version even when the server lost its reply",
+    "tests": "SharedVolumeReplacementTests/lostReplyNeverCauses"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "if !parked, try dir.itemIfPresent(\"previous\") == nil { return }",
+    "replace": "",
+    "rule": "Shared volume replacement does not report a nonexistent backup after a refused move",
+    "tests": "SharedVolumeReplacementTests/reservationNeverAuthorizes"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "        try parent.move(destination.lastPathComponent, to: dir, as: \"incoming\", matching: receipt.incoming)",
+    "replace": "        try rename(parent.fd, destination.lastPathComponent, dir.fd, \"incoming\")",
+    "rule": "Shared volume replacement keeps Undo on the same recovery path as Copy",
+    "tests": "SharedVolumeReplacementTests/reservationSupportsNative|SharedVolumeReplacementTests/occupiedUndoSlotIsNever"
+  },
+  {
     "file": "Strata/Transfers/ReplacementRecovery.swift",
     "find": "receipt.committed = true",
     "replace": "receipt.committed = false",
@@ -800,9 +884,9 @@
     "tests": "ReplacementRecoveryTests/previousFileReturnsFromHistoryAfterRestart|ReplacementRecoveryTests/aWritableMountedVolumeWithoutTrashSupportsCopyMoveAndUndo|ReplacementRecoveryTests/nativeUndoAndRedoRestoreBothVersions"
   },
   {
-    "file": "Strata/Transfers/ReplacementRecovery.swift",
-    "find": "other.fd, target, UInt32(RENAME_EXCL)",
-    "replace": "other.fd, target, 0",
+    "file": "Strata/Transfers/ExclusiveRename.swift",
+    "find": "renameatx_np(from, source, to, target, UInt32(RENAME_EXCL))",
+    "replace": "renameatx_np(from, source, to, target, 0)",
     "rule": "Trashless replacement uses an exclusive rename into its Undo slot",
     "tests": "ReplacementRecoveryTests/undoNeverTakesAnOccupiedRecoverySlot"
   },
@@ -844,6 +928,10 @@
   {
     "file": "Strata/Transfers/ReplacementRecovery.swift",
     "edits": [
+      {
+        "find": "guard revision.matches(subject)",
+        "replace": "guard true"
+      },
       {
         "find": "guard revision.matches(try info(name))",
         "replace": "guard true"
@@ -1299,7 +1387,7 @@
   },
   {
     "file": "Strata/Transfers/TransferEngine+Operations.swift",
-    "find": "            try ExclusiveRename.move(source.path, in: AT_FDCWD, to: destination.path, in: AT_FDCWD,\n                                     expected: nil, supportsExclusiveRename: supportsExclusiveRename)",
+    "find": "            try ExclusiveRename.move(source.path, in: AT_FDCWD, to: destination.path, in: AT_FDCWD,\n                                     expected: nil, using: supportsExclusiveRename ? ExclusiveRename.native : nil)",
     "replace": "            if Darwin.rename(source.path, destination.path) != 0 { throw POSIXError(.EIO) }",
     "rule": "A move replaces what has its name without asking",
     "tests": "ExclusiveRenameTests/occupiedNames|TransferTests|TransferJobTests"

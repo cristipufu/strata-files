@@ -17,7 +17,7 @@ struct ExclusiveRenameTests {
         let destination = tree.url("out/new")
         var protected: [String] = []
         #expect(throws: POSIXError(.ESTALE)) {
-            try ExclusiveRename.move("item", in: from, to: "new", in: to, expected: original, supportsExclusiveRename: false) {
+            try ExclusiveRename.move("item", in: from, to: "new", in: to, expected: original, using: nil, afterReservation: {
                 switch change {
                 case "source":
                     try FileManager.default.moveItem(at: tree.url("in/item"), to: tree.url("saved"))
@@ -35,7 +35,7 @@ struct ExclusiveRenameTests {
                     }
                 }
                 protected = tree.snapshot()
-            }
+            })
         }
         if change == "source" { protected.removeAll { $0 == "out/new" } }
         if change == "filled" { #expect(tree.text("out/new") == "keep") }
@@ -48,9 +48,9 @@ struct ExclusiveRenameTests {
         let before = tree.snapshot(), parent = try ChosenFile.openDirectory(tree.root.path)
         defer { close(parent) }
         #expect(throws: CancellationError.self) {
-            try ExclusiveRename.move("item", in: parent, to: "new", in: parent, expected: nil, supportsExclusiveRename: false) {
+            try ExclusiveRename.move("item", in: parent, to: "new", in: parent, expected: nil, using: nil, afterReservation: {
                 throw CancellationError()
-            }
+            })
         }
         #expect(tree.snapshot() == before)
     }
@@ -66,7 +66,7 @@ struct ExclusiveRenameTests {
         for exclusive in [true, false] {
             #expect(throws: POSIXError(.ESTALE)) {
                 try ExclusiveRename.move("a", in: parent, to: "new", in: parent, expected: identity,
-                                         supportsExclusiveRename: exclusive)
+                                         using: exclusive ? ExclusiveRename.native : nil)
             }
         }
         #expect(tree.snapshot() == before && tree.text("a") == "next")
