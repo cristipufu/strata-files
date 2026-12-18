@@ -65,6 +65,30 @@ struct BrowserPresentationsTests {
         #expect(tree.snapshot() == ["a.txt", "b.txt", "c.txt"])
     }
 
+    @Test(arguments: [BrowserViewMode.grid, .gallery])
+    func aReloadSeparatesTwoUserSelectionsWithoutReportingItsOwnAsAClick(_ mode: BrowserViewMode) async throws {
+        let tree = try TestTree("a", "b", "c")
+        let items = try entries(tree, ["a", "b", "c"])
+        let fixture = try await BrowserSelectionFixture(tree.root)
+        defer { fixture.windows.detach() }
+        let browser = fixture.browser
+        browser.setMode(mode, remember: false)
+        browser.apply(items, preservingState: true)
+        let initial = browser.selectionRevision
+
+        browser.select([items[2].url])
+        browser.apply(Array(items.prefix(2)), preservingState: true)
+        #expect(browser.selectionRevision == initial + 1)
+        #expect(browser.selectedURLs == (mode == .gallery ? [items[0].url] : []))
+        await withCheckedContinuation { turn in DispatchQueue.main.async { turn.resume() } }
+        #expect(browser.selectionRevision == initial + 1)
+
+        browser.select([items[1].url])
+        await withCheckedContinuation { turn in DispatchQueue.main.async { turn.resume() } }
+        #expect(browser.selectionRevision == initial + 2)
+        #expect(browser.selectedURLs == [items[1].url])
+    }
+
     @Test func iconsAndGalleryTakeFileDrags() throws {
         let preferences = try Prefs.isolated()
         let controllers: [NSViewController] = [

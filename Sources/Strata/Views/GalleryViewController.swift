@@ -61,10 +61,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         preview.clear()
         previewed = nil
     }
-    private lazy var selectionReports = SelectionReports(selection: { [weak self] in self?.selectedURLs ?? [] }) { [weak self] urls in
-        guard let self else { return }
-        fileDelegate?.fileView(self, selectionDidChange: urls)
-    }
+    private(set) lazy var selectionReports = SelectionReports(self)
     private var renameField: InlineRenameField?
     private var deferredEntries: [FileEntry]?
     /// Opens the folder a drag rests on.

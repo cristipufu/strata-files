@@ -275,6 +275,20 @@
     "tests": "NewFolderWithSelectionTests/aMenuCannotActOnTheNextOccupant"
   },
   {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "guard newValue != isApplyingListing else { return }",
+    "replace": "guard !newValue && isApplyingListing else { return }",
+    "rule": "A deferred collection click just before a refresh loses to New Folder with Selection",
+    "tests": "NewFolderWithSelectionTests/refreshKeepsTheNewFolder|BrowserPresentationsTests/aReloadSeparates"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "guard newValue != isApplyingListing else { return }",
+    "replace": "guard newValue && !isApplyingListing else { return }",
+    "rule": "A deferred collection report after a refresh cancels inline naming or loses the new folder",
+    "tests": "NewFolderWithSelectionTests/refreshKeepsTheNewFolder|BrowserPresentationsTests/aReloadSeparates"
+  },
+  {
     "file": "Strata/Views/ColumnBrowserViewController.swift",
     "find": "isRestoringSelection = afterReload && sameColumn",
     "replace": "isRestoringSelection = false",

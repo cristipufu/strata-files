@@ -43,6 +43,14 @@ import Testing
         await fixture.browser.directoryReads.task?.value
     }
 
+    private func openChildColumn(_ parent: URL, in browser: BrowserViewController) async throws -> ColumnPane {
+        browser.select([parent])
+        let scroll = try #require(browser.columns.view as? NSScrollView)
+        let child = try #require(scroll.documentView?.subviews.compactMap { $0 as? ColumnPane }.first { !$0.isRoot })
+        await child.directoryReads.task?.value
+        return child
+    }
+
     @Test(arguments: [BrowserViewMode.list, .grid, .columns, .gallery])
     func inlineNamingWrapsTheSelectionInItsOwnPane(_ mode: BrowserViewMode) async throws {
         let tree = try TestTree("left/a.txt", "left/ab.txt", "left/b.txt", "right/a.txt", "right/b.txt")
@@ -128,10 +136,7 @@ import Testing
             browser.outlineView.expandItem(node)
             await browser.loading.loadChildren(of: node, showHidden: false, applications: .standard) { _ in }.value
         } else {
-            browser.select([parent])
-            let scroll = try #require(browser.columns.view as? NSScrollView)
-            child = try #require(scroll.documentView?.subviews.compactMap { $0 as? ColumnPane }.first { !$0.isRoot })
-            await child?.directoryReads.task?.value
+            child = try await openChildColumn(parent, in: browser)
         }
         let name = try await start(fixture, picking: [tree.url("a/Project")])
         if mode == .list {
@@ -149,46 +154,53 @@ import Testing
         #expect(fixture.history.entries.count == 1)
     }
 
-    enum ColumnChange: CaseIterable {
+    enum SelectionChange: CaseIterable {
         case refreshDuringMove, refreshDuringNaming, chooseAnotherItemDuringMove, chooseAnotherItemDuringNaming
     }
 
-    @Test(arguments: ColumnChange.allCases, [false, true])
-    func columnRefreshKeepsTheFollowUpUntilTheUserChoosesSomethingElse(_ change: ColumnChange, deeper: Bool) async throws {
+    @Test(arguments: SelectionChange.allCases, [false, true])
+    func columnRefreshKeepsTheFollowUpUntilTheUserChoosesSomethingElse(_ change: SelectionChange, deeper: Bool) async throws {
+        try await checkRefresh(change, mode: .columns, deeper: deeper)
+    }
+
+    @Test(arguments: SelectionChange.allCases, [BrowserViewMode.list, .grid, .gallery])
+    func refreshKeepsTheNewFolderUnlessTheUserChoosesSomethingElse(_ change: SelectionChange, mode: BrowserViewMode) async throws {
+        try await checkRefresh(change, mode: mode, deeper: false)
+    }
+
+    private func checkRefresh(_ change: SelectionChange, mode: BrowserViewMode, deeper: Bool) async throws {
         let tree = try TestTree("a/Project/nested", "a/Projectx/keep", "Project/keep")
         let fixture = try await BrowserSelectionFixture(deeper ? tree.root : tree.url("a"))
         defer { fixture.windows.detach() }
         let browser = fixture.browser, history = fixture.history
-        browser.setMode(.columns, remember: false)
-        if deeper { browser.select([tree.url("a")]) }
-        let scroll = try #require(browser.columns.view as? NSScrollView)
-        let column = try #require(scroll.documentView?.subviews.compactMap { $0 as? ColumnPane }.first { $0.isRoot != deeper })
-        await column.directoryReads.task?.value
+        browser.setMode(mode, remember: false)
+        let column = deeper ? try await openChildColumn(tree.url("a"), in: browser) : nil
         let other = tree.url("a/Projectx")
         let duringMove = change == .refreshDuringMove || change == .chooseAnotherItemDuringMove
         let explicit = change == .chooseAnotherItemDuringMove || change == .chooseAnotherItemDuringNaming
-        // Both filesystem changes are visible before the browser gets the result. Deliver the column
+        // Both filesystem changes are visible before the browser gets the result. Deliver the
         // listing at that boundary, while History is notifying its observers.
+        let refresh: @MainActor () -> Void = {
+            guard let path = history.entries.first?.containers.first else { return }
+            let folder = URL(filePath: path, directoryHint: .isDirectory)
+            guard (folder.lastPathComponent != "Wrapped") == duringMove else { return }
+            if explicit { browser.select([other]) }
+            let entries = [other, folder].compactMap { FileEntry(url: $0) }
+            if let column { column.setEntries(entries, matches: [:]) }
+            else { browser.apply(entries, preservingState: true) }
+        }
         let token = NotificationCenter.default.addObserver(forName: .operationLogChanged, object: history, queue: nil) { _ in
-            MainActor.assumeIsolated {
-                guard let path = history.entries.first?.containers.first else { return }
-                let folder = URL(filePath: path, directoryHint: .isDirectory)
-                guard (folder.lastPathComponent != "Wrapped") == duringMove else { return }
-                if explicit { fixture.browser.select([other]) }
-                let entries = [other, folder].compactMap { FileEntry(url: $0) }
-                if deeper { column.setEntries(entries, matches: [:]) }
-                else { fixture.browser.apply(entries, preservingState: true) }
-            }
+            MainActor.assumeIsolated { refresh() }
         }
         defer { NotificationCenter.default.removeObserver(token) }
         let name = try await start(fixture, picking: [tree.url("a/Project")])
-        await column.directoryReads.task?.value
+        await column?.directoryReads.task?.value
         if change == .chooseAnotherItemDuringMove {
             #expect(!(fixture.owner.window?.firstResponder is NSTextView))
         } else {
             let field = try editor(in: fixture, showing: name)
             await finish(field, in: fixture, name: "Wrapped")
-            await column.directoryReads.task?.value
+            await column?.directoryReads.task?.value
         }
         let final = change == .chooseAnotherItemDuringMove ? name : "Wrapped"
         #expect(browser.selectedURLs.map(\.fileViewKey) == [(explicit ? other : tree.url("a/" + final)).fileViewKey])

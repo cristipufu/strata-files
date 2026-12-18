@@ -108,40 +108,43 @@ class FileCollectionView: NSCollectionView {
 /// Tells a file view's delegate its selection: once after a run of changes made together, and only when it differs
 /// from what was told last; or at once, when a menu is about to be built for it.
 final class SelectionReports {
-    private var pending = false
+    private var pending: DispatchWorkItem?
     private var last: [URL] = []
-    private let selection: () -> [URL]
-    private let tell: ([URL]) -> Void
+    private weak var view: (any FileItemCollection)?
 
-    init(selection: @escaping () -> [URL], tell: @escaping ([URL]) -> Void) {
-        self.selection = selection
-        self.tell = tell
-    }
+    init(_ view: any FileItemCollection) { self.view = view }
 
     func soon() {
-        guard !pending else { return }
-        pending = true
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.pending = false
-                let urls = self.selection()
-                guard urls != self.last else { return }
-                self.last = urls
-                self.tell(urls)
-            }
+        guard pending == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.report(force: false) }
         }
+        pending = work
+        DispatchQueue.main.async(execute: work)
     }
 
-    func now() {
-        last = selection()
-        tell(last)
+    func flush() {
+        guard pending != nil else { return }
+        report(force: false)
+    }
+
+    func now() { report(force: true) }
+
+    private func report(force: Bool) {
+        pending?.cancel()
+        pending = nil
+        guard let view else { return }
+        let urls = view.selectedURLs
+        guard force || urls != last else { return }
+        last = urls
+        view.fileDelegate?.fileView(view, selectionDidChange: urls)
     }
 }
 
 /// Icons and Gallery: their items, found by URL, dragged out through their copy providers and dropped onto (a folder
 /// springs open) or between, into the folder shown; and renaming one.
 protocol FileItemCollection: FileCollectionController {
+    var selectionReports: SelectionReports { get }
     var entries: [FileEntry] { get }
     var directory: URL? { get }
     var copies: CopyProviders { get }
@@ -153,6 +156,8 @@ protocol FileItemCollection: FileCollectionController {
 }
 
 extension FileItemCollection {
+    func flushPendingSelection() { selectionReports.flush() }
+
     func entryIndex(at path: IndexPath) -> Int? {
         guard path.count == 2, path.section == 0, entries.indices.contains(path.item) else { return nil }
         return path.item

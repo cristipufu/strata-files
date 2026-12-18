@@ -187,7 +187,14 @@ final class BrowserViewController: NSViewController {
                         requestMedia: { [weak self] in self?.mediaInfo.request($0) },
                         tags: { [tags = services.tags] in tags.cachedTags(for: $0).map(\.name) }))
     let pending = BrowserPendingActions()
-    var isApplyingListing = false
+    var isApplyingListing = false {
+        willSet {
+            // Icons and Gallery coalesce selection reports. Deliver a pending click before restoring
+            // the listing, and its restored selection before it could be mistaken for another click.
+            guard newValue != isApplyingListing else { return }
+            activeView?.flushPendingSelection()
+        }
+    }
     var appliedSelection: Set<FilePathKey> = []
     /// Opens the folder row a drag rests on (only rows still on screen).
     private(set) lazy var springLoader = SpringLoader(view: outlineView, frame: { [weak self] folder in
@@ -636,8 +643,10 @@ final class BrowserViewController: NSViewController {
         }
         inlineRename.dropHeldListing()
         let appliedGeneration = generation
+        let wasApplying = isApplyingListing
         isApplyingListing = true
-        defer { isApplyingListing = false }
+        defer { isApplyingListing = wasApplying }
+        guard generation == appliedGeneration else { return }
         initialMode = nil; initialSort = nil
         let firstListing = isLoadingFolder
         // A refresh may wait on a provider or native editing. Preserve the latest selection, not its starting one.
@@ -864,11 +873,12 @@ final class BrowserViewController: NSViewController {
         let appliedGeneration = generation
         // Metadata that arrived while filtered (sizes, say) orders the rows now.
         if text.isEmpty { scheduleResort() }
-        let selection = preservingSelection ? (pending.selection ?? selectedURLs) : (activeGrouping != .none ? selectedURLs : [])
-        let requestedSelection = preservingSelection && pending.selection != nil
         let wasApplying = isApplyingListing
         if preservingSelection { isApplyingListing = true }
         defer { isApplyingListing = wasApplying }
+        guard generation == appliedGeneration else { return }
+        let selection = preservingSelection ? (pending.selection ?? selectedURLs) : (activeGrouping != .none ? selectedURLs : [])
+        let requestedSelection = preservingSelection && pending.selection != nil
         let viewport = preservingSelection ? TableViewport.capture(outlineView, key: listSections.viewportKey) : nil
         reloadList()
         guard generation == appliedGeneration else { return }
