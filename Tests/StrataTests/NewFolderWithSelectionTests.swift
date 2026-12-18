@@ -174,10 +174,10 @@ import Testing
                 guard let path = history.entries.first?.containers.first else { return }
                 let folder = URL(filePath: path, directoryHint: .isDirectory)
                 guard (folder.lastPathComponent != "Wrapped") == duringMove else { return }
-                if explicit { browser.select([other]) }
+                if explicit { fixture.browser.select([other]) }
                 let entries = [other, folder].compactMap { FileEntry(url: $0) }
                 if deeper { column.setEntries(entries, matches: [:]) }
-                else { browser.apply(entries, preservingState: true) }
+                else { fixture.browser.apply(entries, preservingState: true) }
             }
         }
         defer { NotificationCenter.default.removeObserver(token) }
