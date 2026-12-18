@@ -176,7 +176,7 @@ package nonisolated enum Archiver {
         let first = items[0]
         let fm = FileManager.default
         let name = zipName(for: items)
-        let staging = try ZIPStagingDirectory(for: selection, temporaryDirectory: fm.temporaryDirectory)
+        let staging = try ArchiveStagingDirectory(for: selection, temporaryDirectory: fm.temporaryDirectory)
         defer { staging.remove() }
         let zip = staging.url.appending(path: name)
         if let password {
@@ -225,10 +225,15 @@ package nonisolated enum Archiver {
         package let source: FileReadSource
         let folder: URL
         private let destination: FileIdentity
+        var destinationDevice: dev_t { destination.device }
 
         package init(_ archive: URL, into folder: URL, copies: CopyProviders) throws {
-            try requireWritable(folder)
             try requireOutsideCopies(folder, copies: copies)
+            try self.init(reading: archive, into: folder)
+        }
+
+        fileprivate init(reading archive: URL, into folder: URL) throws {
+            try requireWritable(folder)
             self.archive = archive
             source = try FileReadSource(archive.resolvingSymlinksInPath())
             self.folder = folder
@@ -253,10 +258,10 @@ package nonisolated enum Archiver {
     /// One top-level item keeps its name; several go in a folder named after the archive. Taken names get a number.
     package static func extract(_ selection: Extraction, inspection: Inspection, password: String?, control: Control) throws -> URL {
         try selection.verify(control: control)
-        let archive = selection.archive, folder = selection.folder, fm = FileManager.default
-        let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
-        defer { removeTree(work) }
-        let root = work.appending(path: "contents", directoryHint: .isDirectory)
+        let archive = selection.archive, folder = selection.folder
+        let staging = try ArchiveStagingDirectory(for: selection, temporaryDirectory: FileManager.default.temporaryDirectory)
+        defer { staging.remove() }
+        let root = staging.contents
         let quarantine = try unpack(archive, source: selection.source, inspection: inspection, password: password,
                                     into: root, control: control)
         let top = try listed(root.path, keepingAttributes: keepsAttributes(root.path)).map { root.appending(path: $0) }
@@ -274,26 +279,27 @@ package nonisolated enum Archiver {
         }
         try check(item, control: control, quarantine: quarantine)
         try selection.verify(control: control)
+        try staging.verify()
         return try place(item, in: folder, as: name)
     }
 
     /// Extracts `archive`'s contents into the new folder `destination` (for browsing an archive as a folder).
     package static func extractContents(_ archive: URL, inspection: Inspection, to destination: URL,
                                 control: Control) throws {
-        let fm = FileManager.default
-        let parent = destination.deletingLastPathComponent()
-        try requireWritable(parent)
-        let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: parent, create: true)
-        defer { removeTree(work) }
-        let root = work.appending(path: "contents", directoryHint: .isDirectory)
-        let source = try FileReadSource(archive.resolvingSymlinksInPath())
+        try control.checkCancellation()
+        let selection = try Extraction(reading: archive, into: destination.deletingLastPathComponent())
+        let staging = try ArchiveStagingDirectory(for: selection, temporaryDirectory: FileManager.default.temporaryDirectory)
+        defer { staging.remove() }
+        let root = staging.contents
         let quarantine: Data?
         do {
-            quarantine = try unpack(archive, source: source, inspection: inspection, password: nil, into: root, control: control)
+            quarantine = try unpack(archive, source: selection.source, inspection: inspection, password: nil, into: root, control: control)
         } catch ArchiveReadError.password {
             throw Failure(message: ArchiveReadError.passwordProtected(archive.lastPathComponent))
         }
         try check(root, control: control, quarantine: quarantine)
+        try selection.verify(control: control)
+        try staging.verify()
         // The copy's place is new: never replace what's there.
         guard renamex_np(root.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

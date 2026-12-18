@@ -119,8 +119,12 @@ never prompt for credentials.
 name, contents, permissions, times and Mac metadata, which goes back on its items, including the metadata a zip keeps in
 its `__MACOSX` folder. Only a zip's directory tells that metadata from the zip's own items: a damaged zip that can be
 read only from the start comes with the folder as entries, as `tar` writes it, and nothing is left out. Strata Files writes
-the entries into a private folder on the destination's disk, and trusts none of it, as if the worker had been
-compromised:
+the entries into a private folder on the destination's disk. As with ZIP creation, it uses its own temporary
+folder when possible. A file moved out of a system replacement directory can be unreadable even after a
+successful move. Both Extract and Open as Folder verify the original destination and the private folder
+before publishing, and clean up only the private folder they own.
+
+Strata Files treats all the worker’s output as untrusted, as if the worker had been compromised:
 
 - each record is checked before anything is made from it: a name that climbs out, an empty or overlong one, one more
   than 128 folders deep (as in previews), an unknown kind or a malformed field ends the extraction;

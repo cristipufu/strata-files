@@ -4,18 +4,20 @@ import Testing
 @testable import StrataFiles
 @testable import StrataModel
 
-@MainActor struct ZIPStagingTests {
-    @Test func localZIPsUseAPrivateFolderAndRemoveOnlyTheirOwnWork() async throws {
+@MainActor struct ArchiveStagingTests {
+    @Test func localCompressionAndExtractionUsePrivateFoldersAndRemoveOnlyTheirOwnWork() async throws {
         let tree = try TestTree("input/file", "scratch/keep", "out/input.zip")
         let before = tree.snapshot()
         let environment = try IndependentEnvironment()
         let copies = environment.services.copies
         let input = tree.url("input"), temporary = tree.url("scratch"), destination = tree.url("out")
+        let archive = tree.url("out/input.zip")
         try await TestWork.run {
-            let selection = try Archiver.Compression([input], in: destination, copies: copies)
-            let first = try ZIPStagingDirectory(for: selection, temporaryDirectory: temporary)
+            let compression = try Archiver.Compression([input], in: destination, copies: copies)
+            let extraction = try Archiver.Extraction(archive, into: destination, copies: copies)
+            let first = try ArchiveStagingDirectory(for: compression, temporaryDirectory: temporary)
             defer { first.remove() }
-            let second = try ZIPStagingDirectory(for: selection, temporaryDirectory: temporary)
+            let second = try ArchiveStagingDirectory(for: extraction, temporaryDirectory: temporary)
             defer { second.remove() }
             #expect(first.url != second.url)
             for directory in [first, second] {
@@ -25,6 +27,7 @@ import Testing
                 #expect(info.st_mode & S_IFMT == S_IFDIR && info.st_mode & 0o777 == 0o700)
                 try Data("partial".utf8).write(to: directory.url.appending(path: "input.zip"))
             }
+            #expect(second.contents.deletingLastPathComponent().path == second.url.path)
             first.remove()
             #expect(!FileManager.default.fileExists(atPath: first.url.path))
             try second.verify()
@@ -45,7 +48,7 @@ import Testing
         try await TestWork.run {
             let selection = try Archiver.Compression([input], in: destination, copies: copies)
             #expect(throws: POSIXError(.EPERM)) {
-                let staging = try ZIPStagingDirectory(for: selection, temporaryDirectory: temporary)
+                let staging = try ArchiveStagingDirectory(for: selection, temporaryDirectory: temporary)
                 staging.remove()
             }
         }
@@ -61,7 +64,7 @@ import Testing
         let parked = tree.url("parked"), other = tree.url("other")
         let name = try await TestWork.run {
             let selection = try Archiver.Compression([input], in: destination, copies: copies)
-            let staging = try ZIPStagingDirectory(for: selection, temporaryDirectory: temporary)
+            let staging = try ArchiveStagingDirectory(for: selection, temporaryDirectory: temporary)
             let fm = FileManager.default
             try fm.moveItem(at: staging.url, to: parked)
             if link {
@@ -80,7 +83,7 @@ import Testing
     }
 
     @Test(.archiveWorkerApp, arguments: ["APFS", "ExFAT"])
-    func aZIPBoundForAnotherVolumeIsPublishedThereWithoutReplacingANeighbor(fileSystem: String) async throws {
+    func archivesOnAnotherVolumeKeepTheZIPAndItsExtractedFilesBesideTheirNeighbors(fileSystem: String) async throws {
         let volume = try await ScratchVolume.make(fileSystem: fileSystem)
         let tree = try TestTree("input/file", "other/keep")
         let environment = try IndependentEnvironment()
@@ -98,6 +101,13 @@ import Testing
         #expect(survey.complete && !survey.encrypted && survey.entries >= 2)
         #expect(try Data(contentsOf: neighbor) == Data("keep".utf8))
         #expect(TestTree.listing(of: destination) == ["input 2.zip", "input.zip"])
+        let extracted = try await TestWork.run {
+            try Archiver.extract(zip, inspection: survey, into: destination, copies: copies, control: .init())
+        }
+        #expect(extracted.path == destination.appending(path: "input").path)
+        #expect(try Data(contentsOf: extracted.appending(path: "file")) == Data("input/file".utf8))
+        #expect(try Data(contentsOf: neighbor) == Data("keep".utf8))
+        #expect(TestTree.listing(of: destination) == ["input 2.zip", "input.zip", "input/", "input/file"])
         #expect(tree.snapshot() == ["input/", "input/file", "other/", "other/keep"])
         await volume.eject()
     }

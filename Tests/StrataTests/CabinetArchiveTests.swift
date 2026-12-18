@@ -102,12 +102,18 @@ struct CabinetArchiveTests {
         withExtendedLifetime(environment) {}
     }
 
-    @Test func extractWritesEveryMemberWhereItsCabinetPutsIt() async throws {
+    @Test(arguments: [false, true])
+    func extractWritesEveryMemberWhereItsCabinetPutsIt(browsing: Bool) async throws {
         let tree = try TestTree("out/", "outside")
         try write(Self.lzx, to: tree.url("Notebook.onepkg"))
         let archive = tree.url("Notebook.onepkg"), out = tree.url("out")
         let placed = try await TestWork.run {
-            try Archiver.extract(archive, inspection: .init(), into: out, copies: .live, control: .init())
+            if browsing {
+                let folder = out.appending(path: "Notebook", directoryHint: .isDirectory)
+                try Archiver.extractContents(archive, inspection: .init(), to: folder, control: .init())
+                return folder
+            }
+            return try Archiver.extract(archive, inspection: .init(), into: out, copies: .live, control: .init())
         }
         #expect(placed.path == tree.url("out/Notebook").path)
         #expect(tree.text("out/Notebook/dir1/file1") == Self.file1)
