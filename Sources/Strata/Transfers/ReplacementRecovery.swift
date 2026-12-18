@@ -292,8 +292,10 @@ package nonisolated final class ReplacementRecovery: Sendable {
                 try ExclusiveRename.verifyStableIdentity(in: dir.fd)
             }
             parked = true
-            guard previous.matches(try dir.info("previous")) else { throw POSIXError(.ESTALE) }
-            try sourceParent.move(source.lastPathComponent, to: parent, as: name, matching: incoming, control: control)
+            try requireBackup(receipt, in: dir)
+            try sourceParent.move(source.lastPathComponent, to: parent, as: name, matching: incoming, control: control) {
+                try requireBackup(receipt, in: dir)
+            }
         } catch {
             try restore(receipt, parent: parent, dir: dir, parked: parked)
             retireEmpty(receipt, parent: parent, lease: lease)
@@ -303,11 +305,17 @@ package nonisolated final class ReplacementRecovery: Sendable {
             throw error
         }
         do {
+            try requireBackup(receipt, in: dir)
             guard incoming.matches(try parent.info(name)) else { throw POSIXError(.ESTALE) }
             receipt.committed = true
             try save(receipt)
         } catch { throw Uncertain(backup: receipt.backup) }
         return (receipt.backup, receipt.expires)
+    }
+
+    private func requireBackup(_ receipt: Receipt, in dir: RecoveryDirectory) throws {
+        _ = try dir.identity()
+        guard receipt.previous.matches(try dir.info("previous")) else { throw POSIXError(.ESTALE) }
     }
 
     /// The server may have parked the original even if its reply was lost.

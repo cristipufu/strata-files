@@ -137,18 +137,15 @@ package nonisolated enum TransferEngine {
         private mutating func renameInPlace(keeping identity: FileIdentity?) -> TransferItemResult? {
             var trashed: URL?
             if replacing {
-                result.replacedIdentity = FileIdentity.read(item.destination.path)
-                do { trashed = try options.moveToTrash(item.destination) } catch {
-                    switch recover(item.source, identity: identity) {
-                    case .installed:
-                        result.landed = identity
-                        result.sourceRemoved = true
-                        hooks.afterLanding?(item.destination)
-                        progress.update { $0.files += item.files; $0.bytes += item.bytes }
-                        return finish(.done)
-                    case .failed: return result
-                    case .ineligible: return fail(trashMessage(item.destination, error))
-                    }
+                switch preserveOriginal(for: item.source, identity: identity) {
+                case .trashed(let backup): trashed = backup
+                case .installed:
+                    result.landed = identity
+                    result.sourceRemoved = true
+                    hooks.afterLanding?(item.destination)
+                    progress.update { $0.files += item.files; $0.bytes += item.bytes }
+                    return finish(.done)
+                case .stopped: return result
                 }
             }
             let code = rename(item.source, to: item.destination)
@@ -251,13 +248,11 @@ package nonisolated enum TransferEngine {
                 }
                 return finish(.failed)
             }
-            let trashed: URL
-            result.replacedIdentity = FileIdentity.read(item.destination.path)
-            if !stillMeansDestination {
-                removeIfPresent(target, in: target, created: copy.created)
-                return fail(changedSince)
-            }
             if item.decision == .replaceWithoutUndo {
+                guard stillMeansDestination else {
+                    removeIfPresent(target, in: target, created: copy.created)
+                    return fail(changedSince)
+                }
                 do {
                     try ReplacementRecovery.installPermanently(target, at: item.destination, expected: destinationRevision, incoming: result.landed)
                 } catch {
@@ -267,16 +262,15 @@ package nonisolated enum TransferEngine {
                 recordInstalledCopy(copy, at: target)
                 return nil
             }
-            do { trashed = try options.moveToTrash(item.destination) } catch {
-                let outcome = recover(target, identity: result.landed)
-                switch outcome {
-                case .installed:
-                    recordInstalledCopy(copy, at: target)
-                    return nil
-                case .failed, .ineligible:
-                    removeIfPresent(target, in: target, created: copy.created)
-                    return outcome == .failed ? result : fail(trashMessage(item.destination, error))
-                }
+            let trashed: URL
+            switch preserveOriginal(for: target, identity: result.landed) {
+            case .trashed(let backup): trashed = backup
+            case .installed:
+                recordInstalledCopy(copy, at: target)
+                return nil
+            case .stopped:
+                removeIfPresent(target, in: target, created: copy.created)
+                return result
             }
             let code = rename(target, to: item.destination)
             guard code == 0 else {
@@ -305,13 +299,40 @@ package nonisolated enum TransferEngine {
             })
         }
 
-        private enum RecoveryOutcome { case ineligible, installed, failed }
+        private enum ReplacementOutcome {
+            case trashed(URL), installed, stopped
+        }
 
-        /// Only regular files can enter this fallback. Permission failures still have to pass the
-        /// filesystem's own rename checks; an ambiguous transfer never requests a destructive retry.
-        private mutating func recover(_ incoming: URL, identity: FileIdentity?) -> RecoveryOutcome {
-            guard let store = options.recovery, let previous = destinationRevision, let identity,
-                  FileIdentity.read(incoming.path) == identity, let revision = ReplacementRevision.read(incoming) else { return .ineligible }
+        /// A share can take time to refuse Trash. Keep the revision of the complete copy through
+        /// that request so a later edit cannot become the version we install for the user.
+        private mutating func preserveOriginal(for incoming: URL, identity: FileIdentity?) -> ReplacementOutcome {
+            let revision = options.recovery != nil && destinationRevision != nil ? ReplacementRevision.read(incoming) : nil
+            result.replacedIdentity = FileIdentity.read(item.destination.path)
+            guard stillMeansDestination else {
+                _ = fail(changedSince)
+                return .stopped
+            }
+            guard !control.isCancelled else {
+                _ = finish(.cancelled)
+                return .stopped
+            }
+            do {
+                return .trashed(try options.moveToTrash(item.destination))
+            } catch {
+                guard let store = options.recovery, let previous = destinationRevision, let revision, let identity else {
+                    _ = fail(trashMessage(item.destination, error))
+                    return .stopped
+                }
+                guard FileIdentity.read(incoming.path) == identity else {
+                    _ = fail(changedSince)
+                    return .stopped
+                }
+                return recover(incoming, revision: revision, replacing: previous, in: store)
+            }
+        }
+
+        private mutating func recover(_ incoming: URL, revision: ReplacementRevision, replacing previous: ReplacementRevision,
+                                      in store: ReplacementRecovery) -> ReplacementOutcome {
             do {
                 let kept = try store.install(incoming, at: item.destination, previous: previous, incoming: revision,
                                              expectedParent: item.replacementParent, control: control)
@@ -328,7 +349,7 @@ package nonisolated enum TransferEngine {
             } catch {
                 _ = fail(error.localizedDescription)
             }
-            return .failed
+            return .stopped
         }
 
         /// A move across disks: the original goes once its copy is complete, unless it changed while being copied.

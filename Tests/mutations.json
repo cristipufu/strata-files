@@ -793,6 +793,34 @@
     "tests": "PaneTabSessionTests/serverDeletionApprovalExpiresWhenItsTabIsHidden"
   },
   {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "switch preserveOriginal(for: target, identity: result.landed) {",
+    "replace": "switch preserveOriginal(for: item.source, identity: result.landed) {",
+    "rule": "Shared volume replacement publishes the staged copy and leaves the source in place",
+    "tests": "SharedVolumeReplacementTests/oneReplaceKeeps|SharedVolumeReplacementTests/reservationSupportsNative"
+  },
+  {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "guard let store = options.recovery, let previous = destinationRevision, let revision, let identity else {",
+    "replace": "guard let store = options.recovery, let previous = destinationRevision, let revision = ReplacementRevision.read(incoming), let identity else {",
+    "rule": "Shared volume replacement binds the verified copy before the Trash request",
+    "tests": "SharedVolumeReplacementTests/aVerifiedCopyCannotChange"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "\n                try requireBackup(receipt, in: dir)\n            }",
+    "replace": "\n            }",
+    "rule": "Shared volume replacement keeps the previous version while the driver declines exclusive publication",
+    "tests": "SharedVolumeReplacementTests/aChangedBackupCannotBecome"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "            try requireBackup(receipt, in: dir)\n            guard incoming.matches(try parent.info(name))",
+    "replace": "            guard incoming.matches(try parent.info(name))",
+    "rule": "Shared volume replacement never commits a receipt after the backup changes during publication",
+    "tests": "SharedVolumeReplacementTests/aChangedBackupCannotBecome"
+  },
+  {
     "file": "Strata/Transfers/ExclusiveRename.swift",
     "find": "guard unsupported(error) else { throw error }",
     "replace": "throw error",
@@ -3855,16 +3883,9 @@
   },
   {
     "file": "Strata/Transfers/TransferEngine.swift",
-    "find": "            if replacing {\n                result.replacedIdentity = FileIdentity.read(item.destination.path)",
-    "replace": "            if replacing {\n                result.replacedIdentity = nil",
-    "rule": "Transfer result ownership keeps replaced item ownership for moves",
-    "tests": "TransferTests/replacedItemsKeepTheirOwnershipAcrossTheWorkerHandoff"
-  },
-  {
-    "file": "Strata/Transfers/TransferEngine.swift",
-    "find": "            let trashed: URL\n            result.replacedIdentity = FileIdentity.read(item.destination.path)",
-    "replace": "            let trashed: URL\n            result.replacedIdentity = nil",
-    "rule": "Transfer result ownership keeps replaced item ownership for copies",
+    "find": "result.replacedIdentity = FileIdentity.read(item.destination.path)",
+    "replace": "result.replacedIdentity = nil",
+    "rule": "Transfer result ownership keeps replaced item ownership for copies and moves",
     "tests": "TransferTests/replacedItemsKeepTheirOwnershipAcrossTheWorkerHandoff"
   },
   {

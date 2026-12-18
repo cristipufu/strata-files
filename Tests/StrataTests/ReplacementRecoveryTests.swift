@@ -341,6 +341,7 @@ extension ReplacementRecoveryTests {
                                         options: withoutTrash(), undo: nil, conflicts: resolver)
                 await job.finished()
                 #expect(fallbacks == [.keepBothOrSkip] && job.failures.isEmpty)
+                #expect(!TestTree.listing(of: folder).contains { $0.hasPrefix(".strata-recovery-") })
                 #expect(try String(contentsOf: original, encoding: .utf8) == "previous")
                 #expect(tree.text("from/report") == "from/report")
                 if choice == .keepBoth {

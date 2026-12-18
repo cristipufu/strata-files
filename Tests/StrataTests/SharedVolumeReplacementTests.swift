@@ -116,16 +116,19 @@ extension SharedVolumeReplacementTests {
         #expect(tree.snapshot() == before)
     }
 
-    @Test(arguments: [false, true])
-    func anotherWriterTakesTheNameWhileTheOriginalIsParked(_ link: Bool) async throws {
+    nonisolated enum Arrival: CaseIterable, Sendable { case file, empty, link }
+
+    @Test(arguments: Arrival.allCases)
+    func anotherWriterTakesTheNameWhileTheOriginalIsParked(_ arrival: Arrival) async throws {
         let tree = try TestTree("from/file", "to/file", "to/file2", "other/file"), env = try IndependentEnvironment()
         let target = tree.url("to/file"), unrelated = tree.url("other/file")
+        let contents = arrival == .empty ? "" : "new arrival"
         let transfers = queue(env) { _, source, _, name in
             if name == "file", source != "previous" {
-                if link {
+                if arrival == .link {
                     try FileManager.default.createSymbolicLink(at: target, withDestinationURL: unrelated)
                 } else {
-                    try Data("new arrival".utf8).write(to: target, options: .withoutOverwriting)
+                    try Data(contents.utf8).write(to: target, options: .withoutOverwriting)
                 }
             }
             throw POSIXError(.ENOTSUP)
@@ -141,10 +144,10 @@ extension SharedVolumeReplacementTests {
         #expect(await recovered.expire().map(\.path) == [parked.path])
         #expect(tree.text(name) == "to/file" && tree.text("to/file2") == "to/file2")
         #expect(tree.text("from/file") == "from/file" && tree.text("other/file") == "other/file")
-        if link {
+        if arrival == .link {
             #expect(tree.snapshot().contains("to/file -> other/file"))
         } else {
-            #expect(tree.text("to/file") == "new arrival")
+            #expect(tree.text("to/file") == contents)
         }
         try FileManager.default.removeItem(at: target)
         #expect(await recovered.expire().isEmpty)
@@ -214,7 +217,8 @@ extension SharedVolumeReplacementTests {
         #expect(tree.snapshot() == ["from/", "from/file", "original/", "original/file", "original/file2", "to/", "to/file"])
     }
 
-    @Test func occupiedUndoSlotIsNeverReused() async throws {
+    @Test(arguments: [false, true])
+    func occupiedUndoSlotIsNeverReused(_ link: Bool) async throws {
         let tree = try TestTree("from/file", "to/file", "to/file2", "other/file")
         let env = try IndependentEnvironment(), transfers = queue(env)
         let job = transfers.enqueue([tree.url("from/file")], to: tree.url("to"), mode: .copy,
@@ -224,12 +228,17 @@ extension SharedVolumeReplacementTests {
         let entry = try #require(history.entries.last)
         let backup = URL(fileURLWithPath: try #require(entry.replacements.first?.to))
         let occupied = backup.deletingLastPathComponent().appending(path: "incoming")
-        try FileManager.default.createSymbolicLink(at: occupied, withDestinationURL: tree.url("other/file"))
+        if link {
+            try FileManager.default.createSymbolicLink(at: occupied, withDestinationURL: tree.url("other/file"))
+        } else {
+            try Data().write(to: occupied, options: .withoutOverwriting)
+        }
+        let owner = try #require(FileIdentity.read(occupied.path))
         let before = tree.snapshot()
         await #expect(throws: (any Error).self) { try await history.undo(entry, undoManager: nil) }
         #expect(try String(contentsOf: backup, encoding: .utf8) == "to/file")
         #expect(tree.text("to/file") == "from/file" && tree.text("other/file") == "other/file")
-        #expect(tree.snapshot() == before)
+        #expect(FileIdentity.read(occupied.path) == owner && tree.snapshot() == before)
     }
 }
 
@@ -265,5 +274,55 @@ extension SharedVolumeReplacementTests {
             #expect(await transfers.history.recovery.expire().map(\.path) == [backup])
             #expect(tree.text("to/file") == "from/file" && tree.text(name) == "to/file")
         }
+    }
+}
+
+extension SharedVolumeReplacementTests {
+    @Test func aVerifiedCopyCannotChangeWhileTrashIsUnavailable() async throws {
+        let tree = try TestTree("from/file", "to/file", "to/file2"), env = try IndependentEnvironment()
+        let before = tree.snapshot(), transfers = queue(env)
+        var settings = options
+        settings.moveToTrash = { destination in
+            let parent = destination.deletingLastPathComponent()
+            let siblings = try FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)
+            let staged = try #require(siblings.first { $0.lastPathComponent.hasPrefix(".file.strata-") })
+            try Data("changed after verification".utf8).write(to: staged)
+            throw CocoaError(.featureUnsupported)
+        }
+        let job = transfers.enqueue([tree.url("from/file")], to: tree.url("to"), mode: .copy,
+                                    options: settings, undo: nil, conflicts: .replace)
+        await job.finished()
+        #expect(job.state == .failed && !job.failures.isEmpty && transfers.history.entries.isEmpty)
+        #expect(tree.text("to/file") == "to/file" && tree.text("from/file") == "from/file")
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test(arguments: [false, true])
+    func aChangedBackupCannotBecomeAnUndoableReplacement(_ installed: Bool) async throws {
+        let tree = try TestTree("from/file", "to/file", "to/file2"), env = try IndependentEnvironment()
+        let destination = tree.url("to")
+        let transfers = queue(env) { from, source, to, name in
+            if name == "file", source != "previous" {
+                if installed { try ExclusiveRename.native(from, source, to, name) }
+                let siblings = try FileManager.default.contentsOfDirectory(at: destination, includingPropertiesForKeys: nil)
+                let dir = try #require(siblings.first { $0.lastPathComponent.hasPrefix(".strata-recovery-") })
+                try Data("edited version".utf8).write(to: dir.appending(path: "previous"))
+                if installed { return }
+            }
+            throw POSIXError(.ENOTSUP)
+        }
+        let job = transfers.enqueue([tree.url("from/file")], to: destination, mode: .copy,
+                                    options: options, undo: nil, conflicts: .replace)
+        await job.finished()
+        let name = try #require(tree.snapshot().first { $0.hasSuffix("/previous") })
+        #expect(job.state == .failed && transfers.history.entries.isEmpty)
+        #expect(job.failures.contains { $0.message.contains(tree.url(name).lexicallyStandardized.path) })
+        if installed {
+            #expect(tree.text("to/file") == "from/file")
+        } else {
+            #expect(!TransferEngine.exists(tree.url("to/file")))
+        }
+        #expect(tree.text(name) == "edited version" && tree.text("from/file") == "from/file")
+        #expect(tree.text("to/file2") == "to/file2")
     }
 }
