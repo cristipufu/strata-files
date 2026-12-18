@@ -1,6 +1,5 @@
 import AppKit
 import Testing
-import os
 import UniformTypeIdentifiers
 @testable import Strata
 @testable import StrataAI
@@ -10,6 +9,7 @@ import UniformTypeIdentifiers
 @testable import StrataQueue
 @testable import StrataModel
 @testable import StrataSearch
+@testable import StrataSupport
 
 struct IconLoadingTests {
     @Test func applicationsShowAnApplicationWhileTheirOwnIconLoads() async throws {
@@ -95,20 +95,59 @@ struct IconLoadingTests {
         let tree = try TestTree("plain/", "custom/")
         let star = try #require(NSImage(systemSymbolName: "star.fill", accessibilityDescription: nil))
         #expect(NSWorkspace.shared.setIcon(star, forFile: tree.url("custom").path))
-        let icons = IconCache.shared, folder = icons.icon(forType: .folder)
-        let announced = OSAllocatedUnfairLock(initialState: Set<String>())
-        let observer = NotificationCenter.default.addObserver(forName: .iconsLoaded, object: icons, queue: nil) { note in
-            let paths = note.userInfo?["paths"] as? Set<String> ?? []
-            announced.withLock { $0.formUnion(paths) }
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
         let plain = tree.url("plain").path, custom = tree.url("custom").path
+        let redraw = IconRedraw()
+        let icons = redraw.icons, folder = icons.icon(forType: .folder)
+        let observer = redraw.observe { icons.icon(forPath: custom, folder: true) }
+        defer { NotificationCenter.default.removeObserver(observer) }
         #expect(icons.icon(forPath: plain, folder: true) === folder)
         #expect(icons.icon(forPath: custom, folder: true) === folder)
         await icons.loaded()
+        let image = try #require(redraw.image)
+        #expect(image !== folder)
+        #expect(redraw.notifications == [[custom]])
+
+        // The delivery ends with the notification. A subsequent lookup can read the evicted icon again.
         #expect(icons.icon(forPath: plain, folder: true) === folder)
-        #expect(icons.icon(forPath: custom, folder: true) !== folder)
-        #expect(announced.withLock { $0.contains(custom) && !$0.contains(plain) })
+        #expect(icons.icon(forPath: custom, folder: true) === folder)
+        await icons.loaded()
+        #expect(redraw.notifications == [[custom], [custom]])
         #expect(tree.snapshot() == ["custom/", "custom/Icon\r", "plain/"])
+    }
+
+    @Test func aRedrawnFolderUsesTheDeliveredTintInformationEvenAfterEviction() async throws {
+        let tree = try TestTree("folder/"), path = tree.url("folder").path
+        let redraw = IconRedraw()
+        let icons = redraw.icons, folder = icons.icon(forType: .folder)
+        let observer = redraw.observe { icons.tintedFolder(folder, at: path, color: .systemBlue) }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        #expect(icons.tintedFolder(folder, at: path, color: .systemBlue) === folder)
+        await icons.loaded()
+        let tinted = try #require(redraw.image)
+        #expect(tinted !== folder)
+        #expect(redraw.notifications == [[path]])
+        #expect(tree.snapshot() == ["folder/"])
+    }
+
+    /// Evict during the first notification, before the row can ask for its image.
+    @MainActor private final class IconRedraw {
+        private let storage = NSCache<NSString, IconCache.PathIcon>()
+        let icons: IconCache
+        private(set) var notifications: [Set<String>] = []
+        private(set) var image: NSImage?
+
+        init() { icons = IconCache(byPath: storage) }
+
+        func observe(_ redraw: @escaping @MainActor @Sendable () -> NSImage) -> NSObjectProtocol {
+            NotificationCenter.default.addObserver(forName: .iconsLoaded, object: icons, queue: nil) { [self] note in
+                let paths = note.userInfo?["paths"] as? Set<String> ?? []
+                MainActor.assumeIsolated {
+                    notifications.append(paths)
+                    guard image == nil else { return }
+                    storage.removeAllObjects()
+                    image = redraw()
+                }
+            }
+        }
     }
 }

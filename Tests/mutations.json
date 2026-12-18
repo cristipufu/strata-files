@@ -10608,6 +10608,20 @@
     "tests": "IconLoadingTests/applicationsShowAnApplicationWhileTheirOwnIconLoads"
   },
   {
+    "file": "Strata/Support/IconCache.swift",
+    "rule": "Icon refresh: a row sees its icon and tint even if the cache evicts them before redraw",
+    "find": "delivering[path] ?? byPath.object(forKey: path as NSString)",
+    "replace": "byPath.object(forKey: path as NSString)",
+    "tests": "IconLoadingTests/rowsShowTheirKindsIcon|IconLoadingTests/aRedrawnFolderUses"
+  },
+  {
+    "file": "Strata/Support/IconCache.swift",
+    "rule": "Icon refresh: a delivered image is released after the last row redraws",
+    "find": "        defer { for path in changed { delivering[path] = nil } }\n",
+    "replace": "",
+    "tests": "IconLoadingTests/rowsShowTheirKindsIcon"
+  },
+  {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
     "rule": "Icon refresh: arriving icons keep native cells and edits intact",
     "find": "        case .list:\n            let column = outlineView.column(withIdentifier: .name)",

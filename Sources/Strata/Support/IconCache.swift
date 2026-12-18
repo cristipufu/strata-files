@@ -12,8 +12,15 @@ package final class IconCache {
     package static let shared = IconCache()
 
     private var byType: [String: NSImage] = [:]
-    private let byPath = NSCache<NSString, NSImage>()
-    private let customIcons = NSCache<NSString, NSNumber>()
+    final class PathIcon {
+        let image: NSImage
+        let canTint: Bool
+        init(_ image: NSImage, canTint: Bool) { self.image = image; self.canTint = canTint }
+    }
+
+    private let byPath: NSCache<NSString, PathIcon>
+    // The cache can evict during delivery. Hold each change until every observing view has redrawn.
+    private var delivering: [String: PathIcon] = [:]
     private var awaitingTint: Set<String> = []
     private let tinted = NSCache<NSString, TintedIcon>()
     private final class TintedIcon {
@@ -23,9 +30,14 @@ package final class IconCache {
     }
     private var drawn: [String: NSImage] = [:]
 
-    private init() {
-        byPath.countLimit = 4000
-        customIcons.countLimit = 4000
+    private convenience init() {
+        let paths = NSCache<NSString, PathIcon>()
+        paths.countLimit = 4000
+        self.init(byPath: paths)
+    }
+
+    init(byPath: NSCache<NSString, PathIcon>) {
+        self.byPath = byPath
         tinted.countLimit = 128
         reads = BatchedReads(read: Self.read) { [weak self] found in self?.keep(found) }
     }
@@ -124,7 +136,7 @@ package final class IconCache {
     /// and LaunchServices, which on a server takes seconds. `.iconsLoaded` says when ones other than their kind's
     /// arrive.
     package func icon(forPath path: String, folder: Bool, link: Bool = false, type: UTType? = nil) -> NSImage {
-        if let cached = byPath.object(forKey: path as NSString) { return cached }
+        if let cached = cachedIcon(at: path) { return cached.image }
         let kind = link ? .symbolicLink : type ?? Self.kind(ofPath: path, folder: folder)
         shownKinds[path] = kind
         reads.request(path)
@@ -137,12 +149,12 @@ package final class IconCache {
 
     /// Color is supplied by the caller's environment. Custom icons and unknown metadata are left intact.
     package func tintedFolder(_ original: NSImage, at path: String, color: NSColor) -> NSImage {
-        guard let custom = customIcons.object(forKey: path as NSString) else {
+        guard let icon = cachedIcon(at: path) else {
             awaitingTint.insert(path)
             if shownKinds[path] == nil { shownKinds[path] = .folder; reads.request(path) }
             return original
         }
-        guard !custom.boolValue, let rgb = color.usingColorSpace(.sRGB) else { return original }
+        guard icon.canTint, let rgb = color.usingColorSpace(.sRGB) else { return original }
         let key = "\(ObjectIdentifier(original))|\(rgb.redComponent)|\(rgb.greenComponent)|\(rgb.blueComponent)" as NSString
         if let cached = tinted.object(forKey: key), cached.original === original { return cached.image }
         let side = 256
@@ -172,26 +184,32 @@ package final class IconCache {
         return named ?? .data
     }
 
+    private func cachedIcon(at path: String) -> PathIcon? {
+        delivering[path] ?? byPath.object(forKey: path as NSString)
+    }
+
     private func keep(_ found: [String: Found]) {
         var changed: Set<String> = []
         for (path, icon) in found {
             guard let kind = shownKinds.removeValue(forKey: path) else { continue }
-            if case .made(let made) = icon {
-                customIcons.setObject(NSNumber(value: made.custom), forKey: path as NSString)
-                if awaitingTint.remove(path) != nil { changed.insert(path) }
-            }
             let shown = self.icon(forType: kind)
-            let image = switch icon {
-            case .known(let known): documentIcon(known)
-            case .made(let made): made.pixels != nil && made.pixels == pixels(of: kind) ? shown : made.image
+            let resolved: PathIcon
+            switch icon {
+            case .known(let known):
+                resolved = PathIcon(documentIcon(known), canTint: false)
+            case .made(let made):
+                let image = made.pixels != nil && made.pixels == pixels(of: kind) ? shown : made.image
+                resolved = PathIcon(image, canTint: !made.custom)
             }
-            byPath.setObject(image, forKey: path as NSString)
-            if image !== shown { changed.insert(path) }
+            byPath.setObject(resolved, forKey: path as NSString)
+            if awaitingTint.remove(path) != nil || resolved.image !== shown {
+                delivering[path] = resolved
+                changed.insert(path)
+            }
         }
-        // Only a change redraws: every list showing one redraws its rows, and rows drawn ask again.
-        if !changed.isEmpty {
-            NotificationCenter.default.post(name: .iconsLoaded, object: self, userInfo: ["paths": changed])
-        }
+        guard !changed.isEmpty else { return }
+        defer { for path in changed { delivering[path] = nil } }
+        NotificationCenter.default.post(name: .iconsLoaded, object: self, userInfo: ["paths": changed])
     }
 
     private func pixels(of kind: UTType) -> [UInt8]? {
