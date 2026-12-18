@@ -278,15 +278,24 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         strip.selectionIndexPaths.map(\.item).sorted().compactMap { entries.indices.contains($0) ? entries[$0] : nil }
     }
 
-    /// Selects `urls`; when none of them is here, the item in front (or the first) stays selected.
     func select(_ urls: [URL], scroll: Bool = true) {
+        setSelection(urls, scroll: scroll, confirming: true)
+    }
+
+    func restoreSelection(_ urls: [URL], scroll: Bool) {
+        setSelection(urls, scroll: scroll, confirming: false)
+    }
+
+    /// When no requested item is here, keep a preview without claiming the user chose it.
+    private func setSelection(_ urls: [URL], scroll: Bool, confirming: Bool) {
         var indexes = urls.compactMap { indexByKey[$0.fileViewKey] }
-        if indexes.isEmpty, !entries.isEmpty { indexes = [lead.map { min($0, entries.count - 1) } ?? 0] }
+        let found = !indexes.isEmpty
+        if !found, !entries.isEmpty { indexes = [lead.map { min($0, entries.count - 1) } ?? 0] }
         strip.selectionIndexPaths = Set(indexes.map { IndexPath(item: $0, section: 0) })
         lead = indexes.first
         anchor = lead
         if scroll, let first = indexes.min() { scrollToItem(first) }
-        reportSelection()
+        reportSelection(confirming: confirming && found)
     }
 
     func screenRect(for url: URL) -> NSRect? {
@@ -449,9 +458,11 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         detailLabel.toolTip = details?.toolTip(for: entry)
     }
 
-    fileprivate func reportSelection() {
+    /// A click or key can confirm the item Gallery already put in front, even when its URL hasn't changed.
+    private func reportSelection(confirming: Bool = false) {
         schedulePreview()
-        selectionReports.soon()
+        if confirming { selectionReports.now() }
+        else { selectionReports.soon() }
     }
 
     private func scrollToItem(_ index: Int) {
@@ -481,7 +492,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         }
         lead = next
         scrollToItem(next)
-        reportSelection()
+        reportSelection(confirming: true)
     }
 
     fileprivate func openSelection() {
@@ -525,17 +536,16 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
                 anchor = index
             }
         }
-        reportSelection()
-        selectionReports.now()
+        reportSelection(confirming: true)
         return fileDelegate?.contextMenu(for: self, background: background)
     }
 
     /// A click moves the item in front to the clicked one (not the last of the selection).
-    fileprivate func noteClick(at point: NSPoint) {
-        guard let index = strip.indexPathForItem(at: point)?.item else { return }
+    func noteClick(at index: Int, extending: Bool) {
+        guard entries.indices.contains(index) else { return }
         lead = index
-        if !(NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false) { anchor = index }
-        schedulePreview()
+        if !extending { anchor = index }
+        reportSelection(confirming: true)
     }
 
     func focusChanged() { refreshVisibleItems() }
@@ -676,7 +686,9 @@ class GalleryStripView: FileCollectionView {
         let point = convert(event.locationInWindow, from: nil)
         if event.isCommandDoubleClick, controller?.openFolderInNewTab(at: point) == true { return }
         super.mouseDown(with: event)
-        controller?.noteClick(at: point)
+        if let index = indexPathForItem(at: point)?.item {
+            controller?.noteClick(at: index, extending: event.modifierFlags.contains(.shift))
+        }
         if event.clickCount == 2 { controller?.doubleClicked(at: point) }
     }
 

@@ -27,7 +27,7 @@ extension BrowserViewController {
         localizeResultNames()
         reloadList()
         pushContent()
-        select(selection, scroll: false)
+        restoreSelection(selection)
         pending.selection = nil
         updateEmptyState()
         delegate?.browserContentDidChange(self)
@@ -66,7 +66,7 @@ extension BrowserViewController {
         reloadList()
         outlineView.expandItem(nil, expandChildren: true)
         pushContent()
-        select(selection, scroll: false)
+        restoreSelection(selection)
         pending.selection = nil
         updateEmptyState()
         delegate?.browserContentDidChange(self)
@@ -100,7 +100,7 @@ extension BrowserViewController {
             reloadList()
             for node in expanded { outlineView.expandItem(node) }
             pushContent()
-            select(selection, scroll: false)
+            restoreSelection(selection)
             delegate?.browserSelectionDidChange(self)
         }
     }

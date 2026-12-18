@@ -43,7 +43,7 @@ extension BrowserViewController: BrowserCommandContext {
             if effectiveMode == .columns, remaining.isEmpty {
                 columnController?.clearActiveSelection()
             } else {
-                select(remaining, scroll: false)
+                restoreSelection(remaining)
             }
         }
         guard isOnShow(), targetDirectory?.fileViewKey == folder.fileViewKey else { return }

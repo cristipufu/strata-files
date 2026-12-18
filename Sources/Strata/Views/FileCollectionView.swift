@@ -243,7 +243,7 @@ extension FileItemCollection {
     func prepareRename(_ url: URL) -> (index: Int, entry: FileEntry)? {
         cancelRename()
         guard let index = index(of: url) else { return nil }
-        select([url], scroll: true)
+        restoreSelection([url], scroll: true)
         return (index, entries[index])
     }
 }

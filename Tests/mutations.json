@@ -275,6 +275,20 @@
     "tests": "NewFolderWithSelectionTests/aMenuCannotActOnTheNextOccupant"
   },
   {
+    "file": "Strata/Views/GalleryViewController.swift",
+    "find": "if confirming { selectionReports.now() }",
+    "replace": "if confirming { selectionReports.soon() }",
+    "rule": "Gallery preview ignores a click or key confirming the item already in front during inline naming",
+    "tests": "NewFolderWithSelectionTests/galleryMayAlready"
+  },
+  {
+    "file": "Strata/Views/GalleryViewController.swift",
+    "find": "setSelection(urls, scroll: scroll, confirming: false)",
+    "replace": "setSelection(urls, scroll: scroll, confirming: true)",
+    "rule": "Gallery preview treats a restored selection after sorting as a choice to leave the renamed folder",
+    "tests": "NewFolderWithSelectionTests/galleryMayAlready"
+  },
+  {
     "file": "Strata/Browser/BrowserViewController.swift",
     "find": "guard newValue != isApplyingListing else { return }",
     "replace": "guard !newValue && isApplyingListing else { return }",

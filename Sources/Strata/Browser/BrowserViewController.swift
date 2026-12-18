@@ -691,9 +691,9 @@ final class BrowserViewController: NSViewController {
         pushContent(animated: preservingState)
         guard generation == appliedGeneration else { return }
         if awaitingFirstMatch, let first = rows.first {
-            select([first.url])
+            restoreSelection([first.url], scroll: true)
         } else {
-            select(selection, scroll: !progressive || pending.selection != nil)
+            restoreSelection(selection, scroll: !progressive || pending.selection != nil)
         }
         guard generation == appliedGeneration else { return }
         appliedSelection = Set(selectedURLs.map(\.fileViewKey))
@@ -741,7 +741,7 @@ final class BrowserViewController: NSViewController {
             outlineView.reloadItem(node, reloadChildren: true)
             pruneExpandedWatches()
             if activeView == nil {
-                select(selection.isEmpty ? requested : selection, scroll: false)
+                restoreSelection(selection.isEmpty ? requested : selection)
             }
             beginPendingRename()
         }
@@ -891,7 +891,7 @@ final class BrowserViewController: NSViewController {
         pushContent()
         guard generation == appliedGeneration else { return }
         if preservingSelection {
-            select(selection, scroll: requestedSelection)
+            restoreSelection(selection, scroll: requestedSelection)
             guard generation == appliedGeneration else { return }
             appliedSelection = Set(selectedURLs.map(\.fileViewKey))
             if !loading.hasPartialListing || pending.selection?.allSatisfy({ node(for: $0) != nil }) == true { pending.selection = nil }
@@ -900,8 +900,8 @@ final class BrowserViewController: NSViewController {
         } else if let activeView {
             let visibleKeys = activeGrouping != .none ? Set(rows.map { $0.entry.fileViewKey }) : []
             let kept = selection.filter { visibleKeys.contains($0.fileViewKey) }
-            if !kept.isEmpty { activeView.select(kept, scroll: false) }
-            else if let first = rows.first(where: { $0.groupTitle == nil }) { activeView.select([first.url], scroll: true) }
+            if !kept.isEmpty { activeView.restoreSelection(kept, scroll: false) }
+            else if let first = rows.first(where: { $0.groupTitle == nil }) { activeView.restoreSelection([first.url], scroll: true) }
         }
         updateEmptyState()
         delegate?.browserContentDidChange(self)
@@ -909,7 +909,7 @@ final class BrowserViewController: NSViewController {
 
     private func selectFilterMatch(keeping selection: [URL]) {
         if listGrouping != .none {
-            select(selection, scroll: false)
+            restoreSelection(selection)
             if outlineView.selectedRow >= 0 { return }
         }
         guard let first = (0..<outlineView.numberOfRows).first(where: { FileNode.isFile(outlineView.item(atRow: $0)) }) else { return }
@@ -949,7 +949,7 @@ final class BrowserViewController: NSViewController {
             listing.reorderRoots(sorted)
             reloadList()
             for node in expanded { outlineView.expandItem(node) }
-            select(selection, scroll: false)
+            restoreSelection(selection)
             pushContent()
         }
     }
@@ -1063,11 +1063,17 @@ final class BrowserViewController: NSViewController {
         refresh()
     }
 
+    func restoreSelection(_ urls: [URL], scroll: Bool = false) {
+        if let activeView { activeView.restoreSelection(urls.map(rowURL), scroll: scroll) }
+        else { selectRows(urls, scroll: scroll) }
+    }
+
     func select(_ urls: [URL], scroll: Bool = true) {
-        if let activeView {
-            activeView.select(urls.map(rowURL), scroll: scroll)
-            return
-        }
+        if let activeView { activeView.select(urls.map(rowURL), scroll: scroll) }
+        else { selectRows(urls, scroll: scroll) }
+    }
+
+    private func selectRows(_ urls: [URL], scroll: Bool) {
         let indexes = IndexSet(urls.compactMap { node(for: $0) }.map { outlineView.row(forItem: $0) }.filter { $0 >= 0 })
         outlineView.selectRowIndexes(indexes, byExtendingSelection: false)
         if scroll, let first = indexes.first { outlineView.scrollRowToVisible(first) }

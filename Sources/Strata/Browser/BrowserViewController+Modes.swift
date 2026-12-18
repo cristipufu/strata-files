@@ -84,7 +84,7 @@ extension BrowserViewController {
         updateListGrouping()
         if !applyHeldListing() { pushContent() }
         guard navigationRevision == revision, effectiveMode == newMode else { return }
-        select(selection)
+        restoreSelection(selection, scroll: true)
         view.window?.makeFirstResponder(focusView)
         delegate?.browserSelectionDidChange(self)
     }

@@ -233,7 +233,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         reloadList()
         pushContent()
         if effectiveMode == .columns { columnController?.resortLoadedColumns() }
-        select(selection, scroll: false)
+        restoreSelection(selection)
         if loading.hasPartialListing { refresh() }
     }
 }

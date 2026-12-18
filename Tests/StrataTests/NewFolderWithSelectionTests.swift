@@ -168,7 +168,35 @@ import Testing
         try await checkRefresh(change, mode: mode, deeper: false)
     }
 
-    private func checkRefresh(_ change: SelectionChange, mode: BrowserViewMode, deeper: Bool) async throws {
+    enum GalleryChoice: CaseIterable {
+        case automatic, reorder, selection, click, home
+
+        var confirmsPreview: Bool {
+            switch self {
+            case .automatic, .reorder: false
+            case .selection, .click, .home: true
+            }
+        }
+
+        func apply(to browser: BrowserViewController, item: URL) {
+            #expect(browser.selectedURLs.map(\.fileViewKey) == [item.fileViewKey])
+            switch self {
+            case .automatic: break
+            case .reorder: browser.applySort(.name, ascending: false, remember: false)
+            case .selection: browser.select([item])
+            case .click: browser.gallery.noteClick(at: 0, extending: false)
+            case .home: #expect(browser.gallery.strip.move(for: KeyCode.home, plain: true, extend: false))
+            }
+        }
+    }
+
+    @Test(arguments: GalleryChoice.allCases)
+    func galleryMayAlreadyBePreviewingTheItemTheUserChooses(_ choice: GalleryChoice) async throws {
+        let change: SelectionChange = choice.confirmsPreview ? .chooseAnotherItemDuringNaming : .refreshDuringNaming
+        try await checkRefresh(change, mode: .gallery, deeper: false, preview: choice)
+    }
+
+    private func checkRefresh(_ change: SelectionChange, mode: BrowserViewMode, deeper: Bool, preview: GalleryChoice? = nil) async throws {
         let tree = try TestTree("a/Project/nested", "a/Projectx/keep", "Project/keep")
         let fixture = try await BrowserSelectionFixture(deeper ? tree.root : tree.url("a"))
         defer { fixture.windows.detach() }
@@ -184,8 +212,12 @@ import Testing
             guard let path = history.entries.first?.containers.first else { return }
             let folder = URL(filePath: path, directoryHint: .isDirectory)
             guard (folder.lastPathComponent != "Wrapped") == duringMove else { return }
-            if explicit { browser.select([other]) }
             let entries = [other, folder].compactMap { FileEntry(url: $0) }
+            if let preview {
+                // A watcher has already dropped the old name. Projectx is first, before Wrapped.
+                browser.apply(entries, preservingState: true)
+                preview.apply(to: browser, item: other)
+            } else if explicit { browser.select([other]) }
             if let column { column.setEntries(entries, matches: [:]) }
             else { browser.apply(entries, preservingState: true) }
         }

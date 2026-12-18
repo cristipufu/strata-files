@@ -69,7 +69,7 @@ extension BrowserViewController {
         reloadList()
         guard navigationRevision == revision else { return }
         for node in expanded { outlineView.expandItem(node) }
-        select(selection, scroll: false)
+        restoreSelection(selection)
         if navigationRevision == revision { restoreListViewport(viewport) }
     }
 

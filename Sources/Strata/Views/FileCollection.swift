@@ -163,6 +163,8 @@ protocol FileCollectionController: NSViewController {
     /// Columns contain nested scroll views that need the host's safe-area inset; other views handle it themselves.
     var insetsContentToSafeArea: Bool { get }
     func select(_ urls: [URL], scroll: Bool)
+    /// Redisplay an earlier selection without confirming an automatic preview as a user choice.
+    func restoreSelection(_ urls: [URL], scroll: Bool)
     /// Deliver any coalesced selection change before the browser changes how it handles selections.
     func flushPendingSelection()
     /// The view to make first responder when the browser takes focus.
@@ -186,6 +188,7 @@ protocol FileCollectionController: NSViewController {
 extension FileCollectionController {
     var insetsContentToSafeArea: Bool { false }
     var selectedURLs: [URL] { selectedEntries.map(\.url) }
+    func restoreSelection(_ urls: [URL], scroll: Bool) { select(urls, scroll: scroll) }
     func flushPendingSelection() {}
     @discardableResult func beginRename(_ url: URL) -> Bool { beginRename(url, commit: nil) }
     func cancelRename() {}
