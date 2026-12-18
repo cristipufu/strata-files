@@ -107,15 +107,7 @@ extension BrowserViewController {
                       guard let self, let window = commandWindow else { return }
                       services.windows.sheet(alert, window) { _ in }
                   }) else { return }
-            let current = currentPresentation()
-            commandWork = Task { [weak self] in
-                do {
-                    let renamed = try await folder.name(name)
-                    if current() { self?.selectWhenShown([renamed]) }
-                } catch {
-                    if current() { self?.presentFileError(error) }
-                }
-            }
+            localCommands.name(folder, as: name)
         }
     }
 

@@ -28,12 +28,27 @@ final class LocalFileCommands {
         create(in: directory, using: files.newFolder)
     }
 
-    /// Selection changes cancel preparation. Once the move starts it owns its result and Undo even if the
-    /// pane closes; only the originating presentation may take the result into its inline editor.
-    func cancelGrouping() {
+    /// A column refresh can drop the old row and change the displayed path before a move or
+    /// rename returns. Only an explicit change of selection or presentation ends that follow-up.
+    func cancelGrouping(afterReload: Bool = false) {
         let previous = grouping
+        if afterReload, previous?.preparation == nil { return }
         grouping = nil
         previous?.preparation?.cancel()
+    }
+
+    private func beginGrouping() -> Grouping {
+        cancelGrouping()
+        let request = Grouping()
+        grouping = request
+        return request
+    }
+
+    private func finishGrouping(_ request: Grouping?) -> (any LocalFileCommandContext)? {
+        guard let request, grouping === request else { return nil }
+        grouping = nil
+        guard !Task.isCancelled, let context, context.isOnShow() else { return nil }
+        return context
     }
 
     typealias PrepareGroup = @Sendable ([FileEntry], CopyProviders) async throws -> SiblingSelection
@@ -41,27 +56,38 @@ final class LocalFileCommands {
     func group(_ entries: [FileEntry], prepare: @escaping PrepareGroup = { try await SiblingSelection.prepare($0, copies: $1) },
                name: @escaping (SelectionFolder) -> Void) {
         guard let context, !entries.isEmpty, context.selectedURLs == entries.map(\.url) else { return }
-        cancelGrouping()
-        let request = Grouping()
-        grouping = request
-        let decision = context.currentSelectionDecision(), current = context.currentPresentation()
-        let undo = context.undoManager
-        let work = Task { [weak self, weak request, weak context, files] in
-            defer { if self?.grouping === request { self?.grouping = nil } }
+        let request = beginGrouping()
+        let decision = context.currentSelectionDecision(), undo = context.undoManager
+        let work = Task { [weak self, weak request, files] in
             do {
                 let selection = try await prepare(entries, files.copies)
-                guard !Task.isCancelled, let request, self?.grouping === request, decision.isCurrent() else { return }
+                guard !Task.isCancelled, let request, self?.grouping === request, decision.isCurrent() else {
+                    _ = self?.finishGrouping(request)
+                    return
+                }
+                // The committed move owns its Undo even when the initiating pane closes.
                 request.preparation = nil
                 let folder = try await files.group(selection, undo: undo)
-                guard self?.grouping === request, current(), !Task.isCancelled else { return }
-                name(folder)
+                if self?.finishGrouping(request) != nil { name(folder) }
             } catch {
-                guard let request, self?.grouping === request, current(), !Task.isCancelled else { return }
-                context?.presentFileError(error)
+                self?.finishGrouping(request)?.presentFileError(error)
             }
         }
         request.preparation = work
         context.commandWork = work
+    }
+
+    func name(_ folder: SelectionFolder, as name: String) {
+        guard let context, context.isOnShow() else { return }
+        let request = beginGrouping()
+        context.commandWork = Task { [weak self, weak request] in
+            do {
+                let renamed = try await folder.name(name)
+                self?.finishGrouping(request)?.selectWhenShown([renamed])
+            } catch {
+                self?.finishGrouping(request)?.presentFileError(error)
+            }
+        }
     }
 
     @discardableResult

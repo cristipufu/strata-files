@@ -158,7 +158,7 @@ final class BrowserViewController: NSViewController {
         compressionSheet = nil
         actionSession.cancel()
         localCommands.newFolderInside.cancel()
-        localCommands.cancelGrouping()
+        localCommands.cancelGrouping(afterReload: columnController?.isRestoringSelection == true)
         serverCommands.cancelDeletionCheck()
         sheet?.cancelOperation(nil)
     }

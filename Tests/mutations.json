@@ -275,6 +275,27 @@
     "tests": "NewFolderWithSelectionTests/aMenuCannotActOnTheNextOccupant"
   },
   {
+    "file": "Strata/Views/ColumnBrowserViewController.swift",
+    "find": "isRestoringSelection = afterReload && sameColumn",
+    "replace": "isRestoringSelection = false",
+    "rule": "New Folder with Selection mistakes a refreshed column for user navigation",
+    "tests": "NewFolderWithSelectionTests/columnRefreshKeeps"
+  },
+  {
+    "file": "Strata/Browser/LocalFileCommands.swift",
+    "find": "if afterReload, previous?.preparation == nil { return }",
+    "replace": "if previous?.preparation == nil { return }",
+    "rule": "New Folder with Selection overrides a newer manual column selection",
+    "tests": "NewFolderWithSelectionTests/columnRefreshKeeps"
+  },
+  {
+    "file": "Strata/Browser/LocalFileCommands.swift",
+    "find": "self?.finishGrouping(request)?.selectWhenShown([renamed])",
+    "replace": "self?.finishGrouping(request)?.refresh()",
+    "rule": "New Folder with Selection loses the selected folder after its inline name lands",
+    "tests": "NewFolderWithSelectionTests/columnRefreshKeeps"
+  },
+  {
     "file": "Strata/Browser/LocalFileCommands.swift",
     "find": "previous?.preparation?.cancel()",
     "replace": "_ = previous",

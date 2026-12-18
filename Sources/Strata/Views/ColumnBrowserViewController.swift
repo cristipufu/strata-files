@@ -45,6 +45,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     private var pendingReveal: [URL] = []
     private var focusWhenLoaded: ColumnPane?
     private var lastReportedSelection: [URL] = []
+    private(set) var isRestoringSelection = false
     private var renameField: InlineRenameField?
     private var pendingRename: InlineRenameRequest?
     private weak var renameWhenLoaded: ColumnPane?
@@ -320,6 +321,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         // A refreshed listing may drop the old selection just as the new item becomes available for rename.
         if !afterReload { cancelPendingRename() }
         guard let index = panes.firstIndex(where: { $0 === pane }) else { return }
+        let sameColumn = index == activeIndex
         activeIndex = index
         let selected = pane.selectedEntries
         if selected.count == 1, let entry = selected.first, entry.isFolder {
@@ -342,6 +344,9 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
             }
         }
         revealColumns(animated: true)
+        let restoring = isRestoringSelection
+        isRestoringSelection = afterReload && sameColumn
+        defer { isRestoringSelection = restoring }
         reportSelection()
         reportLocation()
     }

@@ -149,6 +149,54 @@ import Testing
         #expect(fixture.history.entries.count == 1)
     }
 
+    enum ColumnChange: CaseIterable {
+        case refreshDuringMove, refreshDuringNaming, chooseAnotherItemDuringMove, chooseAnotherItemDuringNaming
+    }
+
+    @Test(arguments: ColumnChange.allCases, [false, true])
+    func columnRefreshKeepsTheFollowUpUntilTheUserChoosesSomethingElse(_ change: ColumnChange, deeper: Bool) async throws {
+        let tree = try TestTree("a/Project/nested", "a/Projectx/keep", "Project/keep")
+        let fixture = try await BrowserSelectionFixture(deeper ? tree.root : tree.url("a"))
+        defer { fixture.windows.detach() }
+        let browser = fixture.browser, history = fixture.history
+        browser.setMode(.columns, remember: false)
+        if deeper { browser.select([tree.url("a")]) }
+        let scroll = try #require(browser.columns.view as? NSScrollView)
+        let column = try #require(scroll.documentView?.subviews.compactMap { $0 as? ColumnPane }.first { $0.isRoot != deeper })
+        await column.directoryReads.task?.value
+        let other = tree.url("a/Projectx")
+        let duringMove = change == .refreshDuringMove || change == .chooseAnotherItemDuringMove
+        let explicit = change == .chooseAnotherItemDuringMove || change == .chooseAnotherItemDuringNaming
+        // Both filesystem changes are visible before the browser gets the result. Deliver the column
+        // listing at that boundary, while History is notifying its observers.
+        let token = NotificationCenter.default.addObserver(forName: .operationLogChanged, object: history, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                guard let path = history.entries.first?.containers.first else { return }
+                let folder = URL(filePath: path, directoryHint: .isDirectory)
+                guard (folder.lastPathComponent != "Wrapped") == duringMove else { return }
+                if explicit { browser.select([other]) }
+                let entries = [other, folder].compactMap { FileEntry(url: $0) }
+                if deeper { column.setEntries(entries, matches: [:]) }
+                else { browser.apply(entries, preservingState: true) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        let name = try await start(fixture, picking: [tree.url("a/Project")])
+        await column.directoryReads.task?.value
+        if change == .chooseAnotherItemDuringMove {
+            #expect(!(fixture.owner.window?.firstResponder is NSTextView))
+        } else {
+            let field = try editor(in: fixture, showing: name)
+            await finish(field, in: fixture, name: "Wrapped")
+            await column.directoryReads.task?.value
+        }
+        let final = change == .chooseAnotherItemDuringMove ? name : "Wrapped"
+        #expect(browser.selectedURLs.map(\.fileViewKey) == [(explicit ? other : tree.url("a/" + final)).fileViewKey])
+        #expect(tree.text("a/" + final + "/Project/nested") == "a/Project/nested")
+        #expect(tree.text("a/Projectx/keep") == "a/Projectx/keep" && tree.text("Project/keep") == "Project/keep")
+        #expect(history.entries.count == 1)
+    }
+
     @Test func aNewExplicitSelectionCancelsOnlyTheWaitingEditor() async throws {
         let tree = try TestTree("a", "ab")
         let reads = ControlledDirectoryReads(), windows = RecordingWindows()
