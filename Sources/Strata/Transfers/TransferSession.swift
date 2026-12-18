@@ -100,8 +100,7 @@ package nonisolated struct TransferItem: Sendable {
     package var operation: Operation
     package var decision: ConflictDecision?
     /// Captured while the conflict is shown, so a later decision applies to the same destination.
-    package var replacementParent: FileIdentity?
-    package var replacementRevision: ReplacementRevision?
+    package var replacement: ReplacementSnapshot?
     /// Same-folder copy: name it like Finder's duplicates ("name copy.ext").
     package var copyStyleName = false
     package var bytes: Int64 = 0
@@ -137,7 +136,7 @@ package nonisolated struct TransferItemResult: Sendable {
     package var destination: URL
     package var failures: [TransferFailure] = []
     package var recoveryDeadline: Date?
-    package var replacementFallback: (previous: ReplacementRevision, choices: ReplacementChoices)?
+    package var replacementFallback: (previous: ReplacementSnapshot, choices: ReplacementChoices)?
     /// The displaced item in Trash or its private recovery directory.
     package var replaced: TransferMove?
     /// Captured before moving the replaced item into the Trash, never inferred at the later worker handoff.

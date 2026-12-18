@@ -75,7 +75,7 @@ package nonisolated enum TransferEngine {
         let control: TransferControl
         let progress: TransferProgress
         let replacing: Bool
-        let destinationRevision: ReplacementRevision?
+        let original: ReplacementSnapshot?
         var result: TransferItemResult
 
         init(index: Int, item: TransferItem, options: Options, control: TransferControl, progress: TransferProgress) {
@@ -85,7 +85,7 @@ package nonisolated enum TransferEngine {
             self.control = control
             self.progress = progress
             replacing = item.decision == .replace || item.decision == .replaceWithoutUndo
-            destinationRevision = replacing ? (item.replacementRevision ?? ReplacementRevision.read(item.destination)) : nil
+            original = item.replacement ?? (replacing ? ReplacementSnapshot(item.destination) : nil)
             result = TransferItemResult(outcome: .failed, destination: item.destination)
         }
 
@@ -98,7 +98,7 @@ package nonisolated enum TransferEngine {
             guard item.means(identity) else { return fail(changedSince) }
             var operation = item.operation
             if operation == .rename, item.decision == .replaceWithoutUndo { operation = .copyThenDelete }
-            if replacing, !stillMeansDestination { return fail(changedSince) }
+            guard stillMeansDestination else { return fail(changedSince) }
             if operation == .rename {
                 if let renamed = renameInPlace(keeping: identity) { return renamed }
                 operation = .copyThenDelete
@@ -135,36 +135,21 @@ package nonisolated enum TransferEngine {
 
         /// A rename on the item's own disk; nil when it's on another, to copy there and remove the original instead.
         private mutating func renameInPlace(keeping identity: FileIdentity?) -> TransferItemResult? {
-            var trashed: URL?
             if replacing {
-                switch preserveOriginal(for: item.source, identity: identity) {
-                case .trashed(let backup): trashed = backup
-                case .installed:
-                    result.landed = identity
-                    result.sourceRemoved = true
-                    hooks.afterLanding?(item.destination)
-                    progress.update { $0.files += item.files; $0.bytes += item.bytes }
-                    return finish(.done)
-                case .stopped: return result
-                }
+                if let ended = installReplacement(item.source, identity: identity) { return ended }
+            } else {
+                let code = rename(item.source, to: item.destination, expected: identity)
+                if code == EXDEV { return nil }
+                guard code == 0 else { return fail(describe(code)) }
             }
-            let code = rename(item.source, to: item.destination)
-            if code == 0 {
-                result.landed = identity
-                hooks.afterLanding?(item.destination)
-                if let trashed { result.replaced = TransferMove(from: item.destination, to: trashed) }
-                progress.update {
-                    $0.files += item.files
-                    $0.bytes += item.bytes
-                }
-                result.sourceRemoved = true
-                return finish(.done)
+            result.landed = identity
+            hooks.afterLanding?(item.destination)
+            progress.update {
+                $0.files += item.files
+                $0.bytes += item.bytes
             }
-            if let trashed, !restoreAfterFailure(trashed) {
-                return fail(ReplacementRecovery.Uncertain(backup: trashed).localizedDescription)
-            }
-            guard code == EXDEV, !replacing else { return fail(describe(code)) }
-            return nil
+            result.sourceRemoved = true
+            return finish(.done)
         }
 
         /// The copy is in place (or next to it): kept and recorded, unless it was stopped, failed whole, or isn't of
@@ -236,7 +221,7 @@ package nonisolated enum TransferEngine {
             return nil
         }
 
-        /// The complete copy, made under a temporary name, takes the existing item's place; that one goes to the Trash.
+        /// Only a complete copy can take the existing item's place.
         private mutating func replaceExisting(with copy: CopyOutcome, at target: URL,
                                               failures: [TransferFailure]) -> TransferItemResult? {
             // Never swap a complete existing item for an incomplete one.
@@ -254,43 +239,24 @@ package nonisolated enum TransferEngine {
                     return fail(changedSince)
                 }
                 do {
-                    try ReplacementRecovery.installPermanently(target, at: item.destination, expected: destinationRevision, incoming: result.landed)
+                    try ReplacementRecovery.installPermanently(target, at: item.destination, expected: original?.revision, incoming: result.landed)
                 } catch {
                     removeIfPresent(target, in: target, created: copy.created)
                     return fail(error.localizedDescription)
                 }
-                recordInstalledCopy(copy, at: target)
-                return nil
-            }
-            let trashed: URL
-            switch preserveOriginal(for: target, identity: result.landed) {
-            case .trashed(let backup): trashed = backup
-            case .installed:
-                recordInstalledCopy(copy, at: target)
-                return nil
-            case .stopped:
+            } else if let ended = installReplacement(target, identity: result.landed) {
                 removeIfPresent(target, in: target, created: copy.created)
-                return result
+                return ended
             }
-            let code = rename(target, to: item.destination)
-            guard code == 0 else {
-                let restored = restoreAfterFailure(trashed)
-                removeIfPresent(target, in: target, created: copy.created)
-                return fail(restored ? describe(code) : ReplacementRecovery.Uncertain(backup: trashed).localizedDescription)
-            }
-            result.replaced = TransferMove(from: item.destination, to: trashed)
             recordInstalledCopy(copy, at: target)
             return nil
         }
 
-        private func restoreAfterFailure(_ backup: URL) -> Bool {
-            guard let identity = result.replacedIdentity, FileIdentity.read(backup.path) == identity else { return false }
-            return rename(backup, to: item.destination) == 0
-        }
-
         private var stillMeansDestination: Bool {
-            if let parent = item.replacementParent, FileIdentity.read(item.destination.deletingLastPathComponent().path) != parent { return false }
-            return destinationRevision.map { ReplacementRevision.read(item.destination) == $0 } ?? true
+            // Keep Both and a name that became vacant still belong to the folder the user saw.
+            if !replacing { return original?.ownsParent(of: item.destination) ?? true }
+            guard let original else { return false }
+            return ReplacementSnapshot(item.destination) == original
         }
 
         private mutating func recordInstalledCopy(_ copy: CopyOutcome, at target: URL) {
@@ -299,57 +265,68 @@ package nonisolated enum TransferEngine {
             })
         }
 
-        private enum ReplacementOutcome {
-            case trashed(URL), installed, stopped
-        }
-
-        /// A share can take time to refuse Trash. Keep the revision of the complete copy through
-        /// that request so a later edit cannot become the version we install for the user.
-        private mutating func preserveOriginal(for incoming: URL, identity: FileIdentity?) -> ReplacementOutcome {
-            let revision = options.recovery != nil && destinationRevision != nil ? ReplacementRevision.read(incoming) : nil
-            result.replacedIdentity = FileIdentity.read(item.destination.path)
-            guard stillMeansDestination else {
-                _ = fail(changedSince)
-                return .stopped
-            }
-            guard !control.isCancelled else {
-                _ = finish(.cancelled)
-                return .stopped
-            }
+        /// Trash may take time on a share. A late reply cannot authorize different items,
+        /// whether the system accepted the original or we need our own recovery directory.
+        private mutating func installReplacement(_ incoming: URL, identity: FileIdentity?) -> TransferItemResult? {
+            guard let version = ReplacementSnapshot(incoming), version.identity == identity,
+                  let original, stillMeansDestination else { return fail(changedSince) }
+            guard !control.isCancelled else { return finish(.cancelled) }
+            result.replacedIdentity = original.identity
             do {
-                return .trashed(try options.moveToTrash(item.destination))
+                let backup = try options.moveToTrash(item.destination)
+                return publish(incoming, version: version, replacing: original, trashedAt: backup)
             } catch {
-                guard let store = options.recovery, let previous = destinationRevision, let revision, let identity else {
-                    _ = fail(trashMessage(item.destination, error))
-                    return .stopped
-                }
-                guard FileIdentity.read(incoming.path) == identity else {
-                    _ = fail(changedSince)
-                    return .stopped
-                }
-                return recover(incoming, revision: revision, replacing: previous, in: store)
+                return recover(incoming, version: version, replacing: original, trashError: error)
             }
         }
 
-        private mutating func recover(_ incoming: URL, revision: ReplacementRevision, replacing previous: ReplacementRevision,
-                                      in store: ReplacementRecovery) -> ReplacementOutcome {
+        private mutating func publish(_ incoming: URL, version: ReplacementSnapshot, replacing original: ReplacementSnapshot,
+                                      trashedAt backup: URL) -> TransferItemResult? {
+            guard original.canRestore(from: backup, to: item.destination) else {
+                return fail(ReplacementRecovery.Uncertain(backup: backup).localizedDescription)
+            }
+            guard ReplacementSnapshot(incoming) == version else {
+                return restoreAfterFailure(backup, original: original, message: changedSince)
+            }
+            guard !control.isCancelled else { return restoreAfterFailure(backup, original: original, message: nil) }
+            let code = rename(incoming, to: item.destination, expected: version.identity)
+            guard code == 0 else { return restoreAfterFailure(backup, original: original, message: describe(code)) }
+            result.replaced = TransferMove(from: item.destination, to: backup)
+            return nil
+        }
+
+        private mutating func restoreAfterFailure(_ backup: URL, original: ReplacementSnapshot, message: String?) -> TransferItemResult {
+            guard original.canRestore(from: backup, to: item.destination),
+                  rename(backup, to: item.destination, expected: original.identity) == 0 else {
+                return fail(ReplacementRecovery.Uncertain(backup: backup).localizedDescription)
+            }
+            if let message { return fail(message) }
+            return finish(.cancelled)
+        }
+
+        private mutating func recover(_ incoming: URL, version: ReplacementSnapshot, replacing original: ReplacementSnapshot,
+                                      trashError: Error) -> TransferItemResult? {
+            guard !control.isCancelled else { return finish(.cancelled) }
+            guard let store = options.recovery, let previous = original.revision, let revision = version.revision else {
+                return fail(trashMessage(item.destination, trashError))
+            }
+            guard ReplacementSnapshot(incoming) == version else { return fail(changedSince) }
             do {
                 let kept = try store.install(incoming, at: item.destination, previous: previous, incoming: revision,
-                                             expectedParent: item.replacementParent, control: control)
+                                             expectedParent: original.parent, control: control)
                 result.replaced = TransferMove(from: item.destination, to: kept.backup)
                 result.recoveryDeadline = kept.expires
-                return .installed
+                return nil
             } catch is CancellationError {
-                _ = finish(.cancelled)
+                return finish(.cancelled)
             } catch let error as ReplacementRecovery.Unavailable {
                 let volume = try? item.destination.resourceValues(forKeys: [.volumeSupportsSwapRenamingKey])
                 let choices: ReplacementChoices = volume?.volumeSupportsSwapRenaming == true ? .replaceWithoutUndo : .keepBothOrSkip
-                result.replacementFallback = (previous, choices)
-                _ = fail(error.underlying.localizedDescription)
+                result.replacementFallback = (original, choices)
+                return fail(error.underlying.localizedDescription)
             } catch {
-                _ = fail(error.localizedDescription)
+                return fail(error.localizedDescription)
             }
-            return .stopped
         }
 
         /// A move across disks: the original goes once its copy is complete, unless it changed while being copied.

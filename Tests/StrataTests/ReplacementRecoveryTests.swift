@@ -234,6 +234,133 @@ extension ReplacementRecoveryTests {
         #expect(tree.text("from/file") == "from/file" && tree.text("to/file2") == "to/file2")
     }
 
+    @Test(arguments: [TransferItem.Operation.copy, .rename, .copyThenDelete])
+    func stopWhileTrashSucceedsRestoresTheOriginal(_ operation: TransferItem.Operation) throws {
+        let tree = try TestTree("from/file", "to/file", "to/file2")
+        let before = tree.snapshot(), control = TransferControl(), backup = tree.url("parked")
+        let item = TransferItem(source: tree.url("from/file"), destination: tree.url("to/file"), operation: operation, decision: .replace)
+        let original = try #require(FileIdentity.read(item.destination.path))
+        var options = TransferEngine.Options(verify: true, clone: false)
+        options.moveToTrash = { destination in
+            try FileManager.default.moveItem(at: destination, to: backup)
+            control.cancel()
+            return backup
+        }
+        let result = TransferEngine.perform(0, item, options: options, control: control, progress: TransferProgress())
+        #expect(result.outcome == .cancelled && result.failures.isEmpty && result.replaced == nil && !result.sourceRemoved)
+        #expect(FileIdentity.read(item.destination.path) == original)
+        #expect(tree.text("from/file") == "from/file" && tree.text("to/file") == "to/file" && tree.text("to/file2") == "to/file2")
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test(arguments: [false, true])
+    func replaceOnlyAppliesToTheFolderOrLinkShownInTheConflict(_ link: Bool) async throws {
+        let destination = link ? "to/folder -> sibling" : "to/folder/original"
+        let tree = try TestTree("from/folder/incoming", destination, "sibling/keep", "to/folder2/keep")
+        let env = try IndependentEnvironment(), transfers = env.services.transfers
+        let backup = tree.url("parked"), saved = tree.url("saved"), current = tree.url("to/folder")
+        var options = TransferEngine.Options()
+        options.moveToTrash = { destination in
+            try FileManager.default.moveItem(at: destination, to: backup)
+            return backup
+        }
+        let resolver = ConflictResolver { _ in
+            do {
+                try FileManager.default.moveItem(at: current, to: saved)
+                try tree.add(["to/folder/other"])
+            } catch { Issue.record(error) }
+            return .init(decision: .replace)
+        }
+        let job = transfers.enqueue([tree.url("from/folder")], to: tree.url("to"), mode: .move,
+                                    options: options, undo: nil, conflicts: resolver)
+        await job.finished()
+        #expect(job.state == .failed && !job.failures.isEmpty && transfers.history.entries.isEmpty)
+        #expect(!TransferEngine.exists(backup) && tree.text("from/folder/incoming") == "from/folder/incoming")
+        #expect(tree.text("to/folder/other") == "to/folder/other" && tree.text("to/folder2/keep") == "to/folder2/keep")
+        #expect(tree.text("sibling/keep") == "sibling/keep")
+        if link { #expect(tree.snapshot().contains("saved -> sibling")) }
+        else { #expect(tree.text("saved/original") == "to/folder/original") }
+    }
+
+    @Test(arguments: [ConflictDecision.replace, .keepBoth])
+    func aVacantNameCannotRedirectTheTransferToADifferentParent(_ decision: ConflictDecision) async throws {
+        let tree = try TestTree("from/file", "to/file", "to/file2")
+        let env = try IndependentEnvironment(), transfers = env.services.transfers
+        let resolver = ConflictResolver { _ in
+            do {
+                try FileManager.default.moveItem(at: tree.url("to"), to: tree.url("saved"))
+                try tree.add(["to/new"])
+            } catch { Issue.record(error) }
+            return .init(decision: decision)
+        }
+        let job = transfers.enqueue([tree.url("from/file")], to: tree.url("to"), mode: .move,
+                                    options: .init(), undo: nil, conflicts: resolver)
+        await job.finished()
+        #expect(job.state == .failed && !job.failures.isEmpty && transfers.history.entries.isEmpty)
+        #expect(tree.text("from/file") == "from/file" && tree.text("saved/file") == "to/file")
+        #expect(tree.text("saved/file2") == "to/file2" && tree.text("to/new") == "to/new")
+        #expect(tree.snapshot() == ["from/", "from/file", "saved/", "saved/file", "saved/file2", "to/", "to/new"])
+    }
+
+    @Test func movingAFolderCannotTakeASubstituteAfterTrash() async throws {
+        let tree = try TestTree("from/folder/incoming", "to/folder/original", "sibling/keep")
+        let env = try IndependentEnvironment(), transfers = env.services.transfers
+        let source = tree.url("from/folder"), parked = tree.url("parked"), saved = tree.url("saved"), sibling = tree.url("sibling")
+        var options = TransferEngine.Options()
+        options.moveToTrash = { destination in
+            let files = FileManager.default
+            try files.moveItem(at: destination, to: parked)
+            try files.moveItem(at: source, to: saved)
+            try files.createSymbolicLink(at: source, withDestinationURL: sibling)
+            return parked
+        }
+        let job = transfers.enqueue([source], to: tree.url("to"), mode: .move, options: options, undo: nil, conflicts: .replace)
+        await job.finished()
+        #expect(job.state == .failed && !job.failures.isEmpty && transfers.history.entries.isEmpty)
+        #expect(tree.text("sibling/keep") == "sibling/keep" && tree.text("saved/incoming") == "from/folder/incoming")
+        #expect(tree.text("to/folder/original") == "to/folder/original")
+        #expect(tree.snapshot() == ["from/", "from/folder -> sibling", "saved/", "saved/incoming", "sibling/", "sibling/keep",
+                                    "to/", "to/folder/", "to/folder/original"])
+    }
+
+    nonisolated enum TrashChange: CaseIterable, Sendable { case parent, backup, backupContents }
+
+    @Test(arguments: TrashChange.allCases)
+    func trashCannotAuthorizeAChangedParentOrBackup(_ change: TrashChange) async throws {
+        let tree = try TestTree("from/file", "to/file", "to/file2"), env = try IndependentEnvironment()
+        let backup = tree.url("parked"), saved = tree.url("saved")
+        var options = TransferEngine.Options()
+        options.moveToTrash = { destination in
+            let files = FileManager.default
+            try files.moveItem(at: destination, to: backup)
+            switch change {
+            case .parent:
+                let parent = destination.deletingLastPathComponent()
+                try files.moveItem(at: parent, to: saved)
+                try files.createDirectory(at: parent, withIntermediateDirectories: false)
+            case .backup:
+                try files.moveItem(at: backup, to: saved)
+                try Data("other".utf8).write(to: backup, options: .withoutOverwriting)
+            case .backupContents:
+                try Data("edited version".utf8).write(to: backup)
+            }
+            return backup
+        }
+        let transfers = env.services.transfers
+        let job = transfers.enqueue([tree.url("from/file")], to: tree.url("to"), mode: .move,
+                                    options: options, undo: nil, conflicts: .replace)
+        await job.finished()
+        #expect(job.state == .failed && job.failures.contains { $0.message.contains(backup.path) })
+        #expect(transfers.history.entries.isEmpty && tree.text("from/file") == "from/file")
+        #expect(!TransferEngine.exists(tree.url("to/file")))
+        #expect(tree.text(change == .parent ? "saved/file2" : "to/file2") == "to/file2")
+        switch change {
+        case .parent: #expect(tree.text("parked") == "to/file")
+        case .backup: #expect(tree.text("parked") == "other" && tree.text("saved") == "to/file")
+        case .backupContents: #expect(tree.text("parked") == "edited version")
+        }
+    }
+
     @Test(arguments: [ConflictDecision.keepBoth, .stop, .replaceWithoutUndo])
     func permanentPromptHonorsCancellationKeepBothAndInterveningEdits(_ choice: ConflictDecision) async throws {
         let tree = try TestTree("from/file", "to/file"), env = try IndependentEnvironment()

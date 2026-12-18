@@ -5,10 +5,11 @@ nonisolated extension TransferEngine {
     // MARK: - Small operations
 
     /// `rename(2)` that refuses to overwrite. Returns 0 or an errno.
-    package static func rename(_ source: URL, to destination: URL, supportsExclusiveRename: Bool = true) -> Int32 {
+    package static func rename(_ source: URL, to destination: URL, expected: FileIdentity? = nil,
+                               supportsExclusiveRename: Bool = true) -> Int32 {
         do {
             try ExclusiveRename.move(source.path, in: AT_FDCWD, to: destination.path, in: AT_FDCWD,
-                                     expected: nil, using: supportsExclusiveRename ? ExclusiveRename.native : nil)
+                                     expected: expected, using: supportsExclusiveRename ? ExclusiveRename.native : nil)
             return 0
         } catch let error as POSIXError {
             return error.code.rawValue

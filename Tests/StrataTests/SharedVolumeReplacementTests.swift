@@ -278,22 +278,31 @@ extension SharedVolumeReplacementTests {
 }
 
 extension SharedVolumeReplacementTests {
-    @Test func aVerifiedCopyCannotChangeWhileTrashIsUnavailable() async throws {
+    @Test(arguments: [TransferMode.copy, .move], [false, true])
+    func incomingEditsDuringTrashPreventReplacement(_ mode: TransferMode, trashSucceeds: Bool) async throws {
         let tree = try TestTree("from/file", "to/file", "to/file2"), env = try IndependentEnvironment()
         let before = tree.snapshot(), transfers = queue(env)
+        let source = tree.url("from/file"), backup = tree.url("parked")
         var settings = options
         settings.moveToTrash = { destination in
-            let parent = destination.deletingLastPathComponent()
-            let siblings = try FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)
-            let staged = try #require(siblings.first { $0.lastPathComponent.hasPrefix(".file.strata-") })
-            try Data("changed after verification".utf8).write(to: staged)
-            throw CocoaError(.featureUnsupported)
+            let files = FileManager.default
+            let incoming: URL
+            if mode == .move { incoming = source }
+            else {
+                let folder = destination.deletingLastPathComponent()
+                let siblings = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                incoming = try #require(siblings.first { $0.lastPathComponent.hasPrefix(".file.strata-") })
+            }
+            try Data("changed while waiting".utf8).write(to: incoming)
+            guard trashSucceeds else { throw CocoaError(.featureUnsupported) }
+            try files.moveItem(at: destination, to: backup)
+            return backup
         }
-        let job = transfers.enqueue([tree.url("from/file")], to: tree.url("to"), mode: .copy,
-                                    options: settings, undo: nil, conflicts: .replace)
+        let job = transfers.enqueue([source], to: tree.url("to"), mode: mode, options: settings, undo: nil, conflicts: .replace)
         await job.finished()
         #expect(job.state == .failed && !job.failures.isEmpty && transfers.history.entries.isEmpty)
-        #expect(tree.text("to/file") == "to/file" && tree.text("from/file") == "from/file")
+        #expect(tree.text("from/file") == (mode == .move ? "changed while waiting" : "from/file"))
+        #expect(tree.text("to/file") == "to/file" && tree.text("to/file2") == "to/file2")
         #expect(tree.snapshot() == before)
     }
 

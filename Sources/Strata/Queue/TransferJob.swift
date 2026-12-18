@@ -382,7 +382,7 @@ package final class TransferJob {
                     fail(index, TransferEngine.changedSince)
                     return
                 }
-                items[index].replacementRevision = fallback.previous
+                items[index].replacement = fallback.previous
                 items[index].decision = choice
                 if await prepare(index) { await performPrepared(index) }
                 return
@@ -521,11 +521,7 @@ package final class TransferJob {
         let target = items[index].destination
         let standard = choices == .standard
         if standard {
-            let (revision, parent) = await worker.run {
-                (ReplacementRevision.read(target), FileIdentity.read(target.deletingLastPathComponent().path))
-            }
-            items[index].replacementRevision = revision
-            items[index].replacementParent = parent
+            items[index].replacement = await worker.run { ReplacementSnapshot(target) }
         }
         if standard, let rememberedDecision { return rememberedDecision }
         let conflict = TransferConflict(mode: mode, source: items[index].source, existing: items[index].destination,
@@ -549,6 +545,7 @@ package final class TransferJob {
         let item = items[index]
         switch decision {
         case .replace, .replaceWithoutUndo:
+            guard item.replacement != nil else { return fail(index, TransferEngine.changedSince) }
             let existing = item.destination.lexicallyStandardized.path
             if Self.isInside(item.source.path, existing) {
                 fail(index, String(localized: "“\(item.destination.lastPathComponent)” can’t be replaced by an item inside it"))

@@ -84,6 +84,31 @@ private nonisolated final class RecoveryDirectory {
     }
 }
 
+/// A decision follows the selected directory entry and its parent. Regular files also have
+/// a revision so an edit in place invalidates the decision even when the inode stays put.
+package nonisolated struct ReplacementSnapshot: Equatable, Sendable {
+    let parent: FileIdentity
+    let identity: FileIdentity
+    let revision: ReplacementRevision?
+
+    package init?(_ file: URL) {
+        guard let parent = FileIdentity.read(file.deletingLastPathComponent().path),
+              let entry = ReplacementRevision.inspect(file) else { return nil }
+        self.parent = parent
+        identity = entry.identity
+        revision = entry.revision
+    }
+
+    func ownsParent(of destination: URL) -> Bool {
+        return FileIdentity.read(destination.deletingLastPathComponent().path) == parent
+    }
+
+    func canRestore(from backup: URL, to destination: URL) -> Bool {
+        guard let entry = ReplacementRevision.inspect(backup), entry.identity == identity, entry.revision == revision else { return false }
+        return ownsParent(of: destination)
+    }
+}
+
 package nonisolated struct ReplacementRevision: Codable, Equatable, Sendable {
     private let inode: ino_t
     private let birth, birthNS: Int
@@ -98,11 +123,13 @@ package nonisolated struct ReplacementRevision: Codable, Equatable, Sendable {
         modifiedNS = info.st_mtimespec.tv_nsec
     }
 
-    package static func read(_ file: URL) -> Self? {
+    fileprivate static func inspect(_ file: URL) -> (identity: FileIdentity, revision: Self?)? {
         var info = stat()
-        guard lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
-        return Self(info)
+        guard lstat(file.path, &info) == 0 else { return nil }
+        return (FileIdentity.from(info), info.st_mode & S_IFMT == S_IFREG ? Self(info) : nil)
     }
+
+    package static func read(_ file: URL) -> Self? { inspect(file)?.revision }
 
     fileprivate func matches(_ info: stat) -> Bool { info.st_mode & S_IFMT == S_IFREG && Self(info) == self }
 }

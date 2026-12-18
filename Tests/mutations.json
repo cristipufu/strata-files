@@ -794,17 +794,66 @@
   },
   {
     "file": "Strata/Transfers/TransferEngine.swift",
-    "find": "switch preserveOriginal(for: target, identity: result.landed) {",
-    "replace": "switch preserveOriginal(for: item.source, identity: result.landed) {",
+    "find": "installReplacement(target, identity: result.landed)",
+    "replace": "installReplacement(item.source, identity: result.landed)",
     "rule": "Shared volume replacement publishes the staged copy and leaves the source in place",
     "tests": "SharedVolumeReplacementTests/oneReplaceKeeps|SharedVolumeReplacementTests/reservationSupportsNative"
   },
   {
     "file": "Strata/Transfers/TransferEngine.swift",
-    "find": "guard let store = options.recovery, let previous = destinationRevision, let revision, let identity else {",
-    "replace": "guard let store = options.recovery, let previous = destinationRevision, let revision = ReplacementRevision.read(incoming), let identity else {",
+    "find": "return recover(incoming, version: version, replacing: original, trashError: error)",
+    "replace": "return recover(incoming, version: ReplacementSnapshot(incoming) ?? version, replacing: original, trashError: error)",
     "rule": "Shared volume replacement binds the verified copy before the Trash request",
-    "tests": "SharedVolumeReplacementTests/aVerifiedCopyCannotChange"
+    "tests": "SharedVolumeReplacementTests/incomingEditsDuringTrash"
+  },
+  {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "original = item.replacement ?? (replacing ? ReplacementSnapshot(item.destination) : nil)",
+    "replace": "original = replacing ? ReplacementSnapshot(item.destination) : nil",
+    "rule": "Shared volume replacement refuses a new occupant at the folder or link shown in the prompt",
+    "tests": "ReplacementRecoveryTests/replaceOnlyApplies"
+  },
+  {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "if !replacing { return original?.ownsParent(of: item.destination) ?? true }",
+    "replace": "if !replacing { return true }",
+    "rule": "Shared volume replacement binds a vacant name and Keep Both to the original folder",
+    "tests": "ReplacementRecoveryTests/aVacantNameCannotRedirect"
+  },
+  {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "guard !control.isCancelled else { return restoreAfterFailure(backup, original: original, message: nil) }",
+    "replace": "",
+    "rule": "Shared volume replacement restores the original when Stop arrives during Trash",
+    "tests": "ReplacementRecoveryTests/stopWhileTrash"
+  },
+  {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "guard ReplacementSnapshot(incoming) == version else {\n                return restoreAfterFailure(backup, original: original, message: changedSince)\n            }",
+    "replace": "",
+    "rule": "Shared volume replacement refuses an edited copy or a substituted folder after Trash",
+    "tests": "SharedVolumeReplacementTests/incomingEditsDuringTrash|ReplacementRecoveryTests/movingAFolderCannot"
+  },
+  {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "guard original.canRestore(from: backup, to: item.destination) else {",
+    "replace": "guard true else {",
+    "rule": "Shared volume replacement checks the saved original and destination folder before publishing",
+    "tests": "ReplacementRecoveryTests/trashCannotAuthorize"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "entry.identity == identity, entry.revision == revision else { return false }",
+    "replace": "entry.identity == identity else { return false }",
+    "rule": "Shared volume replacement refuses edits made to the original while Trash was moving it",
+    "tests": "ReplacementRecoveryTests/trashCannotAuthorize"
+  },
+  {
+    "file": "Strata/Transfers/ReplacementRecovery.swift",
+    "find": "return FileIdentity.read(destination.deletingLastPathComponent().path) == parent",
+    "replace": "return true",
+    "rule": "Shared volume replacement refuses publication or restoration in a different folder",
+    "tests": "ReplacementRecoveryTests/trashCannotAuthorize"
   },
   {
     "file": "Strata/Transfers/ReplacementRecovery.swift",
@@ -995,8 +1044,8 @@
   },
   {
     "file": "Strata/Transfers/TransferEngine.swift",
-    "find": "return rename(backup, to: item.destination) == 0",
-    "replace": "return true",
+    "find": "rename(backup, to: item.destination, expected: original.identity) == 0 else {",
+    "replace": "true else {",
     "rule": "Trashless replacement reports an original that could not be returned from Trash",
     "tests": "ReplacementRecoveryTests/failedTrashRollbackReportsItsLocationAndPreservesConcurrentFiles"
   },
@@ -1394,8 +1443,8 @@
   },
   {
     "file": "Strata/Transfers/TransferEngine.swift",
-    "find": "                result.landed = identity\n                hooks.afterLanding?(item.destination)",
-    "replace": "                hooks.afterLanding?(item.destination)\n                result.landed = FileIdentity.read(item.destination.path)",
+    "find": "            result.landed = identity\n            hooks.afterLanding?(item.destination)",
+    "replace": "            hooks.afterLanding?(item.destination)\n            result.landed = FileIdentity.read(item.destination.path)",
     "rule": "A renamed item's identity is read after it lands",
     "tests": "TransferTests/aFileSwapped"
   },
@@ -1415,7 +1464,7 @@
   },
   {
     "file": "Strata/Transfers/TransferEngine+Operations.swift",
-    "find": "            try ExclusiveRename.move(source.path, in: AT_FDCWD, to: destination.path, in: AT_FDCWD,\n                                     expected: nil, using: supportsExclusiveRename ? ExclusiveRename.native : nil)",
+    "find": "            try ExclusiveRename.move(source.path, in: AT_FDCWD, to: destination.path, in: AT_FDCWD,\n                                     expected: expected, using: supportsExclusiveRename ? ExclusiveRename.native : nil)",
     "replace": "            if Darwin.rename(source.path, destination.path) != 0 { throw POSIXError(.EIO) }",
     "rule": "A move replaces what has its name without asking",
     "tests": "ExclusiveRenameTests/occupiedNames|TransferTests|TransferJobTests"
@@ -3883,7 +3932,7 @@
   },
   {
     "file": "Strata/Transfers/TransferEngine.swift",
-    "find": "result.replacedIdentity = FileIdentity.read(item.destination.path)",
+    "find": "result.replacedIdentity = original.identity",
     "replace": "result.replacedIdentity = nil",
     "rule": "Transfer result ownership keeps replaced item ownership for copies and moves",
     "tests": "TransferTests/replacedItemsKeepTheirOwnershipAcrossTheWorkerHandoff"
