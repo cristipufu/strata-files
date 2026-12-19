@@ -121,7 +121,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard let column = tableColumn else { return nil }
         let entry = node.entry
         let git = services.git
-        let dimmed = entry.isHidden || services.clipboard.isCut(entry.url) || git.isIgnored(entry.url)
+        let dimmed = entry.isHidden || services.clipboard.isCut(entry.url) || services.statuses.dimsIgnored(entry.url)
         if column.identifier == .name {
             let cell = outlineView.makeView(withIdentifier: .nameCell, owner: nil) as? NameCellView ?? {
                 let cell = NameCellView()

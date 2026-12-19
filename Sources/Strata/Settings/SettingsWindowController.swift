@@ -183,6 +183,8 @@ private struct GeneralSettings: View {
             Section("Browsing") {
                 PrefToggle(title: "Show hidden files", caption: "Also ⇧⌘. in any window.",
                            get: { preferences.showHidden }, set: { preferences.showHidden = $0 }).settingAnchor(.hiddenFiles)
+                PrefToggle(title: "Dim ignored files", caption: "Files that Git ignores look faded.",
+                           get: { preferences.dimsIgnoredFiles }, set: { preferences.dimsIgnoredFiles = $0 }).settingAnchor(.dimIgnoredFiles)
                 PrefToggle(title: "Keep folders on top", caption: nil,
                            get: { preferences.foldersFirst }, set: { preferences.foldersFirst = $0 }).settingAnchor(.foldersFirst)
                 PrefToggle(title: "Address bar in each pane",

@@ -159,7 +159,7 @@ import StrataArchives
     private let contentPass = SemanticIndexing()
     private var contentRefreshes: [UUID: Task<Void, Never>] = [:]
     private var contentStarted = false
-    var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git) }
+    var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git, preferences: preferences) }
 
     private init(transfers: TransferQueue, visits: Frecency, directories: DirectoryReader? = nil, windows: BrowserWindows,
                  windowTabbingIdentifier: NSWindow.TabbingIdentifier = UUID().uuidString, volumeSpace: VolumeCapacityCache? = nil,

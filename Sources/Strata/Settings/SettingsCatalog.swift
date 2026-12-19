@@ -19,7 +19,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
 
 nonisolated enum SettingID: String, CaseIterable, Sendable {
     case tags
-    case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
+    case language, hiddenFiles, dimIgnoredFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
     case newFileExtension, updates, verifyCopies, gitIntegration, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
     case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts, customActions
@@ -40,6 +40,7 @@ enum SettingsCatalog {
         entry(.tags, .tags, "Tags", "tags finder colors favorites sidebar folders tint"),
         entry(.language, .general, "Language", "language locale translation"),
         entry(.hiddenFiles, .general, "Show hidden files", "hidden files dotfiles invisible"),
+        entry(.dimIgnoredFiles, .general, "Dim ignored files", "git gitignore ignored dim dimmed faded gray transparent thumbnails"),
         entry(.foldersFirst, .general, "Keep folders on top", "folders first sorting directories"),
         entry(.addressBars, .general, "Address bar in each pane", "dual pane address path bars"),
         entry(.tabsInPanes, .general, "Open new tabs in each pane", "tabs pane dual split forklift"),

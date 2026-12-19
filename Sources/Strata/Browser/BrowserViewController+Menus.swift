@@ -113,7 +113,8 @@ extension BrowserViewController {
             selectionIsStacks: selectionIsStacks,
             hasStackProjects: offersStacks && !stackProjectDirectories().isEmpty,
             appliedTags: { [weak self] in self?.appliedStandardTags(selected.map(\.url)) ?? [:] },
-            favoriteTags: services.tags.catalog.favorites)
+            favoriteTags: services.tags.catalog.favorites,
+            dimsIgnoredFiles: directory.flatMap(services.git.repository(containing:)) == nil ? nil : preferences.dimsIgnoredFiles)
     }
 
     /// Checkmarks for the tags every item has (not worked out for huge selections: each item would be read).
@@ -314,6 +315,9 @@ extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
             case .gallery, .treemap:
                 return false
             }
+        case #selector(toggleDimIgnoredFiles(_:)):
+            item.state = preferences.dimsIgnoredFiles ? .on : .off
+            return true
         case #selector(toggleFoldersFirst(_:)):
             item.state = preferences.foldersFirst ? .on : .off
             return true

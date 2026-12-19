@@ -107,6 +107,12 @@ struct StrataCommand {
     static func hiddenFilesTitle(showing: Bool) -> String {
         showing ? String(localized: "Hide Hidden Files") : String(localized: "Show Hidden Files")
     }
+    static let toggleDimIgnoredFiles = Self(dimIgnoredFilesTitle(dimming: false), #selector(BrowserViewController.toggleDimIgnoredFiles(_:)), .browser, symbol: "circle.lefthalf.filled")
+    /// Titled like hidden files: what a click does, except in the View menu, which has a checkmark.
+    static func dimIgnoredFilesTitle(dimming: Bool) -> String {
+        dimming ? String(localized: "Don’t Dim Ignored Files", comment: "Files that Git ignores look like any other")
+            : String(localized: "Dim Ignored Files", comment: "Files that Git ignores look faded")
+    }
     static let toggleFoldersFirst = Self(String(localized: "Keep Folders on Top"), #selector(BrowserViewController.toggleFoldersFirst(_:)), .browser, symbol: "folder")
     static let toggleDualPane = Self(String(localized: "Dual Pane"), #selector(BrowserWindowController.toggleDualPane(_:)), .window, "\\", symbol: "rectangle.split.2x1")
     static let focusOtherPane = Self(String(localized: "Focus Other Pane"), #selector(BrowserWindowController.focusOtherPane(_:)), .window, "\\", [.command, .option], symbol: "arrow.left.arrow.right")

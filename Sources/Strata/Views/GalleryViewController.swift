@@ -383,7 +383,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     }
 
     private func isDimmed(_ entry: FileEntry) -> Bool {
-        entry.isHidden || clipboard.isCut(entry.url) || statuses.git.isIgnored(entry.url)
+        entry.isHidden || clipboard.isCut(entry.url) || statuses.dimsIgnored(entry.url)
     }
 
     // MARK: - Preview

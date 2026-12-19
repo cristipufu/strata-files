@@ -483,7 +483,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let cell = tableView.makeView(withIdentifier: ColumnCellView.identifier, owner: nil) as? ColumnCellView ?? ColumnCellView()
         let git = statuses.git
         cell.configure(entry, matches: matches[entry.fileViewKey] ?? [],
-                       dimmed: entry.isHidden || clipboard.isCut(entry.url) || git.isIgnored(entry.url),
+                       dimmed: entry.isHidden || clipboard.isCut(entry.url) || statuses.dimsIgnored(entry.url),
                        git: git.badge(for: entry.url, isDirectory: entry.isDirectory), tags: statuses.tags.tags(for: entry.url),
                        cloud: statuses.cloud.status(for: entry.url), scale: tableView.window?.backingScaleFactor ?? 2,
                        preferences: preferences, typography: typography, thumbnails: thumbnails)
