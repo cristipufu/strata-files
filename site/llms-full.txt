@@ -3,7 +3,7 @@
 > Strata Files is a free, open-source (MIT) file manager for macOS, built natively in Swift and AppKit. It keeps what people know from Finder (the look, the shortcuts, drag and drop, Quick Look, tabs) and adds instant search, live folder sizes, a disk-usage map, Quick Look browsing for folders and archives, a command palette, dual pane with folder compare and sync, a copy queue, undoable history, Finder tags, archives you can browse like folders, batch rename, developer features and on-device summaries. It comes in 26 languages and runs entirely on the Mac.
 
 - Website: https://stratafiles.app
-- Homebrew: `brew install --cask cristipufu/tap/strata-files`
+- Homebrew: `brew install strata-files`
 - Download: https://github.com/cristipufu/strata-files/releases/latest (Strata.dmg or Strata.zip, signed with a Developer ID and notarized by Apple; SHA256SUMS.txt lists checksums)
 - Source: https://github.com/cristipufu/strata-files
 - Requirements: macOS 26 Tahoe on a Mac with Apple silicon. Apple Intelligence is optional; without it, summaries use a document's key sentences and Ask Strata Files uses built-in rules.

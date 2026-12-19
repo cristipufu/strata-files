@@ -23,6 +23,19 @@
 </p>
 <!-- readme-languages:end -->
 
+<p align="center" translate="no">
+  <code>brew install strata-files</code>
+</p>
+
+<p align="center" translate="no">
+  <a href="https://trendshift.io/repositories/306140?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-306140" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/306140/daily?language=Swift&amp;theme=dark">
+      <img src="https://trendshift.io/api/badge/trendshift/repositories/306140/daily?language=Swift" alt="cristipufu/strata-files | Trendshift" width="250" height="55">
+    </picture>
+  </a>
+</p>
+
 <p align="center">
   <img src="docs/screenshots/themes.png" alt="Strata Files with demo folders in Blue, Teal, Sand, Purple and native System Light" width="900">
 </p>
@@ -260,7 +273,7 @@ automatically if you allow it (updates are signed and checked before they're ins
 Homebrew:
 
 ```sh
-brew install --cask cristipufu/tap/strata-files
+brew install strata-files
 ```
 
 Or build it yourself with the Swift toolchain (Xcode or the Command Line Tools):

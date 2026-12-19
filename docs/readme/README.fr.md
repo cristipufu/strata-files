@@ -21,6 +21,19 @@
 </p>
 <!-- readme-languages:end -->
 
+<p align="center" translate="no">
+  <code>brew install strata-files</code>
+</p>
+
+<p align="center" translate="no">
+  <a href="https://trendshift.io/repositories/306140?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-306140" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/306140/daily?language=Swift&amp;theme=dark">
+      <img src="https://trendshift.io/api/badge/trendshift/repositories/306140/daily?language=Swift" alt="cristipufu/strata-files | Trendshift" width="250" height="55">
+    </picture>
+  </a>
+</p>
+
 <p align="center">
   <img src="../screenshots/themes.png" alt="Strata Files avec des dossiers de démonstration en bleu, sarcelle, sable, violet et en mode clair du système" width="900">
 </p>
@@ -210,7 +223,7 @@ Téléchargez la dernière version sur [GitHub Releases](https://github.com/cris
 Avec Homebrew
 
 ```sh
-brew install --cask cristipufu/tap/strata-files
+brew install strata-files
 ```
 
 Vous pouvez aussi compiler Strata Files avec les outils Swift (Xcode ou Command Line Tools).

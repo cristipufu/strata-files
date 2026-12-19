@@ -21,6 +21,19 @@
 </p>
 <!-- readme-languages:end -->
 
+<p align="center" translate="no">
+  <code>brew install strata-files</code>
+</p>
+
+<p align="center" translate="no">
+  <a href="https://trendshift.io/repositories/306140?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-306140" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/306140/daily?language=Swift&amp;theme=dark">
+      <img src="https://trendshift.io/api/badge/trendshift/repositories/306140/daily?language=Swift" alt="cristipufu/strata-files | Trendshift" width="250" height="55">
+    </picture>
+  </a>
+</p>
+
 <p align="center">
   <img src="../screenshots/themes.png" alt="파란색, 청록, 샌드, 보라색, 시스템 라이트 모드로 데모 폴더를 보여 주는 Strata Files" width="900">
 </p>
@@ -210,7 +223,7 @@ Strata에서 업그레이드하시나요? [0.9.0에서 달라진 점](../opening
 Homebrew:
 
 ```sh
-brew install --cask cristipufu/tap/strata-files
+brew install strata-files
 ```
 
 Swift 툴체인(Xcode 또는 Command Line Tools)으로 직접 빌드할 수도 있습니다.
