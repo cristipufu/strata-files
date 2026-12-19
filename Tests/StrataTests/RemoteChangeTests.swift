@@ -503,6 +503,9 @@ import Testing
         })
         defer { fixture.windows.detach() }
         let owner = fixture.owner, source = owner.pane
+        // The local copy's watcher can independently refresh the tab before the server job finishes.
+        // Leave the old listing in place so only the job and showing the tab can refresh it.
+        source.browser.watching.stop()
         let job = try fixture.startDelete()
         try await request.wait()
         let other = try #require(owner.openPaneTab(at: fixture.sibling))
@@ -515,6 +518,8 @@ import Testing
         await job.finished()
         #expect(job.state == .finished && owner.pane === other)
         #expect(source.browser.directoryReads.generation == reads)
+        #expect(source.browser.node(for: fixture.target) != nil)
+        #expect(!source.browser.serverCommands.canStart(.init(items: [fixture.target])))
         #expect(other.browser.selectedURLs.map(\.fileViewKey) == [neighbor.fileViewKey] && other.browser.navigationRevision == visit)
         #expect(!other.browser.footer.showsProgress && source.browser.selectedURLs.isEmpty)
         try #require(owner.showTab(source))

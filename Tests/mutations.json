@@ -499,6 +499,13 @@
     "tests": "RemoteChangeTests/aHiddenTabCatchesUp"
   },
   {
+    "file": "Strata/Browser/ServerCommands.swift",
+    "find": "if pendingChanges.contains(where: { $0.conflicts(with: change) }) { return false }",
+    "replace": "// Allow another change before the new listing appears.",
+    "rule": "Server progress blocks changes to stale items in a hidden tab",
+    "tests": "RemoteChangeTests/aHiddenTabCatchesUp"
+  },
+  {
     "file": "Strata/Browser/BrowserPresentations.swift",
     "find": "browser.serverCommands.listingApplied(in: folder)",
     "replace": "// Ignore the deeper column's new listing.",
