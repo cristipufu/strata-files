@@ -123,6 +123,38 @@ import Testing
         #expect(publisher.followed == [parent] && transfers.search == nil && transfers.files.isEmpty)
     }
 
+    @Test func stopCancelsOnlyTheDownloadItIsOn() async throws {
+        let publisher = Publisher(), searches = Searches([movies])
+        let transfers = CloudTransfers(drive: drive, subscribe: publisher.subscribe, findFolders: { _ in await searches.find() },
+                                       delay: { _ in try? await Task.sleep(for: .seconds(3600)) })
+        transfers.start()
+        publisher.publish(total(0, of: 16, files: 4), at: drive.deletingLastPathComponent())
+        #expect(try await wait { transfers.isActive })
+        let list = CloudTransfersList(transfers: transfers)
+        _ = list.view
+        list.viewWillAppear()
+        #expect(try await wait { publisher.followed.contains(movies) })
+        let first = file("1.mov", 1, of: 4), second = file("2.mov", 1, of: 4)
+        let fixed = file("3.mov", 1, of: 4), upload = file("4.mov", 1, of: 4, kind: .uploading)
+        fixed.isCancellable = false
+        for progress in [first, second, fixed, upload] { publisher.publish(progress, at: movies) }
+        #expect(try await wait { list.files.count == 4 })
+        func cell(_ row: Int) throws -> CloudTransferCell {
+            let cell = try #require(list.tableView(list.table, viewFor: nil, row: row) as? CloudTransferCell)
+            cell.frame = NSRect(x: 0, y: 0, width: 340, height: 46)
+            cell.layoutSubtreeIfNeeded()
+            return cell
+        }
+        #expect(try (0..<4).map { try cell($0).stopButton.isHidden } == [false, false, true, true])
+        #expect(try cell(1).bar.frame.maxX < cell(1).stopButton.frame.minX && cell(3).bar.frame.maxX > cell(1).bar.frame.maxX)
+        try cell(1).stopButton.performClick(nil)
+        #expect([first, second, fixed, upload].map(\.isCancelled) == [false, true, false, false])
+        #expect(list.files.map(\.canStop) == [true, false, false, false])
+        for name in ["3.mov", "4.mov", "gone.mov"] { transfers.stopDownload(of: movies.appending(path: name)) }
+        #expect(!fixed.isCancelled && !upload.isCancelled && !first.isCancelled)
+        list.viewDidDisappear()
+    }
+
     @Test func uploadsPublishedTwiceCountOnce() async throws {
         let publisher = Publisher()
         let transfers = CloudTransfers(drive: drive, subscribe: publisher.subscribe, findFolders: { _ in [] })

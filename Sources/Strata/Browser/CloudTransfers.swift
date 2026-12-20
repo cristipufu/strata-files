@@ -7,6 +7,7 @@ struct CloudTransfer: Equatable {
     let url: URL
     let isUpload: Bool
     let amount: CloudTransfers.Amount
+    var canStop = false
 }
 
 /// What iCloud is downloading and uploading. macOS publishes the total for all of iCloud, which costs nothing to follow,
@@ -73,9 +74,23 @@ struct CloudTransfer: Equatable {
         for progress in folders.values.flatMap(\.progresses) {
             guard let url = progress.userInfo[.fileURLKey] as? URL else { continue }
             found[url] = CloudTransfer(url: url, isUpload: Self.isUpload(progress),
-                                       amount: Amount(completed: progress.completedUnitCount, total: progress.totalUnitCount))
+                                       amount: Amount(completed: progress.completedUnitCount, total: progress.totalUnitCount),
+                                       canStop: Self.canStop(progress))
         }
         return found.values.sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+    }
+
+    /// The file stays in iCloud, and opening or downloading it starts again.
+    func stopDownload(of url: URL) {
+        for progress in folders.values.flatMap(\.progresses) where progress.userInfo[.fileURLKey] as? URL == url && Self.canStop(progress) {
+            progress.cancel()
+        }
+        update()
+    }
+
+    /// iCloud publishes uploads as not cancellable. Stopping one would also leave its only copy on this Mac.
+    private static func canStop(_ progress: Progress) -> Bool {
+        !isUpload(progress) && progress.isCancellable && !progress.isCancelled
     }
 
     /// Files still to finish that aren't in `files`: queued ones, or in a folder not found yet.

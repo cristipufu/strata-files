@@ -27,6 +27,9 @@ progress is published only to subscribers of the folder it is in, so while the l
 it, `brctl status` names the folders with unfinished files. That makes iCloud's daemon work for seconds, so it never runs
 while the list is closed, and repeated searches wait 10 seconds, then twice as long each time up to 160.
 
+Stop cancels a download through that same published progress, and is offered only where macOS says it can be cancelled.
+The file stays in iCloud. Uploads have no Stop: iCloud publishes them as not cancellable.
+
 In a folder kept in iCloud, the status bar shows the space left in the iCloud account, from `brctl quota`, read at most
 once a minute. The disk's own figures stay in its tooltip.
 

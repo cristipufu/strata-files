@@ -107,6 +107,7 @@ final class CloudTransfersList: NSViewController, NSTableViewDataSource, NSTable
         let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? CloudTransferCell ?? CloudTransferCell()
         cell.identifier = identifier
         cell.show(files[row])
+        cell.onStop = { [transfers] in transfers.stopDownload(of: $0) }
         return cell
     }
 }
@@ -120,6 +121,10 @@ final class CloudTransferCell: NSTableCellView {
     let name = NSTextField(labelWithString: "")
     let detail = NSTextField(labelWithString: "")
     let bar = NSProgressIndicator()
+    let stopButton = NSButton()
+    var onStop: ((URL) -> Void)?
+    private var url: URL?
+    private var textBeforeButton: NSLayoutConstraint?
 
     init() {
         super.init(frame: .zero)
@@ -132,23 +137,37 @@ final class CloudTransferCell: NSTableCellView {
         bar.isIndeterminate = false
         bar.controlSize = .small
         bar.maxValue = 1
-        for view in [icon, name, detail, bar] {
+        let stop = String(localized: "Stop")
+        stopButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: stop)
+        stopButton.toolTip = stop
+        stopButton.isBordered = false
+        stopButton.contentTintColor = .secondaryLabelColor
+        stopButton.target = self
+        stopButton.action = #selector(stopClicked)
+        for view in [icon, name, detail, bar, stopButton] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         for field in [name, detail] { field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        let textToEdge = bar.trailingAnchor.constraint(equalTo: trailingAnchor)
+        textToEdge.priority = .defaultHigh
+        textBeforeButton = bar.trailingAnchor.constraint(equalTo: stopButton.leadingAnchor, constant: -8)
         NSLayoutConstraint.activate([
+            textToEdge,
+            stopButton.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stopButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stopButton.widthAnchor.constraint(equalToConstant: 20),
+            stopButton.heightAnchor.constraint(equalToConstant: 20),
             icon.leadingAnchor.constraint(equalTo: leadingAnchor),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 18),
             name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-            name.trailingAnchor.constraint(equalTo: trailingAnchor),
+            name.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             name.topAnchor.constraint(equalTo: topAnchor, constant: 3),
             bar.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
             bar.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 1),
             detail.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-            detail.trailingAnchor.constraint(equalTo: trailingAnchor),
+            detail.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             detail.topAnchor.constraint(equalTo: bar.bottomAnchor),
         ])
     }
@@ -156,7 +175,14 @@ final class CloudTransferCell: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { return nil }
 
+    @objc private func stopClicked() {
+        if let url { onStop?(url) }
+    }
+
     func show(_ file: CloudTransfer) {
+        url = file.url
+        stopButton.isHidden = !file.canStop
+        textBeforeButton?.isActive = file.canStop
         let action = file.isUpload ? String(localized: "Uploading", comment: "Cloud status of an item")
             : String(localized: "Downloading", comment: "Cloud status of an item")
         icon.image = NSImage(systemSymbolName: file.isUpload ? "arrow.up.circle" : "arrow.down.circle", accessibilityDescription: action)
