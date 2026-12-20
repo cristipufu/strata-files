@@ -32,6 +32,7 @@ struct BrowserWindows {
     typealias Sheet = (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void
     typealias Alert = (NSAlert, NSWindow?, @escaping (NSApplication.ModalResponse) -> Void) -> Void
 
+    var acceptsFileCommands: (NSWindow) -> Bool = { $0.isKeyWindow && NSApp.modalWindow == nil }
     var controllers: () -> [BrowserWindowController]
     /// Shows an alert for a window: as its sheet when it can take one, else as a dialog. On screen only in the app.
     var alert: Alert = { FileAlerts.present($0, in: $1, then: $2) }
@@ -73,7 +74,7 @@ struct BrowserWindows {
         return present(location, secondPane, .tab(after: parent), frame)
     }
 
-    static let headless = BrowserWindows(controllers: { [] }, present: { _, _, _, _ in nil })
+    static let headless = BrowserWindows(acceptsFileCommands: { _ in true }, controllers: { [] }, present: { _, _, _, _ in nil })
 
     static func positionPreview(_ panel: NSPanel, from source: NSView?, requested: NSSize?) {
         let screen = source?.window?.screen ?? NSScreen.main

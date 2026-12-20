@@ -74,6 +74,6 @@ import Security
 
 extension IndependentEnvironment {
     func settingsWindow(themes: UserThemes = UserThemes(besides: [.system] + ThemeCatalog.bundled)) -> SettingsWindowController {
-        SettingsWindowController(preferences: preferences, userThemes: themes, tags: services.tags, actions: services.customActions)
+        SettingsWindowController(preferences: preferences, userThemes: themes, tags: services.tags, actions: services.customActions, shortcuts: services.shortcuts)
     }
 }

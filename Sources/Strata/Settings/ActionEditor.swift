@@ -92,7 +92,7 @@ struct ActionEditor: View {
 
     private var symbols: some View {
         LabeledContent(String(localized: "Icon")) {
-            HStack(spacing: 3) {
+            LazyVGrid(columns: Array(repeating: SwiftUI.GridItem(.fixed(27), spacing: 3), count: 12), spacing: 3) {
                 ForEach(CustomAction.symbols, id: \.self) { symbol in
                     let selected = draft.symbol == symbol
                     Button { draft.symbol = symbol } label: {
@@ -102,7 +102,7 @@ struct ActionEditor: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-            }
+            }.fixedSize()
         }
     }
 

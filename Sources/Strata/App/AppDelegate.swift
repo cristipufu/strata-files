@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.mainMenu = MainMenu.build()
         // Your own shortcuts (Settings ▸ Shortcuts) over the built-in ones.
-        if let menu = NSApp.mainMenu { ShortcutStore.shared.install(menu) }
+        if let menu = NSApp.mainMenu { browserServices.shortcuts.install(menu) }
     }
 
     /// macOS starts apps with room for 256 open files; folder watchers (lists, columns, folder trees), the index and

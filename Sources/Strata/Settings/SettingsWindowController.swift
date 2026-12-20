@@ -9,7 +9,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     static let shared: SettingsWindowController = {
         let services = BrowserServices.shared
         return SettingsWindowController(preferences: services.preferences, userThemes: .shared,
-                                        tags: services.tags, actions: services.customActions)
+                                        tags: services.tags, actions: services.customActions, shortcuts: services.shortcuts)
     }()
     let tagManagement: TagManagement
     private let room: SettingsRoom
@@ -20,7 +20,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     /// `preferences` and `userThemes`: whose color themes Appearance offers, and whose themes folder is read again
     /// as Settings comes forward.
-    init(preferences: Prefs, userThemes: UserThemes, tags: TagStore, actions: CustomActionStore) {
+    init(preferences: Prefs, userThemes: UserThemes, tags: TagStore, actions: CustomActionStore, shortcuts: ShortcutStore) {
         let tagManagement = TagManagement(store: tags)
         self.tagManagement = tagManagement
         self.preferences = preferences
@@ -51,7 +51,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs.addTabViewItem(pane(.terminal, "terminal", TerminalSettings()))
         tabs.addTabViewItem(pane(.appearance, "paintbrush", AppearanceSettings(themes: themeChoices, preferences: preferences)))
         tabs.addTabViewItem(pane(.tags, "tag", TagSettings(editing: TagEditing(management: tagManagement))))
-        tabs.addTabViewItem(pane(.shortcuts, "keyboard", ShortcutSettings()))
+        tabs.addTabViewItem(pane(.shortcuts, "keyboard", ShortcutSettings(store: shortcuts)))
         tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions).settingAnchor(.customActions)))
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
