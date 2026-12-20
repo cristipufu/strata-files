@@ -26,17 +26,25 @@ nonisolated package struct FileIdentity: Sendable, Equatable {
     }
 
     static func read(descriptor: Int32) throws -> FileIdentity {
+        try from(status(of: descriptor))
+    }
+
+    static func status(of descriptor: Int32) throws -> stat {
         var info = stat()
         guard fstat(descriptor, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        return from(info)
+        return info
     }
 
     package static func read(in directory: Int32, named name: String) throws -> FileIdentity {
+        try from(status(in: directory, named: name))
+    }
+
+    static func status(in directory: Int32, named name: String) throws -> stat {
         var info = stat()
         guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        return from(info)
+        return info
     }
 
     package static func from(_ info: stat) -> FileIdentity {

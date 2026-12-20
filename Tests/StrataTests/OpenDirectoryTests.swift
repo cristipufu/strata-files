@@ -14,6 +14,40 @@ struct OpenDirectoryTests {
         try #require(before.device == after.device && before.inode == after.inode && before != after)
     }
 
+    @Test func aChangedCreationTimeRequiresStableIdentifiersOnTheSameMount() throws {
+        func identity(_ birth: Int, device: dev_t = 3, inode: ino_t = 2) -> FileIdentity {
+            FileIdentity(device: device, inode: inode, birthSeconds: birth, birthNanoseconds: 0)
+        }
+        let opened = identity(1), changed = identity(2)
+        try OpenDirectory.verifyContinuity(from: opened, to: opened) { throw POSIXError(.EIO) }
+        try OpenDirectory.verifyContinuity(from: opened, to: changed) { true }
+        #expect(throws: FileIdentity.Mismatch.self) {
+            try OpenDirectory.verifyContinuity(from: opened, to: changed) { false }
+        }
+        #expect(throws: POSIXError(.EIO)) {
+            try OpenDirectory.verifyContinuity(from: opened, to: changed) { throw POSIXError(.EIO) }
+        }
+        for other in [identity(2, device: 4), identity(2, inode: 3)] {
+            #expect(throws: FileIdentity.Mismatch.self) {
+                try OpenDirectory.verifyContinuity(from: opened, to: other) { true }
+            }
+        }
+        #expect(throws: FileIdentity.Mismatch.self) {
+            try OpenDirectory.verifyContinuity(from: identity(1, inode: 0), to: identity(2, inode: 0)) { true }
+        }
+    }
+
+    @Test func aNonFileAddressCannotChooseTheLocalItemAtItsPath() throws {
+        let tree = try TestTree("file", "sibling")
+        var address = URLComponents()
+        address.scheme = "test"
+        address.host = "example.invalid"
+        address.path = tree.url("file").path
+        let url = try #require(address.url)
+        #expect(throws: POSIXError(.EINVAL)) { _ = try ChosenFile(url) }
+        #expect(tree.snapshot() == ["file", "sibling"])
+    }
+
     @Test(arguments: [true, false])
     func deletingSiblingsSurvivesAChangeToTheParentsCreationTime(_ together: Bool) async throws {
         let tree = try TestTree("share/a", "share/b", "share/b.txt", "elsewhere/b")
@@ -100,6 +134,27 @@ struct OpenDirectoryTests {
         #expect(tree.snapshot() == expected)
     }
 
+    @Test(arguments: ["base", "base/chosen", "base/chosen/sub"], [true, false])
+    func movingAnAncestorDuringListingStopsBeforeChangingTheMovedTree(_ ancestor: String, _ empty: Bool) throws {
+        let deepest = "base/chosen/sub/deep"
+        let tree = try TestTree(empty ? deepest + "/" : deepest + "/file", "outside/keep", "sibling")
+        let chosen = try ChosenFile(tree.url("base/chosen"))
+        var afterMove: [String]?
+        #expect(throws: FileIdentity.Mismatch.self) {
+            try chosen.remove { fd in
+                let children = try ChosenFile.entries(in: fd)
+                if TestTree.path(of: fd) == tree.url(deepest).path {
+                    try FileManager.default.moveItem(at: tree.url(ancestor), to: tree.url("moved"))
+                    try tree.add(["\(ancestor) -> outside"])
+                    afterMove = tree.snapshot()
+                }
+                return children
+            }
+        }
+        let expected = try #require(afterMove)
+        #expect(tree.snapshot() == expected)
+    }
+
     @Test func aDirectoryMustMatchExactlyWhenFirstOpened() throws {
         let tree = try TestTree("chosen/file", "sibling")
         let folder = tree.url("chosen")
@@ -111,6 +166,34 @@ struct OpenDirectoryTests {
             _ = try OpenDirectory(in: parent, named: "chosen", matching: chosen.identity)
         }
         #expect(tree.snapshot() == ["chosen/", "chosen/file", "sibling"])
+    }
+
+    @Test func anInvalidListingIsRefusedBeforeDeletingItsFirstChild() throws {
+        let tree = try TestTree("chosen/file", "chosen/nested/file", "sibling")
+        let before = tree.snapshot()
+        let chosen = try ChosenFile(tree.url("chosen"))
+        let nested = try #require(FileIdentity.read(tree.url("chosen/nested/file").path))
+        #expect(throws: POSIXError(.EINVAL)) {
+            try chosen.remove { fd in
+                let first = try FileIdentity.read(in: fd, named: "file")
+                return [("file", first), ("nested/file", nested)]
+            }
+        }
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func aMissingItemPreservesTheFilesystemErrorAndNeverRunsTheAction() throws {
+        let tree = try TestTree("chosen", "sibling")
+        let chosen = try ChosenFile(tree.url("chosen"))
+        try FileManager.default.moveItem(at: chosen.url, to: tree.url("moved"))
+        #expect(throws: POSIXError(.ENOENT)) { try chosen.remove() }
+        #expect(throws: POSIXError(.ENOENT)) {
+            try chosen.withParent { _, _, _ in Issue.record("Used a missing name") }
+        }
+        #expect(throws: POSIXError(.ENOENT)) {
+            try chosen.withDescriptor { _, _ in Issue.record("Opened a missing item") }
+        }
+        #expect(tree.snapshot() == ["moved", "sibling"])
     }
 
     @Test func filesystemFailuresKeepTheirErrorAndNeverRetryTheRemoval() throws {

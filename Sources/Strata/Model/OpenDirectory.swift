@@ -38,17 +38,20 @@ nonisolated final class OpenDirectory: Sendable {
     }
 
     private func verify(on volume: Int32, named: () throws -> FileIdentity) throws {
-        // Samba can derive creation time from a folder’s changing contents. Compare both live
-        // readings in full and require the device and inode we opened before confirmation.
         let held = try FileIdentity.read(descriptor: descriptor)
-        guard held.device == original.device, held.inode == original.inode else { throw FileIdentity.Mismatch() }
-        if held != original {
-            guard held.inode != 0, try Self.mount(of: descriptor) == Self.mount(of: volume) else {
-                throw FileIdentity.Mismatch()
-            }
+        try Self.verifyContinuity(from: original, to: held) {
+            try Self.mount(of: descriptor) == Self.mount(of: volume)
         }
         // Check the name last, after any potentially slow volume queries.
         guard try named() == held else { throw FileIdentity.Mismatch() }
+    }
+
+    // Samba can derive creation time from a folder’s changing contents. Only accept that
+    // change on an open descriptor with stable identifiers on the same mount.
+    static func verifyContinuity(from original: FileIdentity, to held: FileIdentity, sameMount: () throws -> Bool) throws {
+        guard held.device == original.device, held.inode == original.inode else { throw FileIdentity.Mismatch() }
+        if held == original { return }
+        guard held.inode != 0, try sameMount() else { throw FileIdentity.Mismatch() }
     }
 
     private static func mount(of descriptor: Int32) throws -> (Int32, Int32) {

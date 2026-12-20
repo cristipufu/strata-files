@@ -27,7 +27,7 @@ nonisolated package final class ChosenFile: Sendable {
 
     package init(_ url: URL, resolveParent: Bool = true) throws {
         self.url = url
-        guard !url.lastPathComponent.isEmpty, ![".", "..", "/"].contains(url.lastPathComponent) else { throw POSIXError(.EINVAL) }
+        guard url.isFileURL, DirectoryEntryName.isChild(url.lastPathComponent) else { throw POSIXError(.EINVAL) }
         let path = url.deletingLastPathComponent().path
         parentPath = resolveParent ? try Self.resolvedDirectory(path) : PathSpelling.system(path)
         parent = try OpenDirectory(taking: Self.openDirectory(parentPath))
@@ -60,42 +60,42 @@ nonisolated package final class ChosenFile: Sendable {
 
     /// Clean up only the file or empty directory still named by its original open descriptor.
     package static func removeCreatedEntry(_ fd: Int32, named name: String, in parent: Int32) {
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0) else { return }
+        guard DirectoryEntryName.isChild(name) else { return }
         var opened = stat(), named = stat()
         guard fstat(fd, &opened) == 0, fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
               FileIdentity.from(opened) == FileIdentity.from(named) else { return }
         unlinkat(parent, name, opened.st_mode & S_IFMT == S_IFDIR ? AT_REMOVEDIR : 0)
     }
 
-    private func verifyParent() throws {
+    private func verifiedParent() throws -> OpenDirectory {
         let resolved = try Self.resolvedDirectory(url.deletingLastPathComponent().path)
         guard resolved.utf8.elementsEqual(parentPath.utf8) else { throw FileIdentity.Mismatch() }
         let current = try Self.openDirectory(parentPath)
         defer { close(current) }
         try parent.verify(reopened: current)
+        return parent
     }
 
     /// The descriptor identifies the chosen item even if its name is replaced after opening it.
     package func withDescriptor<T>(_ body: (Int32, stat) throws -> T) throws -> T {
-        try verifyParent()
-        let fd = parent.withDescriptor { openat($0, url.lastPathComponent, O_EVTONLY | O_NONBLOCK | O_SYMLINK | O_CLOEXEC) }
-        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let fd = try verifiedParent().withDescriptor { parent in
+            let opened = openat(parent, url.lastPathComponent, O_EVTONLY | O_NONBLOCK | O_SYMLINK | O_CLOEXEC)
+            guard opened >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            return opened
+        }
         defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }
+        let info = try FileIdentity.status(of: fd)
+        guard FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }
         return try body(fd, info)
     }
 
     /// A permissions editor must also restore access to a mode-000 item, which macOS will not open even with
     /// O_EVTONLY. Its fallback uses this checked parent and AT_SYMLINK_NOFOLLOW, never a following path call.
     package func withParent<T>(_ body: (Int32, String, stat) throws -> T) throws -> T {
-        try verifyParent()
-        return try parent.withDescriptor { fd in
-            var info = stat()
+        try verifiedParent().withDescriptor { fd in
             let name = url.lastPathComponent
-            guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0, FileIdentity.from(info) == identity else {
-                throw POSIXError(.ESTALE)
-            }
+            let info = try FileIdentity.status(in: fd, named: name)
+            guard FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }
             return try body(fd, name, info)
         }
     }
@@ -105,8 +105,7 @@ nonisolated package final class ChosenFile: Sendable {
     }
 
     func remove(listing: FileRemoval.Listing) throws {
-        try verifyParent()
-        try FileRemoval.remove((url.lastPathComponent, identity), in: parent, listing: listing)
+        try FileRemoval.remove((url.lastPathComponent, identity), verifiedParent: verifiedParent, listing: listing)
     }
 
     /// Capture both names and identities, each identity as its name is read. A failed listing refuses this directory

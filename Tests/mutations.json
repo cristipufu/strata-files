@@ -6342,8 +6342,8 @@
     "file": "Strata/Model/ChosenFile.swift",
     "rule": "Security review: deletion uses the identity chosen before confirmation",
     "tests": "SecurityReviewTests/deletionKeepsReplacements",
-    "find": "try FileRemoval.remove((url.lastPathComponent, identity), in: parent, listing: listing)",
-    "replace": "try FileRemoval.remove((url.lastPathComponent, FileIdentity.read(url.path) ?? identity), in: parent, listing: listing)"
+    "find": "try FileRemoval.remove((url.lastPathComponent, identity), verifiedParent: verifiedParent, listing: listing)",
+    "replace": "try FileRemoval.remove((url.lastPathComponent, FileIdentity.read(url.path) ?? identity), verifiedParent: verifiedParent, listing: listing)"
   },
   {
     "file": "Strata/Model/ChosenFile.swift",
@@ -6358,6 +6358,34 @@
     "tests": "OpenDirectoryTests/deletingSiblings|OpenDirectoryTests/recursiveDeletion|OpenDirectoryTests/readsAndMetadata",
     "find": "held.device == original.device, held.inode == original.inode",
     "replace": "held == original"
+  },
+  {
+    "file": "Strata/Model/OpenDirectory.swift",
+    "rule": "Open directory verification allows creation time drift across mounts",
+    "tests": "OpenDirectoryTests/aChangedCreationTime",
+    "find": "guard held.inode != 0, try sameMount() else { throw FileIdentity.Mismatch() }",
+    "replace": "guard held.inode != 0 else { throw FileIdentity.Mismatch() }"
+  },
+  {
+    "file": "Strata/Model/OpenDirectory.swift",
+    "rule": "Open directory verification accepts unstable device and inode numbers",
+    "tests": "OpenDirectoryTests/aChangedCreationTime",
+    "find": "        guard held.device == original.device, held.inode == original.inode else { throw FileIdentity.Mismatch() }",
+    "replace": ""
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "rule": "Open directory verification takes a non-file address as a local path",
+    "tests": "OpenDirectoryTests/aNonFileAddress",
+    "find": "guard url.isFileURL, DirectoryEntryName.isChild(url.lastPathComponent)",
+    "replace": "guard DirectoryEntryName.isChild(url.lastPathComponent)"
+  },
+  {
+    "file": "Strata/Support/DirectoryEntryName.swift",
+    "rule": "Open directory verification treats the parent entry as a child",
+    "tests": "DirectoryEntryNameTests/directChildren",
+    "find": "name != \".\" && name != \"..\" && isComponent(name.utf8)",
+    "replace": "isComponent(name.utf8)"
   },
   {
     "file": "Strata/Model/OpenDirectory.swift",
@@ -6377,8 +6405,29 @@
     "file": "Strata/Model/FileRemoval.swift",
     "rule": "Open directory verification skips the name check after listing the children",
     "tests": "OpenDirectoryTests/movingAFolderDuringListing",
-    "find": "if !children.isEmpty { try directory.verify(in: fd, named: entry.name) }",
-    "replace": "_ = children"
+    "find": "            try folder.verify(in: parent)",
+    "replace": ""
+  },
+  {
+    "file": "Strata/Model/FileRemoval.swift",
+    "rule": "Open directory verification skips a moved ancestor during a nested listing",
+    "tests": "OpenDirectoryTests/movingAnAncestor",
+    "find": "                try ancestor.verify(in: parent)",
+    "replace": ""
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "rule": "Open directory verification reuses a moved parent during recursive deletion",
+    "tests": "OpenDirectoryTests/movingAnAncestor",
+    "find": "verifiedParent: verifiedParent, listing: listing",
+    "replace": "verifiedParent: { self.parent }, listing: listing"
+  },
+  {
+    "file": "Strata/Model/FileRemoval.swift",
+    "rule": "Open directory verification accepts a path in place of a direct child",
+    "tests": "OpenDirectoryTests/anInvalidListing",
+    "find": "            guard children.allSatisfy({ DirectoryEntryName.isChild($0.name) }) else { throw POSIXError(.EINVAL) }",
+    "replace": ""
   },
   {
     "file": "Strata/Model/FileRemoval.swift",
@@ -6396,10 +6445,17 @@
   },
   {
     "file": "Strata/Model/ChosenFile.swift",
+    "rule": "Open directory verification hides a missing item behind a stale handle error",
+    "tests": "OpenDirectoryTests/aMissingItem",
+    "find": "let info = try FileIdentity.status(in: fd, named: name)",
+    "replace": "guard let info = try? FileIdentity.status(in: fd, named: name) else { throw POSIXError(.ESTALE) }"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
     "rule": "Security review: metadata descriptors refuse replacements",
     "tests": "SecurityReviewTests/metadataDescriptors",
-    "find": "guard fstat(fd, &info) == 0, FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }\n        return try body(fd, info)",
-    "replace": "guard fstat(fd, &info) == 0 else { throw POSIXError(.ESTALE) }\n        return try body(fd, info)"
+    "find": "guard FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }\n        return try body(fd, info)",
+    "replace": "return try body(fd, info)"
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
