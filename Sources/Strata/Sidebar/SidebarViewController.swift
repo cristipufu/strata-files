@@ -972,7 +972,7 @@ final class SidebarCellView: NSTableCellView {
         iconWidth.constant = metrics.symbolWidth
         ejectButton.symbolConfiguration = .init(pointSize: metrics.textSize, weight: .regular)
         ejectButtonSize.constant = metrics.buttonSize
-        cloudButton.diameter = metrics.textSize + 1
+        cloudButton.diameter = metrics.textSize + 3
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {

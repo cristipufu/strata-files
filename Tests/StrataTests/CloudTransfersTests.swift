@@ -193,6 +193,24 @@ import Testing
         transfers.endListing()
     }
 
+    @Test func thePieIsOneFaintShade() throws {
+        func shades(_ name: NSAppearance.Name) throws -> Set<Int> {
+            let button = CloudProgressButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+            button.appearance = NSAppearance(named: name)
+            button.fraction = 0.25
+            let image = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 40, bitsPerSample: 8, samplesPerPixel: 4,
+                                                      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            image.size = button.bounds.size
+            button.cacheDisplay(in: button.bounds, to: image)
+            // Inside the pie, out towards the ring, and where they overlap.
+            return Set([(24, 14), (30, 14), (24, 6)].map { Int(((image.colorAt(x: $0.0, y: $0.1)?.alphaComponent ?? 0) * 100).rounded()) })
+        }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let found = try shades(name)
+            #expect(found.count == 1 && found.allSatisfy { (44...48).contains($0) })
+        }
+    }
+
     @Test func theSidebarsPieTakesTheEjectButtonsPlaceOnlyWhileFilesMove() throws {
         let cell = SidebarCellView(frame: NSRect(x: 0, y: 0, width: 180, height: 26))
         var clicks = 0
