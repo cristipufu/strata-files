@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import ImageIO
+import os
 import Testing
 import UniformTypeIdentifiers
 @testable import Strata
@@ -43,6 +44,36 @@ struct MediaColumnsTests {
         #expect(abs((info.duration ?? -1) - 2) < 0.1)
         #expect(info.durationText == "0:02")
         #expect(tree.snapshot() == ["clip.mov"])
+    }
+
+    @Test func aFileOnlyInTheCloudIsNeverOpenedForItsDetails() async throws {
+        let tree = try TestTree()
+        try image(tree.url("photo.jpg"), width: 32, height: 16)
+        try await Self.movie(tree.url("clip.mov"))
+        for (name, type) in [("photo.jpg", UTType.jpeg), ("clip.mov", .quickTimeMovie)] {
+            #expect(await MediaInfo.read(tree.url(name), contentType: type, isDataless: { _ in true }) == MediaInfo())
+            #expect(await MediaInfo.read(tree.url(name), contentType: type, isDataless: { _ in false }).dimensions != nil)
+        }
+        #expect(tree.snapshot() == ["clip.mov", "photo.jpg"])
+    }
+
+    @Test func itemInfoShowsACloudFilesSizeAndItsDimensionsOnceItIsHere() async throws {
+        let tree = try TestTree()
+        try image(tree.url("photo.jpg"), width: 32, height: 16)
+        let entry = try #require(FileEntry(url: tree.url("photo.jpg")))
+        let away = OSAllocatedUnfairLock(initialState: true), reads = OSAllocatedUnfairLock(initialState: 0)
+        let info = ItemInfoLoader(copies: testEnvironment.services.copies, containerStore: testEnvironment.services.containerStore,
+                                  mediaReader: { _ in reads.withLock { $0 += 1 }; return MediaInfo(width: 32, height: 16) },
+                                  isDataless: { _ in away.withLock { $0 } })
+        func shown() async -> String {
+            await withCheckedContinuation { reply in _ = info.request(entry, showHidden: false) { reply.resume(returning: $0) } }
+        }
+        #expect(await shown() == entry.size.map(Format.bytes))
+        #expect(reads.withLock { $0 } == 0)
+        away.withLock { $0 = false }
+        #expect(await shown() == "32 × 16")
+        #expect(await shown() == "32 × 16" && reads.withLock { $0 } == 1)
+        #expect(tree.snapshot() == ["photo.jpg"])
     }
 
     @Test func malformedAndUnsupportedFilesHaveNoMediaInfo() async throws {
