@@ -6342,15 +6342,57 @@
     "file": "Strata/Model/ChosenFile.swift",
     "rule": "Security review: deletion uses the identity chosen before confirmation",
     "tests": "SecurityReviewTests/deletionKeepsReplacements",
-    "find": "try Self.remove(in: parent, name: url.lastPathComponent, identity: identity, depth: 0)",
-    "replace": "try Self.remove(in: parent, name: url.lastPathComponent, identity: FileIdentity.read(url.path) ?? identity, depth: 0)"
+    "find": "try FileRemoval.remove((url.lastPathComponent, identity), in: parent, listing: listing)",
+    "replace": "try FileRemoval.remove((url.lastPathComponent, FileIdentity.read(url.path) ?? identity), in: parent, listing: listing)"
   },
   {
     "file": "Strata/Model/ChosenFile.swift",
     "rule": "Security review: a renamed parent refuses deletion",
-    "tests": "SecurityReviewTests/deletionKeepsAnAncestor",
-    "find": "        guard fstat(current, &info) == 0, FileIdentity.from(info) == parentIdentity else { throw POSIXError(.ESTALE) }",
-    "replace": "        _ = fstat(current, &info)"
+    "tests": "SecurityReviewTests/deletionKeepsAnAncestor|OpenDirectoryTests/aMovedParent",
+    "find": "        try parent.verify(reopened: current)",
+    "replace": "        _ = current"
+  },
+  {
+    "file": "Strata/Model/OpenDirectory.swift",
+    "rule": "Open directory verification refuses a changed creation time even when both live readings match",
+    "tests": "OpenDirectoryTests/deletingSiblings|OpenDirectoryTests/recursiveDeletion|OpenDirectoryTests/readsAndMetadata",
+    "find": "held.device == original.device, held.inode == original.inode",
+    "replace": "held == original"
+  },
+  {
+    "file": "Strata/Model/OpenDirectory.swift",
+    "rule": "Open directory verification ignores the originally selected creation time on first open",
+    "tests": "OpenDirectoryTests/aDirectoryMustMatchExactly",
+    "find": "guard original == expected else { throw FileIdentity.Mismatch() }",
+    "replace": "guard original.inode == expected.inode else { throw FileIdentity.Mismatch() }"
+  },
+  {
+    "file": "Strata/Model/FileRemoval.swift",
+    "rule": "Open directory verification accepts a changed selected file with the same inode",
+    "tests": "OpenDirectoryTests/aChangedParentTimestamp",
+    "find": "guard FileIdentity.from(info) == entry.identity else { throw FileIdentity.Mismatch() }",
+    "replace": "guard FileIdentity.from(info).inode == entry.identity.inode else { throw FileIdentity.Mismatch() }"
+  },
+  {
+    "file": "Strata/Model/FileRemoval.swift",
+    "rule": "Open directory verification skips the name check after listing the children",
+    "tests": "OpenDirectoryTests/movingAFolderDuringListing",
+    "find": "if !children.isEmpty { try directory.verify(in: fd, named: entry.name) }",
+    "replace": "_ = children"
+  },
+  {
+    "file": "Strata/Model/FileRemoval.swift",
+    "rule": "Open directory verification skips the final check before removing an empty directory",
+    "tests": "OpenDirectoryTests/movingAFolderDuringListing",
+    "find": "            try folder.directory.verify(in: fd, named: folder.name)",
+    "replace": "            _ = folder"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "rule": "Open directory verification hides a missing parent behind a stale handle error",
+    "tests": "OpenDirectoryTests/filesystemFailures",
+    "find": "let resolved = try Self.resolvedDirectory(url.deletingLastPathComponent().path)",
+    "replace": "guard let resolved = try? Self.resolvedDirectory(url.deletingLastPathComponent().path) else { throw POSIXError(.ESTALE) }"
   },
   {
     "file": "Strata/Model/ChosenFile.swift",
@@ -6887,11 +6929,11 @@
     "replace": "        defer { _ = stream }"
   },
   {
-    "file": "Strata/Model/ChosenFile.swift",
+    "file": "Strata/Model/FileRemoval.swift",
     "rule": "Security follow-up: directory deletion visits every captured child",
     "tests": "ChosenFileFollowupTests/wideAndDeep",
-    "find": "for child in try entries(in: fd) {",
-    "replace": "for child in try entries(in: fd).dropFirst() {"
+    "find": "children: children[...])",
+    "replace": "children: children.dropFirst())"
   },
   {
     "file": "Strata/Inspector/InfoEditorView.swift",
