@@ -21,6 +21,8 @@ package actor RemoteFiles {
     package static let eagerFolderCount = 100
 
     package nonisolated let copies: RemoteCopyStore
+    /// Where players stream this app's server files from (see `MediaStreamServer`).
+    package nonisolated let streams = MediaStreamServer()
     private let now: @Sendable () -> Date
     private let treeDepthLimit: Int
     private let readDirectory: @Sendable (URL) throws -> [String]
@@ -70,6 +72,9 @@ package actor RemoteFiles {
         self.now = now
         self.removeCopy = removeCopy ?? { copies.remove($0) }
     }
+
+    /// The server's connection, for reads beside the copy (streaming).
+    func backend(for server: RemoteServer) async throws -> any RemoteBackend { try await serverBackends(server) }
 
     // MARK: - Listing
 

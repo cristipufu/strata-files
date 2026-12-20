@@ -105,6 +105,12 @@ package nonisolated struct RemoteCopyStore: Sendable {
             var endpoint = server
             endpoint.path = path
             return endpoint.address
+        case .webdav:
+            // The share's own path: Strata's "/" is the address's folder.
+            var endpoint = server
+            let top = server.path ?? "/"
+            endpoint.path = path == "/" ? top : (top == "/" ? path : top + path)
+            return endpoint.address
         case .sftp: return "\(server.user.map { $0 + "@" } ?? "")\(server.host):\(path)"
         case .azure, .googleStorage:
             guard path != "/" else { return server.address }

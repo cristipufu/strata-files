@@ -87,7 +87,14 @@ final class InspectorViewController: NSViewController {
         self.projectView = ProjectInspectorView(files: services.files, git: services.git, clipboard: services.clipboard)
         self.previewScheduler = previewScheduler
         self.makePreview = makePreview ?? { entry, fallback in
-            RichPreview.makeView(for: entry.url, contentType: entry.contentType, preferences: services.preferences,
+            if services.remote.files.canStream(entry.url) {
+                let files = services.remote.files
+                let view = MediaPreviewView(url: entry.url, type: entry.contentType ?? .movie, reader: services.mediaAnalysis,
+                                            stream: { try await files.streamURL(for: $0) })
+                view.fallback = fallback
+                return view
+            }
+            return RichPreview.makeView(for: entry.url, contentType: entry.contentType, preferences: services.preferences,
                                  clipboard: services.clipboard, media: services.mediaAnalysis, fallback: fallback)
         }
         infoEditor = InfoEditor(readFacts: InfoEditor.Facts.read(_:opensWithApps:))
@@ -262,7 +269,7 @@ final class InspectorViewController: NSViewController {
     }
 
     private func canPreview(_ entry: FileEntry) -> Bool {
-        !entry.isFolder && !entry.isSymlink && !services.copies.isPlaceholder(entry.url)
+        !entry.isFolder && !entry.isSymlink && (!services.copies.isPlaceholder(entry.url) || services.remote.files.canStream(entry.url))
     }
 
     private func updateSummary(for items: [FileEntry]) {

@@ -20,6 +20,10 @@ extension BrowserViewController {
         let files = entries.filter { !$0.isFolder }
         let folder = entries.first(where: \.isFolder)?.url
         let canPresent = currentPresentation()
+        // A video or song on a WebDAV server plays while it streams, in the app that opens its kind.
+        if entries.count == 1, let file = files.first, services.remote.files.canStream(file.url) {
+            return openStreaming(file.url, whileCurrent: canPresent)
+        }
         let launch: (FileOpenPlan) -> Void = { [weak self] plan in
             guard let self else { return }
             for request in plan.requests {

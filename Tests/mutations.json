@@ -5608,15 +5608,15 @@
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "!entry.isSymlink && !services.copies.isPlaceholder(entry.url)",
-    "replace": "!services.copies.isPlaceholder(entry.url)",
+    "find": "!entry.isSymlink && (!services.copies.isPlaceholder(entry.url) ||",
+    "replace": "(!services.copies.isPlaceholder(entry.url) ||",
     "rule": "Inspector provider ownership previews and summaries follow symlinks",
     "tests": "InspectorProviderTests/inspectorSkipsPlaceholdersAndSymlinksForDimensionsSummariesAndPreviewsUntilFetched"
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "!entry.isSymlink && !services.copies.isPlaceholder(entry.url)",
-    "replace": "!entry.isSymlink && !CopyProviders.live.isPlaceholder(entry.url)",
+    "find": "!entry.isSymlink && (!services.copies.isPlaceholder(entry.url)",
+    "replace": "!entry.isSymlink && (!CopyProviders.live.isPlaceholder(entry.url)",
     "rule": "Inspector provider ownership preview placeholder check uses the global copy store",
     "tests": "InspectorProviderTests/inspectorSkipsPlaceholdersAndSymlinksForDimensionsSummariesAndPreviewsUntilFetched"
   },
@@ -12119,8 +12119,8 @@
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "    private func canPreview(_ entry: FileEntry) -> Bool {\n        !entry.isFolder && !entry.isSymlink && !services.copies.isPlaceholder(entry.url)\n    }",
-    "replace": "    private func canPreview(_ entry: FileEntry) -> Bool {\n        !entry.isSymlink && !services.copies.isPlaceholder(entry.url)\n    }",
+    "find": "    private func canPreview(_ entry: FileEntry) -> Bool {\n        !entry.isFolder && !entry.isSymlink && (!services.copies.isPlaceholder(entry.url) || services.remote.files.canStream(entry.url))\n    }",
+    "replace": "    private func canPreview(_ entry: FileEntry) -> Bool {\n        !entry.isSymlink && (!services.copies.isPlaceholder(entry.url) || services.remote.files.canStream(entry.url))\n    }",
     "rule": "Inspector shows folder icons instead of starting a live Quick Look folder watcher",
     "tests": "QuickLookLifecycleTests/closingTheInspectorBeforeItsDeferredPreviewDoesNotReviveQuickLook"
   },
@@ -15179,5 +15179,26 @@
     "find": "                let landed = error == nil && url.isFileURL && url.deletingLastPathComponent().lexicallyStandardized.path == inside",
     "replace": "                let landed = error == nil",
     "tests": "PromisedDropTests/aFileThatLandedOutsideTheDragsFolderIsNeverTaken"
+  },
+  {
+    "file": "Strata/Remote/WebDAVBackend.swift",
+    "find": "func rename(_ path: String, to newPath: String) async throws { throw WebDAVError.readOnly }",
+    "replace": "func rename(_ path: String, to newPath: String) async throws {  }",
+    "rule": "WebDAV read-only rename reaches the server instead of being refused",
+    "tests": "WebDAVTests/changesAreRefusedBeforeAnythingIsSent"
+  },
+  {
+    "file": "Strata/Remote/WebDAVBackend.swift",
+    "find": "func makeFolder(_ path: String) async throws { throw WebDAVError.readOnly }",
+    "replace": "func makeFolder(_ path: String) async throws {  }",
+    "rule": "WebDAV read-only makeFolder reaches the server instead of being refused",
+    "tests": "WebDAVTests/changesAreRefusedBeforeAnythingIsSent"
+  },
+  {
+    "file": "Strata/Remote/WebDAVBackend.swift",
+    "find": "func remove(_ path: String, progress: RemoteChangeProgress) async throws { throw WebDAVError.readOnly }",
+    "replace": "func remove(_ path: String, progress: RemoteChangeProgress) async throws {  }",
+    "rule": "WebDAV read-only remove reaches the server instead of being refused",
+    "tests": "WebDAVTests/changesAreRefusedBeforeAnythingIsSent"
   }
 ]

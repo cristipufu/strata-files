@@ -757,6 +757,7 @@ package nonisolated struct RemoteConnector: Sendable {
                   credentials.endpoint.port == server.port else { throw RemoteError.unknownServer }
             return try AzureBlobService(credentials: credentials).backend(for: container)
         case .ftp: return try FTPBackend(server: server, password: secret)
+        case .webdav: return try WebDAVBackend(server: server, password: secret)
         case .sftp: return try await SFTPBackend.connect(server, askpass: await askpassEnvironment(for: server))
         case .s3:
             guard let secret else { throw RemoteError.noSecret }

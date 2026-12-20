@@ -97,7 +97,7 @@ package final class RemoteConnections {
             try Task.checkCancellation()
             guard savedServers.first(where: { $0.id == server.id }) == previous else { throw CancellationError() }
             let recipientChanged = previous.map { $0.reachesSomewhereElse(than: server) } ?? false
-            if server.kind == .ftp, proposedSecret == nil,
+            if server.kind == .ftp || server.kind == .webdav, proposedSecret == nil,
                (previousSecret != nil && recipientChanged) || (server.needsPassword && previousSecret == nil) {
                 throw RemoteError.refused(String(localized: "Enter the server password."))
             }

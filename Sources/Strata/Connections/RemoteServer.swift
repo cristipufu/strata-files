@@ -4,13 +4,13 @@ import StrataSupport
 
 /// A saved remote connection. Keychain credentials are stored separately from this definition.
 package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable, Identifiable {
-    package enum Kind: String, Codable, Sendable { case sftp, s3, ftp, azure, googleStorage
+    package enum Kind: String, Codable, Sendable { case sftp, s3, ftp, azure, googleStorage, webdav
         package func acceptsBucket(_ name: String) -> Bool {
             switch self {
             case .s3: RemoteServer.isValidBucket(name)
             case .azure: AzureBlobCredentials.validContainer(name)
             case .googleStorage: GoogleStorageCredentials.validBucket(name)
-            case .sftp, .ftp: false
+            case .sftp, .ftp, .webdav: false
             }
         }
 
@@ -41,7 +41,11 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     }
     package var ftpProtection: FTPProtection?
     package var usesKeychain: Bool { kind != .sftp }
-    package var needsPassword: Bool { kind.isObjectStorage || (kind == .ftp && (user ?? "anonymous").lowercased() != "anonymous") }
+    package var needsPassword: Bool {
+        kind.isObjectStorage || (kind == .ftp && (user ?? "anonymous").lowercased() != "anonymous") || (kind == .webdav && !(user ?? "").isEmpty)
+    }
+    /// WebDAV: the address is http://, not https:// (a server on the local network without a certificate).
+    package var plainHTTP: Bool?
 
     package var region: String?
     package var accessKeyID: String?
@@ -75,6 +79,13 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
             if let port { text += ":\(port)" }
             if let path, !path.isEmpty { text += path.hasPrefix("/") ? path : "/" + path }
             return text
+        case .webdav:
+            var text = plainHTTP == true ? "http://" : "https://"
+            if let user, !user.isEmpty { text += user + "@" }
+            text += host.contains(":") ? "[\(host)]" : host
+            if let port { text += ":\(port)" }
+            if let path, !path.isEmpty, path != "/" { text += path.hasPrefix("/") ? path : "/" + path }
+            return text
         case .googleStorage: return "gs://" + (bucket ?? "")
         case .azure:
             return "https://" + host + (port.map { ":\($0)" } ?? "") + "/" + (bucket ?? "")
@@ -89,7 +100,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     // MARK: - Checking what's typed
 
     package enum Problem: Error, Equatable {
-        case host, user, port, path, bucket, region, accessKey
+        case host, user, port, path, bucket, region, accessKey, passwordWithoutUser
 
         package var message: String {
             switch self {
@@ -100,6 +111,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
             case .bucket: String(localized: "That isn’t a bucket name (3–63 lowercase letters, numbers, dots and hyphens).")
             case .region: String(localized: "That isn’t a region (like us-east-1).")
             case .accessKey: String(localized: "That isn’t an access key ID.")
+            case .passwordWithoutUser: String(localized: "Enter the user too: the password is sent only with it.")
             }
         }
     }
@@ -146,6 +158,9 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         if let user, !Self.isValidUser(user) { return .user }
         if let port, !(1...65535).contains(port) { return .port }
         if let path, !Self.isValidPath(path) { return .path }
+        if kind == .webdav, let path, !path.hasPrefix("/") || path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) {
+            return .path
+        }
         if kind == .ftp {
             guard ftpProtection != nil else { return .host }
             if let path, !path.hasPrefix("/") || path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) { return .path }
@@ -201,24 +216,37 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
 
     /// Reconnecting the same named profile preserves its ID. Other folders and labels on the same host are
     /// separate bookmarks; editing explicitly keeps the selected bookmark's identity.
-    package static func sftpProfile(address: String, name: String, startFolder: String, editing: RemoteServer?,
-                                    saved: [RemoteServer]) throws -> RemoteServer {
+    /// A user typed in its own field wins over one in the address, as does a start folder.
+    package static func sftpProfile(address: String, name: String, startFolder: String, user: String = "",
+                                    editing: RemoteServer?, saved: [RemoteServer]) throws -> RemoteServer {
         var server = try sftp(from: address).get()
-        let folder = startFolder.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !folder.isEmpty {
-            guard folder.hasPrefix("/"), isValidPath(folder),
-                  !folder.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { throw Problem.path }
-            server.path = folder
-        }
+        if let folder = try typedFolder(startFolder) { server.path = folder }
         if let path = server.path, path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) { throw Problem.path }
+        try server.useTypedUser(user)
         return server.namedProfile(name, editing: editing, saved: saved)
+    }
+
+    /// "/a/b" from the Start folder field, nil when it's empty.
+    static func typedFolder(_ text: String) throws -> String? {
+        let folder = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !folder.isEmpty else { return nil }
+        guard folder.hasPrefix("/"), isValidPath(folder),
+              !folder.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { throw Problem.path }
+        return folder
+    }
+
+    mutating func useTypedUser(_ text: String) throws {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return }
+        guard Self.isValidUser(typed) else { throw Problem.user }
+        user = typed
     }
 
     func namedProfile(_ name: String, editing: Self?, saved: [Self]) -> Self {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = saved.filter {
             $0.kind == kind && $0.host.caseInsensitiveCompare(host) == .orderedSame && $0.user == user &&
-                $0.port == port && $0.path == path && $0.ftpProtection == ftpProtection && (label.isEmpty || $0.name == label)
+                $0.port == port && $0.path == path && $0.ftpProtection == ftpProtection && $0.plainHTTP == plainHTTP && (label.isEmpty || $0.name == label)
         }
         let previous = editing ?? (matches.count == 1 ? matches.first : matches.first { $0.name == host })
         var profile = self
@@ -231,6 +259,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     package func reachesSomewhereElse(than other: RemoteServer) -> Bool {
         kind != other.kind || ftpProtection != other.ftpProtection || host.lowercased() != other.host.lowercased() || user != other.user || port != other.port || bucket != other.bucket
             || (browsesBuckets && googleProject != other.googleProject) || region != other.region || (pathStyle ?? false) != (other.pathStyle ?? false)
+            || (kind == .webdav && ((plainHTTP ?? false) != (other.plainHTTP ?? false) || path != other.path))
     }
 
     /// Account and single-bucket connections can name the same object with different pane-relative paths.

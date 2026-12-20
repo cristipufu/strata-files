@@ -21,12 +21,13 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private let hint = NSTextField(wrappingLabelWithString: "")
     private let nearby = NSButton(title: String(localized: "Local Network Servers"), target: nil, action: nil)
     private let clearRecents = NSButton(title: String(localized: "Clear Recents", comment: "Button: forget the recently used server addresses"), target: nil, action: nil)
-    private let sftpForm = NSGridView()
+    /// SFTP, FTP and WebDAV share one form: Name, Connection (FTP), User, Password (FTP, WebDAV), Start folder.
+    private let serverForm = NSGridView()
     private let sftpName = NSTextField()
     private let startFolder = NSTextField()
-    private let ftpForm = NSGridView()
     private let ftpProtection = NSPopUpButton()
     private let ftpPassword = NSSecureTextField()
+    private let serverUser = NSTextField()
     private let cloudForm = NSGridView()
     private let cloudBucketLabel = NSTextField(labelWithString: "")
     private let cloudSecretLabel = NSTextField(labelWithString: "")
@@ -61,7 +62,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         self.settings = settings
         editing = server
         kind = server.map {
-            switch $0.kind { case .s3: .s3; case .sftp: .sftp; case .ftp: .ftp; case .azure: .azure; case .googleStorage: .googleStorage }
+            switch $0.kind { case .s3: .s3; case .sftp: .sftp; case .ftp: .ftp; case .azure: .azure; case .googleStorage: .googleStorage; case .webdav: .webdav }
         } ?? settings.kind
         super.init(nibName: nil, bundle: nil)
         readingHosts = Task { [weak self] in
@@ -98,20 +99,22 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         ftpProtection.addItems(withTitles: ["FTPS · AUTH TLS (21)", "FTPS · TLS (990)", String(localized: "FTP without encryption")])
         ftpProtection.target = self
         ftpProtection.action = #selector(ftpProtectionChanged)
-        ftpForm.addRow(with: [label(String(localized: "Connection")), ftpProtection])
-        ftpForm.addRow(with: [label(String(localized: "Password")), ftpPassword])
-        ftpForm.column(at: 0).xPlacement = .trailing
+        serverForm.addRow(with: [label(String(localized: "Connection")), ftpProtection])
+        serverForm.addRow(with: [label(String(localized: "User", comment: "Field: the login name a server asks for")), serverUser])
+        serverForm.addRow(with: [label(String(localized: "Password")), ftpPassword])
+        serverForm.addRow(with: [label(String(localized: "Start folder")), startFolder])
+        serverForm.column(at: 0).xPlacement = .trailing
         let footer = footer()
 
-        let stack = NSStackView(views: [title, kindPicker, address, sftpForm, ftpForm, s3Form, cloudForm, hint, message, footer])
+        let stack = NSStackView(views: [title, kindPicker, address, serverForm, s3Form, cloudForm, hint, message, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
         stack.setCustomSpacing(14, after: title)
         stack.setCustomSpacing(14, after: kindPicker)
         stack.setCustomSpacing(16, after: message)
-        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, sftpForm, ftpForm, s3Form, cloudForm, hint, message, footer])
-        NSLayoutConstraint.activate(constraints + [container.widthAnchor.constraint(equalToConstant: 480)])
+        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, serverForm, s3Form, cloudForm, hint, message, footer])
+        NSLayoutConstraint.activate(constraints + [container.widthAnchor.constraint(equalToConstant: 600)])
         view = container
         showKind()
         if let editing { fill(editing) }
@@ -120,7 +123,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     /// Network Share, SFTP or S3; not offered while editing a saved server.
     private func setUpKindPicker() {
-        kindPicker.segmentCount = 6
+        kindPicker.segmentCount = 7
+        kindPicker.setLabel("WebDAV", forSegment: Kind.webdav.rawValue)
         kindPicker.setLabel("GCS", forSegment: Kind.googleStorage.rawValue)
         kindPicker.setLabel("Azure Blob", forSegment: Kind.azure.rawValue)
         kindPicker.setLabel(String(localized: "Network Share", comment: "Connect to Server: SMB, AFP, NFS or WebDAV"), forSegment: 0)
@@ -128,6 +132,10 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         kindPicker.setLabel("S3", forSegment: 2)
         kindPicker.setLabel("FTP(S)", forSegment: Kind.ftp.rawValue)
         kindPicker.trackingMode = .selectOne
+        // Seven kinds: the small size keeps every label, in every language, inside the sheet beside its buttons.
+        kindPicker.controlSize = .small
+        kindPicker.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        kindPicker.segmentDistribution = .fit
         kindPicker.selectedSegment = kind.rawValue
         kindPicker.target = self
         kindPicker.action = #selector(kindChanged(_:))
@@ -181,11 +189,9 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     private func buildSFTPForm() {
         sftpName.placeholderString = String(localized: "Optional")
-        startFolder.placeholderString = "/srv/project"
-        for field in [sftpName, startFolder] { field.delegate = self }
-        sftpForm.addRow(with: [label(String(localized: "Name")), sftpName])
-        sftpForm.addRow(with: [label(String(localized: "Start folder")), startFolder])
-        sftpForm.column(at: 0).xPlacement = .trailing
+        serverUser.placeholderString = String(localized: "Optional")
+        for field in [sftpName, serverUser, startFolder] { field.delegate = self }
+        serverForm.addRow(with: [label(String(localized: "Name")), sftpName])
     }
 
     private func buildS3Form() {
@@ -210,14 +216,25 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     private func fill(_ server: RemoteServer) {
         switch server.kind {
+        case .webdav:
+            ftpPassword.placeholderString = server.needsPassword ? String(localized: "Unchanged") : ""
+            var login = server
+            login.user = nil
+            login.path = nil
+            address.stringValue = login.address
+            serverUser.stringValue = server.user ?? ""
+            sftpName.stringValue = server.name
+            startFolder.stringValue = server.path ?? ""
         case .sftp, .ftp:
             if let protection = server.ftpProtection, let index = RemoteServer.FTPProtection.allCases.firstIndex(of: protection) {
                 ftpProtection.selectItem(at: index)
                 ftpPassword.placeholderString = String(localized: "Unchanged")
             }
             var login = server
+            login.user = nil
             login.path = nil
             address.stringValue = login.address
+            serverUser.stringValue = server.user ?? ""
             sftpName.stringValue = server.name
             startFolder.stringValue = server.path ?? ""
         case .azure, .googleStorage:
@@ -251,6 +268,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             address.stringValue = endpoint.address
             sftpName.stringValue = endpoint.name
             startFolder.stringValue = ""
+            serverUser.stringValue = ""
             ftpPassword.stringValue = ""
             if let mode = endpoint.protection, let index = RemoteServer.FTPProtection.allCases.firstIndex(of: mode) {
                 ftpProtection.selectItem(at: index)
@@ -282,8 +300,11 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private func showKind() {
         cloudForm.isHidden = !showsCloudForm
         address.isHidden = kind == .s3 || showsCloudForm
-        sftpForm.isHidden = kind != .sftp && kind != .ftp
-        ftpForm.isHidden = kind != .ftp
+        serverForm.isHidden = kind != .sftp && kind != .ftp && kind != .webdav
+        // SFTP logs in with keys and the agent, and ssh asks for a password itself when one is needed.
+        serverForm.row(at: 1).isHidden = kind != .ftp
+        serverForm.row(at: 3).isHidden = kind == .sftp
+        startFolder.placeholderString = kind == .webdav ? "/dav" : "/srv/project"
         s3Form.isHidden = kind != .s3
         address.removeAllItems()
         switch kind {
@@ -304,6 +325,12 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             hint.stringValue = ""
             address.placeholderString = "user@server"
             address.addItems(withObjectValues: connections.savedServers.filter { $0.kind == .ftp }.map(\.address))
+            if editing == nil { address.stringValue = "" }
+            clearRecents.isHidden = true
+        case .webdav:
+            hint.stringValue = String(localized: "A WebDAV address, like https://user@server/dav/. Strata Files lists folders itself, much faster than mounting the share, and streams videos; for now it only reads from the server.")
+            address.placeholderString = "https://user@server/dav/"
+            address.addItems(withObjectValues: connections.savedServers.filter { $0.kind == .webdav }.map(\.address))
             if editing == nil { address.stringValue = "" }
             clearRecents.isHidden = true
         case .googleStorage:
@@ -362,6 +389,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         switch kind {
         case .share: connectShare()
         case .ftp: connectFTP()
+        case .webdav: connectWebDAV()
         case .sftp: connectSFTP()
         case .s3: connectS3()
         case .azure, .googleStorage: connectCloud()
@@ -373,6 +401,18 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         switch ServerConnection.url(from: address.stringValue) {
         case .success(let parsed): url = parsed
         case .failure(let problem): return show(problem.message)
+        }
+        // A WebDAV address goes to Strata's own WebDAV client: macOS's mounted webdavfs asks the server again for every
+        // file it shows, so a folder can take minutes. The address moves to the WebDAV form, which asks for the password.
+        if let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), editing == nil {
+            let typed = address.stringValue
+            kind = .webdav
+            settings.kind = kind
+            kindPicker.selectedSegment = kind.rawValue
+            showKind()
+            address.stringValue = typed
+            view.window?.makeFirstResponder(ftpPassword)
+            return show(String(localized: "Enter the server password."))
         }
         setBusy(true)
         mounts.connect(url) { [weak self] result in
@@ -401,7 +441,19 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         guard protections.indices.contains(ftpProtection.indexOfSelectedItem) else { return }
         do {
             let server = try RemoteServer.ftpProfile(address: address.stringValue, protection: protections[ftpProtection.indexOfSelectedItem],
-                                                    name: sftpName.stringValue, start: startFolder.stringValue, editing: editing, saved: connections.savedServers)
+                                                    name: sftpName.stringValue, start: startFolder.stringValue, user: serverUser.stringValue,
+                                                    editing: editing, saved: connections.savedServers)
+            tryConnecting(server, secret: ftpPassword.stringValue.isEmpty ? nil : ftpPassword.stringValue)
+        } catch let problem as RemoteServer.Problem { show(problem.message) }
+        catch { show(error.localizedDescription) }
+    }
+
+    private func connectWebDAV() {
+        do {
+            let server = try RemoteServer.webdavProfile(address: address.stringValue, name: sftpName.stringValue,
+                                                       editing: editing, saved: connections.savedServers,
+                                                       user: serverUser.stringValue, startFolder: startFolder.stringValue,
+                                                       password: ftpPassword.stringValue)
             tryConnecting(server, secret: ftpPassword.stringValue.isEmpty ? nil : ftpPassword.stringValue)
         } catch let problem as RemoteServer.Problem { show(problem.message) }
         catch { show(error.localizedDescription) }
@@ -410,7 +462,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private func connectSFTP() {
         do {
             let server = try RemoteServer.sftpProfile(address: address.stringValue, name: sftpName.stringValue,
-                                                      startFolder: startFolder.stringValue, editing: editing,
+                                                      startFolder: startFolder.stringValue, user: serverUser.stringValue, editing: editing,
                                                       saved: connections.savedServers)
             tryConnecting(server)
         } catch let problem as RemoteServer.Problem {
@@ -544,6 +596,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         nearby.isEnabled = !busy
         ftpProtection.isEnabled = !busy
         ftpPassword.isEnabled = !busy
+        serverUser.isEnabled = !busy
         for field in [cloudName, cloudBucket, cloudSecret, sftpName, startFolder, s3Name, s3Bucket, s3Region, s3Endpoint, s3KeyID, s3Secret] { field.isEnabled = !busy }
         if busy { message.isHidden = true }
     }
