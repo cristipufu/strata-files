@@ -20,6 +20,7 @@
     "%@ (Me)": "%@ (Eu)",
     "%@ (undone)": "%@ (desfeito)",
     "%@ available including reclaimable space": "%@ disponíveis, incluindo espaço recuperável",
+    "%@ available on iCloud": "%@ disponíveis no iCloud",
     "%@ belongs to “%@”.": "%@ pertence a “%@”.",
     "%@ can’t be compared": "%@ não comparáveis",
     "%@ compressed": "%@ comprimido",
@@ -253,6 +254,10 @@
     "%lld more folders weren’t added.": {
       "one": "Mais %lld pasta não foi adicionada.",
       "other": "Mais %lld pastas não foram adicionadas."
+    },
+    "%lld more waiting": {
+      "one": "Mais %lld aguardando",
+      "other": "Mais %lld aguardando"
     },
     "%lld moves": {
       "one": "%lld movimentação",

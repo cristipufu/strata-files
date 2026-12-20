@@ -22,6 +22,7 @@
     "%@ (Me)": "%@ (Já)",
     "%@ (undone)": "%@ (odvoláno)",
     "%@ available including reclaimable space": "%@ dostupných včetně uvolnitelného místa",
+    "%@ available on iCloud": "Na iCloudu k dispozici %@",
     "%@ belongs to “%@”.": "%@ patří k příkazu „%@“.",
     "%@ can’t be compared": "%@ nelze porovnat",
     "%@ compressed": "%@ po komprimaci",
@@ -305,6 +306,11 @@
       "one": "%lld další složka nebyla přidána.",
       "few": "%lld další složky nebyly přidány.",
       "other": "%lld dalších složek nebylo přidáno."
+    },
+    "%lld more waiting": {
+      "one": "%lld další čeká",
+      "few": "%lld další čekají",
+      "other": "%lld dalších čeká"
     },
     "%lld moves": {
       "one": "%lld přesun",

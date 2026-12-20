@@ -18,6 +18,7 @@
     "%@ (Me)": "%@(나)",
     "%@ (undone)": "%@(실행 취소됨)",
     "%@ available including reclaimable space": "회수 가능한 공간을 포함한 사용 가능 공간 %@",
+    "%@ available on iCloud": "iCloud 여유 공간 %@",
     "%@ belongs to “%@”.": "%@은(는) ‘%@’에 할당되어 있습니다.",
     "%@ can’t be compared": "%@ 비교할 수 없음",
     "%@ compressed": "압축 크기 %@",
@@ -201,6 +202,9 @@
     },
     "%lld more folders weren’t added.": {
       "other": "폴더 %lld개를 더 추가하지 않았습니다."
+    },
+    "%lld more waiting": {
+      "other": "%lld개 더 대기 중"
     },
     "%lld moves": {
       "other": "%lld개 이동"

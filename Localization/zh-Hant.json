@@ -18,6 +18,7 @@
     "%@ (Me)": "%@（我）",
     "%@ (undone)": "%@（已還原）",
     "%@ available including reclaimable space": "可用 %@，包含可回收空間",
+    "%@ available on iCloud": "iCloud 可用 %@",
     "%@ belongs to “%@”.": "%@已指派給「%@」。",
     "%@ can’t be compared": "%@無法比較",
     "%@ compressed": "壓縮後%@",
@@ -201,6 +202,9 @@
     },
     "%lld more folders weren’t added.": {
       "other": "另有 %lld 個檔案夾未加入。"
+    },
+    "%lld more waiting": {
+      "other": "還有%lld個等待中"
     },
     "%lld moves": {
       "other": "%lld項搬移"

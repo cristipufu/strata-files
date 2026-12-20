@@ -31,6 +31,7 @@ final class SidebarViewController: NSViewController {
         self?.updateDiskCell(at: url)
     }
     private var stoppedDiskSpace = false
+    private(set) var cloudPopover: NSPopover?
     private let placesScroll = NSScrollView()
     /// Folders mode (preferences.sidebarShowsTree): the tree instead of the sections.
     private let tree: FolderTreeController
@@ -129,6 +130,7 @@ final class SidebarViewController: NSViewController {
         tree.canTrash = { [copies = services.copies] urls in Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) }
         tree.onOpenInNewTab = { [weak self] url in self?.onOpenInNewTab?(url) }
         tree.onEject = { [weak self] url in self?.eject(url) }
+        tree.cloudProgress = { [weak self] url in self?.cloudProgress(at: url) }
         tree.isEjecting = { [ejector = services.volumeEjector] url in ejector.isEjecting(url) }
         addChild(tree)
     }
@@ -160,6 +162,8 @@ final class SidebarViewController: NSViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(containersChanged), name: .containersChanged, object: services.containerStore)
         NotificationCenter.default.addObserver(self, selector: #selector(ejectionsChanged), name: .volumeEjectionsChanged,
                                                object: services.volumeEjector)
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudTransfersChanged), name: CloudTransfers.changed,
+                                               object: services.cloudTransfers)
         preferences.notifications.addObserver(self, selector: #selector(collapsedSectionsChanged(_:)), name: .sidebarSectionsCollapsed, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(sectionOrderChanged), name: .sidebarSectionOrderChanged, object: preferences)
         for name in [Notification.Name.sidebarHiddenChanged, .sidebarDevicesChanged] {
@@ -437,6 +441,33 @@ final class SidebarViewController: NSViewController {
         tree.ejectionsChanged()
     }
 
+    func cloudProgress(at url: URL?) -> SidebarCellView.CloudProgress? {
+        let transfers = services.cloudTransfers
+        guard transfers.isActive, url?.fileViewKey == transfers.drive.fileViewKey else { return nil }
+        return SidebarCellView.CloudProgress(fraction: transfers.amount.fraction, help: CloudTransfersList.summary(transfers),
+                                             showFiles: { [weak self] button in self?.showCloudTransfers(from: button) })
+    }
+
+    @objc private func cloudTransfersChanged() {
+        if !services.cloudTransfers.isActive { cloudPopover?.close() }
+        for item in sections.flatMap(\.items) where item.url?.fileViewKey == services.cloudTransfers.drive.fileViewKey {
+            let row = outline.row(forItem: item)
+            guard row >= 0 else { continue }
+            (outline.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView)?.showCloudProgress(cloudProgress(at: item.url))
+        }
+        tree.cloudProgressChanged()
+    }
+
+    private func showCloudTransfers(from button: NSView) {
+        guard button.window != nil else { return }
+        cloudPopover?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = CloudTransfersList(transfers: services.cloudTransfers)
+        cloudPopover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxX)
+    }
+
     @objc private func favoritesChanged() {
         services.places.refresh()
         volumesChanged()
@@ -553,6 +584,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         }()
         cell.configure(title: item.title, symbol: item.symbol, tint: item.tint, help: item.help, ejection: ejection(for: item))
         if let url = item.diskURL { cell.showFreeSpace(diskSpace.value(for: url)) }
+        cell.showCloudProgress(cloudProgress(at: item.url))
         return cell
     }
 
@@ -771,6 +803,12 @@ final class SidebarCellView: NSTableCellView {
         let perform: () -> Void
     }
 
+    struct CloudProgress {
+        let fraction: Double
+        let help: String
+        let showFiles: (NSView) -> Void
+    }
+
     static func refreshEjectButtons(of items: [Any], in outline: NSOutlineView) {
         for item in items {
             let row = outline.row(forItem: item)
@@ -789,6 +827,7 @@ final class SidebarCellView: NSTableCellView {
     private let ejectButtonSize: NSLayoutConstraint
     private let capacityBeforeEjectButton: NSLayoutConstraint
     private var ejection: Ejection?
+    let cloudButton = CloudProgressButton()
 
     /// Explicit colors: the source-list style recolors the semantic label color with the accent on selection.
     /// Fully opaque with Increase Contrast.
@@ -814,6 +853,9 @@ final class SidebarCellView: NSTableCellView {
         addSubview(label)
         addSubview(capacity)
         addSubview(ejectButton)
+        cloudButton.translatesAutoresizingMaskIntoConstraints = false
+        cloudButton.isHidden = true
+        addSubview(cloudButton)
         let capacityAtEdge = capacity.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
         capacityAtEdge.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -829,7 +871,7 @@ final class SidebarCellView: NSTableCellView {
             ejectButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             ejectButtonSize,
             ejectButton.heightAnchor.constraint(equalTo: ejectButton.widthAnchor),
-        ])
+        ] + cloudButton.fillingConstraints(in: ejectButton))
         applySize()
     }
 
@@ -857,6 +899,7 @@ final class SidebarCellView: NSTableCellView {
         self.tint = tint
         rowHelp = help
         self.ejection = ejection
+        showCloudProgress(nil)
         showFreeSpace(nil)
         showEjectButton(named: title)
         applySize()
@@ -868,10 +911,22 @@ final class SidebarCellView: NSTableCellView {
         capacity.isHidden = space == nil
         titleToCapacity.constant = space == nil ? 0 : -5
         // All capacity figures share one trailing edge. Plain rows can use the full width for their names.
-        capacityBeforeEjectButton.isActive = ejection != nil || space != nil
+        capacityBeforeEjectButton.isActive = ejection != nil || space != nil || !cloudButton.isHidden
         let detail = space.map { String(localized: "\(Format.bytes($0.free)) free", comment: "Physically free space on the disk") }
         toolTip = detail ?? rowHelp
         setAccessibilityHelp(toolTip)
+    }
+
+    /// In the eject button's place: iCloud Drive is never ejected.
+    func showCloudProgress(_ progress: CloudProgress?) {
+        let isShown = progress != nil
+        cloudButton.isHidden = !isShown
+        cloudButton.fraction = progress?.fraction ?? 0
+        cloudButton.toolTip = progress?.help
+        cloudButton.setAccessibilityLabel(progress?.help)
+        cloudButton.onClick = progress?.showFiles
+        if isShown { capacityBeforeEjectButton.isActive = true }
+        else if ejection == nil, capacity.isHidden { capacityBeforeEjectButton.isActive = false }
     }
 
     private func refreshEjectButton() {
@@ -917,6 +972,7 @@ final class SidebarCellView: NSTableCellView {
         iconWidth.constant = metrics.symbolWidth
         ejectButton.symbolConfiguration = .init(pointSize: metrics.textSize, weight: .regular)
         ejectButtonSize.constant = metrics.buttonSize
+        cloudButton.diameter = metrics.textSize + 1
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
@@ -928,6 +984,7 @@ final class SidebarCellView: NSTableCellView {
         capacity.textColor = Self.iconInk
         icon.contentTintColor = tint ?? Self.iconInk
         ejectButton.contentTintColor = Self.iconInk
+        cloudButton.needsDisplay = true
     }
 }
 

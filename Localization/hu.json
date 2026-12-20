@@ -20,6 +20,7 @@
     "%@ (Me)": "%@ (Én)",
     "%@ (undone)": "%@ (visszavonva)",
     "%@ available including reclaimable space": "%@ elérhető, a felszabadítható hellyel együtt",
+    "%@ available on iCloud": "%@ szabad az iCloudban",
     "%@ belongs to “%@”.": "%@ ehhez tartozik: „%@”.",
     "%@ can’t be compared": "%@ nem hasonlítható össze",
     "%@ compressed": "%@ tömörítve",
@@ -253,6 +254,10 @@
     "%lld more folders weren’t added.": {
       "one": "További %lld mappa nem került be.",
       "other": "További %lld mappa nem került be."
+    },
+    "%lld more waiting": {
+      "one": "Még %lld várakozik",
+      "other": "Még %lld várakozik"
     },
     "%lld moves": {
       "one": "%lld áthelyezés",

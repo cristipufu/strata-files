@@ -19,6 +19,7 @@ import StrataArchives
                                contentRoots: SemanticIndex.standardRoots, showSetting: SettingsWindowController.present,
                                showSettingsPage: SettingsWindowController.presentPage, actionTargets: .system, actionRunner: .system)
         services.loadCustomActions()
+        services.cloudTransfers.start()
         return services
     }
 
@@ -151,6 +152,7 @@ import StrataArchives
     let windowTabbingIdentifier: NSWindow.TabbingIdentifier
     let tags: TagStore
     let cloud: CloudStore
+    lazy var cloudTransfers = CloudTransfers(foldersShown: { [cloud] in cloud.foldersShown() })
     let git: GitStatusStore
     private var gitIntegrationObserver: NSObjectProtocol?
     let index: FileIndex

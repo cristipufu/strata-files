@@ -18,6 +18,7 @@
     "%@ (Me)": "%@（自分）",
     "%@ (undone)": "%@（取り消し済み）",
     "%@ available including reclaimable space": "解放可能な領域を含む利用可能容量 %@",
+    "%@ available on iCloud": "iCloudの空き %@",
     "%@ belongs to “%@”.": "%@は「%@」に割り当て済みです。",
     "%@ can’t be compared": "%@件は比較できません",
     "%@ compressed": "圧縮後%@",
@@ -201,6 +202,9 @@
     },
     "%lld more folders weren’t added.": {
       "other": "ほかに%lld個のフォルダは追加されませんでした。"
+    },
+    "%lld more waiting": {
+      "other": "ほか%lld件が待機中"
     },
     "%lld moves": {
       "other": "%lld件の移動"

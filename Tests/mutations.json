@@ -10973,8 +10973,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "Format.bytes(volumeSpace.free)",
-    "replace": "Format.bytes(loading.space.availableIncludingReclaimable ?? volumeSpace.free)",
+    "find": "Format.bytes($0.free)",
+    "replace": "Format.bytes(loading.space.availableIncludingReclaimable ?? $0.free)",
     "rule": "Storage measurement the footer mistakes reclaimable availability for physically free space",
     "tests": "DiskSpaceTests/freeSpaceAndReclaimableAvailabilityRemainDistinctInTheFooter"
   },

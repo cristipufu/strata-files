@@ -21,6 +21,7 @@
     "%@ (Me)": "%@ (ฉัน)",
     "%@ (undone)": "%@ (เลิกทำแล้ว)",
     "%@ available including reclaimable space": "ใช้ได้ %@ รวมพื้นที่ที่เรียกคืนได้",
+    "%@ available on iCloud": "iCloud เหลือ %@",
     "%@ belongs to “%@”.": "%@ เป็นปุ่มลัดของ “%@”",
     "%@ can’t be compared": "เปรียบเทียบไม่ได้ %@ รายการ",
     "%@ compressed": "บีบอัดแล้ว %@",
@@ -204,6 +205,9 @@
     },
     "%lld more folders weren’t added.": {
       "other": "ยังไม่ได้เพิ่มอีก %lld โฟลเดอร์"
+    },
+    "%lld more waiting": {
+      "other": "รออีก %lld รายการ"
     },
     "%lld moves": {
       "other": "ย้าย %lld รายการ"
