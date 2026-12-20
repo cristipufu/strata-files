@@ -54,7 +54,12 @@ struct CloudTransfer: Equatable {
         overall = ProgressFeed(drive.deletingLastPathComponent(), subscribe: subscribe) { [weak self] in self?.update() }
     }
 
-    private var total: [Progress] { overall?.progresses ?? [] }
+    /// One for each direction. Two parts of macOS can each publish the same uploads, slightly apart.
+    private var total: [Progress] {
+        Dictionary(grouping: overall?.progresses ?? [], by: Self.isUpload).values.compactMap { same in
+            same.max { ($0.totalUnitCount, $0.completedUnitCount) < ($1.totalUnitCount, $1.completedUnitCount) }
+        }
+    }
     var isActive: Bool { !total.isEmpty }
     var isDownloading: Bool { total.contains { !Self.isUpload($0) } }
     var isUploading: Bool { total.contains(where: Self.isUpload) }

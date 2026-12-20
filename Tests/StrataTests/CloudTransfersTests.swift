@@ -123,6 +123,22 @@ import Testing
         #expect(publisher.followed == [parent] && transfers.search == nil && transfers.files.isEmpty)
     }
 
+    @Test func uploadsPublishedTwiceCountOnce() async throws {
+        let publisher = Publisher()
+        let transfers = CloudTransfers(drive: drive, subscribe: publisher.subscribe, findFolders: { _ in [] })
+        transfers.start()
+        let parent = drive.deletingLastPathComponent()
+        let first = total(40, of: 100, files: 3, kind: .uploading)
+        publisher.publish(first, at: parent)
+        publisher.publish(total(41, of: 100, files: 3, kind: .uploading), at: parent)
+        publisher.publish(total(10, of: 50, files: 1), at: parent)
+        #expect(try await wait { transfers.amount == .init(completed: 51, total: 150) })
+        #expect(transfers.waiting == 4 && transfers.isUploading && transfers.isDownloading)
+        publisher.end(first)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(transfers.amount == .init(completed: 51, total: 150) && transfers.waiting == 4)
+    }
+
     @Test func searchesGrowFurtherApartAndStopOnceEveryFileIsKnown() async throws {
         let publisher = Publisher(), searches = Searches([movies])
         let (waits, delays) = AsyncStream<(Duration, CheckedContinuation<Void, Never>)>.makeStream()
