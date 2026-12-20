@@ -31,9 +31,50 @@ final class FileOutlineView: NSOutlineView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    var showsAlternatingRows = false {
+        didSet {
+            ThemeRowView.updateAlternatingRows(in: self, enabled: showsAlternatingRows)
+            needsDisplay = true
+        }
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         ThemeStyle.refreshHeaderAppearance(in: self)
+    }
+
+    // The stripes below the last row follow its parity, so they change whenever the number of rows does.
+    override func tile() {
+        super.tile()
+        if showsAlternatingRows { needsDisplay = true }
+    }
+
+    /// Like Finder, the stripes go on below the last row to the bottom of the list.
+    override func drawBackground(inClipRect clipRect: NSRect) {
+        super.drawBackground(inClipRect: clipRect)
+        guard showsAlternatingRows else { return }
+        ThemeStyle.surface(.alternatingRow).setFill()
+        for stripe in Self.emptyStripes(below: numberOfRows > 0 ? rect(ofRow: numberOfRows - 1) : nil,
+                                       rows: numberOfRows, height: rowHeight + intercellSpacing.height, in: clipRect) {
+            ThemeRowView.stripe(in: stripe).fill()
+        }
+    }
+
+    static func emptyStripes(below lastRow: NSRect?, rows: Int, height: CGFloat, in clipRect: NSRect) -> [NSRect] {
+        guard let lastRow, height > 0 else { return [] }
+        var stripes: [NSRect] = []
+        var row = rows, top = lastRow.maxY
+        if clipRect.minY > top {
+            let skipped = Int(((clipRect.minY - top) / height).rounded(.down))
+            row += skipped
+            top += CGFloat(skipped) * height
+        }
+        while top < clipRect.maxY {
+            if !row.isMultiple(of: 2) { stripes.append(NSRect(x: lastRow.minX, y: top, width: lastRow.width, height: height)) }
+            row += 1
+            top += height
+        }
+        return stripes
     }
 
     /// The name's column, the outline's (the one with the disclosure triangles); nil while the list has none.

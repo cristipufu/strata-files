@@ -336,6 +336,7 @@ final class BrowserViewController: NSViewController {
         ov.autoresizesOutlineColumn = false
         ov.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         ov.focusRingType = .none
+        ov.showsAlternatingRows = preferences.alternatingRows
         ThemeStyle.bind(ov, to: .content)
         ov.dataSource = self
         ov.delegate = self

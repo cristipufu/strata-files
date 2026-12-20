@@ -361,7 +361,7 @@ extension BrowserViewController {
     }
 
     @objc func alternatingRowsChanged() {
-        ThemeRowView.updateAlternatingRows(in: outlineView, enabled: preferences.alternatingRows)
+        outlineView.showsAlternatingRows = preferences.alternatingRows
         columnController?.updateAlternatingRows()
     }
 

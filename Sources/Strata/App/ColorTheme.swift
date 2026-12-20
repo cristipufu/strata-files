@@ -459,13 +459,16 @@ package final class ThemeRowView: NSTableRowView {
         }
     }
 
+    /// Finder's stripe: inset from the list's edges and rounded, like the native inset table draws it.
+    package static func stripe(in rect: NSRect) -> NSBezierPath {
+        NSBezierPath(roundedRect: rect.insetBy(dx: 10, dy: 0), xRadius: 6, yRadius: 6)
+    }
+
     package override func drawBackground(in dirtyRect: NSRect) {
-        if alternating {
-            ThemeStyle.surface(.alternatingRow).setFill()
-            dirtyRect.fill()
-        } else {
-            super.drawBackground(in: dirtyRect)
-        }
+        super.drawBackground(in: dirtyRect)
+        guard alternating else { return }
+        ThemeStyle.surface(.alternatingRow).setFill()
+        Self.stripe(in: bounds).fill()
     }
 
     package override func drawSelection(in dirtyRect: NSRect) {
