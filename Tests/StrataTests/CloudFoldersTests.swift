@@ -10,6 +10,61 @@ import Testing
 @testable import StrataSearch
 
 struct CloudFoldersTests {
+    @Test func badgesTellWhetherAnItemIsInTheCloudHereOrBoth() {
+        let badge = CloudBadge()
+        let symbols: [(CloudStatus, String?)] = [
+            (.cloudOnly, "icloud.and.arrow.down"), (.downloaded, "icloud"), (.providerOnly, "icloud.and.arrow.down"), (.local, nil),
+            (.uploading, "icloud.and.arrow.up"), (.waitingToUpload, "icloud.and.arrow.up"), (.downloading, "arrow.down.circle"),
+        ]
+        for (status, symbol) in symbols {
+            badge.status = status
+            #expect(status.symbolName == symbol && badge.isHidden == (symbol == nil) && (badge.image == nil) == (symbol == nil))
+            #expect(badge.toolTip == (symbol == nil ? nil : status.label))
+        }
+    }
+
+    @Test func theStatusColumnTakesOverTheNamesBadgesAndSortsByState() async throws {
+        let tree = try TestTree("a.mov", "b.mov", "c.mov", "d.txt"), state = try TestTree()
+        let environment = try PreviewEnvironment(state)
+        let states: [String: CloudStatus] = ["a.mov": .cloudOnly, "b.mov": .downloaded, "c.mov": .uploading]
+        let store = CloudStore(reader: { paths, _ in
+            (paths, Dictionary(uniqueKeysWithValues: paths.compactMap { path in states[URL(filePath: path).lastPathComponent].map { (path, $0) } }))
+        })
+        let owner = environment.services
+        let services = BrowserServices.configured(transfers: owner.transfers, visits: owner.visits, windows: .headless, remote: owner.remote,
+                                                  containers: owner.containers, containerStore: owner.containerStore, clipboard: owner.clipboard,
+                                                  cloud: store)
+        let browser = BrowserViewController(services: services)
+        defer { browser.stopBackgroundWork() }
+        browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
+        browser.setMode(.list, remember: false)
+        let entries = try ["a.mov", "b.mov", "c.mov", "d.txt"].map { try #require(FileEntry(url: tree.url($0))) }
+        browser.showResults(entries, total: entries.count)
+        await store.load(paths: entries.map(\.locationKey), in: tree.root)?.value
+        let column = try #require(browser.outlineView.tableColumn(withIdentifier: .cloud))
+        let name = try #require(browser.outlineView.tableColumn(withIdentifier: .name))
+        func cell(_ column: NSTableColumn, _ file: String) throws -> NSView {
+            let node = try #require(browser.node(for: tree.url(file)))
+            return try #require(browser.outlineView(browser.outlineView, viewFor: column, item: node))
+        }
+        func nameBadge() throws -> Bool {
+            try cell(name, "a.mov").subviews.compactMap { $0 as? CloudBadge }.contains { !$0.isHidden }
+        }
+        #expect(try column.isHidden && nameBadge())
+        let item = try #require(browser.outlineView.headerView?.menu?.items.first { $0.representedObject as? String == "cloud" })
+        #expect(item.title == ListColumn.cloud.title && column.headerToolTip == item.title)
+        browser.perform(try #require(item.action), with: item)
+        #expect(try !column.isHidden && item.state == .on && !nameBadge())
+        let shown = try ["a.mov", "b.mov", "c.mov", "d.txt"].map { try #require(cell(column, $0) as? CloudStatusCellView).badge.status }
+        #expect(shown == [.cloudOnly, .downloaded, .uploading, nil])
+        browser.applySort(.cloud, ascending: true)
+        #expect(browser.topLevelEntries.map(\.name) == ["c.mov", "b.mov", "a.mov", "d.txt"])
+        browser.applySort(.cloud, ascending: false)
+        #expect(browser.topLevelEntries.map(\.name) == ["d.txt", "a.mov", "b.mov", "c.mov"])
+        #expect(tree.snapshot() == ["a.mov", "b.mov", "c.mov", "d.txt"])
+        withExtendedLifetime((environment, state)) {}
+    }
+
     @Test func discoveryIncludesOnlyPresentPhysicalAccounts() throws {
         let tree = try TestTree("Library/Mobile Documents/com~apple~CloudDocs/", "Library/CloudStorage/Dropbox/",
                                 "Library/CloudStorage/GoogleDrive-first/", "Library/CloudStorage/GoogleDrive-second/",

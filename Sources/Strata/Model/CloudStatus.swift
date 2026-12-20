@@ -60,13 +60,15 @@ package nonisolated enum CloudStatus: Sendable, Equatable {
         return (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true
     }
 
-    package var symbolName: String {
+    /// The arrow says which way an item still has to go, and a plain cloud that it is in both places. None for local
+    /// File Provider content, which may not have been uploaded.
+    package var symbolName: String? {
         switch self {
-        case .cloudOnly, .providerOnly: "icloud"
-        case .local: "arrow.down.circle"
-        case .downloading: "icloud.and.arrow.down"
+        case .cloudOnly, .providerOnly: "icloud.and.arrow.down"
+        case .downloading: "arrow.down.circle"
         case .uploading, .waitingToUpload: "icloud.and.arrow.up"
-        case .downloaded: "checkmark.icloud"
+        case .downloaded: "icloud"
+        case .local: nil
         }
     }
 
