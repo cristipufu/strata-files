@@ -51,6 +51,7 @@ final class FolderNode {
 /// Reading happens off the main thread. Rebuilding the tree (Show Hidden Files, coming back from Places) starts a new
 /// generation; reads from an older one are dropped when they finish.
 final class FolderTreeController: NSViewController {
+    let fileDrops = PendingFileDrops()
     let preferences: Prefs
     private let transfers: TransferQueue
     private let remote: RemoteServices
@@ -676,9 +677,9 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
                 transfers.enqueue(files, to: node.url, mode: .copy, undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
             }
         }
-        FileDrop.drop(urls, into: node.url, info: info, copies: copies) { [weak self, target = node.url] sources, move in
+        fileDrops.accept(urls, into: node.url, info: info, copies: copies) { [weak self] drop in
             guard let self else { return }
-            transfers.enqueue(sources, to: target, mode: move ? .move : .copy,
+            transfers.enqueue(drop.sources, to: drop.target, mode: drop.mode,
                               undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
         }
         return true

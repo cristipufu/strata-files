@@ -86,6 +86,14 @@ final class DragFacts {
         fact(url.path)?.realPath ?? PathSpelling.short(url)
     }
 
+    func redirectedFolder(_ url: URL) -> URL? {
+        guard let real = fact(url.path)?.realPath, PathSpelling.short(real) != PathSpelling.short(url.path) else { return nil }
+        return URL(filePath: real, directoryHint: .isDirectory)
+    }
+
+    /// A pending permissions read allows a provisional cursor. A drop waits for its result.
+    func allowsChanges(in folder: URL) -> Bool { fact(folder.path)?.canChangeContents != false }
+
     enum Location { case sameVolume, differentVolumes, unavailable }
 
     /// One transfer has one mode. Ask for every source in one pass so a provisional difference
@@ -96,8 +104,7 @@ final class DragFacts {
         var result = Location.sameVolume
         for url in urls {
             let source = fact(url.path)
-            let parent = fact(url.deletingLastPathComponent().path)
-            guard source?.isVolume != true, parent?.canChangeContents != false else { return .unavailable }
+            guard source?.isVolume != true, allowsChanges(in: url.deletingLastPathComponent()) else { return .unavailable }
             if let source, let destination {
                 guard let from = source.device, let to = destination.device else { return .unavailable }
                 if from != to { result = .differentVolumes }

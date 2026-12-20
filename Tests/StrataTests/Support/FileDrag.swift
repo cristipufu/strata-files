@@ -97,7 +97,7 @@ final class PromisedFileSource: NSObject, NSFilePromiseProviderDelegate, Promise
 }
 
 private extension Result {
-    var failure: Failure? {
+    nonisolated var failure: Failure? {
         if case .failure(let error) = self { error } else { nil }
     }
 }

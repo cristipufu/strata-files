@@ -5,6 +5,7 @@ final class SidebarViewController: NSViewController {
     private var trashSymbol = "trash"
     private var trashReads = 0
     let services: BrowserServices
+    let fileDrops = PendingFileDrops()
     var preferences: Prefs { services.preferences }
 
     init(services: BrowserServices) {
@@ -336,7 +337,9 @@ final class SidebarViewController: NSViewController {
         diskRowsChanged()
     }
 
-    func stopDiskSpace() {
+    func stopBackgroundWork() {
+        fileDrops.cancel()
+        tree.fileDrops.cancel()
         stoppedDiskSpace = true
         diskSpace.display([])
     }
@@ -692,9 +695,9 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
                                            undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
             }
         }
-        FileDrop.drop(urls, into: target, info: info, copies: copies) { [weak self] sources, move in
+        fileDrops.accept(urls, into: target, info: info, copies: copies) { [weak self] drop in
             guard let self else { return }
-            services.transfers.enqueue(sources, to: target, mode: move ? .move : .copy,
+            services.transfers.enqueue(drop.sources, to: drop.target, mode: drop.mode,
                                        undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
         }
         return true

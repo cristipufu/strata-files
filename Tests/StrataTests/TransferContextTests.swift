@@ -270,7 +270,7 @@ struct TransferContextTests {
         let other = try #require(controller.otherBrowser)
         #expect(other.services === services && controller.split.sidebar.services === services)
         try await waitForBrowser(other)
-        other.moveOrCopy([tree.url("left/a.txt")], into: tree.url("third"), move: false)
+        other.transfer([tree.url("left/a.txt")], into: tree.url("third"), move: false)
         await finishRelatedJobs(env.queue, tree: tree)
         #expect(env.queue.jobs.count == 1)
         #expect(env.history.entries.count == 1)
@@ -321,7 +321,9 @@ struct TransferContextTests {
         #expect(sidebar.outlineView(outline, acceptDrop: drag, item: place, childIndex: NSOutlineViewDropOnItemIndex))
         let node = FolderNode(url: tree.url("folders"), title: "folders")
         #expect(folderTree.outlineView(outline, acceptDrop: drag, item: node, childIndex: NSOutlineViewDropOnItemIndex))
-        try await finishDrop(2, in: env.queue, tree: tree)
+        await sidebar.fileDrops.settled()
+        await folderTree.fileDrops.settled()
+        await finishRelatedJobs(env.queue, tree: tree)
         #expect(env.queue.jobs.count == 2 && env.history.entries.count == 2)
         #expect(env.queue.jobs.allSatisfy { $0.state == .finished && $0.failureCount == 0 })
         #expect(tree.text("places/a.txt") == "a.txt" && tree.text("folders/a.txt") == "a.txt")
@@ -341,7 +343,8 @@ struct TransferContextTests {
         let drag = FileDrag([tree.url("a.txt")], offering: .move, modifiers: .command)
         defer { drag.draggingPasteboard.releaseGlobally() }
         try #require(sidebar.outlineView(outline, acceptDrop: drag, item: place, childIndex: NSOutlineViewDropOnItemIndex))
-        try await finishDrop(1, in: env.queue, tree: tree, volume: volume)
+        await sidebar.fileDrops.settled()
+        await finishRelatedJobs(env.queue, tree: tree, volume: volume)
         let job = try #require(env.queue.jobs.first as? TransferJob)
         try #require(job.mode == .move && job.state == .finished && job.failures.isEmpty)
         #expect(TestTree.listing(of: folder) == ["a.txt"])
@@ -369,7 +372,8 @@ struct TransferContextTests {
         let drag = FileDrag([tree.url("a/file"), tree.url("a")], offering: [.move, .copy], modifiers: .command)
         defer { drag.draggingPasteboard.releaseGlobally() }
         try #require(folders.outlineView(NSOutlineView(), acceptDrop: drag, item: node, childIndex: NSOutlineViewDropOnItemIndex))
-        try await finishDrop(1, in: env.queue, tree: tree, volume: volume)
+        await folders.fileDrops.settled()
+        await finishRelatedJobs(env.queue, tree: tree, volume: volume)
         let job = try #require(env.queue.jobs.first as? TransferJob)
         try #require(job.mode == .move && job.state == .finished && job.failures.isEmpty)
         #expect(job.sources.map(\.fileViewKey) == [tree.url("a").fileViewKey])
@@ -450,6 +454,47 @@ struct TransferContextTests {
         #expect(tree.snapshot() == before)
     }
 
+    @Test func closingAPaneDiscardsAnUndecidedMove() async throws {
+        let tree = try TestTree("file", "shown/inner/", "state/")
+        let env = try Environment(tree)
+        let browser = try await dropBrowser(.list, in: tree, services: env.services)
+        let before = tree.snapshot()
+        let drag = FileDrag([tree.url("file")], offering: .move, modifiers: .command)
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try #require(try drop(drag, onto: "inner", in: browser, mode: .list))
+        browser.stopBackgroundWork()
+        await browser.fileDrops.settled()
+        await finishRelatedJobs(env.queue, tree: tree)
+        #expect(env.queue.jobs.isEmpty && env.history.entries.isEmpty)
+        #expect(tree.snapshot() == before)
+        withExtendedLifetime(browser) {}
+    }
+
+    @Test func closingAWindowDiscardsBothSidebarModesPendingMoves() async throws {
+        let tree = try TestTree("a", "b", "to/", "state/")
+        let env = try Environment(tree)
+        let window = makeWindow(tree.url("to"), services: env.services)
+        defer { window.window?.contentViewController = nil }
+        try await waitForBrowser(window.browser)
+        let sidebar = window.split.sidebar
+        let folders = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
+        let first = FileDrag([tree.url("a")], offering: .move, modifiers: .command)
+        let second = FileDrag([tree.url("b")], offering: .move, modifiers: .command)
+        defer { first.draggingPasteboard.releaseGlobally(); second.draggingPasteboard.releaseGlobally() }
+        let outline = NSOutlineView()
+        let place = SidebarItem(title: "to", target: .folder(tree.url("to")), symbol: "folder")
+        let node = FolderNode(url: tree.url("to"), title: "to")
+        try #require(sidebar.outlineView(outline, acceptDrop: first, item: place, childIndex: NSOutlineViewDropOnItemIndex))
+        try #require(folders.outlineView(outline, acceptDrop: second, item: node, childIndex: NSOutlineViewDropOnItemIndex))
+        window.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: window.window))
+        await sidebar.fileDrops.settled()
+        await folders.fileDrops.settled()
+        await finishRelatedJobs(env.queue, tree: tree)
+        #expect(env.queue.jobs.isEmpty && env.history.entries.isEmpty)
+        #expect(tree.text("a") == "a" && tree.text("b") == "b")
+        #expect(TestTree.listing(of: tree.url("to")).isEmpty)
+    }
+
     @Test func commandDropKeepsItsMoveAndUndoAcrossDisksInEveryReceivingView() async throws {
         let volume = try await ScratchVolume.make()
         for (index, mode) in [BrowserViewMode.list, .grid, .columns, .gallery].enumerated() {
@@ -467,7 +512,8 @@ struct TransferContextTests {
             try #require(try drop(drag, onto: "inner", in: browser, mode: mode))
             // Drop acceptance returns to AppKit before the file system answers.
             drag.dragModifiers = []
-            try await finishDrop(1, in: env.queue, tree: tree, volume: volume)
+            await browser.fileDrops.settled()
+            await finishRelatedJobs(env.queue, tree: tree, volume: volume)
             let job = try #require(env.queue.jobs.first as? TransferJob)
             try #require(job.mode == .move && job.state == .finished && job.failures.isEmpty, "\(mode)")
             #expect(env.queue.jobs.count == 1 && env.history.entries.count == 1)
@@ -502,7 +548,9 @@ struct TransferContextTests {
             // asks in a window of its own.
             for (onto, landed, file) in [("inner", 1, "shown/inner/a.txt"), (nil, 2, "shown/a.txt")] as [(String?, Int, String)] {
                 #expect(try drop(drag, onto: onto, in: browser, mode: mode), "\(mode)")
-                try await finishDrop(landed, in: env.queue, tree: tree)
+                await browser.fileDrops.settled()
+                await finishRelatedJobs(env.queue, tree: tree)
+                try #require(env.queue.jobs.count == landed)
                 try #require(tree.text(file) == "a.txt", "\(mode): \(file)")
             }
             #expect(env.queue.jobs.count == 2 && env.queue.jobs.allSatisfy { $0.state == .finished }, "\(mode)")
@@ -668,7 +716,7 @@ struct TransferContextTests {
         try #require(browser.isLoaded && !browser.isLoadingFolder, "The private browser did not apply its completed read.")
     }
 
-    /// A drop returns to AppKit while its file checks are still running. Wait for the accepted job.
+    /// A promised drop returns to AppKit before the source has written the files.
     private func finishDrop(_ count: Int, in queue: TransferQueue, tree: TestTree, volume: ScratchVolume? = nil) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while queue.jobs.count < count && ContinuousClock.now < deadline {

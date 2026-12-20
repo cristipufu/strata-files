@@ -854,7 +854,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         navigationGestures.cancel()
         cancelHiddenSideRestore()
         isClosed = true
-        split.sidebar.stopDiskSpace()
+        split.sidebar.stopBackgroundWork()
         split.inspector.stopPreviewing()
         stopClipboardMonitoring()
         allPanes.forEach { $0.stopBackgroundWork() }

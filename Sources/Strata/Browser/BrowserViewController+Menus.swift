@@ -217,14 +217,17 @@ extension BrowserViewController {
             dropTarget = item == nil && !isShowingResults ? directory : nil
         }
         guard let target = dropTarget else { return false }
-        let urls = draggedURLs(info) ?? []
+        return acceptFileDrop(draggedURLs(info) ?? [], into: target, info: info)
+    }
+
+    func acceptFileDrop(_ urls: [URL], into target: URL, info: NSDraggingInfo) -> Bool {
         if urls.isEmpty {
             return FileDrop.dropPromised(info, into: target, copies: services.copies) { [weak self] files in
                 self?.transfer(files, into: target, move: false)
             }
         }
-        FileDrop.drop(urls, into: target, info: info, copies: services.copies) { [weak self] sources, move in
-            self?.transfer(sources, into: target, move: move)
+        fileDrops.accept(urls, into: target, info: info, copies: services.copies) { [weak self] drop in
+            self?.transfer(drop.sources, into: drop.target, move: drop.mode == .move)
         }
         return true
     }

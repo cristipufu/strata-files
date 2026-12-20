@@ -1625,14 +1625,14 @@
   },
   {
     "file": "Strata/Views/DragFacts.swift",
-    "find": "guard source?.isVolume != true, parent?.canChangeContents != false",
-    "replace": "guard parent?.canChangeContents != false",
+    "find": "guard source?.isVolume != true, allowsChanges(in: url.deletingLastPathComponent())",
+    "replace": "guard allowsChanges(in: url.deletingLastPathComponent())",
     "rule": "Command drag: a disk itself can be moved",
     "tests": "DropTests/commandMovesAcross"
   },
   {
     "file": "Strata/Views/DragFacts.swift",
-    "find": "guard source?.isVolume != true, parent?.canChangeContents != false",
+    "find": "guard source?.isVolume != true, allowsChanges(in: url.deletingLastPathComponent())",
     "replace": "guard source?.isVolume != true",
     "rule": "Command drag: the source parent cannot be changed but a move is allowed",
     "tests": "DropTests/commandNeverMovesABatch"
@@ -1645,18 +1645,74 @@
     "tests": "DropTests/commandNeverMovesABatch"
   },
   {
-    "file": "Strata/Views/FileDrop.swift",
-    "rule": "Command drag: the keys are sampled after AppKit returned from the drop",
-    "find": "        let request = FileDrop(urls, into: target, info: info, copies: copies)\n        let facts = DragFacts.of(info)\n        Task {",
-    "replace": "        let facts = DragFacts.of(info)\n        Task {\n            let request = FileDrop(urls, into: target, info: info, copies: copies)",
+    "file": "Strata/Views/PendingFileDrops.swift",
+    "rule": "Command drag: the receiving view loses the keys held on release",
+    "find": "let request = FileDrop(urls, into: target, info: info, copies: copies)",
+    "replace": "let request = FileDrop(urls, into: target, mask: info.draggingSourceOperationMask, modifiers: [], copies: copies)",
     "tests": "TransferContextTests/commandDropKeepsItsMove"
   },
   {
     "file": "Strata/Views/FileDrop.swift",
-    "find": "let sources = urls.count > 1 ? await outermost(urls) : urls",
+    "find": "let sources = urls.count > 1 ? await Self.outermost(urls) : urls",
     "replace": "let sources = urls",
     "rule": "Command drag: a selected child is moved separately from its parent",
     "tests": "TransferContextTests/commandDropKeepsSelectedChildren"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "        guard disk.allowsChanges(in: target) else { return [] }\n",
+    "replace": "",
+    "rule": "Drop ownership: the destination cannot be changed but a drop is accepted",
+    "tests": "DropTests/commandNeverMovesABatch"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "        if crossesProviderBoundary(using: disk) { return [] }\n",
+    "replace": "",
+    "rule": "Drop ownership: a link lets a move write into an archive or remove an item from it",
+    "tests": "DropTests/aReadOnlyCopy"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "            await facts.read(unknown)\n        }\n        return []",
+    "replace": "            await facts.read(unknown)\n        }\n        return .move",
+    "rule": "Drop ownership: exhausting disk reads authorizes a move",
+    "tests": "DropTests/anUnansweredDisk"
+  },
+  {
+    "file": "Strata/Views/PendingFileDrops.swift",
+    "find": "        pending.removeAll()\n",
+    "replace": "",
+    "rule": "Drop ownership: cancellation retains delivery callbacks until the disk answers",
+    "tests": "DropTests/cancellingAReceiver"
+  },
+  {
+    "file": "Strata/Views/PendingFileDrops.swift",
+    "find": "    isolated deinit { cancel() }\n",
+    "replace": "",
+    "rule": "Drop ownership: a discarded receiver keeps its pending tasks running",
+    "tests": "DropTests/cancellingAReceiver"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "        fileDrops.cancel()\n",
+    "replace": "",
+    "rule": "Drop ownership: a pane can start a move after closing",
+    "tests": "TransferContextTests/closingAPaneDiscards"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        fileDrops.cancel()\n",
+    "replace": "",
+    "rule": "Drop ownership: a closed window keeps the sidebar’s pending moves",
+    "tests": "TransferContextTests/closingAWindowDiscards"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        tree.fileDrops.cancel()\n",
+    "replace": "",
+    "rule": "Drop ownership: a closed window keeps the folder tree’s pending moves",
+    "tests": "TransferContextTests/closingAWindowDiscards"
   },
   {
     "file": "Strata/Model/Clipboard.swift",
@@ -3159,8 +3215,8 @@
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "services.transfers.enqueue(sources, to: target",
-    "replace": "TransferQueue.shared.enqueue(sources, to: target",
+    "find": "services.transfers.enqueue(drop.sources, to: drop.target",
+    "replace": "TransferQueue.shared.enqueue(drop.sources, to: drop.target",
     "rule": "Browser service ownership sidebar drops use the global queue",
     "tests": "TransferContextTests/bothSidebarDropModesUseTheWindowQueue"
   },
@@ -15244,10 +15300,10 @@
     "tests": "TransferContextTests/aRefusedPromisedDrop|BrowserPresentationsTests/iconsAndGalleryDecide"
   },
   {
-    "file": "Strata/Browser/BrowserViewController+Modes.swift",
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
     "rule": "Promised files dropped on a folder in Icons, Columns, Gallery or List go into the folder shown instead",
-    "find": "                self?.moveOrCopy(files, into: target, move: false)",
-    "replace": "                self?.moveOrCopy(files, into: self?.targetDirectory ?? target, move: false)",
+    "find": "                self?.transfer(files, into: target, move: false)",
+    "replace": "                self?.transfer(files, into: self?.targetDirectory ?? target, move: false)",
     "tests": "TransferContextTests/everyViewDropsPromisedFilesIntoExactlyTheFolderItLandedOn"
   },
   {

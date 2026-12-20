@@ -36,16 +36,18 @@ struct FileDrop {
         return FileDrop(urls, into: target, info: info, copies: copies).operation(using: DragFacts.of(info))
     }
 
-    static func drop(_ urls: [URL], into target: URL, info: NSDraggingInfo, copies: CopyProviders,
-                     then act: @escaping (_ sources: [URL], _ move: Bool) -> Void) {
-        let request = FileDrop(urls, into: target, info: info, copies: copies)
-        let facts = DragFacts.of(info)
-        Task {
-            let operation = await request.decided(using: facts)
-            guard !operation.isEmpty else { return }
-            let sources = urls.count > 1 ? await outermost(urls) : urls
-            act(sources, operation == .move)
-        }
+    struct Transfer {
+        let sources: [URL]
+        let target: URL
+        let mode: TransferMode
+    }
+
+    func prepare(using facts: DragFacts) async -> Transfer? {
+        let operation = await decided(using: facts)
+        guard !operation.isEmpty else { return nil }
+        let sources = urls.count > 1 ? await Self.outermost(urls) : urls
+        guard !Task.isCancelled else { return nil }
+        return Transfer(sources: sources, target: target, mode: operation == .move ? .move : .copy)
     }
 
     /// Validate the whole drag, then transfer each selected tree once. A selected child must
@@ -58,6 +60,7 @@ struct FileDrop {
     /// and volumes of this drop alone. Resolving a path can reveal one further batch of reads.
     func decided(using facts: DragFacts) async -> NSDragOperation {
         for _ in 0..<Self.decisionPasses {
+            guard !Task.isCancelled else { return [] }
             let (operation, unknown) = facts.answer { self.operation(using: $0) }
             if unknown.isEmpty { return operation }
             await facts.read(unknown)
@@ -69,13 +72,25 @@ struct FileDrop {
         guard !urls.isEmpty else { return [] }
         let destination = disk.destination(target, for: urls)
         if destination == .insideSelection { return [] }
+        if crossesProviderBoundary(using: disk) { return [] }
         let operation = transfer(using: disk)
         return operation == .move && destination == .currentFolder ? [] : operation
+    }
+
+    /// A link into a provider's private files would bypass its fetch and write rules.
+    /// Resolve only the source parent so the link itself stays draggable.
+    private func crossesProviderBoundary(using disk: DragFacts) -> Bool {
+        if let folder = disk.redirectedFolder(target), ReadOnlyCopies.contains(folder, copies: copies) { return true }
+        return urls.contains { url in
+            guard let parent = disk.redirectedFolder(url.deletingLastPathComponent()) else { return false }
+            return ReadOnlyCopies.contains(parent.appending(path: url.lastPathComponent), copies: copies)
+        }
     }
 
     private func transfer(using disk: DragFacts) -> NSDragOperation {
         if copies.remoteCopies.contains(target) { return serverOperation() }
         if ReadOnlyCopies.contains(target, copies: copies) { return [] }
+        guard disk.allowsChanges(in: target) else { return [] }
         guard allowsMove, !urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) else { return copy }
 
         switch disk.location(of: urls, relativeTo: target) {

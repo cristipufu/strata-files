@@ -139,6 +139,7 @@ final class BrowserViewController: NSViewController {
     private(set) var visibilityRevision = 0
     private(set) var selectionRevision = 0
     let actionSession = CustomActionSession()
+    let fileDrops = PendingFileDrops()
     weak var compressionSheet: CompressionController?
 
     func tabWillHide() {
@@ -250,7 +251,6 @@ final class BrowserViewController: NSViewController {
     var allRows: [FileNode] { nodes }
     func openEntries(_ entries: [FileEntry]) { open(entries) }
     func contextMenu() -> NSMenu { makeContextMenu() }
-    func moveOrCopy(_ urls: [URL], into target: URL, move: Bool) { transfer(urls, into: target, move: move) }
 
     isolated deinit {
         services.previews.invalidate(owner: self)
@@ -844,6 +844,7 @@ final class BrowserViewController: NSViewController {
     func ordered(_ a: FileEntry, _ b: FileEntry) -> Bool { ordering.ordered(a, b) }
 
     func noteNavigationContextChanged() {
+        fileDrops.cancel()
         cancelSelectionActions()
         objectActions?.cancel()
         objectActions = nil
