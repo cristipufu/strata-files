@@ -242,8 +242,8 @@ extension BrowserViewController: FileCollectionViewDelegate {
                 self?.moveOrCopy(files, into: target, move: false)
             }
         }
-        FileDrop.drop(urls, into: target, info: info, copies: services.copies) { [weak self] move in
-            self?.moveOrCopy(urls, into: target, move: move)
+        FileDrop.drop(urls, into: target, info: info, copies: services.copies) { [weak self] sources, move in
+            self?.moveOrCopy(sources, into: target, move: move)
         }
         return true
     }

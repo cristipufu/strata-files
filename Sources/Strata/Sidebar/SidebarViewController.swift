@@ -612,7 +612,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     }
 
     // Folders dropped between favorites are added there; files dropped on a location move or copy with Finder's rules
-    // (shared with every view): move on the same disk, copy onto another one, Option copies.
+    // (shared with every view). Command requests a move across disks and Option requests a copy.
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
                      proposedChildIndex index: Int) -> NSDragOperation {
         if info.draggingPasteboard.types?.contains(.sidebarSection) == true {
@@ -692,9 +692,9 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
                                            undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
             }
         }
-        FileDrop.drop(urls, into: target, info: info, copies: copies) { [weak self] move in
+        FileDrop.drop(urls, into: target, info: info, copies: copies) { [weak self] sources, move in
             guard let self else { return }
-            services.transfers.enqueue(urls, to: target, mode: move ? .move : .copy,
+            services.transfers.enqueue(sources, to: target, mode: move ? .move : .copy,
                                        undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
         }
         return true

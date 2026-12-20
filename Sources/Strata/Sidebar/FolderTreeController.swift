@@ -676,9 +676,9 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
                 transfers.enqueue(files, to: node.url, mode: .copy, undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
             }
         }
-        FileDrop.drop(urls, into: node.url, info: info, copies: copies) { [weak self] move in
+        FileDrop.drop(urls, into: node.url, info: info, copies: copies) { [weak self, target = node.url] sources, move in
             guard let self else { return }
-            transfers.enqueue(urls, to: node.url, mode: move ? .move : .copy,
+            transfers.enqueue(sources, to: target, mode: move ? .move : .copy,
                               undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
         }
         return true

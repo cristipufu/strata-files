@@ -104,7 +104,7 @@ struct BrowserPresentationsTests {
     /// unless Option is held, anywhere else into the folder shown.
     @Test func iconsAndGalleryDecideWhereADropGoesAndWhetherItMoves() async throws {
         let preferences = try Prefs.isolated()
-        let tree = try TestTree("shown/", "shown/inner/", "a.txt")
+        let tree = try TestTree("shown/inner/inside.txt", "a.txt")
         let inner = try #require(FileEntry(url: tree.url("shown/inner")))
         let controllers: [any FileItemCollection] = [
             GridViewController(preferences: preferences, thumbnails: testEnvironment.services.thumbnails, itemInfo: testEnvironment.services.itemInfo, copies: testEnvironment.services.copies, clipboard: testEnvironment.services.clipboard, statuses: try .isolated()),
@@ -115,6 +115,7 @@ struct BrowserPresentationsTests {
                              metadata: metadata, animated: false)
             // Asked once, then again once what the disk says about the drag has been read.
             func decide(_ drag: FileDrag) async -> (operation: NSDragOperation, item: Int, on: Bool) {
+                defer { drag.draggingPasteboard.releaseGlobally() }
                 var proposed = IndexPath(item: 0, section: 0) as NSIndexPath
                 var dropOperation = NSCollectionView.DropOperation.on
                 _ = controller.validateDrop(drag, proposedIndexPath: &proposed, dropOperation: &dropOperation)
@@ -127,15 +128,18 @@ struct BrowserPresentationsTests {
             let offered: NSDragOperation = [.copy, .move, .generic]
             let moved = await decide(FileDrag([tree.url("a.txt")], offering: offered))
             #expect(moved.operation == .move && moved.item == 0 && moved.on, "\(controller)")
-            let copied = await decide(FileDrag([tree.url("a.txt")], offering: offered, option: true))
+            let copied = await decide(FileDrag([tree.url("a.txt")], offering: offered, modifiers: .option))
             #expect(copied.operation == .copy && copied.item == 0 && copied.on, "\(controller)")
-            // The dragged folder itself isn't a place to drop: the folder shown is, where it already is.
+            let back = FileDrag([tree.url("shown/inner/inside.txt")], offering: .move, modifiers: .command)
+            let refused = await decide(back)
+            #expect(refused.operation.isEmpty && refused.item == 0 && refused.on && controller.dropHighlight.isHidden)
+            // Refusing a drop onto the dragged folder itself must also leave the background alone.
             let itself = await decide(FileDrag([tree.url("shown/inner")], offering: offered))
-            #expect(itself.operation == [] && itself.item == 1 && !itself.on && controller.dropHighlight.isHidden, "\(controller)")
+            #expect(itself.operation == [] && itself.item == 0 && itself.on && controller.dropHighlight.isHidden, "\(controller)")
             let nothing = await decide(FileDrag([], offering: offered))
             #expect(nothing.operation == [] && nothing.item == 0 && nothing.on && controller.dropHighlight.isHidden, "\(controller)")
         }
-        #expect(tree.snapshot() == ["a.txt", "shown/", "shown/inner/"])
+        #expect(tree.snapshot() == ["a.txt", "shown/", "shown/inner/", "shown/inner/inside.txt"])
     }
 
     /// Icons and Gallery keep the keyboard's lead on a selected item, so arrows never start from one that isn't.

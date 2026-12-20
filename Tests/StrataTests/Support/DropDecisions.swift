@@ -5,9 +5,9 @@ import AppKit
 extension FileDrop {
     /// What dropping `urls` on `target` does, decided the way a drop is: from what the disk says, read away from the
     /// main thread.
-    static func dropped(_ urls: [URL], into target: URL, mask: NSDragOperation, option: Bool,
+    static func dropped(_ urls: [URL], into target: URL, mask: NSDragOperation, modifiers: NSEvent.ModifierFlags,
                         copies: CopyProviders) async -> NSDragOperation {
-        await decided(urls, into: target, mask: mask, option: option, copies: copies,
-                      facts: DragFacts(sequence: 0, read: DragFacts.read))
+        let drop = FileDrop(urls, into: target, mask: mask, modifiers: modifiers, copies: copies)
+        return await drop.decided(using: DragFacts(sequence: 0, read: DragFacts.read))
     }
 }

@@ -176,20 +176,17 @@ extension FileItemCollection {
         let carriesFiles = !urls.isEmpty || FileDrop.promises(info, copies: copies)
         let proposed = proposedIndexPath.pointee as IndexPath
         guard entryIndex(at: proposed) != nil || proposed == backgroundDropPath else { endDrop(); return [] }
-        let folder = dropFolder(at: proposed, operation: dropOperation.pointee).flatMap {
-            carriesFiles && !FileDrop.isInside(urls, $0, during: info) ? $0 : nil
+        let folder = dropFolder(at: proposed, operation: dropOperation.pointee)
+        let resting = folder.flatMap { target in
+            carriesFiles && !FileDrop.isInside(urls, target, during: info)
+                && fileDelegate?.fileView(self, canSpringLoad: target, during: info) == true ? target : nil
         }
-        let springs = folder.map { fileDelegate?.fileView(self, canSpringLoad: $0, during: info) == true } == true
-        springLoader.hover(springs ? folder : nil, drag: info.draggingSequenceNumber)
+        springLoader.hover(resting, drag: info.draggingSequenceNumber)
         guard carriesFiles else { return hideDropHighlight() }
         if let folder {
-            let operation = FileDrop.operation(urls, into: folder, info: info, copies: copies)
-            if !operation.isEmpty {
-                dropHighlight.isHidden = true
-                return operation
-            }
-            // Do not turn a refused promise into a drop on the background.
-            if urls.isEmpty { return hideDropHighlight() }
+            // A refusal belongs to this folder too. Falling through would move files to its parent.
+            dropHighlight.isHidden = true
+            return FileDrop.operation(urls, into: folder, info: info, copies: copies)
         }
         // Anywhere else drops into the folder being shown.
         guard directory != nil else { return hideDropHighlight() }

@@ -1540,32 +1540,123 @@
     "tests": "TransferJobTests/twoItemsWithTheSameName"
   },
   {
-    "file": "Strata/Views/FileCollection.swift",
-    "find": "        if disk.isInside(urls, target) { return [] }\n",
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "        if destination == .insideSelection { return [] }\n",
     "replace": "",
     "rule": "A drop into the item itself is allowed",
-    "tests": "DropTests"
+    "tests": "DropTests/nothingGoesIntoItself"
   },
   {
-    "file": "Strata/Views/FileCollection.swift",
+    "file": "Strata/Views/FileDrop.swift",
     "find": "        if ReadOnlyCopies.contains(target, copies: copies) { return [] }\n",
     "replace": "",
     "rule": "A drop into a read-only copy is allowed",
-    "tests": "DropTests"
+    "tests": "DropTests/aReadOnlyCopy"
   },
   {
-    "file": "Strata/Views/FileCollection.swift",
-    "find": "let wantsCopy = option ||",
-    "replace": "let wantsCopy =",
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "mask.contains(.move) && !modifiers.contains(.option)",
+    "replace": "mask.contains(.move)",
     "rule": "Option doesn't make a drop copy",
-    "tests": "DropTests"
+    "tests": "DropTests/aDropMovesOnTheSameDisk|DropTests/commandMovesAcross"
   },
   {
-    "file": "Strata/Views/FileCollection.swift",
-    "find": "(info as? DragKeys)?.optionHeld ?? NSEvent.modifierFlags.contains(.option)",
-    "replace": "NSEvent.modifierFlags.contains(.option)",
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "(info as? DragKeys)?.dragModifiers ?? NSEvent.modifierFlags",
+    "replace": "NSEvent.modifierFlags",
     "rule": "A view's drop decision goes by the keyboard of the Mac instead of the drag it's deciding",
-    "tests": "BrowserPresentationsTests/iconsAndGalleryDecideWhereADropGoesAndWhetherItMoves"
+    "tests": "BrowserPresentationsTests/iconsAndGalleryDecide|DropTests/commandMovesAcross"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "return modifiers.contains(.command) ? .move : copy",
+    "replace": "return copy",
+    "rule": "Command drag: a move across disks still copies or refuses",
+    "tests": "DropTests/commandMovesAcross|TransferContextTests/commandDrop"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "mask.contains(.move) && !modifiers.contains(.option)",
+    "replace": "!modifiers.contains(.option)",
+    "rule": "Command drag: moving is allowed even when the source offered only copies",
+    "tests": "DropTests/commandMovesAcross|BrowserCopyProviderTests/clipboardStagingCopyPath"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "modifiers.contains(.command) ? .move : copy",
+    "replace": ".move",
+    "rule": "Command drag: an ordinary drag across disks removes its originals",
+    "tests": "DropTests/commandMovesAcross|DropTests/aMixedVolumeDrop"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "guard allowsMove, !urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) else { return copy }",
+    "replace": "guard allowsMove else { return copy }",
+    "rule": "Command drag: a read-only provider copy can be moved out",
+    "tests": "DropTests/aReadOnlyCopy|BrowserCopyProviderTests/clipboardStagingCopyPath"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "guard allowsMove, urls.allSatisfy({ servers.server(containing: $0)?.server.id == id })",
+    "replace": "guard urls.allSatisfy({ servers.server(containing: $0)?.server.id == id })",
+    "rule": "Command drag: a server moves a copy-only drag",
+    "tests": "BrowserCopyProviderTests/clipboardStagingCopyPath"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "for url in urls {\n            let source = fact(url.path)",
+    "replace": "for url in urls.prefix(1) {\n            let source = fact(url.path)",
+    "rule": "Command drag: the first item decides the disk for a mixed selection",
+    "tests": "DropTests/aMixedVolumeDrop"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "fact(target.path).flatMap { fact($0.realPath) }",
+    "replace": "fact(target.path)",
+    "rule": "Command drag: the destination uses the disk containing the link",
+    "tests": "DropTests/theDestinationFollowsAFolderLink"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "return operation == .move && destination == .currentFolder ? [] : operation",
+    "replace": "return operation",
+    "rule": "Command drag: a move back to the same folder through a link is accepted",
+    "tests": "DropTests/movingBackThroughAFolderLink|TransferContextTests/aRefusedMoveInColumns"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "guard source?.isVolume != true, parent?.canChangeContents != false",
+    "replace": "guard parent?.canChangeContents != false",
+    "rule": "Command drag: a disk itself can be moved",
+    "tests": "DropTests/commandMovesAcross"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "guard source?.isVolume != true, parent?.canChangeContents != false",
+    "replace": "guard source?.isVolume != true",
+    "rule": "Command drag: the source parent cannot be changed but a move is allowed",
+    "tests": "DropTests/commandNeverMovesABatch"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "guard let from = source.device, let to = destination.device else { return .unavailable }",
+    "replace": "guard let from = source.device, let to = destination.device else { return .differentVolumes }",
+    "rule": "Command drag: a missing device is treated as a different disk",
+    "tests": "DropTests/commandNeverMovesABatch"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "rule": "Command drag: the keys are sampled after AppKit returned from the drop",
+    "find": "        let request = FileDrop(urls, into: target, info: info, copies: copies)\n        let facts = DragFacts.of(info)\n        Task {",
+    "replace": "        let facts = DragFacts.of(info)\n        Task {\n            let request = FileDrop(urls, into: target, info: info, copies: copies)",
+    "tests": "TransferContextTests/commandDropKeepsItsMove"
+  },
+  {
+    "file": "Strata/Views/FileDrop.swift",
+    "find": "let sources = urls.count > 1 ? await outermost(urls) : urls",
+    "replace": "let sources = urls",
+    "rule": "Command drag: a selected child is moved separately from its parent",
+    "tests": "TransferContextTests/commandDropKeepsSelectedChildren"
   },
   {
     "file": "Strata/Model/Clipboard.swift",
@@ -3068,8 +3159,8 @@
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "services.transfers.enqueue(urls, to: target",
-    "replace": "TransferQueue.shared.enqueue(urls, to: target",
+    "find": "services.transfers.enqueue(sources, to: target",
+    "replace": "TransferQueue.shared.enqueue(sources, to: target",
     "rule": "Browser service ownership sidebar drops use the global queue",
     "tests": "TransferContextTests/bothSidebarDropModesUseTheWindowQueue"
   },
@@ -10243,7 +10334,7 @@
     "tests": "AsyncActionContextTests/archiveBrowsingOpensInItsOriginatingPaneAndStopsWhenNavigationContextChanges"
   },
   {
-    "file": "Strata/Views/FileCollection.swift",
+    "file": "Strata/Views/FileDrop.swift",
     "find": "            if unknown.isEmpty { return operation }\n            await facts.read(unknown)\n",
     "replace": "            return operation\n",
     "rule": "A drop is decided by what the paths say before the disk has answered",
@@ -15140,17 +15231,17 @@
   },
   {
     "file": "Strata/Views/ColumnPane.swift",
-    "rule": "A promised drop refused in a column goes to its parent",
-    "find": "if !operation.isEmpty || urls.isEmpty { return operation }",
-    "replace": "if !operation.isEmpty { return operation }",
-    "tests": "TransferContextTests/aRefusedPromisedDrop"
+    "rule": "A drop refused in a column goes to its parent",
+    "find": "            return FileDrop.operation(urls, into: destination, info: info, copies: copies)",
+    "replace": "            let operation = FileDrop.operation(urls, into: destination, info: info, copies: copies)\n            if !operation.isEmpty { return operation }",
+    "tests": "TransferContextTests/aRefusedPromisedDrop|TransferContextTests/aRefusedMoveInColumns"
   },
   {
     "file": "Strata/Views/FileCollectionView.swift",
-    "rule": "A promised drop refused in a grid goes to its parent",
-    "find": "            if urls.isEmpty { return hideDropHighlight() }\n",
-    "replace": "",
-    "tests": "TransferContextTests/aRefusedPromisedDrop"
+    "rule": "A drop refused in a grid goes to its parent",
+    "find": "            return FileDrop.operation(urls, into: folder, info: info, copies: copies)",
+    "replace": "            let operation = FileDrop.operation(urls, into: folder, info: info, copies: copies)\n            if !operation.isEmpty { return operation }",
+    "tests": "TransferContextTests/aRefusedPromisedDrop|BrowserPresentationsTests/iconsAndGalleryDecide"
   },
   {
     "file": "Strata/Browser/BrowserViewController+Modes.swift",

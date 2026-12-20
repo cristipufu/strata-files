@@ -12,6 +12,8 @@ final class DragFacts {
         let isPackage: Bool
         /// A folder itself, not a link to one.
         let isFolder: Bool
+        let isVolume: Bool
+        let canChangeContents: Bool
     }
 
     private static var current: DragFacts?
@@ -26,17 +28,20 @@ final class DragFacts {
 
     private let sequence: Int
     private var facts: [String: Fact] = [:]
-    private var reads: BatchedReads<Fact>!
+    private let reader: @Sendable ([String]) -> [String: Fact]
+    private lazy var reads = BatchedReads(read: reader) { [weak self] found in
+        self?.facts.merge(found) { _, new in new }
+    }
     /// Asked about and not yet known, since `answer` began.
     private var unknown: Set<String> = []
 
     init(sequence: Int, read: @escaping @Sendable ([String]) -> [String: Fact]) {
         self.sequence = sequence
-        reads = BatchedReads(read: read) { [weak self] found in self?.facts.merge(found) { _, new in new } }
+        reader = read
     }
 
     /// What's known of `path`; nil until it's been read (it's asked for).
-    func fact(_ path: String) -> Fact? {
+    private func fact(_ path: String) -> Fact? {
         if let fact = facts[path] { return fact }
         unknown.insert(path)
         reads.request(path)
@@ -59,24 +64,48 @@ final class DragFacts {
         await reads.settled(paths)
     }
 
-    func isInside(_ urls: [URL], _ target: URL) -> Bool {
-        let parents = Set(urls.map { $0.deletingLastPathComponent().path })
-        let real = parents.reduce(into: [String: String]()) { found, parent in found[parent] = fact(parent)?.realPath }
-        guard let resolved = fact(target.path)?.realPath, real.count == parents.count else {
-            return FileDrop.isInside(urls.map(\.standardized.path), target.standardized.path)
+    enum Destination { case insideSelection, currentFolder, other }
+
+    /// Resolve folders on both sides, keeping the final component of a dragged link intact.
+    /// Ask about every parent even if an earlier, provisional path appears to contain the target.
+    func destination(_ target: URL, for urls: [URL]) -> Destination {
+        let folder = folderPath(target)
+        var inside = false
+        var alreadyThere = !urls.isEmpty
+        for url in urls {
+            let parent = folderPath(url.deletingLastPathComponent())
+            if parent != folder { alreadyThere = false }
+            let item = (parent as NSString).appendingPathComponent(url.lastPathComponent)
+            if folder == item || folder.hasPrefix(item == "/" ? "/" : item + "/") { inside = true }
         }
-        let items = urls.compactMap { url in
-            real[url.deletingLastPathComponent().path].map { ($0 as NSString).appendingPathComponent(url.lastPathComponent) }
-        }
-        return FileDrop.isInside(items, resolved)
+        if inside { return .insideSelection }
+        return alreadyThere ? .currentFolder : .other
     }
 
-    func sameVolume(_ a: URL, _ b: URL) -> Bool {
-        let first = fact(a.path), second = fact(b.path)
-        guard let first, let second else {
-            return DiskOfPath.volume(of: a.standardized.path) == DiskOfPath.volume(of: b.standardized.path)
+    private func folderPath(_ url: URL) -> String {
+        fact(url.path)?.realPath ?? PathSpelling.short(url)
+    }
+
+    enum Location { case sameVolume, differentVolumes, unavailable }
+
+    /// One transfer has one mode. Ask for every source in one pass so a provisional difference
+    /// cannot hide a later source from the batch that the drop waits for.
+    func location(of urls: [URL], relativeTo target: URL) -> Location {
+        // A drop through a link writes to the resolved folder. A dragged link moves as an item itself.
+        let destination = fact(target.path).flatMap { fact($0.realPath) }
+        var result = Location.sameVolume
+        for url in urls {
+            let source = fact(url.path)
+            let parent = fact(url.deletingLastPathComponent().path)
+            guard source?.isVolume != true, parent?.canChangeContents != false else { return .unavailable }
+            if let source, let destination {
+                guard let from = source.device, let to = destination.device else { return .unavailable }
+                if from != to { result = .differentVolumes }
+            } else if DiskOfPath.volume(of: url.path) != DiskOfPath.volume(of: target.path) {
+                result = .differentVolumes
+            }
         }
-        return first.device != nil && first.device == second.device
+        return result
     }
 
     /// Whether `folder` can be read into; not until that's known.
@@ -90,14 +119,23 @@ final class DragFacts {
 
     nonisolated static func read(_ paths: [String]) -> [String: Fact] {
         var facts: [String: Fact] = [:]
-        for path in paths {
-            let url = URL(fileURLWithPath: path)
-            var info = stat()
-            facts[path] = Fact(realPath: RealPath.of(path), device: TransferEngine.device(url),
-                               opens: access(path, R_OK | X_OK) == 0,
-                               isPackage: (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true,
-                               isFolder: lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR)
-        }
+        for path in paths { facts[path] = readItem(path) }
         return facts
+    }
+
+    /// Only a directory or a link can be a folder the drag uses. Avoid asking a share for
+    /// permissions and package metadata for every regular file in a large selection.
+    nonisolated private static func readItem(_ path: String) -> Fact {
+        var info = stat()
+        let found = lstat(path, &info) == 0
+        let kind = info.st_mode & S_IFMT
+        let folder = found && kind == S_IFDIR
+        let canBeFolder = folder || (found && kind == S_IFLNK)
+        let attributes = canBeFolder ? try? URL(filePath: path).resourceValues(forKeys: [.isPackageKey, .isVolumeKey]) : nil
+        return Fact(realPath: RealPath.of(path), device: found ? info.st_dev : nil,
+                    opens: canBeFolder && access(path, R_OK | X_OK) == 0,
+                    isPackage: attributes?.isPackage == true, isFolder: folder,
+                    isVolume: folder && attributes?.isVolume == true,
+                    canChangeContents: canBeFolder && access(path, W_OK | X_OK) == 0)
     }
 }
