@@ -1451,6 +1451,7 @@
     "not created": "necreat",
     "Not enough space on the disk: %@ needed, %@ available": "Spațiu insuficient pe disc: necesari %@, disponibili %@",
     "Not enough space on “%@”: %@ needed, %@ available": "Spațiu insuficient pe „%@”: necesari %@, disponibili %@",
+    "Not fully downloaded": "Descărcat incomplet",
     "not indexed, searched directly": "neindexat, căutat direct",
     "Not Now": "Nu acum",
     "Not part of the selection": "Nu face parte din selecție",

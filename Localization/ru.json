@@ -1569,6 +1569,7 @@
     "not created": "не создано",
     "Not enough space on the disk: %@ needed, %@ available": "Недостаточно места на диске: нужно %@, доступно %@",
     "Not enough space on “%@”: %@ needed, %@ available": "Недостаточно места на «%@»: нужно %@, доступно %@",
+    "Not fully downloaded": "Загружено не полностью",
     "not indexed, searched directly": "не проиндексировано, поиск выполнен напрямую",
     "Not Now": "Не сейчас",
     "Not part of the selection": "Не входит в выбранное",

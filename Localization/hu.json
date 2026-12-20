@@ -1335,6 +1335,7 @@
     "not created": "nincs létrehozva",
     "Not enough space on the disk: %@ needed, %@ available": "Nincs elég hely a lemezen: %@ szükséges, %@ szabad",
     "Not enough space on “%@”: %@ needed, %@ available": "Nincs elég hely („%@”): %@ szükséges, %@ szabad",
+    "Not fully downloaded": "Nincs teljesen letöltve",
     "not indexed, searched directly": "nincs indexelve, közvetlen keresés",
     "Not Now": "Most nem",
     "Not part of the selection": "Nem része a kijelölésnek",

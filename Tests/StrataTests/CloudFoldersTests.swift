@@ -15,12 +15,56 @@ struct CloudFoldersTests {
         let symbols: [(CloudStatus, String?)] = [
             (.cloudOnly, "icloud.and.arrow.down"), (.downloaded, "icloud"), (.providerOnly, "icloud.and.arrow.down"), (.local, nil),
             (.uploading, "icloud.and.arrow.up"), (.waitingToUpload, "icloud.and.arrow.up"), (.downloading, "arrow.down.circle"),
+            (.partlyDownloaded, "icloud.and.arrow.down"),
         ]
         for (status, symbol) in symbols {
             badge.status = status
             #expect(status.symbolName == symbol && badge.isHidden == (symbol == nil) && (badge.image == nil) == (symbol == nil))
             #expect(badge.toolTip == (symbol == nil ? nil : status.label))
         }
+    }
+
+    @Test func aFolderIsInBothPlacesOnlyWhenAllItHoldsIs() throws {
+        let tree = try TestTree("here/a.mov", "here/deep/b.mov", "gone/cloud a.mov", "gone/cloud b.mov", "mixed/a.mov", "mixed/cloud b.mov",
+                                "nested/deep/deeper/cloud a.mov", "unlisted/cloud folder/cloud a.mov", "empty/", "linked/link -> ../cloud target",
+                                "cloud target/cloud a.mov")
+        let before = tree.snapshot()
+        var checked: [String] = []
+        let isDataless = { (path: String, _: stat) -> Bool in
+            checked.append(path)
+            return (path as NSString).lastPathComponent.hasPrefix("cloud")
+        }
+        func status(_ folder: String, limit: Int = 10_000, coming: Bool = false) -> CloudStatus {
+            CloudStatus.folderStatus(tree.url(folder).path, limit: limit, isDataless: isDataless, isComing: { _ in coming })
+        }
+        #expect(["here", "empty", "linked"].map { status($0) } == [.downloaded, .downloaded, .downloaded])
+        #expect(["gone", "mixed", "nested", "unlisted"].map { status($0) } == Array(repeating: .partlyDownloaded, count: 4))
+        // A folder that is itself only in the cloud would be fetched by listing it, and a link leads elsewhere.
+        #expect(!checked.contains { $0.contains("cloud folder/") || $0.contains("link/") })
+        #expect(status("gone", coming: true) == .downloading && status("here", coming: true) == .downloaded)
+        #expect(status("nested", limit: 2) == .downloaded && status("nested", limit: 3) == .partlyDownloaded)
+        // Its size is still worked out, and both of the cloud's commands have something to do in it.
+        #expect(!CloudStatus.partlyDownloaded.isPlaceholder && CloudStatus.partlyDownloaded.isRemovable && !CloudStatus.partlyDownloaded.isActive)
+        #expect(CloudActions.removable([tree.url("mixed")], status: { _ in .partlyDownloaded }) == [tree.url("mixed")])
+        #expect(throws: Never.self) { try CloudActions.Download(tree.url("mixed"), status: .partlyDownloaded) }
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func downloadingAFolderAsksForEachThingInItThatIsOnlyInTheCloud() throws {
+        let tree = try TestTree("folder/a", "folder/cloud b", "folder/deep/cloud c", "folder/cloud deep/d", "folder/link -> ../cloud other", "cloud other")
+        let before = tree.snapshot()
+        var asked: [String] = []
+        #expect(throws: POSIXError(.EBUSY)) {
+            try CloudActions.Download.requestDownload(of: tree.url("folder").path, isDataless: { path, _ in
+                (path as NSString).lastPathComponent.hasPrefix("cloud")
+            }) { url in
+                asked.append(String(url.path.dropFirst(tree.root.path.count + 1)))
+                if url.lastPathComponent == "cloud b" { throw POSIXError(.EBUSY) }
+            }
+        }
+        #expect(asked.first == "folder" && asked.last == "folder/deep/cloud c")
+        #expect(asked.sorted() == ["folder", "folder/cloud b", "folder/cloud deep", "folder/deep/cloud c"])
+        #expect(tree.snapshot() == before)
     }
 
     @Test func theStatusColumnTakesOverTheNamesBadgesAndSortsByState() async throws {

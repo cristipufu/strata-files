@@ -1335,6 +1335,7 @@
     "not created": "non créé",
     "Not enough space on the disk: %@ needed, %@ available": "Espace insuffisant sur le disque : %@ nécessaires, %@ disponibles",
     "Not enough space on “%@”: %@ needed, %@ available": "Espace insuffisant sur « %@ » : %@ nécessaires, %@ disponibles",
+    "Not fully downloaded": "Pas entièrement téléchargé",
     "not indexed, searched directly": "non indexé, recherche directe",
     "Not Now": "Plus tard",
     "Not part of the selection": "Ne fait pas partie de la sélection",

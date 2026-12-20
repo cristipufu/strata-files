@@ -1335,6 +1335,7 @@
     "not created": "inte skapad",
     "Not enough space on the disk: %@ needed, %@ available": "Inte tillräckligt med utrymme på skivan: %@ behövs, %@ tillgängligt",
     "Not enough space on “%@”: %@ needed, %@ available": "Inte tillräckligt med utrymme på ”%@”: %@ behövs, %@ tillgängligt",
+    "Not fully downloaded": "Inte helt hämtad",
     "not indexed, searched directly": "inte indexerad, söktes direkt",
     "Not Now": "Inte nu",
     "Not part of the selection": "Ingår inte i markeringen",

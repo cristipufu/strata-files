@@ -42,6 +42,33 @@ import Synchronization
         }
     }
 
+    @Test(.timeLimit(.minutes(1))) func aFolderIsReadAgainWhereItsListedOnceWhatItHoldsChanges() async throws {
+        let outer = URL(fileURLWithPath: "/cloud"), folder = outer.appending(path: "folder"), other = outer.appending(path: "other")
+        let file = folder.appending(path: "file"), gate = HeldCloudReads()
+        var started = gate.started.makeAsyncIterator()
+        let store = CloudStore(reader: { urls, _ in await gate.read(urls) })
+        let listed = try #require(store.load(paths: [folder, other].map(\.path), in: outer))
+        #expect(await started.next() == [folder, other].map(\.path))
+        try await gate.finish(0, statuses: [folder.path: .partlyDownloaded, other.path: .downloaded]); await listed.value
+        // Its first listing is news of nothing: only a change is.
+        let inside = try #require(store.load(paths: [file.path], in: folder))
+        #expect(await started.next() == [file.path])
+        try await gate.finish(1, statuses: [file.path: .cloudOnly]); await inside.value
+        #expect(await gate.count == 2)
+        let (changes, signal) = AsyncStream<Void>.makeStream()
+        var changed = changes.makeAsyncIterator()
+        let observer = NotificationCenter.default.addObserver(forName: .cloudStatusChanged, object: store, queue: nil) { _ in signal.yield(()) }
+        defer { NotificationCenter.default.removeObserver(observer); signal.finish() }
+        store.refresh([folder])
+        #expect(await started.next() == [file.path])
+        try await gate.finish(2, statuses: [file.path: .downloaded])
+        _ = await changed.next()
+        #expect(await started.next() == [folder.path])
+        try await gate.finish(3, statuses: [folder.path: .downloaded])
+        _ = await changed.next()
+        #expect([folder, other, file].map { store.status(for: $0) } == [.downloaded, .downloaded, .downloaded])
+    }
+
     @Test func pendingReadsAreBoundedAndReleaseTheirStoreBeforeIOFinishes() async throws {
         let folder = URL(fileURLWithPath: "/cloud"), gate = HeldCloudReads()
         let a = folder.appending(path: "a"), b = folder.appending(path: "b"), c = folder.appending(path: "c")

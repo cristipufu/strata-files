@@ -1339,6 +1339,7 @@
     "not created": "chưa tạo",
     "Not enough space on the disk: %@ needed, %@ available": "Không đủ dung lượng trên ổ đĩa. Cần %@, hiện có %@",
     "Not enough space on “%@”: %@ needed, %@ available": "Không đủ dung lượng trên “%@”. Cần %@, hiện có %@",
+    "Not fully downloaded": "Chưa tải về hết",
     "not indexed, searched directly": "chưa lập chỉ mục, tìm trực tiếp",
     "Not Now": "Để sau",
     "Not part of the selection": "Không thuộc phần đã chọn",

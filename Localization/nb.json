@@ -1335,6 +1335,7 @@
     "not created": "ikke opprettet",
     "Not enough space on the disk: %@ needed, %@ available": "Ikke nok plass på disken: %@ trengs, %@ tilgjengelig",
     "Not enough space on “%@”: %@ needed, %@ available": "Ikke nok plass på «%@»: %@ trengs, %@ tilgjengelig",
+    "Not fully downloaded": "Ikke lastet ned helt",
     "not indexed, searched directly": "ikke indeksert, søkt direkte",
     "Not Now": "Ikke nå",
     "Not part of the selection": "Ikke en del av markeringen",

@@ -1219,6 +1219,7 @@
     "not created": "未创建",
     "Not enough space on the disk: %@ needed, %@ available": "磁盘空间不足：需要%@，可用%@",
     "Not enough space on “%@”: %@ needed, %@ available": "“%@”空间不足：需要%@，可用%@",
+    "Not fully downloaded": "未完全下载",
     "not indexed, searched directly": "未编入索引，已直接搜索",
     "Not Now": "以后",
     "Not part of the selection": "不在所选项目中",

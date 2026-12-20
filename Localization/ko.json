@@ -1219,6 +1219,7 @@
     "not created": "생성 안 됨",
     "Not enough space on the disk: %@ needed, %@ available": "디스크 공간 부족: %@ 필요, %@ 사용 가능",
     "Not enough space on “%@”: %@ needed, %@ available": "‘%@’의 공간 부족: %@ 필요, %@ 사용 가능",
+    "Not fully downloaded": "완전히 다운로드되지 않음",
     "not indexed, searched directly": "인덱스되지 않음, 직접 검색함",
     "Not Now": "지금 안 함",
     "Not part of the selection": "선택 항목에 포함되지 않음",

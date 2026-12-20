@@ -1335,6 +1335,7 @@
     "not created": "oluşturulmamış",
     "Not enough space on the disk: %@ needed, %@ available": "Diskte yeterli alan yok: %@ gerekli, %@ boş",
     "Not enough space on “%@”: %@ needed, %@ available": "“%@” üzerinde yeterli alan yok: %@ gerekli, %@ boş",
+    "Not fully downloaded": "Tamamı indirilmedi",
     "not indexed, searched directly": "dizinlenmemiş, doğrudan arandı",
     "Not Now": "Şimdi Değil",
     "Not part of the selection": "Seçimin parçası değil",

@@ -189,15 +189,17 @@ final class BrowserOrdering {
         metadata.tags(entry.url).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    /// Items on the move first, then those in both places, those only in the cloud, and those without a state.
+    /// Items on the move first, then those in both places, those partly here, those only in the
+    /// cloud, and those without a state.
     private func cloudRank(_ entry: FileEntry) -> Int {
         switch metadata.cloud(entry.url) {
         case .waitingToUpload: 0
         case .uploading: 1
         case .downloading: 2
         case .downloaded: 3
-        case .cloudOnly, .providerOnly: 4
-        case .local, nil: 5
+        case .partlyDownloaded: 4
+        case .cloudOnly, .providerOnly: 5
+        case .local, nil: 6
         }
     }
 

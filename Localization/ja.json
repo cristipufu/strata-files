@@ -1219,6 +1219,7 @@
     "not created": "未作成",
     "Not enough space on the disk: %@ needed, %@ available": "ディスクの空き容量が足りません: 必要%@、空き%@",
     "Not enough space on “%@”: %@ needed, %@ available": "「%@」の空き容量が足りません: 必要%@、空き%@",
+    "Not fully downloaded": "未ダウンロードの項目あり",
     "not indexed, searched directly": "インデックスなし、直接検索",
     "Not Now": "今はしない",
     "Not part of the selection": "選択範囲に含まれていません",

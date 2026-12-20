@@ -1451,6 +1451,7 @@
     "not created": "nevytvořeno",
     "Not enough space on the disk: %@ needed, %@ available": "Na disku není dost místa: potřeba %@, k dispozici %@",
     "Not enough space on “%@”: %@ needed, %@ available": "Na „%@“ není dost místa: potřeba %@, k dispozici %@",
+    "Not fully downloaded": "Není zcela staženo",
     "not indexed, searched directly": "není v indexu, prohledáno přímo",
     "Not Now": "Teď ne",
     "Not part of the selection": "Není součástí výběru",

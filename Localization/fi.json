@@ -1339,6 +1339,7 @@
     "not created": "ei luotu",
     "Not enough space on the disk: %@ needed, %@ available": "Levyllä ei ole tarpeeksi tilaa. Tarvitaan %@, käytettävissä %@",
     "Not enough space on “%@”: %@ needed, %@ available": "Kohteessa ”%@” ei ole tarpeeksi tilaa. Tarvitaan %@, käytettävissä %@",
+    "Not fully downloaded": "Ei ladattu kokonaan",
     "not indexed, searched directly": "ei indeksoitu, haettu suoraan",
     "Not Now": "Ei nyt",
     "Not part of the selection": "Ei kuulu valintaan",
