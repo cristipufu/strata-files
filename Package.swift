@@ -55,6 +55,7 @@ let themeSources = [
 let appModelSources = [
     "ApplicationsFolders.swift",
     "ArchiveCache.swift",
+    "CloudActions.swift",
     "CreatedFolders.swift",
     "FileEntry.swift",
     "FileKindGroup.swift",
@@ -86,6 +87,7 @@ let modelSources = [
     "Clipboard.swift",
     "CloudFolders.swift",
     "CloudStatus.swift",
+    "CloudStore.swift",
     "DSStore.swift",
     "FileFootprint.swift",
     "FileIdentity.swift",

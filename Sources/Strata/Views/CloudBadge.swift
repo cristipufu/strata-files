@@ -1,17 +1,49 @@
 import AppKit
 
-/// An item's iCloud (or File Provider) state: a cloud with a down arrow for items only in the cloud, an up arrow for
-/// items only here, and no arrow for items in both places.
+extension CloudStatus {
+    var label: String? {
+        switch self {
+        case .cloudOnly, .providerOnly: String(localized: "Only in the cloud", comment: "Cloud status of an item")
+        case .downloading: String(localized: "Downloading", comment: "Cloud status of an item")
+        case .uploading: String(localized: "Uploading", comment: "Cloud status of an item")
+        case .waitingToUpload: String(localized: "Waiting to upload", comment: "Cloud status of an item")
+        case .downloaded: String(localized: "Downloaded", comment: "Cloud status of an item: here and in the cloud")
+        case .partlyDownloaded: String(localized: "Not fully downloaded", comment: "Cloud status of a folder with cloud-only items")
+        case .outdated: String(localized: "A newer version is in iCloud")
+        case .syncIssue: String(localized: "iCloud sync issue")
+        case .local, .folder: nil
+        }
+    }
+}
+
 final class CloudBadge: NSImageView, ColorThemeUpdating {
+    enum Placement {
+        case inline, column
+
+        func symbol(for status: CloudStatus) -> String? {
+            switch status {
+            case .cloudOnly, .providerOnly, .partlyDownloaded, .outdated: "icloud.and.arrow.down"
+            case .downloading: "arrow.down.circle"
+            case .uploading, .waitingToUpload: "icloud.and.arrow.up"
+            case .syncIssue: "exclamationmark.icloud"
+            case .downloaded: self == .column ? "icloud" : nil
+            case .local, .folder: nil
+            }
+        }
+    }
+
+    private let placement: Placement
+    private(set) var shownLabel: String?
     var status: CloudStatus? {
         didSet {
             guard status != oldValue else { return }
-            let shown = status.flatMap { $0.symbolName == nil ? nil : $0 }
-            image = shown?.symbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: shown?.label) }
-            isHidden = shown == nil
-            toolTip = shown?.label
-            setAccessibilityElement(shown != nil)
-            setAccessibilityLabel(shown?.label)
+            let symbol = status.flatMap(placement.symbol)
+            shownLabel = symbol == nil ? nil : status?.label
+            image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: shownLabel) }
+            isHidden = image == nil
+            toolTip = shownLabel
+            setAccessibilityElement(!isHidden)
+            setAccessibilityLabel(shownLabel)
             invalidateIntrinsicContentSize()
         }
     }
@@ -39,8 +71,10 @@ final class CloudBadge: NSImageView, ColorThemeUpdating {
         super.draw(dirtyRect)
     }
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    init(placement: Placement = .inline) {
+        self.placement = placement
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
         isHidden = true
         imageScaling = .scaleProportionallyDown
         symbolConfiguration = .init(pointSize: 12, weight: .regular)
@@ -50,7 +84,7 @@ final class CloudBadge: NSImageView, ColorThemeUpdating {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { nil }
 
     /// Clicks and drags go to the row or icon underneath (an image view would otherwise take them).
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -64,7 +98,7 @@ final class CloudBadge: NSImageView, ColorThemeUpdating {
 
 /// The list's iCloud Status column.
 final class CloudStatusCellView: NSTableCellView, ColorThemeUpdating {
-    let badge = CloudBadge()
+    let badge = CloudBadge(placement: .column)
 
     init() {
         super.init(frame: .zero)
@@ -74,7 +108,7 @@ final class CloudStatusCellView: NSTableCellView, ColorThemeUpdating {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { nil }
 
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet { badge.backgroundStyle = backgroundStyle }

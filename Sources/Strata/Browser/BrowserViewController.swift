@@ -62,6 +62,7 @@ final class BrowserViewController: NSViewController {
 
     init(services: BrowserServices) {
         self.services = services
+        cloudCommands = CloudCommands(cloud: services.cloud, home: services.homeFolder)
         mode = BrowserViewMode(rawValue: services.preferences.viewMode) ?? .list
         iconSize = services.preferences.gridIconSize
         loading = BrowserLoading(reader: services.directories, volumeSpace: services.volumeSpace)
@@ -144,6 +145,7 @@ final class BrowserViewController: NSViewController {
     private(set) var navigationRevision = 0
     private(set) var visibilityRevision = 0
     private(set) var selectionRevision = 0
+    let cloudCommands: CloudCommands
     let actionSession = CustomActionSession()
     let fileDrops = PendingFileDrops()
     weak var compressionSheet: CompressionController?
@@ -316,8 +318,7 @@ final class BrowserViewController: NSViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .tagsLoaded, object: services.tags)
         NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .tagCatalogChanged, object: services.tags.catalog)
         NotificationCenter.default.addObserver(self, selector: #selector(iconsLoaded(_:)), name: .iconsLoaded, object: nil)
-        // Cloud badges redraw the same way.
-        NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .cloudStatusChanged, object: services.cloud)
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudStatusChanged(_:)), name: .cloudStatusChanged, object: services.cloud)
     }
 
     private func configureOutline() {
@@ -388,7 +389,6 @@ final class BrowserViewController: NSViewController {
 
     /// Right-click the column titles to show or hide a column (Name always shows; Where comes with results).
     private func columnsMenu() -> NSMenu {
-        let ov = outlineView
         let columnsMenu = NSMenu()
         for id in Self.optionalColumns {
             guard let column = ListColumn(rawValue: id.rawValue) else { continue }
@@ -443,7 +443,7 @@ final class BrowserViewController: NSViewController {
         }
         if fitName { fitNameColumn() }
         // The badges beside the names come and go with it.
-        if showedCloud != showsCloudColumn { clipboardChanged() }
+        if showedCloud != showsCloudColumn { refreshVisibleListRows() }
     }
 
     var showsCloudColumn: Bool { outlineView.tableColumn(withIdentifier: .cloud)?.isHidden == false }
@@ -873,6 +873,7 @@ final class BrowserViewController: NSViewController {
 
     func noteNavigationContextChanged() {
         fileDrops.cancel()
+        cloudCommands.cancel()
         cancelSelectionActions()
         objectActions?.cancel()
         objectActions = nil

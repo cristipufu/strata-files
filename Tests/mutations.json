@@ -2342,16 +2342,28 @@
     "tests": "CacheRemovalTests/settingCopies"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url)?.isRemovable == true else { return false }",
-    "replace": "guard lstat(url.path, &info) == 0, status(url)?.isRemovable == true else { return false }",
+    "file": "Strata/Model/CloudActions.swift",
+    "edits": [
+      {
+        "find": "entry.fileNumber != nil, !entry.isVolume, !entry.isSymlink,",
+        "replace": "entry.fileNumber != nil, !entry.isVolume,"
+      },
+      {
+        "find": "entry.isRegular || entry.isDirectory, let status else",
+        "replace": "entry.isRegular || entry.isDirectory || entry.isSymlink, let status else"
+      },
+      {
+        "find": "guard status.isRemovable, entry.isRegular else",
+        "replace": "guard status.isRemovable, entry.isRegular || entry.isSymlink else"
+      }
+    ],
     "rule": "Remove Download evicts through a link",
-    "tests": "DeleteScopeTests/removeDownload"
+    "tests": "DeleteScopeTests/removeDownloadAsks"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url)?.isRemovable == true else { return false }",
-    "replace": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url) != .cloudOnly else { return false }",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard status.isRemovable, entry.isRegular else",
+    "replace": "guard entry.isRegular else",
     "rule": "Remove Download evicts what's still uploading",
     "tests": "DeleteScopeTests/removeDownload"
   },
@@ -2504,9 +2516,9 @@
     "tests": "CacheRemovalTests/aNewCopy"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "            } catch { return (url, error) }",
-    "replace": "            } catch { return nil }",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "} catch { failures.append((target.url, error)) }",
+    "replace": "} catch {}",
     "rule": "Remove Download hides an item it couldn't free",
     "tests": "DeleteScopeTests/removeDownloadAsks"
   },
@@ -8182,52 +8194,44 @@
     "tests": "PreviewArchiveRootTests/rootAliasesNeverHideFilesLinksOrAbsolutePaths"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "            try chosen.withDescriptor { _, _ in try request(chosen, provider) }",
-    "replace": "            try request(chosen, provider)",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "        try chosen.withParent { _, _, _ in }",
+    "replace": "",
     "rule": "Cloud downloads keep the chosen file and parent across delayed work",
-    "tests": "CloudFoldersTests/aDownload|CloudFoldersTests/downloadsRefuse"
+    "tests": "CloudFoldersTests/downloadsRefuse"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "            guard url.isFileURL, status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
-    "replace": "            guard url.isFileURL, status != nil else {",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard status.canDownload, status != .providerOnly || entry.isRegular else",
+    "replace": "guard status != .providerOnly || entry.isRegular else",
     "rule": "Cloud downloads refuse local files before requesting materialization",
     "tests": "CloudFoldersTests/downloadsRefuse"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "                guard status(url)?.isRemovable == true else { throw POSIXError(.EPERM) }",
-    "replace": "                // Broken: trust the previous upload state.",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "        guard let current = self.target(target.entry, status: status(target.url)),\n              current.provider == target.provider else { throw POSIXError(.EPERM) }",
+    "replace": "",
     "rule": "Cloud eviction rechecks upload state before freeing local content",
     "tests": "CloudFoldersTests/evictionRechecks"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "edits": [
-      {
-        "find": "        let choices = urls.map { url in (url, Result { try ChosenFile(url, resolveParent: false) }) }",
-        "replace": "        let choices = urls.map { ($0, $0) }"
-      },
-      {
-        "find": "                let chosen = try choice.get()",
-        "replace": "                let chosen = try ChosenFile(choice, resolveParent: false)"
-      }
-    ],
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "let chosen = try choice.get()",
+    "replace": "let chosen = try choose(target)",
     "rule": "Cloud eviction captures the whole chosen batch before contacting the provider",
-    "tests": "CloudFoldersTests/evictionRechecks"
+    "tests": "CloudFoldersTests/evictionKeeps"
   },
   {
     "file": "Strata/Model/CloudStatus.swift",
-    "find": "        return uploaded == true ? .downloaded : .local",
-    "replace": "        return .downloaded",
+    "find": "guard uploaded == true, downloadStatus == .current else { return .local }",
+    "replace": "guard downloadStatus == .current else { return .local }",
     "rule": "Cloud eviction never treats missing upload metadata as a completed upload",
     "tests": "CloudFoldersTests/missingUploadMetadata"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "            guard url.isFileURL, status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
-    "replace": "            guard status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard entry.url.isFileURL, entry.fileNumber != nil,",
+    "replace": "guard entry.fileNumber != nil,",
     "rule": "Cloud downloads never interpret a remote URL as a local file",
     "tests": "CloudFoldersTests/remoteURLsCannot"
   },
@@ -10046,9 +10050,17 @@
     "tests": "IndexWorkerTests/foldersOverlapTheIndexByTheirRealPaths"
   },
   {
-    "file": "Strata/Browser/BrowserViewController+Cloud.swift",
-    "find": "            return status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly && !entry.isDirectory && !entry.isSymlink",
-    "replace": "            return status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly && !entry.isDirectory",
+    "file": "Strata/Model/CloudActions.swift",
+    "edits": [
+      {
+        "find": "entry.fileNumber != nil, !entry.isVolume, !entry.isSymlink,",
+        "replace": "entry.fileNumber != nil, !entry.isVolume,"
+      },
+      {
+        "find": "entry.isRegular || entry.isDirectory, let status else",
+        "replace": "entry.isRegular || entry.isDirectory || entry.isSymlink, let status else"
+      }
+    ],
     "rule": "Download Now asks a provider to download a link",
     "tests": "SelectionChoiceTests/downloadNowTakesICloudItemsAndOtherProvidersFilesOnly"
   },
@@ -10165,10 +10177,10 @@
     "tests": "WorkspaceOwnershipTests/aWorkspaceRemembersTheSharesItsFoldersAreOnAsTheDisksWereLastRead"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "        let chosen = removable(urls) { known[$0] }",
-    "replace": "        let chosen = urls",
-    "rule": "Remove Download asks to free a link the listing showed",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard status.isRemovable, entry.isRegular else",
+    "replace": "guard status.isRemovable else",
+    "rule": "Remove Download cannot evict an unverified directory",
     "tests": "DeleteScopeTests/removeDownloadChoosesFromTheListingAndFreesOnlyWhatsInTheCloudNow"
   },
   {
@@ -11149,8 +11161,8 @@
   {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
     "rule": "Icon refresh: background decorations never reconfigure hidden columns",
-    "find": "        case .list: clipboardChanged()",
-    "replace": "        case .list: clipboardChanged(); columnController?.refreshVisibleRows()",
+    "find": "        case .list: refreshVisibleListRows()",
+    "replace": "        case .list: refreshVisibleListRows(); columnController?.refreshVisibleRows()",
     "tests": "IconLoadingTests/backgroundDecorationsLeaveCachedColumnsAloneUntilShown"
   },
   {
@@ -11976,9 +11988,17 @@
     "tests": "ProgressiveDirectoryTests/deeperColumnsPublishBatchesWithoutLosingTheirOwnSelection"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "for path in previous where !wanted.contains(path)",
-    "replace": "for path in previous where true",
+    "file": "Strata/Model/CloudStore.swift",
+    "edits": [
+      {
+        "find": "if let prior = items[key], prior !== generation {",
+        "replace": "if let prior = items[key] {"
+      },
+      {
+        "find": "for path in prior.paths where !generation.known.contains(path)",
+        "replace": "for path in prior.paths"
+      }
+    ],
     "rule": "Progressive cloud arrivals discard earlier cloud badges",
     "tests": "ProgressiveCloudTests/additionsKeepEarlierStatusesInEitherCompletionOrderAndReadOnlyNewItems"
   },
@@ -15571,5 +15591,68 @@
     "find": "                let landed = error == nil && url.isFileURL && url.deletingLastPathComponent().lexicallyStandardized.path == inside",
     "replace": "                let landed = error == nil",
     "tests": "PromisedDropTests/aFileThatLandedOutsideTheDragsFolderIsNeverTaken"
+  },
+  {
+    "file": "Strata/Model/CloudStatus.swift",
+    "find": "guard uploaded == true, downloadStatus == .current else { return .local }",
+    "replace": "guard uploaded == true else { return .local }",
+    "rule": "Cloud eviction refuses a stale or unknown download",
+    "tests": "CloudFoldersTests/missingUploadMetadata"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "let urls = FileOps.outermost(targets.map(\\.url))",
+    "replace": "let urls = targets.map(\\.url)",
+    "rule": "Cloud downloads only request each outermost chosen item once",
+    "tests": "CloudFoldersTests/downloadingAFolder"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "                guard !cancelled() else { break }",
+    "replace": "",
+    "rule": "Cloud downloads stop before contacting a provider after cancellation",
+    "tests": "CloudFoldersTests/cancellationDuring"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard chosen.identity.matchesListing(number: target.entry.fileNumber, created: target.entry.created) else",
+    "replace": "guard true else",
+    "rule": "Cloud actions use the file the listing showed before work began",
+    "tests": "CloudFoldersTests/aDownloadKeeps"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "        guard target.action == self else { throw POSIXError(.EINVAL) }",
+    "replace": "",
+    "rule": "Cloud actions keep their original direction",
+    "tests": "CloudFoldersTests/aCloudActionCannot"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "current.provider == target.provider else",
+    "replace": "current.action == target.action else",
+    "rule": "Cloud actions keep their original provider",
+    "tests": "CloudFoldersTests/aCloudActionCannot"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Cloud.swift",
+    "find": "            guard !Task.isCancelled, let self else { return }",
+    "replace": "            guard let self else { report(failures); return }",
+    "rule": "Closed panes discard late cloud command errors",
+    "tests": "CloudFoldersTests/closingOneCommandOwner"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
+    "find": "CloudMenuSelection(origin: selection, targets: removals)",
+    "replace": "CloudMenuSelection(origin: selection, targets: downloads)",
+    "rule": "Cloud menus capture just the eligible selection",
+    "tests": "CloudFoldersTests/theStatusColumnTakesOver"
+  },
+  {
+    "file": "Strata/Model/CloudStatus.swift",
+    "find": "return isDirectory ? .folder : .downloaded",
+    "replace": "return .downloaded",
+    "rule": "A partial folder listing never certifies offline availability",
+    "tests": "CloudFoldersTests/aFoldersOwnStatus"
   }
 ]

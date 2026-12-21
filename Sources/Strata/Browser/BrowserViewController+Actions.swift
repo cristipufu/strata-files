@@ -493,10 +493,14 @@ extension BrowserViewController {
         services.cloud.load(paths: nodes.map(\.entry.locationKey), in: directory)
     }
 
-    /// Tags or cloud states changed (here or in another window) or were read: redraw what's shown.
     @objc func tagsChanged() {
         reloadVisibleCells()
-        if [.tags, .cloud].contains(ordering.choice?.key) { scheduleResort() }
+        if ordering.choice?.key == .tags { scheduleResort() }
+    }
+
+    @objc func cloudStatusChanged(_ notification: Notification) {
+        reloadVisibleCells()
+        if ordering.choice?.key == .cloud { scheduleResort() }
     }
 
     /// Items' own icons arrived (an app's, a package's, a special folder's): rows drawn with their kind's draw them.
@@ -526,7 +530,7 @@ extension BrowserViewController {
     func reloadVisibleCells(reconfigure: Bool = true) {
         presentations.decorationsChanged(showing: effectiveMode)
         switch effectiveMode {
-        case .list: clipboardChanged()
+        case .list: refreshVisibleListRows()
         case .grid: gridController?.refreshVisibleItems(reconfigure: reconfigure)
         case .columns: columnController?.refreshVisibleRows()
         case .gallery: galleryController?.refreshVisibleItems(reconfigure: reconfigure)
@@ -536,7 +540,7 @@ extension BrowserViewController {
 
     @objc func clipboardChanged() { refreshVisibleListRows() }
 
-    private func refreshVisibleListRows() {
+    func refreshVisibleListRows() {
         let visible = outlineView.rows(in: outlineView.visibleRect)
         guard visible.length > 0 else { return }
         let rows = IndexSet(integersIn: visible.location..<NSMaxRange(visible))

@@ -150,8 +150,8 @@ The proof, below). A change to any of these, or a new one, comes with tests and 
 
 | Action | Code | Tests |
 |---|---|---|
-| Remove Download | `CloudActions.removeDownloads` (both, away from the main thread), `removable`, `removeDownload` (the system's evict injected); capture the batch before requests, verify ownership and current upload state | `DeleteScopeTests/removeDownloadFreesOnlyWhatsAlsoInTheCloud`, `removeDownloadAsksToFreeExactlyTheItemsChosen`, `removeDownloadChoosesFromTheListingAndFreesOnlyWhatsInTheCloudNow`; `CloudFoldersTests/evictionRechecksUploadStateAndTheWholeChosenBatch`, `missingUploadMetadataNeverOffersEviction` |
-| Download Now | `CloudActions.Download`: capture the item and parent before dispatch, refuse links and replacements; coordinate File Provider file reads on a worker | `CloudFoldersTests/aDownloadKeepsItsChosenFileAcrossDelayedWork`, `downloadsRefuseLinksLocalItemsAndRedirectedParents`, `coordinatedDownloadReadsOnlyTheChosenRegularFile` |
+| Remove Download | `CloudAction.target` and `run` verify the listing, hold each parent, and recheck identity and current upload and download state before evicting a regular file | `DeleteScopeTests/removeDownloadFreesOnlyWhatsAlsoInTheCloud`, `removeDownloadAsksToFreeExactlyTheItemsChosen`, `removeDownloadChoosesFromTheListingAndFreesOnlyWhatsInTheCloudNow`, `CloudFoldersTests/evictionRechecksUploadStateAndTheWholeChosenBatch`, `evictionKeepsTheOriginalParentEvenWhenItsReplacementContainsTheSameFile`, `missingUploadMetadataNeverOffersEviction` |
+| Download Now | `CloudCommands` keeps the originating pane and selection. `CloudAction.run` requests each outermost chosen iCloud item once and coordinates File Provider reads on a worker | `CloudFoldersTests/aDownloadKeepsItsChosenFileAcrossDelayedWork`, `downloadsRefuseLinksLocalItemsAndRedirectedParents`, `coordinatedDownloadReadsOnlyTheChosenRegularFile`, `downloadingAFolderNeverWalksARefusedOrReplacedRoot`, `cancellationDuringAStatusReadStopsBeforeCallingTheProvider` |
 
 ## Ejecting disks
 
@@ -261,7 +261,7 @@ on any function that is in neither this table nor a mutation.
 
 ## Where the system is stood in for
 
-- **iCloud eviction.** `evictUbiquitousItem` needs a signed-in account, so `CloudActions.removeDownload` takes the
+- **iCloud eviction.** `evictUbiquitousItem` needs a signed-in account, so `CloudAction.run` takes the
   evict call and the test records exactly which items it's asked to free, in which order, and that it goes on past a
   refusal. What macOS does with an item not in the cloud is tested too: it refuses, and the item stays.
 - **The moment an item lands.** `TransferEngine.hooks.afterLanding` is called the instant an item has been placed
@@ -332,7 +332,7 @@ belong to.
 | `Index/IndexDatabaseFiles :: replace`, `unlinkIfPresent` | `IndexTransactionTests/aRebuildCannotPublishOverAnItemThatArrivedDuringItsFirstSave`; `IndexTransactionTests/publicationAndCleanupLeaveAReplacedTemporaryAlone`; `IndexSwitchTests/retirementLeavesFilesAloneWhenTheStateDirectoryIsALink`; `IndexTransactionTests/aReplacedCacheOrJournalCannotRedirectWritesIntoOtherFiles`; `IndexSwitchTests/retiringAWorkerRemovesItsSavedIndexWithItsStaleTemporariesAndNothingBesideThem` |
 | `Index/IndexStore :: remove`, `unlink` (an in-memory tree, not files) | `PathQueryTests/*` |
 | `Model/ArchiveCache :: finish`, `touch`, `setAside` | `CacheRemovalTests/aNewCopyReplacesOnlyOlderCopiesOfTheSameArchive`, `pruningTakesOnlyStaleCopies`, `aCopySetAsideLeavesAtOnceAndGoesAfter` |
-| `Model/CloudStatus :: removeDownload` | `DeleteScopeTests/removeDownloadAsksToFreeExactlyTheItemsChosen`, `removeDownloadFreesOnlyWhatsAlsoInTheCloud`; `CloudFoldersTests/evictionRechecksUploadStateAndTheWholeChosenBatch` |
+| `Model/CloudActions :: run` | `DeleteScopeTests/removeDownloadAsksToFreeExactlyTheItemsChosen`, `removeDownloadFreesOnlyWhatsAlsoInTheCloud`; `CloudFoldersTests/evictionRechecksUploadStateAndTheWholeChosenBatch` |
 | `Model/CreatedFolders :: makeMissing`, `make` (away from the main thread, for it and plans) | `CreatedFolderOwnershipTests/recreationRecordsOnlyFoldersItMakesAndKeepsTryingWhenRequested`, `redoUpdatesOwnershipForLiveAndSavedHistory`, `crossDiskUndoFinishesBeforeRemovingItsCreatedFolders` |
 | `Model/FileInfoEditing :: setComment`, `setLocked`, `setAccess` | `MetadataEditTests/aCommentChangesOnlyTheComment`, `lockingTouchesOnlyThatItem`, `permissionsChangeOnlyThatAccessOnThatItem` |
 | `Model/SiblingSelection :: move` | `SelectionFolderTests/inlineNameAndAllMovesShareOneUndoAndOneSavedEntry`, `midBatchConflictsRollBackWithoutReplacingNewArrivals`, `cancellationAfterAMoveRestoresEverythingAndCleansUp` |

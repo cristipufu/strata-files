@@ -474,8 +474,8 @@ final class InspectorViewController: NSViewController {
         if let row = whereRow(place) {
             rows.append(row)
         }
-        if let cloud = services.cloud.status(for: entry.url) {
-            rows.append((String(localized: "Cloud", comment: "Inspector row: iCloud or File Provider download status"), InspectorRows.text(cloud.label)))
+        if let label = services.cloud.status(for: entry.url)?.label {
+            rows.append((String(localized: "Cloud", comment: "Inspector row: iCloud or File Provider download status"), InspectorRows.text(label)))
         }
         setRows(rows)
     }
