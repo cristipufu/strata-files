@@ -150,15 +150,24 @@ private struct SettingsPaneView<Content: View>: View {
     }
 }
 
-/// Bridges a `Prefs` property into SwiftUI and refreshes when it changes.
+/// A switch can have other writers, such as a browser menu in another window.
 private struct PrefToggle: View {
     let title: String.LocalizationValue
     let caption: String.LocalizationValue?
     let get: () -> Bool
     let set: (Bool) -> Void
+    var updates: NotificationCenter.Publisher?
     @State private var value = false
 
     var body: some View {
+        if let updates {
+            control.onReceive(updates) { _ in value = get() }
+        } else {
+            control
+        }
+    }
+
+    private var control: some View {
         Toggle(isOn: Binding(get: { value }, set: { value = $0; set($0) })) {
             Text(String(localized: title))
             if let caption { Text(String(localized: caption)) }
@@ -177,22 +186,28 @@ private struct GeneralSettings: View {
         _returnOpens = State(initialValue: preferences.returnOpens)
     }
 
+    private var browsingChanges: NotificationCenter.Publisher {
+        preferences.notifications.publisher(for: .prefsChanged)
+    }
+
     var body: some View {
         Form {
             LanguageSection().settingAnchor(.language)
             Section("Browsing") {
                 PrefToggle(title: "Show hidden files", caption: "Also ⇧⌘. in any window.",
-                           get: { preferences.showHidden }, set: { preferences.showHidden = $0 }).settingAnchor(.hiddenFiles)
-                PrefToggle(title: "Dim ignored files", caption: "Files that Git ignores look faded.",
-                           get: { preferences.dimsIgnoredFiles }, set: { preferences.dimsIgnoredFiles = $0 }).settingAnchor(.dimIgnoredFiles)
+                           get: { preferences.showHidden }, set: { preferences.showHidden = $0 },
+                           updates: browsingChanges).settingAnchor(.hiddenFiles)
                 PrefToggle(title: "Keep folders on top", caption: nil,
-                           get: { preferences.foldersFirst }, set: { preferences.foldersFirst = $0 }).settingAnchor(.foldersFirst)
+                           get: { preferences.foldersFirst }, set: { preferences.foldersFirst = $0 },
+                           updates: browsingChanges).settingAnchor(.foldersFirst)
                 PrefToggle(title: "Address bar in each pane",
                            caption: "In Dual Pane, each side has its own path bar instead of just the folder name.",
-                           get: { preferences.dualPaneAddressBars }, set: { preferences.dualPaneAddressBars = $0 }).settingAnchor(.addressBars)
+                           get: { preferences.dualPaneAddressBars }, set: { preferences.dualPaneAddressBars = $0 },
+                           updates: browsingChanges).settingAnchor(.addressBars)
                 PrefToggle(title: "Open new tabs in each pane",
                            caption: "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.",
-                           get: { preferences.tabsInPanes }, set: { preferences.tabsInPanes = $0 }).settingAnchor(.tabsInPanes)
+                           get: { preferences.tabsInPanes }, set: { preferences.tabsInPanes = $0 },
+                           updates: browsingChanges).settingAnchor(.tabsInPanes)
                 PrefToggle(title: "Reopen windows from last time", caption: "Windows, tabs and panes come back when Strata Files starts.",
                            get: { preferences.reopenWindows }, set: { preferences.reopenWindows = $0 }).settingAnchor(.reopenWindows)
                 PrefToggle(title: "Open archives like folders",
@@ -220,12 +235,16 @@ private struct GeneralSettings: View {
             Section("Copying") {
                 PrefToggle(title: "Verify copies",
                            caption: "Reads every copied file back and compares it with the original. Slower, but catches failing disks and cables.",
-                           get: { Prefs.shared.verifyCopies }, set: { Prefs.shared.verifyCopies = $0 }).settingAnchor(.verifyCopies)
+                           get: { preferences.verifyCopies }, set: { preferences.verifyCopies = $0 }).settingAnchor(.verifyCopies)
             }
             Section("Git") {
                 PrefToggle(title: "Git integration",
                            caption: "Shows each file’s status, the branch in the path bar and the Git card in the inspector. Turned off, Strata Files never runs git, and project cleanup offers nothing, since it can’t tell what git tracks.",
-                           get: { preferences.gitIntegration }, set: { preferences.gitIntegration = $0 }).settingAnchor(.gitIntegration)
+                           get: { preferences.gitIntegration }, set: { preferences.gitIntegration = $0 },
+                           updates: preferences.notifications.publisher(for: .gitIntegrationChanged, object: preferences)).settingAnchor(.gitIntegration)
+                PrefToggle(title: "Dim ignored files", caption: "Files that Git ignores look faded.",
+                           get: { preferences.dimsIgnoredFiles }, set: { preferences.dimsIgnoredFiles = $0 },
+                           updates: preferences.notifications.publisher(for: .dimsIgnoredFilesChanged, object: preferences)).settingAnchor(.dimIgnoredFiles)
             }
             Section("Dock") {
                 PrefToggle(title: "Search box in the Dock",

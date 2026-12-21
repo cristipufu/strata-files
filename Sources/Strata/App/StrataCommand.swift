@@ -108,7 +108,7 @@ struct StrataCommand {
         showing ? String(localized: "Hide Hidden Files") : String(localized: "Show Hidden Files")
     }
     static let toggleDimIgnoredFiles = Self(dimIgnoredFilesTitle(dimming: false), #selector(BrowserViewController.toggleDimIgnoredFiles(_:)), .browser, symbol: "circle.lefthalf.filled")
-    /// Titled like hidden files: what a click does, except in the View menu, which has a checkmark.
+    /// Only the palette describes the next action. Both menus use the same checked title.
     static func dimIgnoredFilesTitle(dimming: Bool) -> String {
         dimming ? String(localized: "Don’t Dim Ignored Files", comment: "Files that Git ignores look like any other")
             : String(localized: "Dim Ignored Files", comment: "Files that Git ignores look faded")

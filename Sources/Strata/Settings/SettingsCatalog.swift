@@ -19,8 +19,8 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
 
 nonisolated enum SettingID: String, CaseIterable, Sendable {
     case tags
-    case language, hiddenFiles, dimIgnoredFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
-    case newFileExtension, updates, verifyCopies, gitIntegration, dockSearch, defaultFileBrowser, commandLine
+    case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
+    case newFileExtension, updates, verifyCopies, gitIntegration, dimIgnoredFiles, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
     case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts, customActions
     case folderView, folderGrouping, folderSort, iconSize, itemInfo, folderInfo, listColumns, nameExtensions, fitColumnWidths
@@ -40,7 +40,6 @@ enum SettingsCatalog {
         entry(.tags, .tags, "Tags", "tags finder colors favorites sidebar folders tint"),
         entry(.language, .general, "Language", "language locale translation"),
         entry(.hiddenFiles, .general, "Show hidden files", "hidden files dotfiles invisible"),
-        entry(.dimIgnoredFiles, .general, "Dim ignored files", "git gitignore ignored dim dimmed faded gray transparent thumbnails"),
         entry(.foldersFirst, .general, "Keep folders on top", "folders first sorting directories"),
         entry(.addressBars, .general, "Address bar in each pane", "dual pane address path bars"),
         entry(.tabsInPanes, .general, "Open new tabs in each pane", "tabs pane dual split forklift"),
@@ -56,6 +55,7 @@ enum SettingsCatalog {
         entry(.updates, .general, "Updates", "automatic updates download release"),
         entry(.verifyCopies, .general, "Verify copies", "verify copies checksum integrity copying"),
         entry(.gitIntegration, .general, "Git integration", "git status badges branch repository version control turn off disable inspector"),
+        entry(.dimIgnoredFiles, .general, "Dim ignored files", "git gitignore ignored dim dimmed faded gray transparent thumbnails"),
         entry(.dockSearch, .general, "Search box in the Dock", "dock search accessibility"),
         entry(.defaultFileBrowser, .general, "Open “Reveal in Finder” in Strata Files", "default file browser reveal finder"),
         entry(.commandLine, .general, "Command Line", "cli shell command line install stratafiles"),

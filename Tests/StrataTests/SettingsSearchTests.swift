@@ -17,6 +17,7 @@ import Testing
         let rows = controller.settingItems(), ranker = PaletteRanker()
         ranker.source = rows
         let queries: [(String, SettingID)] = [("zebra", .alternatingRows), ("settings zebra", .alternatingRows),
+            ("gitignore", .dimIgnoredFiles),
             ("custom actions", .customActions), ("context menu", .customActions), ("scripts", .customActions),
             ("verify copies", .verifyCopies), ("filename extensions", .nameExtensions), ("font size", .textSize), ("auto fit width", .fitColumnWidths),
             ("full disk access", .fullDiskAccess), ("settings terminal", .terminalApp), ("icon size", .iconSize),
@@ -89,6 +90,26 @@ import Testing
         #expect(browser.folderPresentation == before)
         window.close()
         #expect(controller.settingsFocus.request == nil && browser.folderOptions == nil)
+    }
+
+    @Test func theOpenDimmingSwitchFollowsItsOwnBrowserAndWritesBackOnTheFirstClick() async throws {
+        let environment = try IndependentEnvironment(), other = try IndependentEnvironment()
+        let settings = environment.settingsWindow()
+        let window = try #require(settings.window)
+        let browser = BrowserViewController(services: environment.services)
+        defer { window.close(); browser.stopBackgroundWork() }
+        settings.reveal(.dimIgnoredFiles, present: false)
+        let marker = try await anchor(.dimIgnoredFiles, in: window, focus: settings.settingsFocus)
+        try #require(try toggle(at: marker, in: window).state == .on)
+        browser.toggleDimIgnoredFiles(nil)
+        let refreshed = try await anchor(.dimIgnoredFiles, in: window, focus: settings.settingsFocus)
+        let control = try toggle(at: refreshed, in: window)
+        #expect(!environment.preferences.dimsIgnoredFiles && other.preferences.dimsIgnoredFiles)
+        #expect(control.state == .off)
+        control.performClick(nil)
+        #expect(environment.preferences.dimsIgnoredFiles && !window.isVisible)
+        let item = StrataCommand.toggleDimIgnoredFiles.menuItem()
+        #expect(browser.validateMenuItem(item) && item.state == .on)
     }
 
     @Test func quickLookSwitchWritesTheSettingsWindowsOwnPreference() async throws {
