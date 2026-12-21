@@ -81,8 +81,7 @@ import UniformTypeIdentifiers
         gallery.setEntries(entries)
         for entry in entries {
             gallery.select([entry.url], scroll: false)
-            try #require(gallery.previewWork).perform()
-            await gallery.previewAvailability.task?.value
+            try await waitForPreview(in: gallery)
             let shown = !Self.pastTheLimit.contains(entry.name)
             #expect(preview.previewItem?.previewItemURL == (shown ? entry.url : nil), "\(entry.name)")
             #expect(preview.isHidden == !shown && gallery.iconView.isHidden == shown, "\(entry.name)")
@@ -91,17 +90,25 @@ import UniformTypeIdentifiers
         // The notes, shown, grow past the limit: the refresh lets them go and the thumbnail comes back.
         let notes = folder.appending(path: "notes.txt")
         gallery.select([notes], scroll: false)
-        try #require(gallery.previewWork).perform()
-        await gallery.previewAvailability.task?.value
+        try await waitForPreview(in: gallery)
         #expect(preview.previewItem?.previewItemURL == notes)
         try pad(notes, to: limit + 1)
         gallery.setEntries(try Self.items.map { try #require(FileEntry(url: folder.appending(path: $0))) })
         #expect(preview.previewItem == nil && preview.isHidden && !gallery.iconView.isHidden)
-        try #require(gallery.previewWork).perform()
-        await gallery.previewAvailability.task?.value
+        try await waitForPreview(in: gallery)
         #expect(preview.previewItem == nil && preview.isHidden && !gallery.iconView.isHidden)
         #expect(TestTree.listing(of: folder) == Self.listing)
         withExtendedLifetime(env) {}
+    }
+
+    private func waitForPreview(in gallery: GalleryViewController) async throws {
+        // Gallery already submitted this work. Performing it again can cancel the availability check we await.
+        let work = try #require(gallery.previewWork)
+        await withCheckedContinuation { done in
+            work.notify(queue: .main) { done.resume() }
+        }
+        await gallery.previewAvailability.task?.value
+        try #require(gallery.previewWork === work && !work.isCancelled)
     }
 
     @Test func theInspectorShowsTheIconOfTextQuickLookWouldBuildHerePastTheLimit() async throws {
