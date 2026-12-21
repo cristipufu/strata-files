@@ -205,6 +205,9 @@ final class TextCellView: NSTableCellView, ColorThemeUpdating {
         updateColor()
     }
 
+    /// The cell's width that shows its whole text, with the label's margins.
+    var fittingTextWidth: CGFloat { ceil(label.intrinsicContentSize.width) + 5 }
+
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet { updateColor() }
     }

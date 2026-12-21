@@ -85,12 +85,13 @@ final class BrowserViewController: NSViewController {
     var isLoadingFolder: Bool { directory != nil && !isShowingResults && !isLoaded }
     override func viewDidLayout() {
         super.viewDidLayout()
-        fitColumnsToWidth()
+        // A resized list fits again, so columns squeezed while it was narrow get their width back.
+        if fitsColumnsToText, scrollView.contentView.bounds.width != columnFit.listWidth { fitColumnsToText() } else { fitColumnsToWidth() }
     }
 
     /// In a narrow list (a dual-pane side, a small window) Kind, then Date and Where, give up width down to their
     /// minimums before the columns run off the edge; Name keeps the rest.
-    private func fitColumnsToWidth() {
+    func fitColumnsToWidth() {
         let visible = outlineView.tableColumns.filter { !$0.isHidden }
         let spacing = outlineView.intercellSpacing.width * CGFloat(visible.count + 1)
         var excess = visible.reduce(0) { $0 + $1.width } + spacing - scrollView.contentView.bounds.width
@@ -108,7 +109,8 @@ final class BrowserViewController: NSViewController {
     func fitNameColumn() {
         guard let name = outlineView.tableColumn(withIdentifier: .name) else { return }
         let others = outlineView.tableColumns.filter { $0 !== name && !$0.isHidden }
-        let spacing = outlineView.intercellSpacing.width * CGFloat(others.count + 1)
+        // Name counts too, as in `fitColumnsToWidth`, which would otherwise take the difference from Kind.
+        let spacing = outlineView.intercellSpacing.width * CGFloat(others.count + 2)
         let available = scrollView.contentView.bounds.width - others.reduce(0) { $0 + $1.width } - spacing
         name.width = max(name.minWidth, available)
     }
@@ -129,6 +131,7 @@ final class BrowserViewController: NSViewController {
     let sizer: FolderSizer
     let mediaInfo: MediaInfoLoader
 
+    var columnFit = ListColumnFit()
     let listing = BrowserListing()
     var nodes: [FileNode] { listing.nodes }
     var rows: [FileNode] { listing.rows }
@@ -299,6 +302,7 @@ final class BrowserViewController: NSViewController {
         preferences.notifications.addObserver(self, selector: #selector(prefsChanged), name: .prefsChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(alternatingRowsChanged), name: .alternatingRowsChanged, object: preferences)
         preferences.notifications.addObserver(self, selector: #selector(listNamesChanged), name: .listNamesChanged, object: preferences)
+        preferences.notifications.addObserver(self, selector: #selector(fitColumnWidthsChanged), name: .fitColumnWidthsChanged, object: preferences)
         preferences.notifications.addObserver(self, selector: #selector(appearanceChanged), name: .appearanceChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(listColumnsChanged), name: .listColumnsChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(viewOptionsChanged), name: .viewOptionsChanged, object: nil)
@@ -676,6 +680,7 @@ final class BrowserViewController: NSViewController {
         guard generation == appliedGeneration else { return }
         initialMode = nil; initialSort = nil
         let firstListing = isLoadingFolder
+        if firstListing { columnFit.reset() }
         // A refresh may wait on a provider or native editing. Preserve the latest selection, not its starting one.
         let selection = pending.selection ?? (preservingState ? selectedURLs : [])
         // A typed query may first match in a later batch. Once matches have appeared, keep even a cleared selection.

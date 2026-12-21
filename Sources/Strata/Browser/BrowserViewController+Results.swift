@@ -133,6 +133,7 @@ extension BrowserViewController {
             folderOptions?.refresh()
             installActiveView()
             syncSortDescriptor()
+            columnFit.reset()
             results.makeRoomForWhere(in: outlineView)
             fitNameColumn()
             clearFilter()
@@ -148,6 +149,7 @@ extension BrowserViewController {
         }
         folderOptions?.refresh()
         installActiveView()
+        columnFit.reset()
         results.restoreColumns(in: outlineView)
         fitNameColumn()
         syncSortDescriptor()

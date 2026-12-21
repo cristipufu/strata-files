@@ -84,7 +84,7 @@ enum SettingsCatalog {
         entry(.iconSize, .viewOptions, "Icon size", "icons size zoom folder"),
         entry(.itemInfo, .viewOptions, "Show item info", "item information dimensions file size"),
         entry(.folderInfo, .viewOptions, "Folder info", "folder info item count total size"),
-        entry(.fitColumnWidths, .viewOptions, "Automatically fit columns to filenames", "column view auto fit width resize longest filename"),
+        entry(.fitColumnWidths, .viewOptions, "Automatically fit columns to filenames", "column list view auto fit width resize longest filename text"),
         entry(.listColumns, .viewOptions, "List columns", "list columns visibility metadata dimensions duration"),
         entry(.nameExtensions, .viewOptions, "Show extensions in Name column", "filename extensions hide show name column"),
     ]
