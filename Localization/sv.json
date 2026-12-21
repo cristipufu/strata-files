@@ -20,6 +20,7 @@
     "%@ (Me)": "%@ (Jag)",
     "%@ (undone)": "%@ (ångrad)",
     "%@ available including reclaimable space": "%@ tillgängligt inklusive återvinningsbart utrymme",
+    "%@ available on iCloud": "%@ tillgängligt på iCloud",
     "%@ belongs to “%@”.": "%@ tillhör ”%@”.",
     "%@ can’t be compared": "%@ kan inte jämföras",
     "%@ compressed": "%@ komprimerat",
@@ -253,6 +254,10 @@
     "%lld more folders weren’t added.": {
       "one": "Ytterligare %lld mapp lades inte till.",
       "other": "Ytterligare %lld mappar lades inte till."
+    },
+    "%lld more waiting": {
+      "one": "%lld till väntar",
+      "other": "%lld till väntar"
     },
     "%lld moves": {
       "one": "%lld flytt",

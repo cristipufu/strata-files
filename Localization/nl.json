@@ -20,6 +20,7 @@
     "%@ (Me)": "%@ (ik)",
     "%@ (undone)": "%@ (ongedaan gemaakt)",
     "%@ available including reclaimable space": "%@ beschikbaar, inclusief terugwinbare ruimte",
+    "%@ available on iCloud": "%@ beschikbaar op iCloud",
     "%@ belongs to “%@”.": "%@ hoort bij “%@”.",
     "%@ can’t be compared": "%@ niet te vergelijken",
     "%@ compressed": "%@ gecomprimeerd",
@@ -253,6 +254,10 @@
     "%lld more folders weren’t added.": {
       "one": "Nog %lld map is niet toegevoegd.",
       "other": "Nog %lld mappen zijn niet toegevoegd."
+    },
+    "%lld more waiting": {
+      "one": "Nog %lld in de wacht",
+      "other": "Nog %lld in de wacht"
     },
     "%lld moves": {
       "one": "%lld verplaatsing",

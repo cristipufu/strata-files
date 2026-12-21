@@ -24,6 +24,7 @@
     "%@ (Me)": "%@ (Tôi)",
     "%@ (undone)": "%@ (đã hoàn tác)",
     "%@ available including reclaimable space": "Khả dụng %@, gồm cả dung lượng có thể thu hồi",
+    "%@ available on iCloud": "Còn trống %@ trên iCloud",
     "%@ belongs to “%@”.": "%@ là phím tắt của “%@”.",
     "%@ can’t be compared": "Không thể so sánh %@ mục",
     "%@ compressed": "%@ sau khi nén",
@@ -257,6 +258,10 @@
     "%lld more folders weren’t added.": {
       "one": "%lld thư mục khác chưa được thêm.",
       "other": "%lld thư mục khác chưa được thêm."
+    },
+    "%lld more waiting": {
+      "one": "%lld mục nữa đang chờ",
+      "other": "%lld mục nữa đang chờ"
     },
     "%lld moves": {
       "one": "%lld lượt di chuyển",

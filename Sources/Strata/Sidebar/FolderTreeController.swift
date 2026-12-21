@@ -98,6 +98,7 @@ final class FolderTreeController: NSViewController {
     var onEject: ((URL) -> Void)?
     var addConnectionItems: ((SavedConnection, NSMenu) -> Void)?
     var isEjecting: ((URL) -> Bool)?
+    var cloudProgress: ((URL) -> SidebarCellView.CloudProgress?)?
     private var trashVerdict: (drag: Int, operation: NSDragOperation)?
 
     private let outline = SidebarOutlineView()
@@ -626,6 +627,7 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
         let help = node.share?.address.string ?? Format.tildePath(node.url)
         let connected = node.share != nil && node.kind == .folder
         cell.configure(title: node.title, symbol: node.symbol, tint: connected ? .systemGreen : nil, help: help, ejection: ejection(for: node))
+        cell.showCloudProgress(cloudProgress?(node.url))
         return cell
     }
 
@@ -640,6 +642,14 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
             guard let self, let url = currentFolder(folder) else { return }
             onEject?(url)
         })
+    }
+
+    func cloudProgressChanged() {
+        for node in roots {
+            let row = outline.row(forItem: node)
+            guard row >= 0 else { continue }
+            (outline.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView)?.showCloudProgress(cloudProgress?(node.url))
+        }
     }
 
     func ejectionsChanged() {

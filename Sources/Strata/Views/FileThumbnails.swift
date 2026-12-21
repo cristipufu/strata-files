@@ -347,11 +347,14 @@ import os
     let copies: CopyProviders
     let containerStore: ContainerStore
     private let mediaReader: MediaInfoLoader.Reader
+    private let isDataless: @Sendable (URL) -> Bool
 
-    init(copies: CopyProviders, containerStore: ContainerStore, mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read) {
+    init(copies: CopyProviders, containerStore: ContainerStore, mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
+         isDataless: @escaping @Sendable (URL) -> Bool = ItemInfoLoader.isOnlyInTheCloud) {
         self.copies = copies
         self.containerStore = containerStore
         self.mediaReader = mediaReader
+        self.isDataless = isDataless
     }
 
     isolated deinit {
@@ -432,7 +435,7 @@ import os
             let fallback = entry.size.map(Format.bytes)
             let generation = ticket.id
             generations[key] = generation
-            let copies = copies, mediaReader = mediaReader, reads = reads
+            let copies = copies, mediaReader = mediaReader, isDataless = isDataless, reads = reads
             reads.enqueue(generation) { [weak self] in
                 guard let self else { reads.finish(generation); return }
                 self.tasks[key] = Task { [weak self] in
@@ -445,13 +448,14 @@ import os
                         drop(key, generation: generation)
                         return
                     }
-                    let text = await Self.load(entry, isFolder: isFolder, showHidden: showHidden, mediaReader: mediaReader)
+                    let loaded = await Self.load(entry, isFolder: isFolder, showHidden: showHidden, mediaReader: mediaReader,
+                                                 isDataless: isDataless)
                     guard let self, !Task.isCancelled, generations[key] == generation else { return }
                     guard needsLoading(entry) else {
                         drop(key, generation: generation)
                         return
                     }
-                    finish(key, generation: generation, text ?? fallback ?? "")
+                    finish(key, generation: generation, loaded.text ?? fallback ?? "", keeping: loaded.isComplete)
                 }
             }
         }
@@ -475,32 +479,39 @@ import os
         waiters[key] = nil
     }
 
-    private func finish(_ key: String, generation: Int, _ text: String) {
+    private func finish(_ key: String, generation: Int, _ text: String, keeping: Bool) {
         guard generations[key] == generation else { return }
         generations[key] = nil
         tasks[key] = nil
-        cache[key] = text
+        if keeping { cache[key] = text }
         if cache.count > 20000 { cache.removeAll(keepingCapacity: true) }
         for callback in (waiters.removeValue(forKey: key) ?? [:]).values { callback(text) }
     }
 
     @concurrent
     private nonisolated static func load(_ entry: FileEntry, isFolder: Bool, showHidden: Bool,
-                                         mediaReader: @escaping MediaInfoLoader.Reader) async -> String? {
-        if isFolder {
-            guard let dir = opendir(entry.url.path) else { return nil }
-            defer { closedir(dir) }
-            var count = 0
-            while let entry = readdir(dir) {
-                if Task.isCancelled { return nil }
-                guard let name = DirectoryEntryName.read(entry) else { return nil }
-                if name == "." || name == ".." { continue }
-                if !showHidden, name.hasPrefix(".") { continue }
-                count += 1
-            }
-            return String(localized: "\(count) items", comment: "plural")
+                                         mediaReader: @escaping MediaInfoLoader.Reader,
+                                         isDataless: @Sendable (URL) -> Bool) async -> (text: String?, isComplete: Bool) {
+        if isFolder { return (itemCount(entry, showHidden: showHidden), true) }
+        // Downloading a file changes neither its size nor its date, so nothing would ask again for what it lacks now.
+        if isDataless(entry.url) { return (nil, false) }
+        return (await mediaReader(entry).dimensions, true)
+    }
+
+    nonisolated static func isOnlyInTheCloud(_ url: URL) -> Bool { DatalessFile.isDataless(url.path) }
+
+    private nonisolated static func itemCount(_ folder: FileEntry, showHidden: Bool) -> String? {
+        guard let dir = opendir(folder.url.path) else { return nil }
+        defer { closedir(dir) }
+        var count = 0
+        while let entry = readdir(dir) {
+            if Task.isCancelled { return nil }
+            guard let name = DirectoryEntryName.read(entry) else { return nil }
+            if name == "." || name == ".." { continue }
+            if !showHidden, name.hasPrefix(".") { continue }
+            count += 1
         }
-        return await mediaReader(entry).dimensions
+        return String(localized: "\(count) items", comment: "plural")
     }
 }
 

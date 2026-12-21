@@ -20,6 +20,7 @@
     "%@ (Me)": "%@ (Meg)",
     "%@ (undone)": "%@ (angret)",
     "%@ available including reclaimable space": "%@ tilgjengelig inkludert plass som kan frigjøres",
+    "%@ available on iCloud": "%@ tilgjengelig på iCloud",
     "%@ belongs to “%@”.": "%@ tilhører «%@».",
     "%@ can’t be compared": "%@ kan ikke sammenlignes",
     "%@ compressed": "%@ komprimert",
@@ -253,6 +254,10 @@
     "%lld more folders weren’t added.": {
       "one": "%lld mappe til ble ikke lagt til.",
       "other": "%lld mapper til ble ikke lagt til."
+    },
+    "%lld more waiting": {
+      "one": "%lld til venter",
+      "other": "%lld til venter"
     },
     "%lld moves": {
       "one": "%lld flytting",

@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import CNativeReaders
+import StrataSupport
 import UniformTypeIdentifiers
 
 /// Dimensions in display orientation, and a movie or audio file's playing time.
@@ -35,9 +36,11 @@ nonisolated package struct MediaInfo: Equatable, Sendable {
         return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
     }
 
+    /// A file only in the cloud has no details: opening it would download all of it, however large.
     @concurrent
-    package static func read(_ url: URL, contentType: UTType?) async -> Self {
-        guard !Task.isCancelled else { return Self() }
+    package static func read(_ url: URL, contentType: UTType?,
+                             isDataless: @Sendable (URL) -> Bool = { DatalessFile.isDataless($0.path) }) async -> Self {
+        guard !Task.isCancelled, !isDataless(url) else { return Self() }
         if contentType?.conforms(to: .image) == true {
             guard let metadata = await ImageFileMetadata.read(url, contentType: contentType), !Task.isCancelled,
                   metadata.width > 0, metadata.height > 0 else { return Self() }

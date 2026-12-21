@@ -24,6 +24,7 @@
     "%@ (Me)": "%@ (я)",
     "%@ (undone)": "%@ (відмінено)",
     "%@ available including reclaimable space": "%@ доступно, включно з місцем, яке можна звільнити",
+    "%@ available on iCloud": "%@ доступно в iCloud",
     "%@ belongs to “%@”.": "%@ належить команді «%@».",
     "%@ can’t be compared": "%@ не вдається порівняти",
     "%@ compressed": "%@ у стиснутому вигляді",
@@ -357,6 +358,12 @@
       "few": "Ще %lld папки не додано.",
       "many": "Ще %lld папок не додано.",
       "other": "Ще %lld папки не додано."
+    },
+    "%lld more waiting": {
+      "one": "Ще %lld очікує",
+      "few": "Ще %lld очікують",
+      "many": "Ще %lld очікують",
+      "other": "Ще %lld очікують"
     },
     "%lld moves": {
       "one": "%lld переміщення",

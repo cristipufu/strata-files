@@ -24,6 +24,7 @@
     "%@ (Me)": "%@ (Ja)",
     "%@ (undone)": "%@ (cofnięto)",
     "%@ available including reclaimable space": "%@ dostępne, w tym miejsce do odzyskania",
+    "%@ available on iCloud": "Dostępne w iCloud: %@",
     "%@ belongs to “%@”.": "%@ należy do polecenia „%@”.",
     "%@ can’t be compared": "%@ nie do porównania",
     "%@ compressed": "%@ po kompresji",
@@ -357,6 +358,12 @@
       "few": "Nie dodano jeszcze %lld folderów.",
       "many": "Nie dodano jeszcze %lld folderów.",
       "other": "Nie dodano jeszcze %lld folderu."
+    },
+    "%lld more waiting": {
+      "one": "Jeszcze %lld oczekuje",
+      "few": "Jeszcze %lld oczekują",
+      "many": "Jeszcze %lld oczekuje",
+      "other": "Jeszcze %lld oczekuje"
     },
     "%lld moves": {
       "one": "%lld przeniesienie",

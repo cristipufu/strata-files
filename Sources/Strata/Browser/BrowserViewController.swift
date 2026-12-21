@@ -1125,15 +1125,26 @@ final class BrowserViewController: NSViewController {
                 : String(localized: "\(selected.count) selected", comment: "plural"))
         }
         var footer = BrowserFooter(details: parts.joined(separator: "  ·  "))
-        if let volumeSpace, !isShowingResults {
-            footer.capacity = String(localized: "\(Format.bytes(volumeSpace.free)) free", comment: "Status bar: physically free space on the folder’s disk")
-        }
+        footer.capacity = freeSpace ?? ""
         return footer
+    }
+
+    private var freeSpace: String? {
+        guard !isShowingResults else { return nil }
+        if loading.space.isInICloud { return iCloudFreeSpace }
+        return volumeSpace.map {
+            String(localized: "\(Format.bytes($0.free)) free", comment: "Status bar: physically free space on the folder’s disk")
+        }
+    }
+
+    private var iCloudFreeSpace: String? {
+        guard loading.space.isInICloud, let free = loading.space.iCloudFree else { return nil }
+        return String(localized: "\(Format.bytes(free)) available on iCloud", comment: "Status bar: space left in your iCloud storage")
     }
 
     var volumeSpaceDescription: String? {
         guard !isShowingResults, let space = volumeSpace else { return nil }
-        var lines: [String] = []
+        var lines = [iCloudFreeSpace].compactMap { $0 }
         if let total = space.total, total >= space.free {
             lines.append(String(localized: "\(Format.bytes(total - space.free)) used of \(Format.bytes(total))", comment: "Drive storage: actual occupied space and capacity"))
         }

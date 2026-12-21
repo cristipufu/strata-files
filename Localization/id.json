@@ -21,6 +21,7 @@
     "%@ (Me)": "%@ (Saya)",
     "%@ (undone)": "%@ (diurungkan)",
     "%@ available including reclaimable space": "%@ tersedia termasuk ruang yang dapat dikosongkan",
+    "%@ available on iCloud": "%@ tersedia di iCloud",
     "%@ belongs to “%@”.": "%@ adalah pintasan untuk “%@”.",
     "%@ can’t be compared": "%@ item tidak dapat dibandingkan",
     "%@ compressed": "%@ setelah dikompres",
@@ -204,6 +205,9 @@
     },
     "%lld more folders weren’t added.": {
       "other": "%lld folder lainnya tidak ditambahkan."
+    },
+    "%lld more waiting": {
+      "other": "%lld lainnya menunggu"
     },
     "%lld moves": {
       "other": "%lld pemindahan"

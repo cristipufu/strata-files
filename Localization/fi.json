@@ -24,6 +24,7 @@
     "%@ (Me)": "%@ (minä)",
     "%@ (undone)": "%@ (peruttu)",
     "%@ available including reclaimable space": "%@ käytettävissä vapautettava tila mukaan lukien",
+    "%@ available on iCloud": "%@ käytettävissä iCloudissa",
     "%@ belongs to “%@”.": "%@ kuuluu komennolle ”%@”.",
     "%@ can’t be compared": "Ei voi verrata (%@)",
     "%@ compressed": "%@ pakattuna",
@@ -257,6 +258,10 @@
     "%lld more folders weren’t added.": {
       "one": "Vielä %lld kansio jäi lisäämättä.",
       "other": "Vielä %lld kansiota jäi lisäämättä."
+    },
+    "%lld more waiting": {
+      "one": "%lld muu odottaa",
+      "other": "%lld muuta odottaa"
     },
     "%lld moves": {
       "one": "%lld siirto",

@@ -20,6 +20,7 @@
     "%@ (Me)": "%@ (Ben)",
     "%@ (undone)": "%@ (geri alındı)",
     "%@ available including reclaimable space": "Geri kazanılabilir alan dahil %@ kullanılabilir",
+    "%@ available on iCloud": "iCloud’da %@ kullanılabilir",
     "%@ belongs to “%@”.": "%@, “%@” komutuna ait.",
     "%@ can’t be compared": "%@ karşılaştırılamıyor",
     "%@ compressed": "%@ sıkıştırılmış",
@@ -253,6 +254,10 @@
     "%lld more folders weren’t added.": {
       "one": "%lld klasör daha eklenmedi.",
       "other": "%lld klasör daha eklenmedi."
+    },
+    "%lld more waiting": {
+      "one": "%lld tane daha bekliyor",
+      "other": "%lld tane daha bekliyor"
     },
     "%lld moves": {
       "one": "%lld taşıma",
