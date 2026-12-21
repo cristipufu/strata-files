@@ -3,8 +3,9 @@ import Foundation
 /// The item itself, without following a symlink. Live Undo compares birth time too, so reusing an inode does not
 /// make a replacement its own. History uses volume UUIDs so remounting does not change an item’s identity.
 nonisolated package struct FileIdentity: Sendable, Equatable {
-    struct Mismatch: LocalizedError {
-        var errorDescription: String? { String(localized: "The selection changed or contains unavailable items.") }
+    package struct Mismatch: LocalizedError {
+        package init() {}
+        package var errorDescription: String? { String(localized: "The selection changed or contains unavailable items.") }
     }
 
     package let device: dev_t

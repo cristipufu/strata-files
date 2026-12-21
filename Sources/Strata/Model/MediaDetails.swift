@@ -168,17 +168,15 @@ nonisolated package struct MediaDetails: Equatable, Sendable {
             let result = await image(url, contentType: contentType)
             return Task.isCancelled ? Self() : result
         }
-        guard contentType?.conforms(to: .audiovisualContent) == true,
-              await OwnThread.run({ MediaInfo.isRegularFile(url) }), !Task.isCancelled else { return Self() }
-        let asset = AVURLAsset(url: url)
-        return await withTaskCancellationHandler {
+        guard let contentType, contentType.conforms(to: .audiovisualContent) else { return Self() }
+        return await MediaInfo.withAsset(url, contentType: contentType) { asset in
             async let basic = MediaInfo.readAsset(asset)
             async let video = videoTrack(asset)
             async let audio = audioTrack(asset)
             async let navigation = MediaNavigation.read(asset)
             let result = await Self(basic: basic, video: video, audio: audio, navigation: navigation)
             return Task.isCancelled ? Self() : result
-        } onCancel: { asset.cancelLoading() }
+        } ?? Self()
     }
 
     private static func image(_ url: URL, contentType: UTType?) async -> Self {
@@ -210,8 +208,11 @@ nonisolated package struct MediaDetails: Equatable, Sendable {
         let rate = try? await track.load(.nominalFrameRate)
         guard !Task.isCancelled else { return nil }
         let bits = try? await track.load(.estimatedDataRate)
+        guard !Task.isCancelled else { return nil }
+        let characteristics = codec == nil ? nil : try? await track.load(.mediaCharacteristics)
+        guard !Task.isCancelled else { return nil }
         return Video(codec: codec, frameRate: positive(rate.map(Double.init)), bitRate: positive(bits.map(Double.init)),
-                     isHDR: codec == nil ? nil : track.hasMediaCharacteristic(.containsHDRVideo))
+                     isHDR: characteristics?.contains(.containsHDRVideo))
     }
 
     private static func audioTrack(_ asset: AVURLAsset) async -> Audio? {

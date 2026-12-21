@@ -20,7 +20,6 @@
     "%@ (Me)": "%@ (mig)",
     "%@ (undone)": "%@ (fortrudt)",
     "%@ available including reclaimable space": "%@ tilgængeligt inklusive plads, der kan frigøres",
-    "%@ available on iCloud": "%@ tilgængelig på iCloud",
     "%@ belongs to “%@”.": "%@ tilhører »%@«.",
     "%@ can’t be compared": "%@ kan ikke sammenlignes",
     "%@ compressed": "%@ komprimeret",
@@ -29,6 +28,7 @@
     "%@ file size": "%@ filstørrelse",
     "%@ fps": "%@ fps",
     "%@ free": "%@ ledigt",
+    "%@ free on disk": "%@ ledig på disken",
     "%@ is used by “%@”.": "%@ bruges af »%@«.",
     "%@ isn’t running.": "%@ kører ikke.",
     "%@ named %@": "%@ med navnet %@",
@@ -255,10 +255,6 @@
       "one": "Yderligere %lld mappe blev ikke tilføjet.",
       "other": "Yderligere %lld mapper blev ikke tilføjet."
     },
-    "%lld more waiting": {
-      "one": "%lld mere venter",
-      "other": "%lld flere venter"
-    },
     "%lld moves": {
       "one": "%lld flytning",
       "other": "%lld flytninger"
@@ -411,6 +407,7 @@
     "A folder can’t be copied into itself": "En mappe kan ikke kopieres ind i sig selv",
     "A folder can’t be moved into itself": "En mappe kan ikke flyttes ind i sig selv",
     "A folder can’t go inside itself": "En mappe kan ikke ligge i sig selv",
+    "A newer version is in iCloud": "En nyere version er tilgængelig i iCloud",
     "A search box next to Strata Files in the Dock finds apps, files and folders as you type. Strata Files needs Accessibility access to place it, and keeps a few empty tiles in the Dock for it.": "Et søgefelt ved siden af Strata Files i Dock finder apps, filer og mapper, mens du skriver. Strata Files skal have adgang til Tilgængelighed for at placere det og holder et par tomme pladser fri i Dock til det.",
     "A tag with that name already exists.": "Der findes allerede et tag med det navn.",
     "about %lld h %lld min left": "ca. %lld t %lld min tilbage",
@@ -1060,6 +1057,7 @@
     "Ice": "Is",
     "iCloud Drive": "iCloud Drive",
     "iCloud Status": "iCloud-status",
+    "iCloud sync issue": "Problem med synkronisering af iCloud",
     "Icon": "Symbol",
     "Icon size": "Symbolstørrelse",
     "Icons": "Symboler",
@@ -1369,6 +1367,7 @@
     "OneNote notebook package": "OneNote-notesbogspakke",
     "OneNote section": "OneNote-sektion",
     "OneNote table of contents": "OneNote-indholdsfortegnelse",
+    "Only activity reported for open iCloud folders is shown.": "Der vises kun rapporteret aktivitet i åbne iCloud-mapper.",
     "Only in the cloud": "Kun i skyen",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Kun matchende filer fundet af Spotlight bliver opdateret. Offlinefiler og ikke-indekserede filer forbliver uændrede.",
     "Only on the Left": "Kun til venstre",

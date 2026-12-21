@@ -1,41 +1,57 @@
 import Foundation
+import StrataSupport
 
-/// The progress macOS publishes for one file or folder, for as long as this is kept.
+/// The subscription owns every publication, including repeated publications of the same progress object.
 @MainActor final class ProgressFeed {
-    typealias Handler = @Sendable (Progress) -> (@Sendable () -> Void)?
-    /// Returns what ends the subscription.
-    typealias Subscribe = @MainActor (URL, @escaping Handler) -> () -> Void
+    typealias End = @MainActor @Sendable () -> Void
+    typealias Handler = @MainActor @Sendable (Progress) -> End
+    typealias Subscribe = @MainActor (URL, @escaping Handler) -> @MainActor () -> Void
 
+    static let inactive: Subscribe = { _, _ in {} }
     static let system: Subscribe = { url, handler in
-        let subscriber = Progress.addSubscriber(forFileURL: url, withPublishingHandler: handler)
+        // Foundation delivers both publication and removal on the main thread. KVO can arrive on any thread.
+        let subscriber = Progress.addSubscriber(forFileURL: url) { progress in
+            let end = MainActor.assumeIsolated { handler(progress) }
+            return { MainActor.assumeIsolated { end() } }
+        }
         return { Progress.removeSubscriber(subscriber) }
     }
 
-    private var published: [ObjectIdentifier: (progress: Progress, observation: NSKeyValueObservation)] = [:]
-    private var unsubscribe: (() -> Void)?
-    private let changed: () -> Void
-    var progresses: [Progress] { published.values.map(\.progress) }
+    private struct Publication {
+        let progress: Progress
+        let observations: [NSKeyValueObservation]
+    }
 
-    init(_ url: URL, subscribe: Subscribe, changed: @escaping () -> Void) {
-        self.changed = changed
+    private var published: [UUID: Publication] = [:]
+    private var unsubscribe: (@MainActor () -> Void)?
+
+    init(_ url: URL, subscribe: Subscribe, updates: LatestUpdate<Void>) {
         unsubscribe = subscribe(url) { [weak self] progress in
-            Task { @MainActor in self?.add(progress) }
-            return { Task { @MainActor in self?.remove(progress) } }
+            guard let self else { return {} }
+            let id = UUID()
+            published[id] = Publication(progress: progress, observations: Self.observe(progress, updates: updates))
+            updates.send(())
+            return { [weak self] in
+                guard self?.published.removeValue(forKey: id) != nil else { return }
+                updates.send(())
+            }
         }
     }
 
     isolated deinit { unsubscribe?() }
 
-    private func add(_ progress: Progress) {
-        let observation = progress.observe(\.fractionCompleted) { [weak self] _, _ in
-            Task { @MainActor in self?.changed() }
-        }
-        published[ObjectIdentifier(progress)] = (progress, observation)
-        changed()
+    func forEach(_ visit: (UUID, Progress) -> Void) {
+        for (id, publication) in published { visit(id, publication.progress) }
     }
 
-    private func remove(_ progress: Progress) {
-        guard published.removeValue(forKey: ObjectIdentifier(progress)) != nil else { return }
-        changed()
+    private nonisolated static func observe(_ progress: Progress, updates: LatestUpdate<Void>) -> [NSKeyValueObservation] {
+        [
+            progress.observe(\.fractionCompleted) { _, _ in updates.send(()) },
+            progress.observe(\.totalUnitCount) { _, _ in updates.send(()) },
+            // Changes to the URL and operation update dependent properties, not the userInfo reference.
+            // Observe the signal without requesting or formatting the description.
+            progress.observe(\.localizedDescription) { _, _ in updates.send(()) },
+            progress.observe(\.isCancelled) { _, _ in updates.send(()) },
+        ]
     }
 }

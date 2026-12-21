@@ -193,13 +193,13 @@ final class BrowserOrdering {
     /// cloud, and those without a state.
     private func cloudRank(_ entry: FileEntry) -> Int {
         switch metadata.cloud(entry.url) {
-        case .waitingToUpload: 0
+        case .waitingToUpload, .syncIssue: 0
         case .uploading: 1
         case .downloading: 2
         case .downloaded: 3
         case .partlyDownloaded: 4
-        case .cloudOnly, .providerOnly: 5
-        case .local, nil: 6
+        case .cloudOnly, .providerOnly, .outdated: 5
+        case .local, .folder, nil: 6
         }
     }
 

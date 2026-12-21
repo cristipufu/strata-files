@@ -29,6 +29,7 @@ import Security
          readPlaces: @escaping PlaceChecks.Read = PlaceChecks.read,
          containerStore: ContainerStore = ContainerStore(),
          cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
+         cloudProgress: @escaping ProgressFeed.Subscribe = ProgressFeed.inactive,
          unmount: @escaping VolumeEjector.Unmount = VolumeEjector.refuseToUnmount,
          ejectPatience: @escaping VolumeEjector.Patience = VolumeEjector.waitBeforeGivingUp,
          ejectFailed: @escaping VolumeEjector.Report = { _, _ in },
@@ -64,7 +65,8 @@ import Security
             clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), mounter: mounter, containers: containers,
             containerStore: containerStore, windows: windows, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
-            workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders, git: git, makeIndex: makeIndex,
+            workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders,
+            cloudProgress: cloudProgress, git: git, makeIndex: makeIndex,
             showSetting: showSetting, showSettingsPage: showSettingsPage, actionTargets: actionTargets, actionRunner: actionRunner)
     }
 

@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import CNativeReaders
+import StrataMediaSource
 import StrataSupport
 import UniformTypeIdentifiers
 
@@ -36,31 +37,39 @@ nonisolated package struct MediaInfo: Equatable, Sendable {
         return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
     }
 
-    /// A file only in the cloud has no details: opening it would download all of it, however large.
+    /// Nil means the file wasn't available to read. A completed read with no usable details is cacheable.
     @concurrent
     package static func read(_ url: URL, contentType: UTType?,
-                             isDataless: @Sendable (URL) -> Bool = { DatalessFile.isDataless($0.path) }) async -> Self {
-        guard !Task.isCancelled, !isDataless(url) else { return Self() }
+                             isDataless: @Sendable (URL) -> Bool = { DatalessFile.isDataless($0.path) },
+                             matching: @escaping @Sendable (FileIdentity) -> Bool = { _ in true }) async -> Self? {
+        guard !Task.isCancelled, url.isFileURL, !isDataless(url) else { return nil }
+        let result: Self?
         if contentType?.conforms(to: .image) == true {
-            guard let metadata = await ImageFileMetadata.read(url, contentType: contentType), !Task.isCancelled,
-                  metadata.width > 0, metadata.height > 0 else { return Self() }
-            return Self(imageMetadata: metadata)
-        }
-        guard contentType?.conforms(to: .audiovisualContent) == true, isRegularFile(url) else { return Self() }
-        let asset = AVURLAsset(url: url)
-        return await withTaskCancellationHandler {
-            await readAsset(asset)
-        } onCancel: { asset.cancelLoading() }
+            do {
+                if let metadata = try await ImageFileMetadata.readLocal(url, contentType: contentType, matching: matching),
+                   metadata.width > 0, metadata.height > 0 {
+                    result = Self(imageMetadata: metadata)
+                } else { result = Self() }
+            } catch { return nil }
+        } else if let contentType, contentType.conforms(to: .audiovisualContent) {
+            result = await withAsset(url, contentType: contentType, matching: matching) { await readAsset($0) }
+        } else { return Self() }
+        return Task.isCancelled || isDataless(url) ? nil : result
     }
 
-    package static func isRegularFile(_ url: URL) -> Bool {
-        guard url.isFileURL else { return false }
-        let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { return false }
-        var info = stat()
-        let isRegular = fstat(fd, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
-        close(fd)
-        return isRegular
+    /// A malformed movie can ask for its entire contents. A metadata lookup only gets a bounded sample.
+    private static let metadataByteLimit: Int64 = 64 << 20
+
+    static func withAsset<Value: Sendable>(
+        _ url: URL, contentType: UTType, matching: @Sendable (FileIdentity) -> Bool = { _ in true },
+        _ work: @escaping @Sendable (AVURLAsset) async -> Value
+    ) async -> Value? {
+        guard !Task.isCancelled, let source = try? await FileReadSource.local(url),
+              matching(source.chosen.identity), !Task.isCancelled else { return nil }
+        return try? await source.read(allowingMaterialization: false) { file in
+            try await PinnedMediaResource.read(descriptor: file.fileDescriptor, length: source.size,
+                                               type: contentType.identifier, byteLimit: metadataByteLimit, work)
+        }
     }
 
     @concurrent package static func readAsset(_ asset: AVURLAsset) async -> Self {

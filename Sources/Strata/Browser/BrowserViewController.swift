@@ -62,10 +62,11 @@ final class BrowserViewController: NSViewController {
 
     init(services: BrowserServices) {
         self.services = services
+        cloudCommands = CloudCommands(cloud: services.cloud, home: services.homeFolder)
         mode = BrowserViewMode(rawValue: services.preferences.viewMode) ?? .list
         iconSize = services.preferences.gridIconSize
         loading = BrowserLoading(reader: services.directories, volumeSpace: services.volumeSpace)
-        mediaInfo = MediaInfoLoader(copies: services.copies, reader: services.mediaReader)
+        mediaInfo = MediaInfoLoader(copies: services.copies, cloud: services.cloud, reader: services.mediaReader)
         outlineView = FileOutlineView(copies: services.copies)
         sizer = FolderSizer(reader: services.folderSizes)
         super.init(nibName: nil, bundle: nil)
@@ -147,6 +148,7 @@ final class BrowserViewController: NSViewController {
     private(set) var navigationRevision = 0
     private(set) var visibilityRevision = 0
     private(set) var selectionRevision = 0
+    let cloudCommands: CloudCommands
     let actionSession = CustomActionSession()
     let fileDrops = PendingFileDrops()
     weak var compressionSheet: CompressionController?
@@ -320,8 +322,7 @@ final class BrowserViewController: NSViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .tagsLoaded, object: services.tags)
         NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .tagCatalogChanged, object: services.tags.catalog)
         NotificationCenter.default.addObserver(self, selector: #selector(iconsLoaded(_:)), name: .iconsLoaded, object: nil)
-        // Cloud badges redraw the same way.
-        NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .cloudStatusChanged, object: services.cloud)
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudStatusChanged(_:)), name: .cloudStatusChanged, object: services.cloud)
     }
 
     private func configureOutline() {
@@ -392,7 +393,6 @@ final class BrowserViewController: NSViewController {
 
     /// Right-click the column titles to show or hide a column (Name always shows; Where comes with results).
     private func columnsMenu() -> NSMenu {
-        let ov = outlineView
         let columnsMenu = NSMenu()
         for id in Self.optionalColumns {
             guard let column = ListColumn(rawValue: id.rawValue) else { continue }
@@ -447,7 +447,7 @@ final class BrowserViewController: NSViewController {
         }
         if fitName { fitNameColumn() }
         // The badges beside the names come and go with it.
-        if showedCloud != showsCloudColumn { clipboardChanged() }
+        if showedCloud != showsCloudColumn { refreshVisibleListRows() }
     }
 
     var showsCloudColumn: Bool { outlineView.tableColumn(withIdentifier: .cloud)?.isHidden == false }
@@ -878,6 +878,7 @@ final class BrowserViewController: NSViewController {
 
     func noteNavigationContextChanged() {
         fileDrops.cancel()
+        cloudCommands.cancel()
         cancelSelectionActions()
         objectActions?.cancel()
         objectActions = nil
@@ -1159,23 +1160,15 @@ final class BrowserViewController: NSViewController {
 
     private var freeSpace: String? {
         guard !isShowingResults else { return nil }
-        if loading.space.isInICloud { return iCloudFreeSpace }
         return volumeSpace.map {
-            String(localized: "\(Format.bytes($0.free)) free", comment: "Status bar: physically free space on the folder’s disk")
+            String(localized: "\(Format.bytes($0.free)) free on disk", comment: "Status bar: physically free space on the folder’s disk")
         }
-    }
-
-    private var iCloudFreeSpace: String? {
-        guard loading.space.isInICloud, let free = loading.space.iCloudFree else { return nil }
-        return String(localized: "\(Format.bytes(free)) available on iCloud", comment: "Status bar: space left in your iCloud storage")
     }
 
     var volumeSpaceDescription: String? {
         guard !isShowingResults, let space = volumeSpace else { return nil }
-        var lines = [iCloudFreeSpace].compactMap { $0 }
-        if let total = space.total, total >= space.free {
-            lines.append(String(localized: "\(Format.bytes(total - space.free)) used of \(Format.bytes(total))", comment: "Drive storage: actual occupied space and capacity"))
-        }
+        var lines: [String] = []
+        if let usage = space.usage { lines.append(usage.summary) }
         lines.append(String(localized: "\(Format.bytes(space.free)) physically free", comment: "Drive storage: unallocated space"))
         if let available = loading.space.availableIncludingReclaimable {
             lines.append(String(localized: "\(Format.bytes(available)) available including reclaimable space", comment: "Drive storage: macOS availability includes purgeable files"))

@@ -2,7 +2,7 @@ import AVFoundation
 import CArchiveSandbox
 import Foundation
 import StrataMediaProtocol
-import UniformTypeIdentifiers
+import StrataMediaSource
 
 private func generate(_ request: MediaAnalysisRequest, asset: AVURLAsset) async throws -> MediaFrames {
     let duration = try await asset.load(.duration).seconds
@@ -49,15 +49,10 @@ private func run() async -> Int32 {
             input.append(chunk)
         }
         let request = try MediaAnalysisRequest(encoded: input)
-        let resource = PinnedMediaResource(length: info.st_size, type: request.typeIdentifier)
-        let ext = UTType(request.typeIdentifier)?.preferredFilenameExtension ?? "mov"
-        guard let url = URL(string: "strata-media://file/media.\(ext)") else { throw MediaAnalysisFailure.unsupported }
-        let asset = AVURLAsset(url: url)
-        asset.resourceLoader.setDelegate(resource, queue: DispatchQueue(label: "dev.strata.media.read"))
-        let output: Data
-        if case .waveform = request.operation { output = try await AudioWaveformReader.read(asset).encoded }
-        else { output = try await generate(request, asset: asset).encoded }
-        withExtendedLifetime(resource) {}
+        let output = try await PinnedMediaResource.read(descriptor: 3, length: info.st_size, type: request.typeIdentifier) { asset in
+            if case .waveform = request.operation { return try await AudioWaveformReader.read(asset).encoded }
+            return try await generate(request, asset: asset).encoded
+        }
         try FileHandle.standardOutput.write(contentsOf: output)
         return 0
     } catch MediaAnalysisFailure.limit { return Int32(strata_archive_limit) }

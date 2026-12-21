@@ -21,7 +21,6 @@
     "%@ (Me)": "%@ (Saya)",
     "%@ (undone)": "%@ (diurungkan)",
     "%@ available including reclaimable space": "%@ tersedia termasuk ruang yang dapat dikosongkan",
-    "%@ available on iCloud": "%@ tersedia di iCloud",
     "%@ belongs to “%@”.": "%@ adalah pintasan untuk “%@”.",
     "%@ can’t be compared": "%@ item tidak dapat dibandingkan",
     "%@ compressed": "%@ setelah dikompres",
@@ -30,6 +29,7 @@
     "%@ file size": "Ukuran file %@",
     "%@ fps": "%@ fps",
     "%@ free": "%@ kosong",
+    "%@ free on disk": "%@ kosong di disk",
     "%@ is used by “%@”.": "%@ digunakan oleh “%@”.",
     "%@ isn’t running.": "%@ tidak sedang berjalan.",
     "%@ named %@": "%@ bernama %@",
@@ -206,9 +206,6 @@
     "%lld more folders weren’t added.": {
       "other": "%lld folder lainnya tidak ditambahkan."
     },
-    "%lld more waiting": {
-      "other": "%lld lainnya menunggu"
-    },
     "%lld moves": {
       "other": "%lld pemindahan"
     },
@@ -326,6 +323,7 @@
     "A folder can’t be copied into itself": "Folder tidak dapat disalin ke dalam dirinya sendiri",
     "A folder can’t be moved into itself": "Folder tidak dapat dipindahkan ke dalam dirinya sendiri",
     "A folder can’t go inside itself": "Folder tidak dapat ditempatkan di dalam dirinya sendiri",
+    "A newer version is in iCloud": "Versi lebih baru tersedia di iCloud",
     "A search box next to Strata Files in the Dock finds apps, files and folders as you type. Strata Files needs Accessibility access to place it, and keeps a few empty tiles in the Dock for it.": "Kotak pencarian di sebelah Strata Files di Dock menemukan app, file, dan folder saat Anda mengetik. Strata Files memerlukan izin Aksesibilitas untuk menempatkannya dan menyisakan beberapa slot kosong di Dock.",
     "A tag with that name already exists.": "Label dengan nama itu sudah ada.",
     "about %lld h %lld min left": "tersisa sekitar %lld jam %lld mnt",
@@ -955,6 +953,7 @@
     "Ice": "Es",
     "iCloud Drive": "iCloud Drive",
     "iCloud Status": "Status iCloud",
+    "iCloud sync issue": "Masalah sinkronisasi iCloud",
     "Icon": "Ikon",
     "Icon size": "Ukuran ikon",
     "Icons": "Ikon",
@@ -1255,6 +1254,7 @@
     "OneNote notebook package": "Paket buku catatan OneNote",
     "OneNote section": "Bagian OneNote",
     "OneNote table of contents": "Daftar isi OneNote",
+    "Only activity reported for open iCloud folders is shown.": "Hanya aktivitas yang dilaporkan untuk folder iCloud yang terbuka yang ditampilkan.",
     "Only in the cloud": "Hanya di cloud",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Hanya file yang cocok dan ditemukan Spotlight yang akan diperbarui. File offline dan yang tidak diindeks tidak akan berubah.",
     "Only on the Left": "Hanya di Kiri",

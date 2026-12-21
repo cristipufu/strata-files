@@ -113,8 +113,17 @@ struct QuickLookLifecycleTests {
         let _ = NSApplication.shared
         let tree = try TestTree("binary.swift")
         try Data([0, 1, 0, 2]).write(to: tree.url("binary.swift"))
+        let services = testEnvironment.services
         var pending: DispatchWorkItem?
-        let inspector = InspectorViewController(services: testEnvironment.services, previewScheduler: { pending = $0 })
+        var deferredFallback: (() -> Void)?
+        // Let the real decoder reject the binary file, but deliver its fallback only after the window closes.
+        let inspector = InspectorViewController(services: services, previewScheduler: { pending = $0 },
+                                               makePreview: { entry, fallback in
+            RichPreview.makeView(for: entry.url, contentType: entry.contentType, preferences: services.preferences,
+                                 clipboard: services.clipboard, media: services.mediaAnalysis) {
+                deferredFallback = fallback
+            }
+        })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 700),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -123,17 +132,18 @@ struct QuickLookLifecycleTests {
         inspector.show(entries: [try #require(FileEntry(url: tree.url("binary.swift")))], folder: nil,
                        folderSize: { _ in nil }, canMeasure: { _ in false })
         try #require(pending).perform()
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-        let rich = try #require(descendants(inspector.view).compactMap { $0 as? PreviewView }.first)
+        await inspector.previewAvailability.task?.value
+        let rich = try #require(inspector.richPreview as? PreviewView)
+        try #require(rich.isDescendant(of: inspector.view))
         let native = try #require(previewHost(in: inspector.view))
         window.close()
-        for _ in 0..<200 {
-            if !rich.isLoading { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try #require(native.isClosed)
+        await rich.loadingTask?.value
+        let fallback = try #require(deferredFallback)
+        fallback()
         #expect(!rich.isLoading)
         #expect(native.isClosed && native.previewItem == nil)
-        #expect(!descendants(inspector.view).contains { $0 === rich })
+        #expect(inspector.richPreview == nil && rich.superview == nil)
         #expect(tree.snapshot() == ["binary.swift"])
         #expect(try Data(contentsOf: tree.url("binary.swift")) == Data([0, 1, 0, 2]))
     }

@@ -44,14 +44,31 @@ import SwiftUI
     func anchor(for id: SettingID) -> NSView? { anchors[id]?.view }
 
     private func revealRegisteredAnchor(for request: Request) {
-        guard let view = anchors[request.entry.id]?.view else { return }
+        let id = request.entry.id
+        guard let view = anchor(for: id) else { return }
         DispatchQueue.main.async { [weak self, weak view] in
-            guard let self, self.request?.token == request.token, let view, view.window != nil else { return }
-            view.window?.contentView?.layoutSubtreeIfNeeded()
-            let rect = view.bounds
-            guard rect.width.isFinite, rect.height.isFinite, rect.width > 0, rect.height > 0 else { return }
-            view.scrollToVisible(rect)
-            beginClearing(request)
+            guard let self, let view, let window = view.window else { return }
+            @MainActor func current() -> Bool {
+                self.request?.token == request.token && self.anchor(for: id) === view && view.window === window
+            }
+            guard current() else { return }
+            window.contentView?.layoutSubtreeIfNeeded()
+            guard current(), !view.bounds.isEmpty else { return }
+            // A fixed-height Form can have its own clip inside the Settings pane. A marker
+            // visible to the form can still be below the pane. Reveal it from inside out.
+            var enclosing = view.enclosingScrollView
+            while current(), let scroll = enclosing, let document = scroll.documentView {
+                let target = document.convert(view.bounds, from: view)
+                guard target.midY.isFinite else { return }
+                let viewport = scroll.documentVisibleRect
+                if target.minY < viewport.minY || target.maxY > viewport.maxY {
+                    var centered = viewport
+                    centered.origin.y = target.midY - viewport.height / 2
+                    document.scrollToVisible(centered)
+                }
+                enclosing = scroll.superview?.enclosingScrollView
+            }
+            if current() { self.beginClearing(request) }
         }
     }
 }
@@ -111,6 +128,7 @@ private struct SettingHighlight: ViewModifier {
             .overlay {
                 if focus.request?.entry.id == id {
                     RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: ThemeStyle.accent), lineWidth: 2)
+                        .padding(-5)
                         .allowsHitTesting(false)
                 }
             }

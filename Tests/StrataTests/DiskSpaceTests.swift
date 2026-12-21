@@ -112,7 +112,7 @@ struct DiskSpaceTests {
         footer.mouseEntered(with: hover)
         await browser.loading.space.detailsTask?.value
         footer.show(browser.footer, for: browser)
-        #expect(footer.capacityLabel.stringValue.contains(String(localized: "\(Format.bytes(100)) free")))
+        #expect(footer.capacityLabel.stringValue.contains(String(localized: "\(Format.bytes(100)) free on disk")))
         #expect(footer.capacityLabel.toolTip?.contains(Format.bytes(900)) == true)
         #expect(footer.capacityLabel.toolTip?.contains(Format.bytes(300)) == true)
         #expect(footer.capacityLabel.toolTip?.contains(Format.bytes(1000)) == true)

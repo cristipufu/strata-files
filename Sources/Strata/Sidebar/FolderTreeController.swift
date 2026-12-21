@@ -626,8 +626,8 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
         }()
         let help = node.share?.address.string ?? Format.tildePath(node.url)
         let connected = node.share != nil && node.kind == .folder
-        cell.configure(title: node.title, symbol: node.symbol, tint: connected ? .systemGreen : nil, help: help, ejection: ejection(for: node))
-        cell.showCloudProgress(cloudProgress?(node.url))
+        cell.configure(title: node.title, symbol: node.symbol, tint: connected ? .systemGreen : nil, help: help,
+                       ejection: ejection(for: node), progress: cloudProgress?(node.url))
         return cell
     }
 

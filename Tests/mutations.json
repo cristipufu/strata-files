@@ -2342,16 +2342,28 @@
     "tests": "CacheRemovalTests/settingCopies"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url)?.isRemovable == true else { return false }",
-    "replace": "guard lstat(url.path, &info) == 0, status(url)?.isRemovable == true else { return false }",
+    "file": "Strata/Model/CloudActions.swift",
+    "edits": [
+      {
+        "find": "entry.fileNumber != nil, !entry.isVolume, !entry.isSymlink,",
+        "replace": "entry.fileNumber != nil, !entry.isVolume,"
+      },
+      {
+        "find": "entry.isRegular || entry.isDirectory, let status else",
+        "replace": "entry.isRegular || entry.isDirectory || entry.isSymlink, let status else"
+      },
+      {
+        "find": "guard status.isRemovable, entry.isRegular else",
+        "replace": "guard status.isRemovable, entry.isRegular || entry.isSymlink else"
+      }
+    ],
     "rule": "Remove Download evicts through a link",
-    "tests": "DeleteScopeTests/removeDownload"
+    "tests": "DeleteScopeTests/removeDownloadAsks"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url)?.isRemovable == true else { return false }",
-    "replace": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url) != .cloudOnly else { return false }",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard status.isRemovable, entry.isRegular else",
+    "replace": "guard entry.isRegular else",
     "rule": "Remove Download evicts what's still uploading",
     "tests": "DeleteScopeTests/removeDownload"
   },
@@ -2504,9 +2516,9 @@
     "tests": "CacheRemovalTests/aNewCopy"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "            } catch { return (url, error) }",
-    "replace": "            } catch { return nil }",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "} catch { failures.append((target.url, error)) }",
+    "replace": "} catch {}",
     "rule": "Remove Download hides an item it couldn't free",
     "tests": "DeleteScopeTests/removeDownloadAsks"
   },
@@ -5726,15 +5738,15 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "MediaInfoLoader(copies: services.copies, reader: services.mediaReader)",
-    "replace": "MediaInfoLoader(copies: .live, reader: services.mediaReader)",
+    "find": "MediaInfoLoader(copies: services.copies, cloud: services.cloud, reader: services.mediaReader)",
+    "replace": "MediaInfoLoader(copies: .live, cloud: services.cloud, reader: services.mediaReader)",
     "rule": "Provider media ownership browser columns ignore their provider",
     "tests": "ProviderMediaInfoTests/mediaColumnsRecognizeTheirOwnProvidersPlaceholders"
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "MediaInfoLoader(copies: services.copies, reader: services.mediaReader)",
-    "replace": "MediaInfoLoader(copies: services.copies)",
+    "find": "MediaInfoLoader(copies: services.copies, cloud: services.cloud, reader: services.mediaReader)",
+    "replace": "MediaInfoLoader(copies: services.copies, cloud: services.cloud)",
     "rule": "Provider media ownership browser columns ignore their reader",
     "tests": "ProviderMediaInfoTests/independentNativeColumnsUseTheirOwnMediaReaderAndKeepSelection"
   },
@@ -5747,7 +5759,7 @@
   },
   {
     "file": "Strata/Browser/MediaInfoLoader.swift",
-    "find": "if let task = tasks.removeValue(forKey: entry) {\n            task.cancel()\n            startNext()\n        }",
+    "find": "tasks.removeValue(forKey: entry)?.cancel()",
     "replace": "",
     "rule": "Provider media ownership invalidated in-flight reads block or overwrite refetched copies",
     "tests": "ProviderMediaInfoTests/inFlightReadsAreCancelledWhenTheirCopyBecomesAPlaceholderBeforeRefetch"
@@ -5768,7 +5780,7 @@
   },
   {
     "file": "Strata/Browser/MediaInfoLoader.swift",
-    "find": "Self.canRead(entry, copies: copies) ? await reader(entry) : nil",
+    "find": "self?.canRead(entry) == true ? await reader(entry) : nil",
     "replace": "await reader(entry) as MediaInfo?",
     "rule": "Provider media ownership scheduled work reads a newly invalidated copy",
     "tests": "ProviderMediaInfoTests/aCopyInvalidatedBeforeItsTaskStartsIsNotRead"
@@ -5782,21 +5794,21 @@
   },
   {
     "file": "Strata/Browser/MediaInfoLoader.swift",
-    "find": "while tasks.count < 4, let entry = pending.popLast() {",
-    "replace": "while tasks.count < 5, let entry = pending.popLast() {",
+    "find": "ReadQueue(limit: 4)",
+    "replace": "ReadQueue(limit: 5)",
     "rule": "Provider media ownership media reads exceed the concurrency limit",
     "tests": "ProviderMediaInfoTests/queuedReadsRecheckAvailabilityAndKeepTheFourReaderLimit"
   },
   {
     "file": "Strata/Browser/MediaInfoLoader.swift",
-    "find": "guard cache[entry] == nil, requested.insert(entry).inserted else { return }",
-    "replace": "guard requested.insert(entry).inserted else { return }",
+    "find": "guard cache[entry] == nil, requests[entry] == nil else { return }",
+    "replace": "guard requests[entry] == nil else { return }",
     "rule": "Provider media ownership empty results trigger repeated reads",
     "tests": "ProviderMediaInfoTests/emptyMetadataResultsAreCachedWithoutRepeatedReads"
   },
   {
     "file": "Strata/Browser/MediaInfoLoader.swift",
-    "find": "isolated deinit { tasks.values.forEach { $0.cancel() } }",
+    "find": "isolated deinit { cancelPending() }",
     "replace": "isolated deinit {}",
     "rule": "Provider media ownership released loaders leave their work running",
     "tests": "ProviderMediaInfoTests/releasingTheLoaderCancelsItsOutstandingReadWithoutRetainingIt"
@@ -5810,7 +5822,7 @@
   },
   {
     "file": "Strata/Browser/MediaInfoLoader.swift",
-    "find": "guard let self, !Task.isCancelled, gen == generation else { return }",
+    "find": "guard let self, !Task.isCancelled, requests[entry] == id else { return }",
     "replace": "guard let self else { return }",
     "rule": "Provider media ownership old reads erase a replacement for the same entry",
     "tests": "ProviderMediaInfoTests/cancelledReadsCannotEraseAReplacementForTheSameEntry"
@@ -5819,11 +5831,11 @@
     "file": "Strata/Browser/MediaInfoLoader.swift",
     "edits": [
       {
-        "find": "guard canRead(entry) else { requested.remove(entry); continue }",
+        "find": "        guard canRead(entry) else {\n            requests[entry] = nil\n            reads.finish(id)\n            return\n        }",
         "replace": ""
       },
       {
-        "find": "Self.canRead(entry, copies: copies) ? await reader(entry) : nil",
+        "find": "self?.canRead(entry) == true ? await reader(entry) : nil",
         "replace": "await reader(entry) as MediaInfo?"
       }
     ],
@@ -5853,8 +5865,8 @@
   },
   {
     "file": "Strata/Views/FileThumbnails.swift",
-    "find": "guard Self.canThumbnail(entry, copies: copies) else {\n            invalidate(entry)\n            return false\n        }",
-    "replace": "guard Self.canThumbnail(entry, copies: copies) else {\n            return false\n        }",
+    "find": "guard !cloud.awaitsDownload(entry.locationKey), Self.canThumbnail(entry, copies: copies) else {\n            invalidate(entry)\n            return false\n        }",
+    "replace": "guard !cloud.awaitsDownload(entry.locationKey), Self.canThumbnail(entry, copies: copies) else {\n            return false\n        }",
     "rule": "Provider thumbnail and info ownership placeholder check skips invalidating cached or pending thumbnails",
     "tests": "ProviderThumbnailInfoTests/thumbnailsRespectProvidersInvalidatePlaceholdersAndNeverRecordPlaceholderFailures"
   },
@@ -5873,35 +5885,35 @@
     "tests": "ProviderThumbnailInfoTests/thumbnailsRespectProvidersInvalidatePlaceholdersAndNeverRecordPlaceholderFailures"
   },
   {
-    "file": "Strata/Views/FileThumbnails.swift",
+    "file": "Strata/Views/ItemInfoLoader.swift",
     "find": "guard needsLoading(entry) else {\n            return entry.isDirectory ? nil : entry.size.map(Format.bytes)\n        }",
     "replace": "if !Self.canLoad(entry, copies: copies) {\n            return entry.isDirectory ? nil : entry.size.map(Format.bytes)\n        }",
     "rule": "Provider thumbnail and info ownership immediate item info skips invalidating cached dimensions",
     "tests": "ProviderThumbnailInfoTests/itemInfoRespectsProvidersUsesInjectedMediaReaderAndInvalidatesPlaceholders"
   },
   {
-    "file": "Strata/Views/FileThumbnails.swift",
-    "find": "guard Self.canLoad(entry, copies: copies) else {\n            invalidate(entry)\n            return false\n        }",
-    "replace": "guard Self.canLoad(entry, copies: copies) else {\n            return false\n        }",
+    "file": "Strata/Views/ItemInfoLoader.swift",
+    "find": "guard !cloud.awaitsDownload(entry.locationKey), Self.canLoad(entry, copies: copies) else {\n            invalidate(path: entry.locationKey)\n            return false\n        }",
+    "replace": "guard !cloud.awaitsDownload(entry.locationKey), Self.canLoad(entry, copies: copies) else {\n            return false\n        }",
     "rule": "Provider thumbnail and info ownership item info check skips invalidating cached or running reads",
     "tests": "ProviderThumbnailInfoTests/itemInfoCancelsAndDiscardsInFlightReadsWhenCopyBecomesAPlaceholderOrLoaderReleases"
   },
   {
-    "file": "Strata/Views/FileThumbnails.swift",
-    "find": "guard Self.canLoad(entry, copies: copies) else {\n                        guard let self else { return }",
+    "file": "Strata/Views/ItemInfoLoader.swift",
+    "find": "guard !cloud.awaitsDownload(entry.locationKey), Self.canLoad(entry, copies: copies) else {\n                        guard let self else { return }",
     "replace": "guard true else {\n                        guard let self else { return }",
     "rule": "Provider thumbnail and info ownership scheduled item info reads a copy that became a placeholder",
     "tests": "ProviderThumbnailInfoTests/itemInfoCancelsAndDiscardsInFlightReadsWhenCopyBecomesAPlaceholderOrLoaderReleases"
   },
   {
-    "file": "Strata/Views/FileThumbnails.swift",
+    "file": "Strata/Views/ItemInfoLoader.swift",
     "find": "guard needsLoading(entry) else {\n                        drop(key, generation: generation)\n                        return\n                    }",
     "replace": "",
     "rule": "Provider thumbnail and info ownership completed item info caches fallback size for an invalidated copy",
     "tests": "ProviderThumbnailInfoTests/itemInfoCancelsAndDiscardsInFlightReadsWhenCopyBecomesAPlaceholderOrLoaderReleases"
   },
   {
-    "file": "Strata/Views/FileThumbnails.swift",
+    "file": "Strata/Views/ItemInfoLoader.swift",
     "find": "        tasks.values.forEach { $0.cancel() }",
     "replace": "        // Leave the released loader’s readers running.",
     "rule": "Provider thumbnail and info ownership released item info loader leaves its task running",
@@ -5993,21 +6005,21 @@
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "!entry.isSymlink && !services.copies.isPlaceholder(entry.url)",
-    "replace": "!services.copies.isPlaceholder(entry.url)",
+    "find": "!entry.isSymlink && !services.cloud.awaitsDownload(entry.locationKey) && !services.copies.isPlaceholder(entry.url)",
+    "replace": "!services.cloud.awaitsDownload(entry.locationKey) && !services.copies.isPlaceholder(entry.url)",
     "rule": "Inspector provider ownership previews and summaries follow symlinks",
     "tests": "InspectorProviderTests/inspectorSkipsPlaceholdersAndSymlinksForDimensionsSummariesAndPreviewsUntilFetched"
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "!entry.isSymlink && !services.copies.isPlaceholder(entry.url)",
-    "replace": "!entry.isSymlink && !CopyProviders.live.isPlaceholder(entry.url)",
+    "find": "!entry.isSymlink && !services.cloud.awaitsDownload(entry.locationKey) && !services.copies.isPlaceholder(entry.url)",
+    "replace": "!entry.isSymlink && !services.cloud.awaitsDownload(entry.locationKey) && !CopyProviders.live.isPlaceholder(entry.url)",
     "rule": "Inspector provider ownership preview placeholder check uses the global copy store",
     "tests": "InspectorProviderTests/inspectorSkipsPlaceholdersAndSymlinksForDimensionsSummariesAndPreviewsUntilFetched"
   },
   {
     "file": "Strata/Inspector/InspectorMediaDetails.swift",
-    "find": "guard let entry, Self.canInspect(entry), !entry.isSymlink, !copies.isPlaceholder(entry.url) else {",
+    "find": "guard let entry, Self.canInspect(entry), !entry.isSymlink,\n              !cloud.awaitsDownload(entry.locationKey), !copies.isPlaceholder(entry.url) else {",
     "replace": "guard let entry, Self.canInspect(entry) else {",
     "rule": "Inspector provider ownership image dimensions read a placeholder or symlink",
     "tests": "InspectorProviderTests"
@@ -6028,15 +6040,35 @@
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "guard self.canPreview(entry) else {\n                    self.previewingContent = false\n                    return\n                }",
-    "replace": "guard true else { return }",
+    "edits": [
+      {
+        "find": "guard self.canPreview(entry) else { self.previewingContent = false; return }",
+        "replace": ""
+      },
+      {
+        "find": "guard local, self.canPreview(entry) else { self.previewingContent = false; return }",
+        "replace": "guard local else { return }"
+      },
+      {
+        "find": "guard previewRevision == revision, !previewingStopped, canPreview(entry) else",
+        "replace": "guard previewRevision == revision, !previewingStopped else"
+      }
+    ],
     "rule": "Inspector provider ownership deferred preview opens a file that became a placeholder",
     "tests": "InspectorProviderTests/inspectorSkipsPlaceholdersAndSymlinksForDimensionsSummariesAndPreviewsUntilFetched"
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "guard let self, self.previewRevision == revision, self.shownURLs == [entry.url], self.canPreview(entry) else { return }",
-    "replace": "guard let self, self.previewRevision == revision, self.shownURLs == [entry.url] else { return }",
+    "edits": [
+      {
+        "find": "guard let self, self.previewRevision == revision, self.shownURLs == [entry.url], self.canPreview(entry) else { return }",
+        "replace": "guard let self, self.previewRevision == revision, self.shownURLs == [entry.url] else { return }"
+      },
+      {
+        "find": "guard self.previewRevision == revision, self.canPreview(entry) else { return }",
+        "replace": "guard self.previewRevision == revision else { return }"
+      }
+    ],
     "rule": "Inspector provider ownership rich preview fallback opens Quick Look for a placeholder",
     "tests": "InspectorProviderTests/inspectorSkipsPlaceholdersAndSymlinksForDimensionsSummariesAndPreviewsUntilFetched"
   },
@@ -6471,7 +6503,7 @@
     "tests": "AsyncActionContextTests/containerStoresAndProblemNoticesStayScopedToTheirOwningBrowserServices"
   },
   {
-    "file": "Strata/Views/FileThumbnails.swift",
+    "file": "Strata/Views/ItemInfoLoader.swift",
     "find": "if entry.isDirectory, let (source, top) = copies.containerCopies.copy(containing: entry.url),",
     "replace": "if entry.isDirectory, let (source, top) = ContainerCopyStore.shared.copy(containing: entry.url),",
     "rule": "Module and provider boundaries container status text reads the global container copy store",
@@ -7658,8 +7690,8 @@
   },
   {
     "file": "Strata/Views/FileThumbnails.swift",
-    "find": "            for observer in entry.callbacks.values { observer.finished?() }\n            reads.finish(generation)",
-    "replace": "            reads.finish(generation)",
+    "find": "            callbacks.finish(key, with: nil)",
+    "replace": "",
     "rule": "Space preview grid: failed thumbnail requests release the next waiting item",
     "tests": "PreviewGridTests/thumbnailFailuresReleaseThePreviewAllowanceAndClosingRejectsLateImages"
   },
@@ -8182,52 +8214,44 @@
     "tests": "PreviewArchiveRootTests/rootAliasesNeverHideFilesLinksOrAbsolutePaths"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "            try chosen.withDescriptor { _, _ in try request(chosen, provider) }",
-    "replace": "            try request(chosen, provider)",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "        try chosen.withParent { _, _, _ in }",
+    "replace": "",
     "rule": "Cloud downloads keep the chosen file and parent across delayed work",
-    "tests": "CloudFoldersTests/aDownload|CloudFoldersTests/downloadsRefuse"
+    "tests": "CloudFoldersTests/downloadsRefuse"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "            guard url.isFileURL, status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
-    "replace": "            guard url.isFileURL, status != nil else {",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard status.canDownload, status != .providerOnly || entry.isRegular else",
+    "replace": "guard status != .providerOnly || entry.isRegular else",
     "rule": "Cloud downloads refuse local files before requesting materialization",
     "tests": "CloudFoldersTests/downloadsRefuse"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "                guard status(url)?.isRemovable == true else { throw POSIXError(.EPERM) }",
-    "replace": "                // Broken: trust the previous upload state.",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "        guard let current = self.target(target.entry, status: status(target.url)),\n              current.usesFileProvider == target.usesFileProvider else { throw POSIXError(.EPERM) }",
+    "replace": "",
     "rule": "Cloud eviction rechecks upload state before freeing local content",
     "tests": "CloudFoldersTests/evictionRechecks"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "edits": [
-      {
-        "find": "        let choices = urls.map { url in (url, Result { try ChosenFile(url, resolveParent: false) }) }",
-        "replace": "        let choices = urls.map { ($0, $0) }"
-      },
-      {
-        "find": "                let chosen = try choice.get()",
-        "replace": "                let chosen = try ChosenFile(choice, resolveParent: false)"
-      }
-    ],
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "let chosen = try item.file.reopen()",
+    "replace": "let chosen = try choose(target)",
     "rule": "Cloud eviction captures the whole chosen batch before contacting the provider",
-    "tests": "CloudFoldersTests/evictionRechecks"
+    "tests": "CloudFoldersTests/evictionKeeps"
   },
   {
     "file": "Strata/Model/CloudStatus.swift",
-    "find": "        return uploaded == true ? .downloaded : .local",
-    "replace": "        return .downloaded",
+    "find": "guard uploaded == true, downloadStatus == .current else { return .local }",
+    "replace": "guard downloadStatus == .current else { return .local }",
     "rule": "Cloud eviction never treats missing upload metadata as a completed upload",
     "tests": "CloudFoldersTests/missingUploadMetadata"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "            guard url.isFileURL, status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
-    "replace": "            guard status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard CloudFolders.isLocalFile(entry.url), entry.fileNumber != nil,",
+    "replace": "guard entry.fileNumber != nil,",
     "rule": "Cloud downloads never interpret a remote URL as a local file",
     "tests": "CloudFoldersTests/remoteURLsCannot"
   },
@@ -10046,9 +10070,17 @@
     "tests": "IndexWorkerTests/foldersOverlapTheIndexByTheirRealPaths"
   },
   {
-    "file": "Strata/Browser/BrowserViewController+Cloud.swift",
-    "find": "            return status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly && !entry.isDirectory && !entry.isSymlink",
-    "replace": "            return status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly && !entry.isDirectory",
+    "file": "Strata/Model/CloudActions.swift",
+    "edits": [
+      {
+        "find": "entry.fileNumber != nil, !entry.isVolume, !entry.isSymlink,",
+        "replace": "entry.fileNumber != nil, !entry.isVolume,"
+      },
+      {
+        "find": "entry.isRegular || entry.isDirectory, let status else",
+        "replace": "entry.isRegular || entry.isDirectory || entry.isSymlink, let status else"
+      }
+    ],
     "rule": "Download Now asks a provider to download a link",
     "tests": "SelectionChoiceTests/downloadNowTakesICloudItemsAndOtherProvidersFilesOnly"
   },
@@ -10165,10 +10197,10 @@
     "tests": "WorkspaceOwnershipTests/aWorkspaceRemembersTheSharesItsFoldersAreOnAsTheDisksWereLastRead"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "        let chosen = removable(urls) { known[$0] }",
-    "replace": "        let chosen = urls",
-    "rule": "Remove Download asks to free a link the listing showed",
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard status.isRemovable, entry.isRegular else",
+    "replace": "guard status.isRemovable else",
+    "rule": "Remove Download cannot evict an unverified directory",
     "tests": "DeleteScopeTests/removeDownloadChoosesFromTheListingAndFreesOnlyWhatsInTheCloudNow"
   },
   {
@@ -11149,8 +11181,8 @@
   {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
     "rule": "Icon refresh: background decorations never reconfigure hidden columns",
-    "find": "        case .list: clipboardChanged()",
-    "replace": "        case .list: clipboardChanged(); columnController?.refreshVisibleRows()",
+    "find": "        case .list: refreshVisibleListRows()",
+    "replace": "        case .list: refreshVisibleListRows(); columnController?.refreshVisibleRows()",
     "tests": "IconLoadingTests/backgroundDecorationsLeaveCachedColumnsAloneUntilShown"
   },
   {
@@ -11976,9 +12008,17 @@
     "tests": "ProgressiveDirectoryTests/deeperColumnsPublishBatchesWithoutLosingTheirOwnSelection"
   },
   {
-    "file": "Strata/Model/CloudStatus.swift",
-    "find": "for path in previous where !wanted.contains(path)",
-    "replace": "for path in previous where true",
+    "file": "Strata/Model/CloudStore.swift",
+    "edits": [
+      {
+        "find": "if let prior = items[key], prior !== generation {",
+        "replace": "if let prior = items[key] {"
+      },
+      {
+        "find": "for path in prior.paths where !generation.known.contains(path)",
+        "replace": "for path in prior.paths"
+      }
+    ],
     "rule": "Progressive cloud arrivals discard earlier cloud badges",
     "tests": "ProgressiveCloudTests/additionsKeepEarlierStatusesInEitherCompletionOrderAndReadOnlyNewItems"
   },
@@ -12504,8 +12544,8 @@
   },
   {
     "file": "Strata/Inspector/InspectorViewController.swift",
-    "find": "    private func canPreview(_ entry: FileEntry) -> Bool {\n        !entry.isFolder && !entry.isSymlink && !services.copies.isPlaceholder(entry.url)\n    }",
-    "replace": "    private func canPreview(_ entry: FileEntry) -> Bool {\n        !entry.isSymlink && !services.copies.isPlaceholder(entry.url)\n    }",
+    "find": "    private func canPreview(_ entry: FileEntry) -> Bool {\n        !entry.isFolder && !entry.isSymlink && !services.cloud.awaitsDownload(entry.locationKey) && !services.copies.isPlaceholder(entry.url)\n    }",
+    "replace": "    private func canPreview(_ entry: FileEntry) -> Bool {\n        !entry.isSymlink && !services.cloud.awaitsDownload(entry.locationKey) && !services.copies.isPlaceholder(entry.url)\n    }",
     "rule": "Inspector shows folder icons instead of starting a live Quick Look folder watcher",
     "tests": "QuickLookLifecycleTests/closingTheInspectorBeforeItsDeferredPreviewDoesNotReviveQuickLook"
   },
@@ -14894,15 +14934,29 @@
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "        capacityBeforeEjectButton.isActive = ejection != nil || space != nil",
-    "replace": "        capacityBeforeEjectButton.isActive = space != nil",
+    "find": "        capacityBeforeAccessory.isActive = ejection != nil || !capacity.isHidden || !cloudButton.isHidden",
+    "replace": "        capacityBeforeAccessory.isActive = !capacity.isHidden || !cloudButton.isHidden",
     "rule": "Eject: a long disk name runs under its eject button",
     "tests": "VolumeEjectorTests/placesShowAnEjectButtonOnlyOnEjectableDisksAndAClickEjectsThatDiskWithoutSelectingIt"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "        capacityBeforeEjectButton.isActive = ejection != nil || space != nil",
-    "replace": "        capacityBeforeEjectButton.isActive = ejection != nil",
+    "find": "        cloudButton.onClick = progress?.showFiles",
+    "replace": "        if let progress { cloudButton.onClick = progress.showFiles }",
+    "rule": "Sidebar row reuse keeps an old iCloud action on a favorite",
+    "tests": "DiskFillLevelTests/reusingADiskRowReleasesThePreviousControlAndItsAction"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        showUsage(space?.usage?.fraction)",
+    "replace": "        showUsage(nil)",
+    "rule": "Sidebar capacity loses the disk bar on a row with an eject button",
+    "tests": "DiskFillLevelTests/reusingADiskRowReleasesThePreviousControlAndItsAction"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        capacityBeforeAccessory.isActive = ejection != nil || !capacity.isHidden || !cloudButton.isHidden",
+    "replace": "        capacityBeforeAccessory.isActive = ejection != nil || !cloudButton.isHidden",
     "rule": "Sidebar capacity: internal and ejectable disk figures end in different columns",
     "tests": "SidebarDiskSpaceTests/diskCapacitiesAlignAcrossEjectableAndInternalRows"
   },
@@ -15557,5 +15611,188 @@
     "find": "                let landed = error == nil && url.isFileURL && url.deletingLastPathComponent().lexicallyStandardized.path == inside",
     "replace": "                let landed = error == nil",
     "tests": "PromisedDropTests/aFileThatLandedOutsideTheDragsFolderIsNeverTaken"
+  },
+  {
+    "file": "Strata/Model/CloudStatus.swift",
+    "find": "guard uploaded == true, downloadStatus == .current else { return .local }",
+    "replace": "guard uploaded == true else { return .local }",
+    "rule": "Cloud eviction refuses a stale or unknown download",
+    "tests": "CloudFoldersTests/missingUploadMetadata"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "let urls = FileOps.outermost(targets.map(\\.url))",
+    "replace": "let urls = targets.map(\\.url)",
+    "rule": "Cloud downloads only request each outermost chosen item once",
+    "tests": "CloudFoldersTests/downloadingAFolder"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "                guard !cancelled() else { break }",
+    "replace": "",
+    "rule": "Cloud downloads stop before contacting a provider after cancellation",
+    "tests": "CloudFoldersTests/cancellationDuring"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "guard chosen.identity.matchesListing(number: target.entry.fileNumber, created: target.entry.created) else",
+    "replace": "guard true else",
+    "rule": "Cloud actions use the file the listing showed before work began",
+    "tests": "CloudFoldersTests/aDownloadKeeps"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "        guard target.action == self else { throw POSIXError(.EINVAL) }",
+    "replace": "",
+    "rule": "Cloud actions keep their original direction",
+    "tests": "CloudFoldersTests/aCloudActionCannot"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "current.usesFileProvider == target.usesFileProvider else",
+    "replace": "current.action == target.action else",
+    "rule": "Cloud actions keep their original provider",
+    "tests": "CloudFoldersTests/aCloudActionCannot"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Cloud.swift",
+    "find": "            guard !Task.isCancelled, let self else { return }",
+    "replace": "            guard let self else { report(failures); return }",
+    "rule": "Closed panes discard late cloud command errors",
+    "tests": "CloudFoldersTests/closingOneCommandOwner"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
+    "find": "CloudMenuSelection(origin: selection, targets: removals)",
+    "replace": "CloudMenuSelection(origin: selection, targets: downloads)",
+    "rule": "Cloud menus capture just the eligible selection",
+    "tests": "CloudFoldersTests/theStatusColumnTakesOver"
+  },
+  {
+    "file": "Strata/Model/CloudStatus.swift",
+    "find": "return isDirectory ? .folder : .downloaded",
+    "replace": "return .downloaded",
+    "rule": "A partial folder listing never certifies offline availability",
+    "tests": "CloudFoldersTests/aFoldersOwnStatus"
+  },
+  {
+    "file": "Strata/Model/LocalChildCount.swift",
+    "find": "guard matchesForReading(folder.identity) else { return nil }",
+    "replace": "",
+    "rule": "Passive folder counts refuse a replacement with the same name",
+    "tests": "MediaColumnsTests/aFolderCountWaits"
+  },
+  {
+    "file": "Strata/Model/MediaInfo.swift",
+    "find": "guard !Task.isCancelled, url.isFileURL, !isDataless(url) else { return nil }",
+    "replace": "guard !Task.isCancelled, url.isFileURL, !isDataless(url) else { return Self() }",
+    "rule": "Deferred cloud media is retried using the same listing",
+    "tests": "MediaColumnsTests/aDeferredMovie"
+  },
+  {
+    "file": "Strata/Model/MediaInfo.swift",
+    "find": "return Task.isCancelled || isDataless(url) ? nil : result",
+    "replace": "return Task.isCancelled ? nil : result",
+    "rule": "Details cannot publish after a file leaves the Mac",
+    "tests": "MediaColumnsTests/mediaThatLeaves"
+  },
+  {
+    "file": "Strata/Model/FileSnapshot.swift",
+    "find": "guard matching(source.chosen.identity) else { throw FileIdentity.Mismatch() }",
+    "replace": "",
+    "rule": "Image details reject a different file at the listed path",
+    "tests": "MediaColumnsTests/mediaThatLeaves"
+  },
+  {
+    "file": "StrataMediaSource/PinnedMediaResource.swift",
+    "find": "self.remaining = byteLimit",
+    "replace": "self.remaining = .max",
+    "rule": "Passive media reads honor the metadata byte budget",
+    "tests": "MediaAnalysisTests/aLocalAssetCannotOpen"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "} else if mediaSort { mediaInfo.request(entry) }",
+    "replace": "}",
+    "rule": "A media sort retries files when iCloud makes them local",
+    "tests": "CloudAvailabilityTests/activeMediaSorting"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "        NotificationCenter.default.removeObserver(self, name: .cloudStatusChanged, object: services.cloud)",
+    "replace": "",
+    "rule": "Closed panes never restart media reads on a cloud event",
+    "tests": "CloudAvailabilityTests/activeMediaSorting"
+  },
+  {
+    "file": "Strata/Browser/BrowserServices.swift",
+    "find": "            itemInfo.invalidate(path: path)",
+    "replace": "",
+    "rule": "An evicted cloud file loses its offscreen icon details",
+    "tests": "CloudAvailabilityTests/evictedThumbnails"
+  },
+  {
+    "file": "Strata/Browser/BrowserServices.swift",
+    "find": "            thumbnails.invalidate(path: path)",
+    "replace": "",
+    "rule": "An evicted cloud file cancels outstanding thumbnail requests",
+    "tests": "CloudAvailabilityTests/evictedThumbnails"
+  },
+  {
+    "file": "Strata/Views/GalleryViewController.swift",
+    "find": "        cloudBadge.status = cloud",
+    "replace": "        cloudBadge.status = nil",
+    "rule": "Gallery exposes the current cloud state for missing content",
+    "tests": "CloudAvailabilityTests/inspectorAndGallery"
+  },
+  {
+    "file": "Strata/Views/PreviewAvailability.swift",
+    "find": "guard !Task.isCancelled, let self else { return }",
+    "replace": "guard let self else { return }",
+    "rule": "Late local preview checks cannot replace another request",
+    "tests": "CloudAvailabilityTests/aReplacedOrCancelled"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "if refused.isEmpty, prepared.count > 1 {",
+    "replace": "if false {",
+    "rule": "Cloud batches refuse a stale selection before the first provider call",
+    "tests": "CloudFoldersTests/aCloudBatchWithAStaleItem"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "find": "guard current.identity == item, current.parent.original == parent else",
+    "replace": "guard current.identity == item else",
+    "rule": "Cloud batches reject a replaced parent even when it contains a hard link to the original file",
+    "tests": "CloudFoldersTests/evictionKeeps"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "find": "guard current.identity == item, current.parent.original == parent else",
+    "replace": "guard current.parent.original == parent else",
+    "rule": "Cloud batches cannot adopt another item during a provider callback",
+    "tests": "CloudFoldersTests/evictionRechecks"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "edits": [
+      {
+        "find": "        fileprivate let item: FileIdentity",
+        "replace": "        fileprivate let item: FileIdentity\n        fileprivate let retained: ChosenFile"
+      },
+      {
+        "find": "Snapshot(url: url, item: identity, parent: parent.original)",
+        "replace": "Snapshot(url: url, item: identity, retained: self, parent: parent.original)"
+      }
+    ],
+    "rule": "Cloud batches release parent descriptors between selected items",
+    "tests": "CloudFoldersTests/aCloudBatchDoesNotKeep"
+  },
+  {
+    "file": "Strata/Model/CloudFolders.swift",
+    "find": "(url.host ?? \"\").isEmpty || url.host == \"localhost\", ",
+    "replace": "",
+    "rule": "Cloud batches never reinterpret a foreign file URL as a local selection",
+    "tests": "CloudFoldersTests/remoteURLsCannot"
   }
 ]

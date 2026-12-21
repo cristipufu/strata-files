@@ -51,7 +51,7 @@ struct PreviewGridTests {
         var pending: [(QLThumbnailGenerator.Request, FileThumbnails.Completion)] = []
         var cancelled: [QLThumbnailGenerator.Request] = []
         func loader(copies: CopyProviders = CopyProviders([]), store: ContainerStore = ContainerStore()) -> FileThumbnails {
-            FileThumbnails(cache: ThumbnailCache(observesMemoryPressure: false), copies: copies, containerStore: store,
+            FileThumbnails(cache: ThumbnailCache(observesMemoryPressure: false), copies: copies, cloud: CloudStore(), containerStore: store,
                            generate: { self.pending.append(($0, $1)) }, cancel: { self.cancelled.append($0) })
         }
     }

@@ -7,7 +7,6 @@ import StrataSupport
     static let mountsChanged = Notification.Name("StrataCapacityMountsChanged")
     typealias Delay = @Sendable (Duration) async -> Void
     let reader: VolumeSpaceReader
-    let iCloud: ICloudStorage
     private let workspace: NotificationCenter
     private let delay: Delay
     private let readMounts: () -> [MountPoints.Volume]
@@ -19,7 +18,6 @@ import StrataSupport
          delay: @escaping Delay = { try? await Task.sleep(for: $0) },
          mounts: @escaping () -> [MountPoints.Volume] = MountPoints.volumes) {
         self.reader = reader
-        iCloud = ICloudStorage(read: reader.iCloudFree, now: now)
         self.workspace = workspace
         self.now = now
         self.delay = delay

@@ -11,13 +11,17 @@ nonisolated package struct FileSnapshot: Sendable {
     /// Nil for an empty file or one larger than `limit`: nothing of it is read then. A file that changes while it's
     /// read throws, as does a read whose task is cancelled, which stops before its next chunk.
     package static func read(_ url: URL, limit: Int,
-                             reader: @escaping FileRead.Reader = { try $0.read(upToCount: $1) }) async throws -> Self? {
+                             reader: @escaping FileRead.Reader = { try $0.read(upToCount: $1) },
+                             matching: @escaping @Sendable (FileIdentity) -> Bool = { _ in true }) async throws -> Self? {
         let cancelled = Mutex(false)
         let result = await withTaskCancellationHandler {
             await OwnThread.runUnlessCancelled {
                 Result {
                     try DatalessFile.withoutMaterializing {
-                        try Self(url, limit: limit, reader: reader) {
+                        guard DatalessFile.materializesNothing else { throw POSIXError(.EDEADLK) }
+                        let source = try FileReadSource(url)
+                        guard matching(source.chosen.identity) else { throw FileIdentity.Mismatch() }
+                        return try Self(source, limit: limit, reader: reader) {
                             if cancelled.withLock({ $0 }) { throw CancellationError() }
                         }
                     }
@@ -28,8 +32,8 @@ nonisolated package struct FileSnapshot: Sendable {
         return try result.get()
     }
 
-    private init?(_ url: URL, limit: Int, reader: FileRead.Reader, checkCancellation: () throws -> Void) throws {
-        source = try FileReadSource(url)
+    private init?(_ source: FileReadSource, limit: Int, reader: FileRead.Reader, checkCancellation: () throws -> Void) throws {
+        self.source = source
         guard source.size > 0, source.size <= limit else { return nil }
         let file = try source.open()
         defer { try? file.close() }

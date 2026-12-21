@@ -143,7 +143,7 @@ struct EdgeCaseSafetyTests {
         #expect((browser.previewPanel(nil, previewItemAt: 0) as? URL) == entry.url)
         #expect(browser.previewPanel(nil, previewItemAt: 1) == nil)
 
-        let pane = ColumnPreviewPane(thumbnails: .shared, itemInfo: .shared)
+        let pane = ColumnPreviewPane(thumbnails: testEnvironment.services.thumbnails, itemInfo: testEnvironment.services.itemInfo)
         pane.frame = NSRect(x: 0, y: 0, width: 10, height: 200)
         pane.show(entry)
         pane.layoutSubtreeIfNeeded()
@@ -457,7 +457,7 @@ struct EdgeCaseSafetyTests {
         let fifo = tree.url("pipe.pdf")
         #expect(mkfifo(fifo.path, 0o600) == 0)
         let media = await MediaInfo.read(fifo, contentType: nil)
-        #expect(media.dimensions == nil && media.duration == nil)
+        #expect(media == MediaInfo())
         let exif = await PlanItem.exif(fifo, contentType: nil)
         #expect(exif.0 == nil && exif.1 == nil)
         #expect(await TextExtractor.extract(fifo) == nil)
