@@ -82,7 +82,7 @@ import Testing
                     reply(EEXIST, nil)
                     return { stops += 1 }
                 }, locate: { url in
-                    try? await lookup.mount(url, request: request)?.get()
+                    try? await lookup.response(for: url)?.get()
                 })
             }
             await lookup.waitForStarts(1)

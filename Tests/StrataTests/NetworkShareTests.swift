@@ -221,4 +221,77 @@ import Testing
         }
         #expect(tree.snapshot() == ["original/", "replacement/"])
     }
+
+    @Test func workspaceRestoreUsesItsOwnMounterAndRefreshesOnlyNewMounts() async throws {
+        _ = NSApplication.shared
+        let tree = try TestTree("already/", "new/")
+        let previous = tree.url("already"), fresh = tree.url("new")
+        let existing = try address(), missing = try address("smb://nas.example.invalid/missing")
+        let denied = try address("https://nas.example.invalid/denied")
+        let mounter = ServerMounter(findMounted: { $0 == existing.url ? previous : nil }, mount: { url, _ in
+            if url == denied.url { return .failure(.init(message: "Rejected")) }
+            #expect(url == missing.url)
+            return .success(fresh)
+        })
+        let environment = try IndependentEnvironment(readPlaces: { _ in .init() }, mounter: mounter)
+        let sheet = WorkspaceConnectController()
+        let result = await environment.services.workspaces.mountShares(
+            ["/a": existing.string, "/b": missing.string, "/c": denied.string], showing: sheet)
+        #expect(result.mounted == ["/a": previous.path, "/b": fresh.path])
+        #expect(result.mountedNow == ["/b"])
+        #expect(result.problems.count == 1 && result.problems.first?.contains("Rejected") == true)
+        #expect(!sheet.isCancelled && sheet.onCancel == nil)
+        #expect(environment.services.remote.shares.all.isEmpty && environment.services.connectionSettings.recents.isEmpty)
+    }
+
+    @Test func cancellingWorkspaceLookupNeverStartsLoginOrOpensALateMount() async throws {
+        _ = NSApplication.shared
+        let first = try address(), next = try address("smb://nas.example.invalid/next")
+        let mounted = URL(filePath: "/Volumes/Existing", directoryHint: .isDirectory)
+        for reply: ServerMounter.Result in [nil, .success(mounted)] {
+            let lookup = ControlledServerMounts()
+            let mounter = ServerMounter(findMounted: { url in
+                guard url == first.url else {
+                    Issue.record("Started a second lookup after cancellation")
+                    return nil
+                }
+                return try? await lookup.response(for: url)?.get()
+            }, mount: { _, _ in
+                Issue.record("Started a login after cancellation")
+                return nil
+            })
+            let environment = try IndependentEnvironment(readPlaces: { _ in .init() }, mounter: mounter)
+            let sheet = WorkspaceConnectController()
+            let cancel = try #require(views(sheet.view, of: NSButton.self).first)
+            let work = Task {
+                await environment.services.workspaces.mountShares(["/a": first.string, "/b": next.string], showing: sheet)
+            }
+            await lookup.waitForStarts(1)
+            #expect(cancel.sendAction(cancel.action, to: cancel.target))
+            await lookup.finish(0, reply)
+            let result = await work.value
+            #expect(sheet.isCancelled && sheet.onCancel == nil)
+            #expect(await lookup.cancelled == [0: true])
+            #expect(result.mounted.isEmpty && result.mountedNow.isEmpty && result.problems.isEmpty)
+        }
+    }
+
+    @Test func closingWorkspaceProgressCancelsOnlyItsOwnMount() async throws {
+        _ = NSApplication.shared
+        let driver = ControlledServerMounts(), endpoint = try address()
+        let mounted = URL(filePath: "/Volumes/Shared", directoryHint: .isDirectory)
+        let sheet = WorkspaceConnectController()
+        sheet.show(endpoint.string)
+        let workspace = Task { await sheet.mount(endpoint.url, using: driver.mounter) }
+        await driver.waitForStarts(1)
+        let independent = Task { await driver.mounter.open(endpoint.url) }
+        await driver.waitForStarts(2)
+        sheet.viewWillDisappear()
+        await driver.finish(0, .success(mounted))
+        await driver.finish(1, .success(mounted))
+        #expect(await workspace.value == nil)
+        #expect(try await independent.value?.get().folder == mounted)
+        #expect(await driver.cancelled == [0: true, 1: false])
+        #expect(sheet.isCancelled && sheet.onCancel == nil)
+    }
 }

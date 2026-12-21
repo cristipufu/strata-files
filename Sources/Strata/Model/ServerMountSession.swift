@@ -5,37 +5,63 @@ import StrataSupport
 /// cancellation without contacting a server or presenting authentication UI.
 nonisolated package struct ServerMounter: Sendable {
     package typealias Result = Swift.Result<URL, ServerConnection.Problem>?
+    package enum ExistingMount: Sendable {
+        case verify(URL)
+        case search
+    }
+
     package struct Mounted: Sendable {
         package let folder: URL
         package let address: ShareAddress
+        /// A workspace can reuse pending folder reads only when it didn't have to mount the share.
+        package let reused: Bool
     }
 
     package typealias Outcome = Swift.Result<Mounted, ServerConnection.Problem>?
     private let mount: @Sendable (URL, ServerConnection.Request) async -> Result
     private let remountAddress: @Sendable (URL) async -> URL?
+    private let findMounted: @Sendable (URL) async -> URL?
 
     package init(remountAddress: @escaping @Sendable (URL) async -> URL? = { _ in nil },
+                 findMounted: @escaping @Sendable (URL) async -> URL? = { _ in nil },
                  mount: @escaping @Sendable (URL, ServerConnection.Request) async -> Result) {
         self.mount = mount
         self.remountAddress = remountAddress
+        self.findMounted = findMounted
     }
 
     package static let unavailable = ServerMounter { _, _ in nil }
     package static let live = ServerMounter(remountAddress: { folder in
         await OwnThread.runUnlessCancelled { ServerConnection.remountAddress(of: folder) } ?? nil
-    }, mount: { await ServerConnection.mount($0, request: $1) })
+    }, findMounted: ServerConnection.mounted, mount: { await ServerConnection.mount($0, request: $1) })
 
-    /// A snapshot can suggest an existing volume, but its path may now belong to another share.
-    /// Check it again before opening. Only a fresh NetFS request may choose another mount point.
-    package func open(_ url: URL, mountedAt candidate: URL? = nil) async -> Outcome {
+    /// A sidebar snapshot only suggests a mount point. Workspaces may be opening before a
+    /// snapshot exists, so they search the mounted volumes by the same exact share identity.
+    private func existingVolume(_ choice: ExistingMount, for address: ShareAddress) async -> URL? {
+        switch choice {
+        case .search:
+            return await findMounted(address.url)
+        case .verify(let candidate):
+            guard Self.isPossibleMountPoint(candidate) else { return nil }
+            let current = await remountAddress(candidate)
+            if current.flatMap(ShareAddress.init)?.key == address.key { return candidate }
+            return nil
+        }
+    }
+
+    private static func isPossibleMountPoint(_ folder: URL) -> Bool {
+        folder.isFileURL && !FilePathKey(folder).isRoot
+    }
+
+    package func open(_ url: URL, reusing existing: ExistingMount? = nil) async -> Outcome {
         guard let address = ShareAddress(url) else {
             return .failure(.init(message: String(localized: "That isn’t a server address.")))
         }
-        if let candidate, candidate.isFileURL, !FilePathKey(candidate).isRoot {
-            let current = await remountAddress(candidate)
+        if let existing {
+            let found = await existingVolume(existing, for: address)
             guard !Task.isCancelled else { return nil }
-            if current.flatMap(ShareAddress.init)?.key == address.key {
-                return .success(Mounted(folder: candidate, address: address))
+            if let found, Self.isPossibleMountPoint(found) {
+                return .success(Mounted(folder: found, address: address, reused: true))
             }
         }
         let request = ServerConnection.Request()
@@ -48,12 +74,12 @@ nonisolated package struct ServerMounter: Sendable {
         switch result {
         case .failure(let problem): return .failure(problem)
         case .success(let folder):
-            guard folder.isFileURL, !FilePathKey(folder).isRoot else { return ServerConnection.problem(EIO).map { .failure($0) } }
+            guard Self.isPossibleMountPoint(folder) else { return ServerConnection.problem(EIO).map { .failure($0) } }
             var selected = address
             if address.asksForShare, let source = await remountAddress(folder), let actual = ShareAddress(source) {
                 selected = address.resolvingSelection(actual)
             }
-            return Task.isCancelled ? nil : .success(Mounted(folder: folder, address: selected))
+            return Task.isCancelled ? nil : .success(Mounted(folder: folder, address: selected, reused: false))
         }
     }
 }

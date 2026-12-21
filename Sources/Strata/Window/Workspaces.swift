@@ -496,28 +496,22 @@ final class Workspaces {
 
     /// Mounts `shares` one at a time, until the sheet is stopped: where each mount point is now, which were mounted
     /// just now, and what didn't connect.
-    private func mountShares(_ shares: [String: String], showing sheet: WorkspaceConnectController) async
+    func mountShares(_ shares: [String: String], showing sheet: WorkspaceConnectController) async
         -> (mounted: [String: String], mountedNow: Set<String>, problems: [String]) {
         var mounted: [String: String] = [:], mountedNow: Set<String> = []
         var problems: [String] = []
         for (mountPoint, address) in shares.sorted(by: { $0.key < $1.key }) {
-            guard !sheet.isCancelled else { break }
+            guard !sheet.isCancelled, !Task.isCancelled else { break }
             // Kept by Strata, but checked like a typed address: only the kinds of server Connect to Server allows.
             guard case .success(let url) = ServerConnection.url(from: address) else {
                 problems.append(address)
                 continue
             }
             sheet.show(ServerConnection.displayString(url))
-            if let already = await ServerConnection.mounted(url) {
-                mounted[mountPoint] = already.path
-                continue
-            }
-            let request = ServerConnection.Request()
-            sheet.onCancel = { request.cancel() }
-            switch await ServerConnection.mount(url, request: request) {
-            case .success(let at):
-                mounted[mountPoint] = at.path
-                mountedNow.insert(mountPoint)
+            switch await sheet.mount(url, using: remote.mounter) {
+            case .success(let volume):
+                mounted[mountPoint] = volume.folder.path
+                if !volume.reused { mountedNow.insert(mountPoint) }
             case .failure(let problem):
                 problems.append(String(localized: "\(ServerConnection.displayString(url)): \(problem.message)",
                                        comment: "A server address, then why it didn't connect"))

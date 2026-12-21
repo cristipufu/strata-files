@@ -9,7 +9,7 @@ actor ControlledServerMounts {
     private var waiting: [Int: CheckedContinuation<ServerMounter.Result, Never>] = [:]
     private var started: [(Int, CheckedContinuation<Void, Never>)] = []
 
-    func mount(_ url: URL, request: ServerConnection.Request) async -> ServerMounter.Result {
+    func response(for url: URL) async -> ServerMounter.Result {
         let index = addresses.count
         addresses.append(url)
         let result = await withCheckedContinuation { continuation in
@@ -31,5 +31,5 @@ actor ControlledServerMounts {
         waiting.removeValue(forKey: index)?.resume(returning: result)
     }
 
-    nonisolated var mounter: ServerMounter { ServerMounter { await self.mount($0, request: $1) } }
+    nonisolated var mounter: ServerMounter { ServerMounter { url, _ in await self.response(for: url) } }
 }

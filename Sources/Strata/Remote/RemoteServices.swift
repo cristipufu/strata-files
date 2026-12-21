@@ -59,7 +59,7 @@ package final class RemoteServices {
 
     package func open(_ share: SavedShare, mountedAt candidate: URL?) async throws -> URL {
         guard shares.all.contains(share) else { throw CancellationError() }
-        let result = await mounter.open(share.address.url, mountedAt: candidate)
+        let result = await mounter.open(share.address.url, reusing: candidate.map(ServerMounter.ExistingMount.verify))
         try Task.checkCancellation()
         guard shares.all.contains(share), let result else { throw CancellationError() }
         switch result {

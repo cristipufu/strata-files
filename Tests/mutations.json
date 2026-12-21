@@ -4435,6 +4435,27 @@
     "tests": "NetworkShareTests/reconnectRechecksTheExistingVolumeAndAcceptsANewMountPoint"
   },
   {
+    "file": "Strata/Model/ServerMountSession.swift",
+    "find": "let found = await existingVolume(existing, for: address)\n            guard !Task.isCancelled else { return nil }",
+    "replace": "let found = await existingVolume(existing, for: address)",
+    "rule": "Saved network shares start a workspace login after cancelling discovery",
+    "tests": "NetworkShareTests/cancellingWorkspaceLookupNeverStartsLoginOrOpensALateMount"
+  },
+  {
+    "file": "Strata/Window/WorkspaceSheets.swift",
+    "find": "if onCancel != nil { cancel(nil) }",
+    "replace": "",
+    "rule": "Saved network shares keep logging in after closing workspace progress",
+    "tests": "NetworkShareTests/closingWorkspaceProgressCancelsOnlyItsOwnMount"
+  },
+  {
+    "file": "Strata/Window/Workspaces.swift",
+    "find": "if !volume.reused { mountedNow.insert(mountPoint) }",
+    "replace": "mountedNow.insert(mountPoint)",
+    "rule": "Saved network shares discard pending workspace reads on an existing volume",
+    "tests": "NetworkShareTests/workspaceRestoreUsesItsOwnMounterAndRefreshesOnlyNewMounts"
+  },
+  {
     "file": "Strata/Remote/NetworkShareStore.swift",
     "find": "if editing == nil, previous != current {",
     "replace": "if editing == nil, previous != current, current != nil {",
@@ -5097,7 +5118,7 @@
     "find": "        onCancel = { request.cancel() }",
     "replace": "        onCancel = {}",
     "rule": "Server reader cancellation native workspace Cancel stops only its own request",
-    "tests": "RemoteSessionOwnershipTests/theNativeWorkspaceCancelButtonLeavesAnotherPanesLoginRunning"
+    "tests": "RemoteSessionOwnershipTests/theNativeWorkspaceCancelButtonLeavesAnotherPanesLoginRunning|NetworkShareTests/cancellingWorkspaceLookupNeverStartsLoginOrOpensALateMount"
   },
   {
     "file": "Strata/Remote/RemoteBrowsing.swift",
