@@ -102,6 +102,14 @@ struct BrowserContextMenuTests {
                          isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
     }
 
+    @Test func dimmingIgnoredFilesIsOfferedOnlyInARepository() {
+        let toggle = #selector(BrowserViewController.toggleDimIgnoredFiles(_:))
+        var background = facts([])
+        #expect(!actions(background).contains(toggle))
+        background.dimsIgnoredFiles = false
+        #expect(actions(background).filter { $0 == toggle }.count == 1)
+    }
+
     private func package(_ name: String) -> FileEntry {
         FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/\(name)"), name: name, isDirectory: true, isPackage: true, isHidden: false,
                   isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)

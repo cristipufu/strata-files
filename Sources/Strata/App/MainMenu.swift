@@ -103,6 +103,7 @@ enum MainMenu {
             sortByMenu(),
             .separator(),
             StrataCommand.toggleHiddenFiles.menuItem(),
+            StrataCommand.toggleDimIgnoredFiles.menuItem(),
             StrataCommand.toggleFoldersFirst.menuItem(),
             .separator(),
             StrataCommand.toggleDualPane.menuItem(),

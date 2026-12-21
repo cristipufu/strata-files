@@ -38,6 +38,8 @@ struct BrowserContextMenu {
         var offersDownloadLink = false
         var offersCalculateSize = false
         var favoriteTags: [FinderTag] = []
+        /// Whether files git ignores are drawn faded; nil outside a repository, where it makes no difference.
+        var dimsIgnoredFiles: Bool? = nil
     }
 
     let facts: Facts
@@ -163,6 +165,9 @@ struct BrowserContextMenu {
         add(.showInFinder, to: menu)
         menu.addItem(.separator())
         add(.toggleHiddenFiles, title: hiddenFilesTitle, to: menu)
+        if let dims = facts.dimsIgnoredFiles {
+            add(.toggleDimIgnoredFiles, title: StrataCommand.dimIgnoredFilesTitle(dimming: dims), to: menu)
+        }
         if facts.isShowingTrash {
             menu.addItem(.separator())
             addEmptyTrash(to: menu)

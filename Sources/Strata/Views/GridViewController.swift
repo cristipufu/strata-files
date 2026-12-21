@@ -278,7 +278,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         let entry = entries[index]
         item.emphasis = { [weak self] in self?.collectionView.isEmphasized ?? false }
         let git = statuses.git
-        let dimmed = entry.isHidden || clipboard.isCut(entry.url) || git.isIgnored(entry.url)
+        let dimmed = entry.isHidden || clipboard.isCut(entry.url) || statuses.dimsIgnored(entry.url)
         let badge = git.badge(for: entry.url, isDirectory: entry.isDirectory)
         let tags = statuses.tags.tags(for: entry.url)
         let cloud = statuses.cloud.status(for: entry.url)
@@ -312,7 +312,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
             } else {
                 if let entry = item.entry {
                     let git = statuses.git
-                    item.dimmed = entry.isHidden || clipboard.isCut(entry.url) || git.isIgnored(entry.url)
+                    item.dimmed = entry.isHidden || clipboard.isCut(entry.url) || statuses.dimsIgnored(entry.url)
                     item.itemView.gitBadge.badge = git.badge(for: entry.url, isDirectory: entry.isDirectory)
                 }
                 item.updateState()

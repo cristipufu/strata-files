@@ -342,6 +342,10 @@ extension BrowserViewController {
         preferences.showHidden.toggle()
     }
 
+    @objc func toggleDimIgnoredFiles(_ sender: Any?) {
+        preferences.dimsIgnoredFiles.toggle()
+    }
+
     @objc func toggleFoldersFirst(_ sender: Any?) {
         preferences.foldersFirst.toggle()
     }
@@ -471,6 +475,8 @@ extension BrowserViewController {
               directory.path == root.path || directory.path.hasPrefix(root.path + "/") else { return }
         reloadVisibleCells(reconfigure: false)
     }
+
+    @objc func dimsIgnoredFilesChanged() { reloadVisibleCells(reconfigure: false) }
 
     /// Git was turned on or off: badges and dimming are drawn again, and the shown folder's repository is looked for.
     @objc func gitIntegrationChanged() {
