@@ -346,14 +346,6 @@ extension BrowserViewController {
         preferences.foldersFirst.toggle()
     }
 
-    @objc func reloadFolder(_ sender: Any?) {
-        if serverKind != nil, effectiveMode == .columns, columnController?.reloadActiveChild(invalidateCopy: true) == true { return }
-        for node in nodes where node.entry.isDirectory { FolderSizer.invalidate(node.url) }
-        if let repository = watching.git?.repository { services.git.refresh(repository, force: true) }
-        // Invalidation and the following read belong to the same request, cancelled together on navigation.
-        refresh(invalidateCopy: true)
-    }
-
     @objc func prefsChanged() {
         // A folder takes its order from the incoming read. Results have no read to update the outline.
         if isShowingResults { resortAfterMetadata() }

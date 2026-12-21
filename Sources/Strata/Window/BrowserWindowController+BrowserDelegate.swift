@@ -27,14 +27,21 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
     }
 
     func browser(_ browser: BrowserViewController, openingArchive archive: URL?, stop: (() -> Void)?) {
-        guard browser === pane.browser else { return }
-        guard let archive else {
-            if case .folder(let url) = destination { updateNotice(for: url) } else { split.noticeBar.hide() }
-            return
-        }
-        split.noticeBar.show(symbol: "archivebox", text: String(localized: "Opening “\(archive.lastPathComponent)”…"),
-                             button: stop == nil ? nil : String(localized: "Stop", comment: "Button: stop opening an archive"),
-                             action: stop)
+        guard !isClosed, let owner = tab(of: browser) else { return }
+        guard archive != nil || owner.notices.archive != nil else { return }
+        owner.notices.archive = archive.map { .init(url: $0, revision: browser.archiveOpenRevision, stop: stop) }
+        if isOnShow(owner) { updatePaneBars() }
+    }
+
+    func browserWillReload(_ browser: BrowserViewController) {
+        guard !isClosed, let owner = tab(of: browser), owner.notices.problem != nil else { return }
+        owner.notices.problem = nil
+        if isOnShow(owner) { updatePaneBars() }
+    }
+
+    func browserVisibleFoldersDidChange(_ browser: BrowserViewController) {
+        guard !isClosed, let owner = tab(of: browser), owner.notices.problem != nil, isOnShow(owner) else { return }
+        updatePaneBars()
     }
 
     func browser(_ browser: BrowserViewController, reveal url: URL) {
@@ -104,7 +111,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         if browser === pane.browser {
             refreshPanels()
         } else if let owner = panes.first(where: { $0.browser === browser }) {
-            owner.host.setStatus(isDualPane ? browser.footer : nil)
+            updatePaneStatus(owner)
         } else {
             return updateTabStrips()
         }
@@ -132,7 +139,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         if (owner.columnLocation ?? owner.location).fileViewKey != url.fileViewKey {
             owner.browser.noteNavigationContextChanged()
             owner.opening.cancel()
-            if owner === pane { refreshOpeningNotice() }
+            owner.notices.stop()
         }
         owner.columnLocation = url
         owner.readFolderEntry(url) { [weak self, weak owner] in self?.refreshPanelsIfFocused(owner) }

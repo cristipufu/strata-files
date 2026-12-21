@@ -72,6 +72,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard let node = notification.userInfo?["NSObject"] as? FileNode else { return }
         expandedNodes.remove(node)
         pruneExpandedWatches()
+        if !isApplyingListing { delegate?.browserVisibleFoldersDidChange(self) }
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {

@@ -66,7 +66,7 @@ final class BrowserStatusView: NSView {
             label.textColor = footer.showsProgress ? .labelColor : .secondaryLabelColor
             if !footer.showsProgress { progress.stopAnimation(nil) }
         }
-        label.toolTip = footer.showsProgress ? footer.details : nil
+        label.toolTip = footer.showsProgress || browser?.isShowingResults == true ? footer.details : nil
         guard footer.showsProgress else { return }
         if let fraction = footer.fraction {
             if progress.isIndeterminate {

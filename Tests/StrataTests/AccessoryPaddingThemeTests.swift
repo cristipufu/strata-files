@@ -21,10 +21,14 @@ extension ColorThemeTests {
         window.toolbar = NSToolbar(identifier: "AccessoryPaddingThemeTest")
         window.contentViewController = split
         defer { window.contentViewController = nil }
-        split.scopeBar.isHidden = false
-        split.noticeBar.isHidden = false
+        let scope = SearchScopeBar()
+        scope.configure(folderName: "Local", everywhere: true, matchCase: false, caseApplies: true)
+        let notice = NoticeBar()
+        notice.show(symbol: "server.rack", text: "Studio", button: "Disconnect")
+        split.showAccessory(scope)
+        split.splitViewItems[1].addTopAlignedAccessoryViewController(notice)
         let sidebarFooter = try #require(split.splitViewItems[0].bottomAlignedAccessoryViewControllers.first)
-        let accessories = [split.status, split.scopeBar, split.noticeBar, sidebarFooter]
+        let accessories = [split.status, scope, notice, sidebarFooter]
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             window.appearance = NSAppearance(named: name)
             for size in [NSSize(width: 1240, height: 780), NSSize(width: 900, height: 600)] {

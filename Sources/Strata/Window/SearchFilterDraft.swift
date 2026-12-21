@@ -76,29 +76,3 @@ nonisolated struct SearchFilterDraft: Equatable {
         return updated
     }
 }
-
-/// A delayed filter editor cannot change a different pane or a search that left and returned.
-struct SearchFilterContext {
-    private weak var owner: BrowserWindowController?
-    private weak var pane: Pane?
-    private let destination: Destination
-    private let revision: Int
-
-    init(_ owner: BrowserWindowController) {
-        self.owner = owner; pane = owner.pane
-        destination = owner.destination; revision = owner.pane.navigationRevision
-    }
-
-    func apply(_ query: String) -> Bool {
-        guard let owner, let pane, owner.pane === pane, owner.panes.contains(where: { $0 === pane }),
-              !owner.isClosed, owner.window?.attachedSheet == nil, owner.window?.contentViewController != nil, pane.navigationRevision == revision,
-              pane.destination == destination, case .search(_, let scope) = destination else { return false }
-        if query.isEmpty { owner.leaveSearch() }
-        else {
-            pane.navigate(to: .search(query, scope: scope))
-            owner.updateChrome()
-            pane.search.run()
-        }
-        return true
-    }
-}

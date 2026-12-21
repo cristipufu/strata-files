@@ -130,6 +130,17 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     var columnFolders: [URL] { panes.map(\.folder) }
     var hasCompleteListing: Bool { activePane?.hasCompleteListing == true }
 
+    private func child(showing folder: URL) -> ColumnPane? {
+        let key = folder.lexicallyStandardized.fileViewKey
+        return panes.first { !$0.isRoot && $0.folder.lexicallyStandardized.fileViewKey == key }
+    }
+
+    func showsChild(_ folder: URL) -> Bool { child(showing: folder) != nil }
+
+    func retryChild(_ folder: URL) {
+        child(showing: folder)?.reload(invalidateCopy: true)
+    }
+
     /// Deselecting in the root would close all the columns to its right.
     func clearActiveSelection() { activePane?.select([], scroll: false) }
 

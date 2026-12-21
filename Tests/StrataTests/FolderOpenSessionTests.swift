@@ -38,6 +38,33 @@ struct FolderOpenSessionTests {
         }
     }
 
+    @Test func aNoticeCanCancelItsOwnInstalledTaskAndACancelledTaskClearsItsNotice() async throws {
+        let session = FolderOpenSession(), reads = Reads()
+        var updates: [String?] = []
+        session.onNoticeChange = { [weak session] in
+            guard let session else { return }
+            updates.append(session.notice?.text)
+            if session.notice?.text == "First" {
+                #expect(session.task != nil)
+                session.cancel()
+            }
+        }
+        let first = session.open(notice: .init(symbol: "network", text: "First"), operation: { true }) { _ in
+            Issue.record("A cancelled opening published its result")
+        }
+        await first.value
+        #expect(first.isCancelled && session.task == nil)
+        let next = session.open(notice: .init(symbol: "network", text: "Next"), operation: { try await reads.open() }) { _ in
+            Issue.record("A cancelled opening published its result")
+        }
+        await reads.started(1)
+        next.cancel()
+        await reads.finish(0, with: .failure(Failure.refused))
+        await next.value
+        #expect(session.notice == nil && session.task == nil)
+        #expect(updates == ["First", nil, "Next", nil])
+    }
+
     @Test func replacementsDiscardOldSuccessAndFailureInEitherCompletionOrder() async throws {
         let tree = try TestTree("old/", "new/")
         let before = tree.snapshot()

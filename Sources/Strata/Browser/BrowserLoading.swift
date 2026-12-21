@@ -141,13 +141,16 @@ import Foundation
     /// Coalesce native outline requests by row identity, not path. A replaced row can use the same path while an
     /// earlier read finishes. Root refreshes invalidate every child session before reusing any surviving rows.
     @discardableResult
-    func loadChildren(of node: FileNode, showHidden: Bool, applications: ApplicationsFolders, after watched: Task<Void, Never>? = nil,
+    func loadChildren(of node: FileNode, showHidden: Bool, applications: ApplicationsFolders,
+                      invalidateCopy: Bool = false, after watched: Task<Void, Never>? = nil,
                       receive: @escaping ([FileEntry]) -> Void) -> Task<Void, Never> {
         let key = ObjectIdentifier(node)
+        if invalidateCopy { invalidateChildren(of: node) }
         if let work = children[key]?.session.task { return work }
         let session = DirectoryReadSession(reader: reader)
         children[key] = ChildRead(node: node, session: session)
-        return session.load(node.url, showHidden: showHidden, applications: applications, after: watched) { [weak self, weak session] result, _ in
+        return session.load(node.url, showHidden: showHidden, applications: applications,
+                            invalidateCopy: invalidateCopy, after: watched) { [weak self, weak session] result, _ in
             guard let self, let session, children[key]?.session === session else { return }
             children.removeValue(forKey: key)
             receive((try? result.get())?.entries ?? [])

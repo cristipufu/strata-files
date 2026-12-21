@@ -163,8 +163,9 @@ import Testing
         let often = try #require(sidebar.sections.first { $0.id == "frequent" }?.items.first { $0.url?.lastPathComponent == "often" })
         let recents = try #require(sidebar.sections.first?.items.first)
         #expect(sidebar.isFrequent(often) && !sidebar.isFrequent(recents))
-        let entry = NSMenuItem()
-        entry.representedObject = often.url
+        let menu = NSMenu()
+        sidebar.updateMenu(menu, for: often)
+        let entry = try #require(menu.items.first { $0.action == NSSelectorFromString("removeFrequent:") })
         sidebar.removeFrequent(entry)
         #expect(frequent() == ["also"])
         let reopened = Frecency(preferences: services.preferences.defaults)

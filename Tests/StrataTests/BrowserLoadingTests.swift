@@ -309,6 +309,39 @@ struct BrowserLoadingTests {
         #expect(tree.snapshot() == ["folder/", "folder/new.txt", "folder/old.txt"])
     }
 
+    @Test func retryingAnExpandedFolderReplacesOnlyItsReadAndCollapseCancelsTheRetry() async throws {
+        let tree = try TestTree("folder/", "sibling/")
+        let reads = ControlledDirectoryReads()
+        defer { reads.stop() }
+        let loading = BrowserLoading(reader: reads.reader, volumeSpace: cache(VolumeSpaceReader(capacity: { _ in nil })))
+        loading.navigate(to: tree.root, newFolder: true)
+        let folder = FileNode(entry: try #require(FileEntry(url: tree.url("folder"))))
+        let sibling = FileNode(entry: try #require(FileEntry(url: tree.url("sibling"))))
+        var delivered: [URL] = []
+        func read(_ node: FileNode, retry: Bool = false) -> Task<Void, Never> {
+            loading.loadChildren(of: node, showHidden: false, applications: .standard, invalidateCopy: retry) { _ in
+                delivered.append(node.url)
+            }
+        }
+        let old = read(folder), other = read(sibling)
+        let first = try await reads.request(for: folder.url)
+        let peer = try await reads.request(for: sibling.url)
+        let retry = read(folder, retry: true)
+        try #require(old.isCancelled && !other.isCancelled && old != retry)
+        let replacement = try await reads.request(2)
+        #expect(replacement.folder == folder.url)
+        first.finish(.success([]))
+        await old.value
+        #expect(retry == read(folder))
+        loading.keepChildReads(for: [ObjectIdentifier(sibling)])
+        #expect(retry.isCancelled && !other.isCancelled)
+        peer.finish(.success([]))
+        replacement.finish(.success([]))
+        await other.value
+        await retry.value
+        #expect(delivered == [sibling.url])
+    }
+
     @Test func outstandingCapacityAndChildWorkDoNotRetainTheOwner() async throws {
         let tree = try TestTree("folder/")
         let reads = ControlledDirectoryReads(), capacity = CapacityReads()

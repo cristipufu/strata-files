@@ -10,6 +10,12 @@ import Testing
 @testable import StrataModel
 @testable import StrataSearch
 
+extension NetworkShareStore {
+    static func isolated() throws -> NetworkShareStore {
+        NetworkShareStore(preferences: try Prefs.isolated(), notifications: NotificationCenter())
+    }
+}
+
 extension Prefs {
     /// Preferences in a suite of their own, with their own notification center. The suite is removed when the last
     /// object using it is released, or when the test process exits, so it can't disappear while a test still reads it.

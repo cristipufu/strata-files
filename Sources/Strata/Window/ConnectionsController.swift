@@ -3,15 +3,15 @@ import AppKit
 /// The manager shows the originating environment's saved definitions. Native sheets retain the chosen definition.
 final class ConnectionsController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private let remote: RemoteServices
-    private let makeEditor: (RemoteServer?) -> ConnectToServerController?
-    private let open: (RemoteServer) -> Void
+    private let makeEditor: (SavedConnection?) -> ConnectToServerController?
+    private let open: (SavedConnection) -> Void
     private let table = NSTableView()
-    private var servers: [RemoteServer] = []
+    private var connections: [SavedConnection] = []
     private let connect = NSButton(title: String(localized: "Connect"), target: nil, action: nil)
     private let edit = NSButton(title: String(localized: "Edit…"), target: nil, action: nil)
     private let remove = NSButton(title: String(localized: "Remove"), target: nil, action: nil)
 
-    init(remote: RemoteServices, editor: @escaping (RemoteServer?) -> ConnectToServerController?, open: @escaping (RemoteServer) -> Void) {
+    init(remote: RemoteServices, editor: @escaping (SavedConnection?) -> ConnectToServerController?, open: @escaping (SavedConnection) -> Void) {
         self.remote = remote
         self.makeEditor = editor
         self.open = open
@@ -54,33 +54,34 @@ final class ConnectionsController: NSViewController, NSTableViewDataSource, NSTa
         scroll.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28).isActive = true
         buttons.widthAnchor.constraint(equalTo: scroll.widthAnchor).isActive = true
         remote.notifications.addObserver(self, selector: #selector(reload), name: .remoteServersChanged, object: remote.servers)
+        remote.notifications.addObserver(self, selector: #selector(reload), name: .networkSharesChanged, object: remote.shares)
         reload()
     }
 
     @objc private func reload() {
         let id = listedSelection?.id
-        servers = remote.servers.all
+        connections = remote.servers.all.map(SavedConnection.server) + remote.shares.all.map(SavedConnection.share)
         table.deselectAll(nil)
         table.reloadData()
-        if let id, let row = servers.firstIndex(where: { $0.id == id }) {
+        if let id, let row = connections.firstIndex(where: { $0.id == id }) {
             table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
         updateButtons()
     }
 
-    private var listedSelection: RemoteServer? {
-        servers.indices.contains(table.selectedRow) ? servers[table.selectedRow] : nil
+    private var listedSelection: SavedConnection? {
+        connections.indices.contains(table.selectedRow) ? connections[table.selectedRow] : nil
     }
-    private var selection: RemoteServer? {
-        guard let listed = listedSelection, remote.servers.server(id: listed.id) == listed else { return nil }
+    private var selection: SavedConnection? {
+        guard let listed = listedSelection, listed.isCurrent(in: remote) else { return nil }
         return listed
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { servers.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { connections.count }
 
     func tableView(_ tableView: NSTableView, objectValueFor column: NSTableColumn?, row: Int) -> Any? {
-        guard servers.indices.contains(row) else { return nil }
-        return column?.identifier.rawValue == "name" ? servers[row].name : servers[row].address
+        guard connections.indices.contains(row) else { return nil }
+        return column?.identifier.rawValue == "name" ? connections[row].name : connections[row].address
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) { updateButtons() }
@@ -103,17 +104,21 @@ final class ConnectionsController: NSViewController, NSTableViewDataSource, NSTa
     }
     @objc private func finish() { dismiss(nil) }
 
-    static func confirmRemoval(of server: RemoteServer, in window: NSWindow, remote: RemoteServices) {
+    static func confirmRemoval(of connection: SavedConnection, in window: NSWindow, remote: RemoteServices) {
+        guard connection.isCurrent(in: remote) else { return }
         let alert = NSAlert()
-        alert.messageText = String(localized: "Remove “\(server.name)” from Strata Files?", comment: "A saved server's name")
-        alert.informativeText = server.kind.isObjectStorage
+        alert.messageText = String(localized: "Remove “\(connection.name)” from Strata Files?", comment: "A saved server's name")
+        alert.informativeText = connection.server?.kind.isObjectStorage == true
             ? String(localized: "Its secret key is deleted from your keychain. Nothing in the bucket changes.")
             : String(localized: "Nothing on the server changes.")
         alert.addButton(withTitle: String(localized: "Remove", comment: "Alert button: forget the saved server"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.beginSheetModal(for: window) { response in
-            guard response == .alertFirstButtonReturn else { return }
-            MainActor.assumeIsolated { _ = remote.remove(server) }
+            guard response == .alertFirstButtonReturn, connection.isCurrent(in: remote) else { return }
+            switch connection {
+            case .server(let server): remote.remove(server)
+            case .share(let share): remote.shares.forget(share)
+            }
         }
     }
 }
