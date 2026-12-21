@@ -649,6 +649,7 @@ final class GalleryRootView: NSView {
 
     /// Clicks the preview or its controls don't handle reach this view too; only one that hit it is the background.
     override func mouseDown(with event: NSEvent) {
+        if handlesControlClick(event) { return }
         if event.clickCount == 2, let superview, hitTest(superview.convert(event.locationInWindow, from: nil)) === self,
            controller?.backgroundDoubleClicked() == true { return }
         super.mouseDown(with: event)
@@ -692,6 +693,7 @@ class GalleryStripView: FileCollectionView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if handlesControlClick(event) { return }
         let point = convert(event.locationInWindow, from: nil)
         if event.isCommandDoubleClick, controller?.openFolderInNewTab(at: point) == true { return }
         super.mouseDown(with: event)

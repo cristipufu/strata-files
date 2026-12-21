@@ -602,6 +602,7 @@ final class GridCollectionView: FileCollectionView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if handlesControlClick(event) { return }
         let point = convert(event.locationInWindow, from: nil)
         lastMouseDownPoint = point
         if event.isCommandDoubleClick, controller?.openFolderInNewTab(at: point) == true {

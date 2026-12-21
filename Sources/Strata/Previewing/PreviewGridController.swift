@@ -237,6 +237,7 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if handlesControlClick(event) { return }
         super.mouseDown(with: event)
         if event.clickCount == 2 { activate(at: convert(event.locationInWindow, from: nil)) }
     }
