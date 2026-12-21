@@ -16,25 +16,28 @@ extension BrowserWindowController {
             guard let self, let origin, !isClosed, origin.browser.navigationRevision == revision,
                   panes.contains(where: { $0 === origin }) else { return nil }
             return serverController(editing: definition, in: origin)
-        }, open: { [weak self, weak origin] server in
-            guard let self, let origin, !isClosed, origin.browser.navigationRevision == revision else { return }
-            openServer(server, in: origin)
+        }, open: { [weak self, weak origin] connection in
+            guard let self, let origin, !isClosed, origin.browser.navigationRevision == revision,
+                  connection.isCurrent(in: services.remote) else { return }
+            switch connection {
+            case .server(let server): openServer(server, in: origin)
+            case .share(let share): openShare(share, in: origin)
+            }
         })
         contentViewController?.presentAsSheet(manager)
     }
 
-    /// Edit… for a saved SFTP server or bucket: the same sheet, filled in.
-    func editServer(_ server: RemoteServer) {
+    func editConnection(_ connection: SavedConnection) {
         guard let window, window.attachedSheet == nil else { return }
-        contentViewController?.presentAsSheet(serverController(editing: server))
+        contentViewController?.presentAsSheet(serverController(editing: connection))
     }
 
     /// Build the native sheet with the same server owner as the window, including when editing saved settings.
-    func serverController(editing server: RemoteServer? = nil, in originatingPane: Pane? = nil) -> ConnectToServerController {
+    func serverController(editing connection: SavedConnection? = nil, in originatingPane: Pane? = nil) -> ConnectToServerController {
         let origin = originatingPane ?? pane
         let revision = origin.browser.navigationRevision
-        let controller = ConnectToServerController(editing: server, settings: services.connectionSettings,
-                                                   mounts: ServerMountSession(mounter: .live),
+        let controller = ConnectToServerController(editing: connection, settings: services.connectionSettings,
+                                                   shares: services.remote.shares, mounts: ServerMountSession(mounter: services.remote.mounter),
                                                    connections: services.remote.connections)
         controller.onConnected = { [weak self, weak origin] mounted in
             guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, allPanes.contains(where: { $0 === origin }) else { return }
@@ -52,12 +55,28 @@ extension BrowserWindowController {
     @discardableResult
     func openServer(_ server: RemoteServer, in origin: Pane? = nil) -> Task<Void, Never> {
         let browsing = services.remoteBrowsing
+        return connect(to: server.name, in: origin) { try await browsing.open(server) }
+    }
+
+    /// Like other folder opens, a reconnect belongs to the originating pane. A profile that's
+    /// removed or edited while macOS asks for credentials cannot redirect that pane.
+    @discardableResult
+    func openShare(_ share: SavedShare, in origin: Pane? = nil) -> Task<Void, Never> {
+        let remote = services.remote
+        let mounted = services.places.snapshot.mountedVolume(for: share.address)
+        return connect(to: share.name, in: origin) {
+            try await remote.open(share, mountedAt: mounted?.url)
+        }
+    }
+
+    private func connect(to name: String, in origin: Pane?,
+                         operation: @escaping @Sendable () async throws -> URL) -> Task<Void, Never> {
         return openFolder(in: origin,
-                          notice: .init(symbol: "network", text: String(localized: "Connecting to “\(server.name)”…", comment: "A server's name")),
-                          operation: { try await browsing.open(server) }) { [weak self] error in
-            guard let self, let window, window.attachedSheet == nil else { return }
+                          notice: .init(symbol: "network", text: String(localized: "Connecting to “\(name)”…", comment: "A server's name")),
+                          operation: operation) { [weak self] error in
+            guard !(error is CancellationError), let self, let window, window.attachedSheet == nil else { return }
             let alert = NSAlert()
-            alert.messageText = String(localized: "Couldn’t connect to “\(server.name)”", comment: "A server's name")
+            alert.messageText = String(localized: "Couldn’t connect to “\(name)”", comment: "A server's name")
             alert.informativeText = RemoteFiles.message(for: error)
             services.windows.sheet(alert, window) { _ in }
         }

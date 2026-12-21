@@ -32,13 +32,13 @@ final class PaneResults {
     private var widthsBefore: [(NSUserInterfaceItemIdentifier, CGFloat)] = []
 
     /// The status bar's words for the `shown` rows.
-    func status(shown: Int) -> [String] {
+    func status(shown: Int, searchSummary: String = "") -> [String] {
         switch tally {
         case .summary(let summary):
-            summary.isEmpty ? [] : [summary]
+            return summary.isEmpty ? [] : [summary]
         case .matched(let total):
-            [total > shown ? String(localized: "Top \(shown.formatted()) of \(total) results", comment: "plural")
-                           : String(localized: "\(shown) results", comment: "plural")]
+            if total > shown { return [String(localized: "Top \(shown.formatted()) of \(total) results", comment: "plural")] }
+            return [searchSummary.isEmpty ? String(localized: "\(shown) results", comment: "plural") : searchSummary]
         }
     }
 

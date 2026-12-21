@@ -35,6 +35,7 @@ import Security
          workspaceNotifications: NotificationCenter = NotificationCenter(), homeFolder: URL = Places.home,
          git: GitStatusStore? = nil,
          connector: RemoteConnector = RemoteConnector { _, _ in throw RemoteError.unknownServer },
+         mounter: ServerMounter = .unavailable,
          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
          showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
          actionTargets: ActionTargets = .unavailable, actionRunner: ActionRunner = .unavailable) throws {
@@ -60,7 +61,7 @@ import Security
         }
         services = BrowserServices.isolated(preferences: preferences, storage: storage, credentials: credentials,
             connector: connector,
-            clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), containers: containers,
+            clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), mounter: mounter, containers: containers,
             containerStore: containerStore, windows: windows, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
             workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders, git: git, makeIndex: makeIndex,

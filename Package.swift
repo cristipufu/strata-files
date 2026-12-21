@@ -90,6 +90,7 @@ let modelSources = [
     "FileFootprint.swift",
     "FileIdentity.swift",
     "FileReadSource.swift",
+    "FileRemoval.swift",
     "FileSnapshot.swift",
     "FileInfoEditing.swift",
     "FolderNames.swift",
@@ -102,6 +103,7 @@ let modelSources = [
     "MediaNavigation.swift",
     "MediaInfo.swift",
     "NewWindowLocation.swift",
+    "OpenDirectory.swift",
     "PipeRead.swift",
     "PreviewLayout.swift",
     "RemovalVolume.swift",
@@ -110,6 +112,7 @@ let modelSources = [
     "SecureStorage.swift",
     "ServerConnection.swift",
     "ServerMountSession.swift",
+    "ShareAddress.swift",
     "ViewSettings.swift",
     "Workspace.swift",
 ]

@@ -10,8 +10,7 @@ nonisolated package final class ChosenFile: Sendable {
     package let url: URL
     package let identity: FileIdentity
     private let parentPath: String
-    private let parentIdentity: FileIdentity
-    private let parent: Int32
+    private let parent: OpenDirectory
 
     /// The same, opened away from the main thread.
     @concurrent package static func choose(_ url: URL) async throws -> ChosenFile { try ChosenFile(url) }
@@ -28,22 +27,12 @@ nonisolated package final class ChosenFile: Sendable {
 
     package init(_ url: URL, resolveParent: Bool = true) throws {
         self.url = url
-        guard !url.lastPathComponent.isEmpty, ![".", "..", "/"].contains(url.lastPathComponent) else { throw POSIXError(.EINVAL) }
+        guard url.isFileURL, DirectoryEntryName.isChild(url.lastPathComponent) else { throw POSIXError(.EINVAL) }
         let path = url.deletingLastPathComponent().path
         parentPath = resolveParent ? try Self.resolvedDirectory(path) : PathSpelling.system(path)
-        parent = try Self.openDirectory(parentPath)
-        var info = stat()
-        guard fstat(parent, &info) == 0 else { close(parent); throw POSIXError(.ESTALE) }
-        parentIdentity = .from(info)
-        guard fstatat(parent, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
-            let code = errno
-            close(parent)
-            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-        }
-        identity = .from(info)
+        parent = try OpenDirectory(taking: Self.openDirectory(parentPath))
+        identity = try parent.withDescriptor { try FileIdentity.read(in: $0, named: url.lastPathComponent) }
     }
-
-    deinit { close(parent) }
 
     private static func resolvedDirectory(_ path: String) throws -> String {
         guard let resolved = realpath(path, nil) else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -53,7 +42,7 @@ nonisolated package final class ChosenFile: Sendable {
 
     package static func openDirectory(_ path: String) throws -> Int32 {
         var fd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard fd >= 0 else { throw POSIXError(.EIO) }
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let components = PathSpelling.system(path).split(separator: "/")
         for (index, component) in components.enumerated() {
             guard component != ".", component != ".." else { close(fd); throw POSIXError(.EINVAL) }
@@ -71,72 +60,52 @@ nonisolated package final class ChosenFile: Sendable {
 
     /// Clean up only the file or empty directory still named by its original open descriptor.
     package static func removeCreatedEntry(_ fd: Int32, named name: String, in parent: Int32) {
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0) else { return }
+        guard DirectoryEntryName.isChild(name) else { return }
         var opened = stat(), named = stat()
         guard fstat(fd, &opened) == 0, fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
               FileIdentity.from(opened) == FileIdentity.from(named) else { return }
         unlinkat(parent, name, opened.st_mode & S_IFMT == S_IFDIR ? AT_REMOVEDIR : 0)
     }
 
-    private func verifyParent() throws {
-        guard (try? Self.resolvedDirectory(url.deletingLastPathComponent().path)) == parentPath,
-              let current = try? Self.openDirectory(parentPath) else { throw POSIXError(.ESTALE) }
+    private func verifiedParent() throws -> OpenDirectory {
+        let resolved = try Self.resolvedDirectory(url.deletingLastPathComponent().path)
+        guard resolved.utf8.elementsEqual(parentPath.utf8) else { throw FileIdentity.Mismatch() }
+        let current = try Self.openDirectory(parentPath)
         defer { close(current) }
-        var info = stat()
-        guard fstat(current, &info) == 0, FileIdentity.from(info) == parentIdentity else { throw POSIXError(.ESTALE) }
+        try parent.verify(reopened: current)
+        return parent
     }
 
     /// The descriptor identifies the chosen item even if its name is replaced after opening it.
     package func withDescriptor<T>(_ body: (Int32, stat) throws -> T) throws -> T {
-        try verifyParent()
-        let fd = openat(parent, url.lastPathComponent, O_EVTONLY | O_NONBLOCK | O_SYMLINK | O_CLOEXEC)
-        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let fd = try verifiedParent().withDescriptor { parent in
+            let opened = openat(parent, url.lastPathComponent, O_EVTONLY | O_NONBLOCK | O_SYMLINK | O_CLOEXEC)
+            guard opened >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            return opened
+        }
         defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }
+        let info = try FileIdentity.status(of: fd)
+        guard FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }
         return try body(fd, info)
     }
 
     /// A permissions editor must also restore access to a mode-000 item, which macOS will not open even with
     /// O_EVTONLY. Its fallback uses this checked parent and AT_SYMLINK_NOFOLLOW, never a following path call.
     package func withParent<T>(_ body: (Int32, String, stat) throws -> T) throws -> T {
-        try verifyParent()
-        var info = stat()
-        let name = url.lastPathComponent
-        guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0, FileIdentity.from(info) == identity else {
-            throw POSIXError(.ESTALE)
+        try verifiedParent().withDescriptor { fd in
+            let name = url.lastPathComponent
+            let info = try FileIdentity.status(in: fd, named: name)
+            guard FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }
+            return try body(fd, name, info)
         }
-        return try body(parent, name, info)
     }
 
     package func remove() throws {
-        try verifyParent()
-        try Self.remove(in: parent, name: url.lastPathComponent, identity: identity, depth: 0)
+        try remove(listing: Self.entries)
     }
 
-    private static func remove(in parent: Int32, name: String, identity: FileIdentity, depth: Int) throws {
-        var info = stat()
-        guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0, FileIdentity.from(info) == identity else {
-            throw POSIXError(.ESTALE)
-        }
-        let isDirectory = info.st_mode & S_IFMT == S_IFDIR
-        if isDirectory {
-            guard depth < 512 else { throw POSIXError(.ELOOP) }
-            let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-            defer { close(fd) }
-            guard fstat(fd, &info) == 0, FileIdentity.from(info) == identity else { throw POSIXError(.ESTALE) }
-            // Finish and close the listing before changing it or opening the next directory level.
-            for child in try entries(in: fd) {
-                try remove(in: fd, name: child.name, identity: child.identity, depth: depth + 1)
-            }
-        }
-        guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0, FileIdentity.from(info) == identity else {
-            throw POSIXError(.ESTALE)
-        }
-        guard unlinkat(parent, name, isDirectory ? AT_REMOVEDIR : 0) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
+    func remove(listing: FileRemoval.Listing) throws {
+        try FileRemoval.remove((url.lastPathComponent, identity), verifiedParent: verifiedParent, listing: listing)
     }
 
     /// Capture both names and identities, each identity as its name is read. A failed listing refuses this directory
@@ -144,9 +113,7 @@ nonisolated package final class ChosenFile: Sendable {
     package static func entries(in fd: Int32) throws -> [(name: String, identity: FileIdentity)] {
         var children: [(name: String, identity: FileIdentity)] = []
         try forEachName(in: fd) { child in
-            var info = stat()
-            guard fstatat(fd, child, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw POSIXError(.ESTALE) }
-            children.append((child, .from(info)))
+            children.append((child, try FileIdentity.read(in: fd, named: child)))
         }
         return children
     }

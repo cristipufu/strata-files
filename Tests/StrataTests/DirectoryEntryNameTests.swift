@@ -31,6 +31,15 @@ struct DirectoryEntryNameTests {
         }
     }
 
+    @Test func directChildrenExcludePathsAndSpecialDirectoryEntries() {
+        for name in ["file", ".hidden", "...", "café", "e\u{301}"] {
+            #expect(DirectoryEntryName.isChild(name))
+        }
+        for name in ["", ".", "..", "a/b", "/absolute", "a\0b"] {
+            #expect(!DirectoryEntryName.isChild(name))
+        }
+    }
+
     @Test func invalidRecordLengthsTerminatorsAndNamesAreRefused() {
         let offset = MemoryLayout<dirent>.offset(of: \.d_name)!
         #expect(decode(Array("name".utf8), recordLength: UInt16(offset + 2)) == nil)

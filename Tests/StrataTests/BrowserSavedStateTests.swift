@@ -140,15 +140,22 @@ struct BrowserSavedStateTests {
         defer { window.window?.contentViewController = nil }
         await window.browser.directoryReads.task?.value
         await window.otherBrowser?.directoryReads.task?.value
-        let save = try #require(window.split.scopeBar.onSave)
         window.destination = .search("case:report", scope: tree.url("left"))
+        window.updateChrome()
+        let save = try #require(window.pane.scopeBar?.onSave)
         save()
         save()
         window.focusOtherPane(nil)
         window.destination = .search("case:report", scope: tree.url("right"))
-        save()
+        window.updateChrome()
+        let saveRight = try #require(window.pane.scopeBar?.onSave)
+        saveRight()
         window.destination = .search("case:report", scope: nil)
-        save()
+        window.updateChrome()
+        saveRight()
+        #expect(a.services.savedSearches.all.count == 2)
+        let saveEverywhere = try #require(window.pane.scopeBar?.onSave)
+        saveEverywhere()
         let expected = [tree.url("left").path, tree.url("right").path, nil].map {
             SavedSearch(name: "case:report", query: "case:report", scopePath: $0)
         }

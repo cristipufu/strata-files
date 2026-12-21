@@ -13,7 +13,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     var onServer: ((RemoteServer) -> Void)?
 
     /// Editing a saved server: its form, filled in; the kind can't change.
-    private let editing: RemoteServer?
+    private let editing: SavedConnection?
+    private let shares: NetworkShareStore
     private var kind: Kind
 
     private let kindPicker = NSSegmentedControl()
@@ -21,8 +22,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private let hint = NSTextField(wrappingLabelWithString: "")
     private let nearby = NSButton(title: String(localized: "Local Network Servers"), target: nil, action: nil)
     private let clearRecents = NSButton(title: String(localized: "Clear Recents", comment: "Button: forget the recently used server addresses"), target: nil, action: nil)
-    private let sftpForm = NSGridView()
-    private let sftpName = NSTextField()
+    private let fileServerForm = NSGridView()
+    private let profileName = NSTextField()
     private let startFolder = NSTextField()
     private let ftpForm = NSGridView()
     private let ftpProtection = NSPopUpButton()
@@ -54,15 +55,14 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private var connection: RemoteConnectionRequest?
     private(set) var connecting: Task<Void, Never>?
 
-    init(editing server: RemoteServer? = nil, settings: ServerConnectionSettings, mounts: ServerMountSession,
+    init(editing profile: SavedConnection? = nil, settings: ServerConnectionSettings, shares: NetworkShareStore, mounts: ServerMountSession,
          connections: RemoteConnections, sshHosts: @escaping @Sendable () async -> [String] = ConnectToServerController.sshConfigHosts) {
         self.connections = connections
+        self.shares = shares
         self.mounts = mounts
         self.settings = settings
-        editing = server
-        kind = server.map {
-            switch $0.kind { case .s3: .s3; case .sftp: .sftp; case .ftp: .ftp; case .azure: .azure; case .googleStorage: .googleStorage }
-        } ?? settings.kind
+        editing = profile
+        kind = profile?.kind ?? settings.kind
         super.init(nibName: nil, bundle: nil)
         readingHosts = Task { [weak self] in
             let found = await sshHosts()
@@ -83,9 +83,11 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             String(localized: "Edit “\($0.name)”", comment: "Sheet title: editing a saved server")
         } ?? String(localized: "Connect to Server"))
         title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.lineBreakMode = .byTruncatingMiddle
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setUpKindPicker()
         setUpAddress()
-        buildSFTPForm()
+        buildFileServerForm()
         buildS3Form()
         for field in [cloudName, cloudBucket, cloudSecret] { field.delegate = self }
         cloudName.placeholderString = String(localized: "Optional")
@@ -103,18 +105,27 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         ftpForm.column(at: 0).xPlacement = .trailing
         let footer = footer()
 
-        let stack = NSStackView(views: [title, kindPicker, address, sftpForm, ftpForm, s3Form, cloudForm, hint, message, footer])
+        let stack = NSStackView(views: [title, kindPicker, address, fileServerForm, ftpForm, s3Form, cloudForm, hint, message, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
         stack.setCustomSpacing(14, after: title)
         stack.setCustomSpacing(14, after: kindPicker)
         stack.setCustomSpacing(16, after: message)
-        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, sftpForm, ftpForm, s3Form, cloudForm, hint, message, footer])
-        NSLayoutConstraint.activate(constraints + [container.widthAnchor.constraint(equalToConstant: 480)])
+        let (container, constraints) = SheetColumn.container(for: stack, spanning: [address, fileServerForm, ftpForm, s3Form, cloudForm, hint, message, footer])
+        // The sheet asks for its fitting size before AppKit has laid out the wrapped text.
+        let width: CGFloat = 480
+        let rowWidth = width - stack.edgeInsets.left - stack.edgeInsets.right
+        hint.preferredMaxLayoutWidth = rowWidth
+        message.preferredMaxLayoutWidth = rowWidth
+        NSLayoutConstraint.activate(constraints + [container.widthAnchor.constraint(equalToConstant: width)])
         view = container
         showKind()
-        if let editing { fill(editing) }
+        if let server = editing?.server { fill(server) }
+        if let share = editing?.share {
+            address.stringValue = share.address.string
+            profileName.stringValue = share.customName ?? ""
+        }
         ThemeStyle.refresh(container)
     }
 
@@ -179,13 +190,16 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         return label
     }
 
-    private func buildSFTPForm() {
-        sftpName.placeholderString = String(localized: "Optional")
+    private func buildFileServerForm() {
+        profileName.placeholderString = String(localized: "Optional")
         startFolder.placeholderString = "/srv/project"
-        for field in [sftpName, startFolder] { field.delegate = self }
-        sftpForm.addRow(with: [label(String(localized: "Name")), sftpName])
-        sftpForm.addRow(with: [label(String(localized: "Start folder")), startFolder])
-        sftpForm.column(at: 0).xPlacement = .trailing
+        for (field, name) in [(profileName, String(localized: "Name")), (startFolder, String(localized: "Start folder"))] {
+            field.delegate = self
+            field.setAccessibilityLabel(name)
+            fileServerForm.addRow(with: [label(name), field])
+        }
+        fileServerForm.column(at: 0).xPlacement = .trailing
+        fileServerForm.rowAlignment = .firstBaseline
     }
 
     private func buildS3Form() {
@@ -218,7 +232,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             var login = server
             login.path = nil
             address.stringValue = login.address
-            sftpName.stringValue = server.name
+            profileName.stringValue = server.name
             startFolder.stringValue = server.path ?? ""
         case .azure, .googleStorage:
             cloudName.stringValue = server.name
@@ -249,7 +263,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             kindPicker.selectedSegment = kind.rawValue
             showKind()
             address.stringValue = endpoint.address
-            sftpName.stringValue = endpoint.name
+            profileName.stringValue = endpoint.name
             startFolder.stringValue = ""
             ftpPassword.stringValue = ""
             if let mode = endpoint.protection, let index = RemoteServer.FTPProtection.allCases.firstIndex(of: mode) {
@@ -270,8 +284,12 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     }
 
     @objc private func kindChanged(_ sender: NSSegmentedControl) {
+        guard editing == nil, !mounts.isConnecting, connecting == nil else { return }
         let next = Kind(rawValue: sender.selectedSegment) ?? .share
-        if next != kind { cloudSecret.stringValue = "" }
+        if next != kind {
+            cloudSecret.stringValue = ""
+            profileName.stringValue = ""
+        }
         kind = next
         settings.kind = kind
         message.isHidden = true
@@ -282,7 +300,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private func showKind() {
         cloudForm.isHidden = !showsCloudForm
         address.isHidden = kind == .s3 || showsCloudForm
-        sftpForm.isHidden = kind != .sftp && kind != .ftp
+        fileServerForm.isHidden = kind != .share && kind != .sftp && kind != .ftp
+        fileServerForm.cell(for: startFolder)?.row?.isHidden = kind == .share
         ftpForm.isHidden = kind != .ftp
         s3Form.isHidden = kind != .s3
         address.removeAllItems()
@@ -292,7 +311,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             address.placeholderString = "smb://server/share"
             address.addItems(withObjectValues: settings.recents)
             if editing == nil { address.stringValue = settings.recents.first ?? "" }
-            clearRecents.isHidden = settings.recents.isEmpty
+            clearRecents.isHidden = editing != nil || settings.recents.isEmpty
         case .sftp:
             hint.stringValue = String(localized: "user@host, a Host from ~/.ssh/config, or sftp://user@host:port/folder. Your SSH keys and agent log in; a password is asked for when one is needed.")
             address.placeholderString = "deploy@example.com"
@@ -358,7 +377,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     // MARK: - Connecting
 
     @objc private func connect(_ sender: Any?) {
-        guard !mounts.isConnecting, connecting == nil else { return }
+        guard connectButton.isEnabled, !mounts.isConnecting, connecting == nil else { return }
         switch kind {
         case .share: connectShare()
         case .ftp: connectFTP()
@@ -374,20 +393,37 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         case .success(let parsed): url = parsed
         case .failure(let problem): return show(problem.message)
         }
-        setBusy(true)
-        mounts.connect(url) { [weak self] result in
-            guard let self else { return }
-            setBusy(false)
-            switch result {
-            case .success(let mounted):
-                settings.remember(url)
+        guard let requested = ShareAddress(url) else { return show(String(localized: "That isn’t a server address.")) }
+        do {
+            let save = try shares.prepare(requested, name: profileName.stringValue, editing: editing?.share)
+            // Renaming a saved connection should work while the server is offline.
+            if editing?.share?.address.url == url {
+                setBusy(true)
+                defer { setBusy(false) }
+                try save.finish()
                 dismiss(nil)
-                onConnected?(mounted)
-            case .failure(let problem):
-                show(problem.message)
-            case nil:
-                break
+                return
             }
+            setBusy(true)
+            mounts.connect(url) { [weak self] result in self?.finishShare(result, save: save) }
+        } catch { return show(RemoteFiles.message(for: error)) }
+    }
+
+    private func finishShare(_ result: ServerMounter.Outcome, save: NetworkShareStore.Save) {
+        // Saving posts synchronously. An observer can remove or change this profile before we return.
+        defer { setBusy(false) }
+        guard let result else { return }
+        do {
+            let mounted = try result.get()
+            let saved = try save.finish(mounted.address)
+            guard shares.all.contains(saved) else { throw RemoteError.unknownServer }
+            settings.remember(saved.address.url)
+            dismiss(nil)
+            if shares.all.contains(saved) { onConnected?(mounted.folder) }
+        } catch let problem as ServerConnection.Problem {
+            show(problem.message)
+        } catch {
+            show(RemoteFiles.message(for: error))
         }
     }
 
@@ -401,7 +437,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         guard protections.indices.contains(ftpProtection.indexOfSelectedItem) else { return }
         do {
             let server = try RemoteServer.ftpProfile(address: address.stringValue, protection: protections[ftpProtection.indexOfSelectedItem],
-                                                    name: sftpName.stringValue, start: startFolder.stringValue, editing: editing, saved: connections.savedServers)
+                                                    name: profileName.stringValue, start: startFolder.stringValue, editing: editing?.server, saved: connections.savedServers)
             tryConnecting(server, secret: ftpPassword.stringValue.isEmpty ? nil : ftpPassword.stringValue)
         } catch let problem as RemoteServer.Problem { show(problem.message) }
         catch { show(error.localizedDescription) }
@@ -409,8 +445,8 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     private func connectSFTP() {
         do {
-            let server = try RemoteServer.sftpProfile(address: address.stringValue, name: sftpName.stringValue,
-                                                      startFolder: startFolder.stringValue, editing: editing,
+            let server = try RemoteServer.sftpProfile(address: address.stringValue, name: profileName.stringValue,
+                                                      startFolder: startFolder.stringValue, editing: editing?.server,
                                                       saved: connections.savedServers)
             tryConnecting(server)
         } catch let problem as RemoteServer.Problem {
@@ -424,12 +460,12 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         let bucket = cloudBucket.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = cloudName.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         var profile: RemoteServer
-        if let editing, editing.kind == provider, secret.isEmpty {
+        if let editing = editing?.server, editing.kind == provider, secret.isEmpty {
             profile = editing
         } else if provider == .googleStorage {
             do {
                 let credentials = try GoogleStorageCredentials(json: secret)
-                profile = RemoteServer(id: editing?.id ?? UUID().uuidString, kind: provider, name: name,
+                profile = RemoteServer(id: editing?.server?.id ?? UUID().uuidString, kind: provider, name: name,
                                        host: "storage.googleapis.com", accessKeyID: credentials.email)
                 profile.googleProject = credentials.project
             } catch { return show(RemoteServer.Problem.accessKey.message) }
@@ -437,7 +473,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             do {
                 let credentials = try AzureBlobCredentials(connectionString: secret)
                 guard let host = credentials.endpoint.host else { return show(RemoteServer.Problem.host.message) }
-                profile = RemoteServer(id: editing?.id ?? UUID().uuidString, kind: .azure, name: name, host: host,
+                profile = RemoteServer(id: editing?.server?.id ?? UUID().uuidString, kind: .azure, name: name, host: host,
                                        port: credentials.endpoint.port, accessKeyID: credentials.account)
             } catch { return show(RemoteServer.Problem.accessKey.message) }
         }
@@ -469,7 +505,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         }
         let host = endpoint.isEmpty ? Self.awsEndpoint(region) : endpoint
         let name = s3Name.stringValue.trimmingCharacters(in: .whitespaces)
-        let server = RemoteServer(id: editing?.id ?? UUID().uuidString, kind: .s3, name: name.isEmpty ? (bucket.isEmpty ? host : bucket) : name, host: host,
+        let server = RemoteServer(id: editing?.server?.id ?? UUID().uuidString, kind: .s3, name: name.isEmpty ? (bucket.isEmpty ? host : bucket) : name, host: host,
                                   port: port, bucket: bucket, region: region,
                                   accessKeyID: s3KeyID.stringValue.trimmingCharacters(in: .whitespaces),
                                   pathStyle: s3PathStyle.state == .on)
@@ -483,7 +519,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     /// The service owns verification and publication. The sheet accepts only its current request's result.
     private func tryConnecting(_ server: RemoteServer, secret: String? = nil) {
-        if let editing, !connections.savedServers.contains(editing) {
+        if let editing = editing?.server, !connections.savedServers.contains(editing) {
             return show(RemoteFiles.message(for: RemoteError.unknownServer))
         }
         let request = connections.connect(server, secret: secret)
@@ -541,10 +577,11 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         connectButton.isEnabled = !busy
         address.isEnabled = !busy
         kindPicker.isEnabled = !busy
+        clearRecents.isEnabled = !busy
         nearby.isEnabled = !busy
         ftpProtection.isEnabled = !busy
         ftpPassword.isEnabled = !busy
-        for field in [cloudName, cloudBucket, cloudSecret, sftpName, startFolder, s3Name, s3Bucket, s3Region, s3Endpoint, s3KeyID, s3Secret] { field.isEnabled = !busy }
+        for field in [cloudName, cloudBucket, cloudSecret, profileName, startFolder, s3Name, s3Bucket, s3Region, s3Endpoint, s3KeyID, s3Secret] { field.isEnabled = !busy }
         if busy { message.isHidden = true }
     }
 

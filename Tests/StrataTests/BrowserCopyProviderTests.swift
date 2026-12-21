@@ -561,13 +561,20 @@ struct BrowserCopyProviderTests {
         #expect((ContainerDragItem.writer(for: escapingLink, copies: first.copies) as? ContainerDragItem)?.fileType == UTType.data.identifier)
         #expect(!(ContainerDragItem.writer(for: escapingLink, copies: second.copies) is ContainerDragItem))
 
-        // FileDrop.operation refuses non-remote read-only targets, allows remote targets (move within same SFTP server, copy otherwise), and forces .copy from read-only sources.
-        #expect(await FileDrop.dropped([tree.url("local/outside.txt")], into: providerRoot, mask: [.copy, .move], option: false, copies: first.copies) == [])
-        #expect(await FileDrop.dropped([tree.url("local/outside.txt")], into: providerRoot, mask: [.copy, .move], option: false, copies: second.copies) == .move)
-        #expect(await FileDrop.dropped([doc], into: tree.url("local/target"), mask: [.copy, .move], option: false, copies: first.copies) == .copy)
-        #expect(await FileDrop.dropped([remoteFile], into: remoteFolder, mask: [.copy, .move], option: false, copies: first.copies) == .move)
-        #expect(await FileDrop.dropped([remoteFile], into: remoteFolder, mask: [.copy, .move], option: true, copies: first.copies) == .copy)
-        #expect(await FileDrop.dropped([tree.url("local/outside.txt")], into: remoteFolder, mask: [.copy, .move], option: false, copies: first.copies) == .copy)
+        // Command cannot turn an upload, a download or a read-only provider copy into a move.
+        let local = tree.url("local/outside.txt"), target = tree.url("local/target")
+        let both: NSDragOperation = [.copy, .move]
+        for keys: NSEvent.ModifierFlags in [[], .command] {
+            #expect(await FileDrop.dropped([local], into: providerRoot, mask: both, modifiers: keys, copies: first.copies) == [])
+            #expect(await FileDrop.dropped([local], into: providerRoot, mask: both, modifiers: keys, copies: second.copies) == .move)
+            for (file, folder) in [(doc, target), (remoteFile, target), (local, remoteFolder)] {
+                #expect(await FileDrop.dropped([file], into: folder, mask: both, modifiers: keys, copies: first.copies) == .copy)
+                #expect(await FileDrop.dropped([file], into: folder, mask: .move, modifiers: keys, copies: first.copies) == [])
+            }
+            #expect(await FileDrop.dropped([remoteFile], into: remoteFolder, mask: both, modifiers: keys, copies: first.copies) == .move)
+            #expect(await FileDrop.dropped([remoteFile], into: remoteFolder, mask: .copy, modifiers: keys, copies: first.copies) == .copy)
+        }
+        #expect(await FileDrop.dropped([remoteFile], into: remoteFolder, mask: both, modifiers: .option, copies: first.copies) == .copy)
 
         // Views created by BrowserPresentations receive the browser's CopyProviders.
         for mode in [BrowserViewMode.grid, .columns, .gallery, .treemap] {

@@ -462,7 +462,7 @@ struct RemoteEnvironmentTests {
         let right = try Environment(tree, folder: "right", notifications: center, saved: [b])
         let window = BrowserWindowController(location: tree.url("left"), services: left.services)
         defer { window.window?.close(); withExtendedLifetime((left, right)) {} }
-        let sheet = window.serverController(editing: a)
+        let sheet = window.serverController(editing: .server(a))
         var delivered: RemoteServer?
         sheet.onServer = { delivered = $0 }
         let before = tree.snapshot()

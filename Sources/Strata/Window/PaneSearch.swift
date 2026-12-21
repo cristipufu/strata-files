@@ -6,9 +6,12 @@ import AppKit
 @MainActor final class PaneSearch {
     private let services: BrowserServices
     private weak var pane: Pane?
-    /// The scope bar's line for this pane's search, kept so switching panes shows the right one.
-    private(set) var summary = ""
-    /// The line changed (the window shows it when this is the active pane).
+    /// A tab may finish its search while another tab is on show.
+    private var answer: (revision: Int, text: String)?
+    var summary: String {
+        guard let answer, answer.revision == pane?.navigationRevision else { return "" }
+        return answer.text
+    }
     var onSummary: ((String) -> Void)?
     /// The latest search's number: one answering with an older number is dropped.
     private(set) var latest = 0
@@ -287,7 +290,8 @@ import AppKit
     }
 
     private func show(summary: String) {
-        self.summary = summary
+        guard !Task.isCancelled, let pane else { return }
+        answer = (pane.navigationRevision, summary)
         onSummary?(summary)
     }
 

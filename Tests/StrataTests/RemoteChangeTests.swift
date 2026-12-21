@@ -486,7 +486,12 @@ import Testing
         #expect(job.onlyRefreshFailed && job.snapshot.confirmed == 1)
         #expect(!fixture.browser.serverCommands.canStart(.init(creatingIn: fixture.target)))
         offline.withLock { $0 = false }
+        // A later file event can repair the displayed rows even if Reload targeted the wrong column.
+        let parentRead = fixture.browser.directoryReads.generation
+        let failedRead = column.directoryReads.generation
         fixture.browser.reloadFolder(nil)
+        #expect(column.directoryReads.generation > failedRead)
+        #expect(fixture.browser.directoryReads.generation == parentRead)
         await fixture.browser.directoryReads.task?.value
         await column.directoryReads.task?.value
         #expect(column.entries.map(\.name) == ["b"])

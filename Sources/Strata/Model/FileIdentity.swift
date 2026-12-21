@@ -3,6 +3,10 @@ import Foundation
 /// The item itself, without following a symlink. Live Undo compares birth time too, so reusing an inode does not
 /// make a replacement its own. History uses volume UUIDs so remounting does not change an item’s identity.
 nonisolated package struct FileIdentity: Sendable, Equatable {
+    struct Mismatch: LocalizedError {
+        var errorDescription: String? { String(localized: "The selection changed or contains unavailable items.") }
+    }
+
     package let device: dev_t
     package let inode: ino_t
     package let birthSeconds: Int
@@ -21,12 +25,26 @@ nonisolated package struct FileIdentity: Sendable, Equatable {
         return from(info)
     }
 
+    static func read(descriptor: Int32) throws -> FileIdentity {
+        try from(status(of: descriptor))
+    }
+
+    static func status(of descriptor: Int32) throws -> stat {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return info
+    }
+
     package static func read(in directory: Int32, named name: String) throws -> FileIdentity {
+        try from(status(in: directory, named: name))
+    }
+
+    static func status(in directory: Int32, named name: String) throws -> stat {
         var info = stat()
         guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        return from(info)
+        return info
     }
 
     package static func from(_ info: stat) -> FileIdentity {

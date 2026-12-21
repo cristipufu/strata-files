@@ -188,7 +188,7 @@ final class SaveWorkspaceController: NSViewController, NSTextFieldDelegate {
 final class WorkspaceConnectController: NSViewController {
     private(set) var isCancelled = false
     /// Stops the connection under way.
-    var onCancel: (() -> Void)?
+    private(set) var onCancel: (() -> Void)?
     private let label = NSTextField(labelWithString: "")
     private let spinner = NSProgressIndicator()
 
@@ -216,14 +216,31 @@ final class WorkspaceConnectController: NSViewController {
         view = container
     }
 
-    /// The workspace waits on its own request; Cancel never disconnects another pane's shared session.
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        if onCancel != nil { cancel(nil) }
+    }
+
     func connect(_ server: RemoteServer, using browsing: RemoteBrowsing) async throws {
-        guard !isCancelled else { throw CancellationError() }
-        let request = Task { try await browsing.connect(server) }
+        try await waitForConnection { try await browsing.connect(server) }
+    }
+
+    func mount(_ url: URL, using mounter: ServerMounter) async -> ServerMounter.Outcome {
+        // The mounter returns failures as values. Only cancellation throws here.
+        try? await waitForConnection { await mounter.open(url, reusing: .search) }
+    }
+
+    /// Cancel covers discovery and login as a single request. Another pane can keep its own login.
+    private func waitForConnection<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        guard !isCancelled, onCancel == nil else { throw CancellationError() }
+        try Task.checkCancellation()
+        let request = Task { try await operation() }
         onCancel = { request.cancel() }
         defer { onCancel = nil }
-        try await withTaskCancellationHandler { try await request.value } onCancel: { request.cancel() }
+        let result = try await withTaskCancellationHandler { try await request.value } onCancel: { request.cancel() }
+        try Task.checkCancellation()
         guard !isCancelled else { throw CancellationError() }
+        return result
     }
 
     /// Which server it's connecting to now.
