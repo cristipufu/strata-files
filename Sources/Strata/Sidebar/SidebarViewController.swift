@@ -836,6 +836,9 @@ final class SidebarCellView: NSTableCellView {
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private let capacity = NSTextField(labelWithString: "")
+    private let usageBar = DiskUsageBar()
+    /// Raised while the usage bar is under the name.
+    private lazy var titleCenter = label.centerYAnchor.constraint(equalTo: centerYAnchor)
     private var rowHelp: String?
     private let titleToCapacity: NSLayoutConstraint
     private let ejectButton = NSButton()
@@ -856,6 +859,8 @@ final class SidebarCellView: NSTableCellView {
         titleToCapacity = label.trailingAnchor.constraint(equalTo: capacity.leadingAnchor)
         capacityBeforeEjectButton = capacity.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
         super.init(frame: frame)
+        usageBar.translatesAutoresizingMaskIntoConstraints = false
+        usageBar.isHidden = true
         icon.translatesAutoresizingMaskIntoConstraints = false
         label.translatesAutoresizingMaskIntoConstraints = false
         label.lineBreakMode = .byTruncatingTail
@@ -868,6 +873,7 @@ final class SidebarCellView: NSTableCellView {
         addSubview(icon)
         addSubview(label)
         addSubview(capacity)
+        addSubview(usageBar)
         addSubview(ejectButton)
         cloudButton.translatesAutoresizingMaskIntoConstraints = false
         cloudButton.isHidden = true
@@ -876,12 +882,16 @@ final class SidebarCellView: NSTableCellView {
         capacityAtEdge.priority = .defaultHigh
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             iconWidth,
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
             titleToCapacity, capacityAtEdge,
             capacity.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleCenter,
+            usageBar.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+            usageBar.trailingAnchor.constraint(equalTo: capacity.trailingAnchor),
+            usageBar.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 1),
+            usageBar.heightAnchor.constraint(equalToConstant: DiskUsageBar.height),
             // Inside the selection's rounded highlight, as in Finder.
             ejectButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(SidebarRowView.selectionInset + 4)),
             ejectButton.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -928,9 +938,16 @@ final class SidebarCellView: NSTableCellView {
         titleToCapacity.constant = space == nil ? 0 : -5
         // All capacity figures share one trailing edge. Plain rows can use the full width for their names.
         capacityBeforeEjectButton.isActive = ejection != nil || space != nil || !cloudButton.isHidden
+        showUsage(space?.usedFraction)
         let detail = space.map { String(localized: "\(Format.bytes($0.free)) free", comment: "Physically free space on the disk") }
         toolTip = detail ?? rowHelp
         setAccessibilityHelp(toolTip)
+    }
+
+    private func showUsage(_ fraction: Double?) {
+        usageBar.isHidden = fraction == nil
+        usageBar.fraction = fraction ?? 0
+        titleCenter.constant = fraction == nil ? 0 : -(DiskUsageBar.height + 1) / 2
     }
 
     /// In the eject button's place: iCloud Drive is never ejected.
