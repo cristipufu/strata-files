@@ -126,6 +126,8 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
 
     /// The folder shown by the focused column (new folders, pastes and background menus belong here).
     var activeDirectory: URL? { activePane?.folder }
+    /// The folder of every column, left to right.
+    var columnFolders: [URL] { panes.map(\.folder) }
     var hasCompleteListing: Bool { activePane?.hasCompleteListing == true }
 
     /// Deselecting in the root would close all the columns to its right.

@@ -67,6 +67,29 @@ struct CloudFoldersTests {
         #expect(tree.snapshot() == before)
     }
 
+    @Test func transfersAreFollowedInExpandedFoldersAndEveryColumn() async throws {
+        let tree = try TestTree("folder/movie.mov", "folder/inner/note.txt", "other.txt")
+        let before = tree.snapshot()
+        let owner = try await ActionBrowser(tree.root)
+        defer { owner.close() }
+        let browser = owner.browser
+        func shown() -> [String] { browser.foldersShown.map(\.lexicallyStandardized.path) }
+        let root = tree.root.lexicallyStandardized.path, folder = tree.url("folder").lexicallyStandardized.path
+        #expect(shown() == [root])
+        let node = try #require(browser.node(for: tree.url("folder")))
+        browser.outlineView.expandItem(node)
+        for _ in 0..<200 where browser.node(for: tree.url("folder/movie.mov")) == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(shown() == [root, folder])
+        #expect(BrowserWindowController.foldersShown().isSuperset(of: [root, folder]))
+        browser.outlineView.collapseItem(node)
+        #expect(shown() == [root])
+        browser.setMode(.columns, remember: false)
+        browser.columns.select([tree.url("folder")], scroll: false)
+        for _ in 0..<200 where shown().count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(shown() == [root, root, folder])
+        #expect(tree.snapshot() == before)
+    }
+
     @Test func theStatusColumnTakesOverTheNamesBadgesAndSortsByState() async throws {
         let tree = try TestTree("a.mov", "b.mov", "c.mov", "d.txt"), state = try TestTree()
         let environment = try PreviewEnvironment(state)

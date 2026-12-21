@@ -17,6 +17,12 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         }.sorted { $0.0 < $1.0 }.map(\.1)
     }
 
+    /// The folders whose items this pane shows: its own, those expanded in List view, and every column's.
+    var foldersShown: [URL] {
+        let others = effectiveMode == .columns ? columnController?.columnFolders ?? [] : visibleExpandedFolders.map(\.url)
+        return (directory.map { [$0] } ?? []) + others
+    }
+
     /// A capped allowance or a failed directory open falls back to the root watch's periodic refresh.
     var hasUnwatchedExpandedFolders: Bool {
         visibleExpandedFolders.contains { !expandedWatches.covers($0.url) }
