@@ -14894,15 +14894,29 @@
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "        capacityBeforeEjectButton.isActive = ejection != nil || space != nil",
-    "replace": "        capacityBeforeEjectButton.isActive = space != nil",
+    "find": "        capacityBeforeAccessory.isActive = ejection != nil || !capacity.isHidden || !cloudButton.isHidden",
+    "replace": "        capacityBeforeAccessory.isActive = !capacity.isHidden || !cloudButton.isHidden",
     "rule": "Eject: a long disk name runs under its eject button",
     "tests": "VolumeEjectorTests/placesShowAnEjectButtonOnlyOnEjectableDisksAndAClickEjectsThatDiskWithoutSelectingIt"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "        capacityBeforeEjectButton.isActive = ejection != nil || space != nil",
-    "replace": "        capacityBeforeEjectButton.isActive = ejection != nil",
+    "find": "        cloudButton.onClick = progress?.showFiles",
+    "replace": "        if let progress { cloudButton.onClick = progress.showFiles }",
+    "rule": "Sidebar row reuse keeps an old iCloud action on a favorite",
+    "tests": "DiskFillLevelTests/reusingADiskRowReleasesThePreviousControlAndItsAction"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        showUsage(space?.usage?.fraction)",
+    "replace": "        showUsage(nil)",
+    "rule": "Sidebar capacity loses the disk bar on a row with an eject button",
+    "tests": "DiskFillLevelTests/reusingADiskRowReleasesThePreviousControlAndItsAction"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "        capacityBeforeAccessory.isActive = ejection != nil || !capacity.isHidden || !cloudButton.isHidden",
+    "replace": "        capacityBeforeAccessory.isActive = ejection != nil || !cloudButton.isHidden",
     "rule": "Sidebar capacity: internal and ejectable disk figures end in different columns",
     "tests": "SidebarDiskSpaceTests/diskCapacitiesAlignAcrossEjectableAndInternalRows"
   },

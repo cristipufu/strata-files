@@ -1168,9 +1168,7 @@ final class BrowserViewController: NSViewController {
     var volumeSpaceDescription: String? {
         guard !isShowingResults, let space = volumeSpace else { return nil }
         var lines = [iCloudFreeSpace].compactMap { $0 }
-        if let total = space.total, total >= space.free {
-            lines.append(String(localized: "\(Format.bytes(total - space.free)) used of \(Format.bytes(total))", comment: "Drive storage: actual occupied space and capacity"))
-        }
+        if let usage = space.usage { lines.append(usage.summary) }
         lines.append(String(localized: "\(Format.bytes(space.free)) physically free", comment: "Drive storage: unallocated space"))
         if let available = loading.space.availableIncludingReclaimable {
             lines.append(String(localized: "\(Format.bytes(available)) available including reclaimable space", comment: "Drive storage: macOS availability includes purgeable files"))

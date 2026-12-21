@@ -603,9 +603,8 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             cell.identifier = id
             return cell
         }()
-        cell.configure(title: item.title, symbol: item.symbol, tint: item.tint, help: item.help, ejection: ejection(for: item))
-        if let url = item.diskURL { cell.showFreeSpace(diskSpace.value(for: url)) }
-        cell.showCloudProgress(cloudProgress(at: item.url))
+        cell.configure(title: item.title, symbol: item.symbol, tint: item.tint, help: item.help, ejection: ejection(for: item),
+                       space: item.diskURL.flatMap { diskSpace.value(for: $0) }, progress: cloudProgress(at: item.url))
         return cell
     }
 
@@ -844,7 +843,7 @@ final class SidebarCellView: NSTableCellView {
     private let ejectButton = NSButton()
     private let iconWidth: NSLayoutConstraint
     private let ejectButtonSize: NSLayoutConstraint
-    private let capacityBeforeEjectButton: NSLayoutConstraint
+    private let capacityBeforeAccessory: NSLayoutConstraint
     private var ejection: Ejection?
     let cloudButton = CloudProgressButton()
 
@@ -857,7 +856,7 @@ final class SidebarCellView: NSTableCellView {
         iconWidth = icon.widthAnchor.constraint(equalToConstant: 0)
         ejectButtonSize = ejectButton.widthAnchor.constraint(equalToConstant: 0)
         titleToCapacity = label.trailingAnchor.constraint(equalTo: capacity.leadingAnchor)
-        capacityBeforeEjectButton = capacity.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
+        capacityBeforeAccessory = capacity.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
         super.init(frame: frame)
         usageBar.translatesAutoresizingMaskIntoConstraints = false
         usageBar.isHidden = true
@@ -919,15 +918,16 @@ final class SidebarCellView: NSTableCellView {
 
     private var tint: NSColor?
 
-    func configure(title: String, symbol: String, tint: NSColor? = nil, help: String? = nil, ejection: Ejection? = nil) {
+    func configure(title: String, symbol: String, tint: NSColor? = nil, help: String? = nil, ejection: Ejection? = nil,
+                   space: VolumeSpace? = nil, progress: CloudProgress? = nil) {
         label.stringValue = title
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         self.tint = tint
         rowHelp = help
         self.ejection = ejection
-        showCloudProgress(nil)
-        showFreeSpace(nil)
         showEjectButton(named: title)
+        showFreeSpace(space)
+        showCloudProgress(progress)
         applySize()
         applyColors()
     }
@@ -936,12 +936,26 @@ final class SidebarCellView: NSTableCellView {
         capacity.stringValue = space.map { Format.bytes($0.free) } ?? ""
         capacity.isHidden = space == nil
         titleToCapacity.constant = space == nil ? 0 : -5
-        // All capacity figures share one trailing edge. Plain rows can use the full width for their names.
-        capacityBeforeEjectButton.isActive = ejection != nil || space != nil || !cloudButton.isHidden
-        showUsage(space?.usedFraction)
-        let detail = space.map { String(localized: "\(Format.bytes($0.free)) free", comment: "Physically free space on the disk") }
-        toolTip = detail ?? rowHelp
+        if space != nil, !cloudButton.isHidden { showCloudProgress(nil) }
+        layoutAccessory()
+        showUsage(space?.usage?.fraction)
+        toolTip = space.map(capacityHelp) ?? rowHelp
         setAccessibilityHelp(toolTip)
+    }
+
+    private func capacityHelp(_ space: VolumeSpace) -> String {
+        let free = String(localized: "\(Format.bytes(space.free)) free", comment: "Physically free space on the disk")
+        var lines = [rowHelp, free].compactMap { $0 }
+        if let usage = space.usage {
+            let percent = usage.fraction.formatted(.percent.precision(.fractionLength(0...1)))
+            lines.append("\(usage.summary) (\(percent))")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Align all disk figures, including those on rows without an eject button.
+    private func layoutAccessory() {
+        capacityBeforeAccessory.isActive = ejection != nil || !capacity.isHidden || !cloudButton.isHidden
     }
 
     private func showUsage(_ fraction: Double?) {
@@ -952,14 +966,13 @@ final class SidebarCellView: NSTableCellView {
 
     /// In the eject button's place: iCloud Drive is never ejected.
     func showCloudProgress(_ progress: CloudProgress?) {
-        let isShown = progress != nil
-        cloudButton.isHidden = !isShown
+        let progress = ejection == nil && capacity.isHidden ? progress : nil
+        cloudButton.isHidden = progress == nil
         cloudButton.fraction = progress?.fraction ?? 0
         cloudButton.toolTip = progress?.help
         cloudButton.setAccessibilityLabel(progress?.help)
         cloudButton.onClick = progress?.showFiles
-        if isShown { capacityBeforeEjectButton.isActive = true }
-        else if ejection == nil, capacity.isHidden { capacityBeforeEjectButton.isActive = false }
+        layoutAccessory()
     }
 
     private func refreshEjectButton() {
@@ -1017,6 +1030,7 @@ final class SidebarCellView: NSTableCellView {
         capacity.textColor = Self.iconInk
         icon.contentTintColor = tint ?? Self.iconInk
         ejectButton.contentTintColor = Self.iconInk
+        usageBar.needsDisplay = true
         cloudButton.needsDisplay = true
     }
 }
