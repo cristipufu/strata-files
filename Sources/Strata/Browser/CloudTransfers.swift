@@ -24,7 +24,7 @@ struct CloudTransfer: Equatable, Identifiable {
     init?(id: UUID, progress: Progress, folder: URL) {
         let info = progress.userInfo
         guard progress.kind == .file, !progress.isCancelled, !progress.isFinished,
-              let url = info[.fileURLKey] as? URL, Self.isLocal(url),
+              let url = info[.fileURLKey] as? URL, CloudFolders.isLocalFile(url),
               url.fileViewKey == folder.fileViewKey || url.deletingLastPathComponent().fileViewKey == folder.fileViewKey
         else { return nil }
         let operation = info[.fileOperationKindKey]
@@ -38,12 +38,6 @@ struct CloudTransfer: Equatable, Identifiable {
         mayIncludeChildren = url.hasDirectoryPath || url.fileViewKey == folder.fileViewKey
             || (info[.fileTotalCountKey] != nil && info[.fileTotalCountKey] as? Int != 1)
         amount = Amount(completed: progress.completedUnitCount, total: progress.totalUnitCount)
-    }
-
-    static func isLocal(_ url: URL) -> Bool {
-        guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost", url.path.hasPrefix("/"),
-              !url.path.utf8.contains(0), url.query == nil, url.fragment == nil else { return false }
-        return !url.path.split(separator: "/").contains { $0 == "." || $0 == ".." }
     }
 }
 
@@ -103,7 +97,7 @@ struct CloudTransfer: Equatable, Identifiable {
 
     init(drive: URL, subscribe: @escaping ProgressFeed.Subscribe,
          schedule: @escaping LatestUpdate<Void>.Schedule = LatestUpdate<Void>.onMain) {
-        self.drive = CloudTransfer.isLocal(drive)
+        self.drive = CloudFolders.isLocalFile(drive)
             ? URL(filePath: PathSpelling.short(drive), directoryHint: .isDirectory) : drive
         self.subscribe = subscribe
         self.schedule = schedule
@@ -114,9 +108,9 @@ struct CloudTransfer: Equatable, Identifiable {
     func observe() -> Observation { Observation(self) }
 
     private func display(_ folders: [URL], for id: UUID) {
-        guard CloudTransfer.isLocal(drive) else { return }
+        guard CloudFolders.isLocalFile(drive) else { return }
         var scope = [drive]
-        for folder in folders where CloudTransfer.isLocal(folder) && drive.fileViewKey.contains(folder.fileViewKey) {
+        for folder in folders where CloudFolders.isLocalFile(folder) && drive.fileViewKey.contains(folder.fileViewKey) {
             let url = URL(filePath: PathSpelling.short(folder), directoryHint: .isDirectory)
             if !scope.contains(url) { scope.append(url) }
             if scope.count == Self.folderLimit { break }

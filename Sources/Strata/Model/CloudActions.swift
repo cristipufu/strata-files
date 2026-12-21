@@ -7,12 +7,12 @@ package nonisolated enum CloudAction: Sendable {
     package struct Target: Sendable {
         fileprivate let action: CloudAction
         fileprivate let entry: FileEntry
-        fileprivate let provider: Bool
+        fileprivate let usesFileProvider: Bool
         package var url: URL { entry.url }
     }
 
     package func target(_ entry: FileEntry, status: CloudStatus?) -> Target? {
-        guard entry.url.isFileURL, entry.fileNumber != nil, !entry.isVolume, !entry.isSymlink,
+        guard CloudFolders.isLocalFile(entry.url), entry.fileNumber != nil, !entry.isVolume, !entry.isSymlink,
               entry.isRegular || entry.isDirectory, let status else { return nil }
         switch self {
         case .download:
@@ -20,7 +20,7 @@ package nonisolated enum CloudAction: Sendable {
         case .removeDownload:
             guard status.isRemovable, entry.isRegular else { return nil }
         }
-        return Target(action: self, entry: entry, provider: status == .providerOnly)
+        return Target(action: self, entry: entry, usesFileProvider: status == .providerOnly)
     }
 
     package typealias Failure = (url: URL, error: any Error)
@@ -36,17 +36,54 @@ package nonisolated enum CloudAction: Sendable {
     func run(_ targets: [Target], cancelled: () -> Bool = { false }, status: (URL) -> CloudStatus?,
              download: (URL) throws -> Void = { try FileManager.default.startDownloadingUbiquitousItem(at: $0) },
              evict: (URL) throws -> Void = { try FileManager.default.evictUbiquitousItem(at: $0) }) -> [Failure] {
-        let prepared = prepare(targets, cancelled: cancelled)
-        var failures: [Failure] = []
-        for (target, choice) in prepared {
-            guard !cancelled() else { break }
+        let selection = outermost(targets)
+        var prepared: [Prepared] = []
+        var refused: [FilePathKey: Error] = [:]
+        for target in selection {
+            guard !cancelled() else { return [] }
             do {
-                let chosen = try choice.get()
-                try verify(chosen, target: target, status: status)
+                let chosen = try choose(target)
+                prepared.append(Prepared(target: target, file: chosen.snapshot))
+            } catch { refused[FilePathKey(target.url)] = error }
+        }
+        // Check a batch before the first change. Recheck each item again when its turn arrives, since a
+        // previous request can change another file or its provider state.
+        if refused.isEmpty, prepared.count > 1 {
+            for item in prepared {
+                guard !cancelled() else { return [] }
+                do { _ = try verifiedFile(item, status: status) }
+                catch { refused[FilePathKey(item.target.url)] = error }
+            }
+        }
+        if !refused.isEmpty {
+            return selection.map { ($0.url, refused[FilePathKey($0.url)] ?? FileIdentity.Mismatch()) }
+        }
+        return submit(prepared, cancelled: cancelled, status: status, download: download, evict: evict)
+    }
+
+    private struct Prepared {
+        let target: Target
+        let file: ChosenFile.Snapshot
+    }
+
+    private func outermost(_ targets: [Target]) -> [Target] {
+        let selection = Dictionary(targets.map { (FilePathKey($0.entry.locationKey), $0) }, uniquingKeysWith: { first, _ in first })
+        let urls = FileOps.outermost(targets.map(\.url))
+        return urls.compactMap { selection[FilePathKey($0)] }
+    }
+
+    private func submit(_ prepared: [Prepared], cancelled: () -> Bool, status: (URL) -> CloudStatus?,
+                        download: (URL) throws -> Void, evict: (URL) throws -> Void) -> [Failure] {
+        var failures: [Failure] = []
+        for item in prepared {
+            guard !cancelled() else { break }
+            let target = item.target
+            do {
+                let chosen = try verifiedFile(item, status: status)
                 guard !cancelled() else { break }
                 switch self {
                 case .removeDownload: try evict(chosen.url)
-                case .download where target.provider: try Self.coordinate(chosen)
+                case .download where target.usesFileProvider: try Self.coordinate(chosen)
                 case .download: try download(chosen.url)
                 }
             } catch { failures.append((target.url, error)) }
@@ -54,27 +91,18 @@ package nonisolated enum CloudAction: Sendable {
         return failures
     }
 
-    private func prepare(_ targets: [Target], cancelled: () -> Bool) -> [(Target, Result<ChosenFile, Error>)] {
-        let selection = Dictionary(targets.map { (FilePathKey($0.entry.locationKey), $0) }, uniquingKeysWith: { first, _ in first })
-        let urls = FileOps.outermost(targets.map(\.url))
-        var prepared: [(Target, Result<ChosenFile, Error>)] = []
-        for url in urls {
-            guard !cancelled() else { return [] }
-            guard let target = selection[FilePathKey(url)] else { continue }
-            prepared.append((target, Result { try choose(target) }))
-        }
-        return prepared
-    }
-
     /// The status lookup can block or replace the item. Check both sides of it without holding the leaf open
     /// during eviction, which some providers refuse.
-    private func verify(_ chosen: ChosenFile, target: Target, status: (URL) -> CloudStatus?) throws {
+    private func verifiedFile(_ item: Prepared, status: (URL) -> CloudStatus?) throws -> ChosenFile {
+        let target = item.target
+        let chosen = try item.file.reopen()
         try chosen.withParent { _, _, info in
             guard info.st_mode & S_IFMT == (target.entry.isDirectory ? S_IFDIR : S_IFREG) else { throw POSIXError(.ESTALE) }
         }
         guard let current = self.target(target.entry, status: status(target.url)),
-              current.provider == target.provider else { throw POSIXError(.EPERM) }
+              current.usesFileProvider == target.usesFileProvider else { throw POSIXError(.EPERM) }
         try chosen.withParent { _, _, _ in }
+        return chosen
     }
 
     private func choose(_ target: Target) throws -> ChosenFile {

@@ -36,8 +36,10 @@ children. Leaving a folder or closing the pane cancels pending requests. A trans
 continue.
 
 Remove Download is offered for current, uploaded iCloud files. It frees local space and keeps the cloud copy.
-Strata Files checks the selected item, its parent and its current status again before asking iCloud. A stale copy,
-a folder or an unknown upload state cannot authorize removal.
+Strata Files checks every chosen item before starting a batch. If one is already unavailable, the batch stops
+before any requests are sent. It checks each file, its parent and its sync status again when its turn arrives.
+A stale copy, a folder or an unknown upload state cannot authorize removal. A provider can still refuse an
+individual request after the batch starts.
 
 ## iCloud activity and disk space
 

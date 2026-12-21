@@ -31,7 +31,7 @@ package nonisolated enum CloudStatus: Sendable, Equatable {
     /// The item's state, or nil when it isn't a cloud item.
     package static func read(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> CloudStatus? {
         var info = stat()
-        guard url.isFileURL, lstat(url.path, &info) == 0, [S_IFREG, S_IFDIR].contains(info.st_mode & S_IFMT) else { return nil }
+        guard CloudFolders.isLocalFile(url), lstat(url.path, &info) == 0, [S_IFREG, S_IFDIR].contains(info.st_mode & S_IFMT) else { return nil }
         // A fresh URL: resource values are cached per URL object, and these change while you watch.
         let fresh = URL(fileURLWithPath: url.path)
         guard let values = try? fresh.resourceValues(forKeys: keys) else { return nil }

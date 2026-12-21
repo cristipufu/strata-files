@@ -193,6 +193,14 @@ struct CloudFoldersTests {
         let entry = FileEntry(url: remote, values: facts)
         #expect(CloudAction.download.target(entry, status: .providerOnly) == nil)
         #expect(CloudAction.removeDownload.target(entry, status: .downloaded) == nil)
+        components.scheme = "file"
+        components.path = tree.url("Library/CloudStorage/Drive/a").path
+        let otherHost = try #require(components.url)
+        let foreign = FileEntry(url: otherHost, values: facts)
+        #expect(CloudFolders.providerRoot(for: otherHost, home: tree.root) == nil)
+        #expect(CloudStatus.read(otherHost, home: tree.root) == nil)
+        #expect(CloudAction.download.target(foreign, status: .cloudOnly) == nil)
+        #expect(CloudAction.removeDownload.target(foreign, status: .downloaded) == nil)
         #expect(tree.snapshot() == ["Library/", "Library/CloudStorage/", "Library/CloudStorage/Drive/", "Library/CloudStorage/Drive/a"])
     }
 
@@ -269,12 +277,50 @@ struct CloudFoldersTests {
         #expect(tree.snapshot() == ["a", "ab"])
     }
 
+    @Test func aCloudBatchWithAStaleItemRefusesBeforeCallingTheProvider() throws {
+        let tree = try TestTree("a", "ab", "folder/a")
+        for action in [CloudAction.download, .removeDownload] {
+            let eligible: CloudStatus = action == .download ? .cloudOnly : .downloaded
+            let targets = try ["a", "folder/a"].map { try #require(FileEntry(url: tree.url($0))) }
+                .compactMap { action.target($0, status: eligible) }
+            try #require(targets.count == 2)
+            var asked: [URL] = []
+            let failures = action.run(targets, status: { $0 == tree.url("a") ? eligible : .syncIssue },
+                                      download: { asked.append($0) }, evict: { asked.append($0) })
+            #expect(asked.isEmpty && failures.map(\.url) == targets.map(\.url))
+        }
+        #expect(tree.snapshot() == ["a", "ab", "folder/", "folder/a"])
+    }
+
+    @Test func aCloudBatchDoesNotKeepOneFolderDescriptorPerSelectedFile() throws {
+        let names = (0..<64).map { "folder/file-\($0)" }
+        let tree = try TestTree(names + ["folder/other"])
+        let folder = try #require(FileIdentity.read(tree.url("folder").path))
+        let targets = try names.map { try #require(FileEntry(url: tree.url($0))) }
+            .compactMap { CloudAction.removeDownload.target($0, status: .downloaded) }
+        try #require(targets.count == names.count)
+        var asked: [URL] = []
+        let failures = CloudAction.removeDownload.run(targets, status: { _ in .downloaded }, evict: { url in
+            if asked.isEmpty {
+                // Inspect only this process's descriptors for the test folder. Never change its resource limit.
+                let handles = try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").compactMap(Int32.init)
+                let held = handles.filter { (try? FileIdentity.read(descriptor: $0)) == folder }
+                #expect(held.count <= 1)
+            }
+            asked.append(url)
+        })
+        #expect(asked == names.map(tree.url) && failures.isEmpty)
+        #expect(tree.snapshot() == (["folder/", "folder/other"] + names).sorted())
+    }
+
     @Test func evictionRechecksUploadStateAndTheWholeChosenBatch() throws {
         let tree = try TestTree("a", "b", "waiting", "link -> a")
         let targets = try ["a", "b", "waiting", "link"].map { try #require(FileEntry(url: tree.url($0))) }
             .compactMap { CloudAction.removeDownload.target($0, status: .downloaded) }
         var asked: [URL] = []
-        let failures = CloudAction.removeDownload.run(targets, status: { $0.lastPathComponent == "waiting" ? .waitingToUpload : .downloaded }, evict: { url in
+        let failures = CloudAction.removeDownload.run(targets, status: {
+            !asked.isEmpty && $0.lastPathComponent == "waiting" ? .waitingToUpload : .downloaded
+        }, evict: { url in
             asked.append(url)
             if url.lastPathComponent == "a" {
                 try FileManager.default.moveItem(at: tree.url("b"), to: tree.url("parked"))
@@ -319,13 +365,15 @@ struct CloudFoldersTests {
         let tree = try TestTree("a", "b")
         let targets = try ["a", "b"].map { try #require(FileEntry(url: tree.url($0))) }
             .compactMap { CloudAction.download.target($0, status: .cloudOnly) }
-        var cancelled = false, checks = 0, asked: [URL] = []
-        _ = CloudAction.download.run(targets, cancelled: { cancelled }, status: { _ in
-            checks += 1
-            cancelled = true
-            return .cloudOnly
-        }, download: { asked.append($0) })
-        #expect(checks == 1 && asked.isEmpty)
+        // The only read of a single selection, a preflight read, and a final read after a batch passed preflight.
+        for (count, stopAt) in [(1, 1), (2, 1), (2, 3)] {
+            var checks = 0, asked: [URL] = []
+            _ = CloudAction.download.run(Array(targets.prefix(count)), cancelled: { checks >= stopAt }, status: { _ in
+                checks += 1
+                return .cloudOnly
+            }, download: { asked.append($0) })
+            #expect(checks == stopAt && asked.isEmpty)
+        }
     }
 
     @Test(.timeLimit(.minutes(1))) func closingOneCommandOwnerDropsItsLateFailureAndLeavesTheOtherAlone() async throws {

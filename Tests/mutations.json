@@ -8229,14 +8229,14 @@
   },
   {
     "file": "Strata/Model/CloudActions.swift",
-    "find": "        guard let current = self.target(target.entry, status: status(target.url)),\n              current.provider == target.provider else { throw POSIXError(.EPERM) }",
+    "find": "        guard let current = self.target(target.entry, status: status(target.url)),\n              current.usesFileProvider == target.usesFileProvider else { throw POSIXError(.EPERM) }",
     "replace": "",
     "rule": "Cloud eviction rechecks upload state before freeing local content",
     "tests": "CloudFoldersTests/evictionRechecks"
   },
   {
     "file": "Strata/Model/CloudActions.swift",
-    "find": "let chosen = try choice.get()",
+    "find": "let chosen = try item.file.reopen()",
     "replace": "let chosen = try choose(target)",
     "rule": "Cloud eviction captures the whole chosen batch before contacting the provider",
     "tests": "CloudFoldersTests/evictionKeeps"
@@ -8250,7 +8250,7 @@
   },
   {
     "file": "Strata/Model/CloudActions.swift",
-    "find": "guard entry.url.isFileURL, entry.fileNumber != nil,",
+    "find": "guard CloudFolders.isLocalFile(entry.url), entry.fileNumber != nil,",
     "replace": "guard entry.fileNumber != nil,",
     "rule": "Cloud downloads never interpret a remote URL as a local file",
     "tests": "CloudFoldersTests/remoteURLsCannot"
@@ -15649,7 +15649,7 @@
   },
   {
     "file": "Strata/Model/CloudActions.swift",
-    "find": "current.provider == target.provider else",
+    "find": "current.usesFileProvider == target.usesFileProvider else",
     "replace": "current.action == target.action else",
     "rule": "Cloud actions keep their original provider",
     "tests": "CloudFoldersTests/aCloudActionCannot"
@@ -15751,5 +15751,48 @@
     "replace": "guard let self else { return }",
     "rule": "Late local preview checks cannot replace another request",
     "tests": "CloudAvailabilityTests/aReplacedOrCancelled"
+  },
+  {
+    "file": "Strata/Model/CloudActions.swift",
+    "find": "if refused.isEmpty, prepared.count > 1 {",
+    "replace": "if false {",
+    "rule": "Cloud batches refuse a stale selection before the first provider call",
+    "tests": "CloudFoldersTests/aCloudBatchWithAStaleItem"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "find": "guard current.identity == item, current.parent.original == parent else",
+    "replace": "guard current.identity == item else",
+    "rule": "Cloud batches reject a replaced parent even when it contains a hard link to the original file",
+    "tests": "CloudFoldersTests/evictionKeeps"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "find": "guard current.identity == item, current.parent.original == parent else",
+    "replace": "guard current.parent.original == parent else",
+    "rule": "Cloud batches cannot adopt another item during a provider callback",
+    "tests": "CloudFoldersTests/evictionRechecks"
+  },
+  {
+    "file": "Strata/Model/ChosenFile.swift",
+    "edits": [
+      {
+        "find": "        fileprivate let item: FileIdentity",
+        "replace": "        fileprivate let item: FileIdentity\n        fileprivate let retained: ChosenFile"
+      },
+      {
+        "find": "Snapshot(url: url, item: identity, parent: parent.original)",
+        "replace": "Snapshot(url: url, item: identity, retained: self, parent: parent.original)"
+      }
+    ],
+    "rule": "Cloud batches release parent descriptors between selected items",
+    "tests": "CloudFoldersTests/aCloudBatchDoesNotKeep"
+  },
+  {
+    "file": "Strata/Model/CloudFolders.swift",
+    "find": "(url.host ?? \"\").isEmpty || url.host == \"localhost\", ",
+    "replace": "",
+    "rule": "Cloud batches never reinterpret a foreign file URL as a local selection",
+    "tests": "CloudFoldersTests/remoteURLsCannot"
   }
 ]

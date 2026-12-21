@@ -3818,7 +3818,7 @@
     "The port has to be a number from 1 to 65535.": "RemoteServer.swift:98",
     "The secret key couldn’t be saved in your keychain.": "RemoteServers.swift:43",
     "The selected tool is missing. Choose it again in Settings.": "ActionError.swift:12",
-    "The selection changed or contains unavailable items.": "ActionError.swift:17, FileIdentity.swift:7",
+    "The selection changed or contains unavailable items.": "ActionError.swift:17, FileIdentity.swift:8",
     "The server asks you to change your password first.": "ServerConnection.swift:178",
     "The server confirmed the change. Reload the folder to see the result.": "RemoteChangeJob.swift:39",
     "The server couldn’t be connected to (%@).": "ServerConnection.swift:191",
