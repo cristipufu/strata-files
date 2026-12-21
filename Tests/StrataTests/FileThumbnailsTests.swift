@@ -104,6 +104,28 @@ struct FileThumbnailsTests {
         #expect(tree.snapshot() == ["image.png"])
     }
 
+    @Test func aFailedThumbnailCanCancelOtherTicketsDuringCompletion() async throws {
+        let tree = try TestTree("image.png")
+        let entry = try #require(FileEntry(url: tree.url("image.png")))
+        let generator = Generator(), loader = generator.loader()
+        var tickets: [FileThumbnails.Ticket] = []
+        var completed = 0
+        for _ in 0..<4 {
+            let ticket = loader.request(entry, size: 64, scale: 1, finished: {
+                completed += 1
+                tickets.forEach(loader.cancel)
+            }) { _ in Issue.record("A failed read has no image") }
+            tickets.append(try #require(ticket))
+        }
+        try #require(generator.requests.count == 1)
+        let reply = try #require(generator.requests.first?.1)
+        reply(nil, false)
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        #expect(completed == 1 && generator.cancelled.isEmpty)
+        #expect(loader.hasFailed(entry, size: 64, scale: 1))
+        #expect(tree.snapshot() == ["image.png"])
+    }
+
     @Test func failuresAreCachedButCancellationAndChangedFilesCanTryAgain() async throws {
         let tree = try TestTree("image.png")
         let entry = try #require(FileEntry(url: tree.url("image.png")))

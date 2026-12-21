@@ -34,12 +34,6 @@ import os
         let stopped: OSAllocatedUnfairLock<Bool>
         var preparing: Task<Void, Never>?
         var started = false
-        var callbacks: [Int: Observer]
-    }
-
-    private struct Observer {
-        let image: (NSImage) -> Void
-        let finished: (() -> Void)?
     }
 
     private let tags: TagStore?
@@ -52,6 +46,7 @@ import os
     private let generator: Generate?
     private let cancelGeneration: (QLThumbnailGenerator.Request) -> Void
     private var pending: [String: Pending] = [:]
+    private let callbacks = ReadCallbacks<String, NSImage>()
     /// Keys Quick Look had nothing for, so they aren't asked for again.
     private var failed: Set<String> = []
     private var keysByPath: [String: Set<String>] = [:]
@@ -121,14 +116,15 @@ import os
 
     func invalidate(path: String) {
         guard let keys = keysByPath.removeValue(forKey: path) else { return }
+        // Detach every bucket before cancellation or a completion can request another size.
+        var cancelled: [Pending] = []
         for key in keys {
             cache.remove(forKey: key)
             failed.remove(key)
-            if let item = pending.removeValue(forKey: key) {
-                stop(item)
-                for observer in item.callbacks.values { observer.finished?() }
-            }
+            if let item = pending.removeValue(forKey: key) { cancelled.append(item) }
         }
+        callbacks.invalidate(keys)
+        for item in cancelled { stop(item) }
     }
 
     /// The best thumbnail already in memory for `size`: an exact or larger bucket, else a smaller one.
@@ -168,10 +164,8 @@ import os
         }
         nextID += 1
         let ticket = Ticket(key: key, id: nextID)
-        if pending[key] != nil {
-            pending[key]?.callbacks[ticket.id] = Observer(image: completion, finished: finished)
-            return ticket
-        }
+        callbacks.add(ticket.id, for: key, finished: finished, receive: completion)
+        if pending[key] != nil { return ticket }
         let request = QLThumbnailGenerator.Request(fileAt: entry.url, size: CGSize(width: bucket, height: bucket),
                                                    scale: scale, representationTypes: .thumbnail)
         request.iconMode = true
@@ -184,8 +178,7 @@ import os
         }
         keysByPath[entry.locationKey, default: []].insert(key)
         pending[key] = Pending(entry: entry, request: request, generation: generation,
-                               stopped: OSAllocatedUnfairLock(initialState: false),
-                               callbacks: [ticket.id: Observer(image: completion, finished: finished)])
+                               stopped: OSAllocatedUnfairLock(initialState: false))
         reads.enqueue(generation) { [weak self] in self?.start(key, generation: generation) }
         return ticket
     }
@@ -271,14 +264,9 @@ import os
     }
 
     func cancel(_ ticket: Ticket?) {
-        guard let ticket, var entry = pending[ticket.key] else { return }
-        entry.callbacks[ticket.id] = nil
-        if entry.callbacks.isEmpty {
-            pending[ticket.key] = nil
-            stop(entry)
-        } else {
-            pending[ticket.key] = entry
-        }
+        guard let ticket, callbacks.cancel(ticket.id, for: ticket.key),
+              let item = pending.removeValue(forKey: ticket.key) else { return }
+        stop(item)
     }
 
     /// Crops the transparent canvas around the thumbnail's opaque body, keeping a margin wide enough for the soft
@@ -331,10 +319,7 @@ import os
         // A cancelled request can still complete after a new one for the same key started; ignore it.
         guard let entry = pending[key], entry.generation == generation else { return }
         pending[key] = nil
-        defer {
-            for observer in entry.callbacks.values { observer.finished?() }
-            reads.finish(generation)
-        }
+        defer { reads.finish(generation) }
         guard canThumbnail(entry.entry) else { return }
         guard let cgImage else {
             if !cancelled {
@@ -342,6 +327,7 @@ import os
                 if failed.count >= 50_000 { failed.removeAll(keepingCapacity: true) }
                 failed.insert(key)
             }
+            callbacks.finish(key, with: nil)
             return
         }
         // Point size: the pixel size at the request's scale (the canvas was bucket × scale pixels).
@@ -350,7 +336,7 @@ import os
         let image = NSImage(cgImage: cgImage, size: NSSize(width: CGFloat(cgImage.width) * factor,
                                                            height: CGFloat(cgImage.height) * factor))
         cache.insert(image, forKey: key, cost: cost)
-        for observer in entry.callbacks.values { observer.image(image) }
+        callbacks.finish(key, with: image)
     }
 }
 

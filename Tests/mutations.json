@@ -7690,8 +7690,8 @@
   },
   {
     "file": "Strata/Views/FileThumbnails.swift",
-    "find": "            for observer in entry.callbacks.values { observer.finished?() }\n            reads.finish(generation)",
-    "replace": "            reads.finish(generation)",
+    "find": "            callbacks.finish(key, with: nil)",
+    "replace": "",
     "rule": "Space preview grid: failed thumbnail requests release the next waiting item",
     "tests": "PreviewGridTests/thumbnailFailuresReleaseThePreviewAllowanceAndClosingRejectsLateImages"
   },

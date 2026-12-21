@@ -31,7 +31,7 @@ import UniformTypeIdentifiers
 
     private var cache: [Key: (revision: Revision, text: String)] = [:]
     private(set) var tasks: [Key: Task<Void, Never>] = [:]
-    private var waiters: [Key: [Int: (String) -> Void]] = [:]
+    private let callbacks = ReadCallbacks<Key, String>()
     private var pending: [Key: (revision: Revision, id: Int)] = [:]
     private let reads = ReadQueue(limit: 4)
     private var nextID = 0
@@ -108,7 +108,7 @@ import UniformTypeIdentifiers
     }
 
     private func cancel(_ key: Key) {
-        waiters[key] = nil
+        callbacks.finish(key, with: nil)
         if let job = pending.removeValue(forKey: key) { reads.cancel(job.id) }
         tasks.removeValue(forKey: key)?.cancel()
     }
@@ -124,7 +124,7 @@ import UniformTypeIdentifiers
         }
         nextID += 1
         let ticket = Ticket(key: key, id: nextID)
-        waiters[key, default: [:]][ticket.id] = completion
+        callbacks.add(ticket.id, for: key, receive: completion)
         if pending[key] == nil {
             let isFolder = entry.isFolder
             let fallback = isFolder ? nil : entry.size.map(Format.bytes)
@@ -158,16 +158,15 @@ import UniformTypeIdentifiers
     }
 
     func cancel(_ ticket: Ticket?) {
-        guard let ticket else { return }
-        waiters[ticket.key]?[ticket.id] = nil
-        if waiters[ticket.key]?.isEmpty == true { cancel(ticket.key) }
+        guard let ticket, callbacks.cancel(ticket.id, for: ticket.key) else { return }
+        cancel(ticket.key)
     }
 
     private func drop(_ key: Key, generation: Int) {
         guard pending[key]?.id == generation else { return }
         pending[key] = nil
         tasks[key] = nil
-        waiters[key] = nil
+        callbacks.finish(key, with: nil)
     }
 
     private func finish(_ key: Key, generation: Int, _ text: String, keeping: Bool) {
@@ -176,7 +175,7 @@ import UniformTypeIdentifiers
         tasks[key] = nil
         if keeping { cache[key] = (job.revision, text) }
         if cache.count > 20000 { cache.removeAll(keepingCapacity: true) }
-        for callback in (waiters.removeValue(forKey: key) ?? [:]).values { callback(text) }
+        callbacks.finish(key, with: text)
     }
 
     @concurrent

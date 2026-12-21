@@ -33,6 +33,45 @@ import Testing
         #expect(tree.snapshot() == ["folder/", "folder/.hidden.txt", "folder/visible.txt"])
     }
 
+    @Test func invalidationDuringDeliveryRetiresTheOldRepliesAndKeepsTheReplacement() async throws {
+        let tree = try TestTree("folder/visible.txt")
+        let loader = loader(tree)
+        let entry = try #require(FileEntry(url: tree.url("folder")))
+        var old = 0, current = 0
+        for _ in 0..<4 {
+            _ = loader.request(entry, showHidden: false) { _ in
+                old += 1
+                guard old == 1 else { return }
+                loader.invalidate(path: entry.locationKey)
+                _ = loader.request(entry, showHidden: false) { _ in current += 1 }
+            }
+        }
+        let first = try #require(loader.tasks.values.first)
+        await first.value
+        await loader.tasks.values.first?.value
+        #expect(old == 1 && current == 1 && loader.tasks.isEmpty)
+        #expect(loader.immediate(entry, showHidden: false) != nil)
+    }
+
+    @Test func cancellingTheOtherTicketsDuringDeliveryStopsTheirCallbacks() async throws {
+        let tree = try TestTree("folder/a")
+        let loader = loader(tree)
+        let entry = try #require(FileEntry(url: tree.url("folder")))
+        var tickets: [ItemInfoLoader.Ticket] = []
+        var deliveries = 0
+        for _ in 0..<4 {
+            let ticket = loader.request(entry, showHidden: false) { _ in
+                deliveries += 1
+                tickets.forEach(loader.cancel)
+            }
+            tickets.append(try #require(ticket))
+        }
+        let first = try #require(loader.tasks.values.first)
+        await first.value
+        #expect(deliveries == 1 && loader.tasks.isEmpty)
+        #expect(loader.immediate(entry, showHidden: false) != nil)
+    }
+
     @Test func theSamePathDoesNotAuthorizeACachedCountForAnotherRevision() async throws {
         let tree = try TestTree("folder/visible.txt")
         let info = loader(tree)
