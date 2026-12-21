@@ -117,9 +117,8 @@ final class Workspaces {
                 return path == top || path.hasPrefix(top.hasSuffix("/") ? top : top + "/")
             }
             guard let volume = inside.max(by: { $0.url.path.count < $1.url.path.count }),
-                  let address = volume.remountAddress,
-                  ServerConnection.schemes.contains(address.scheme?.lowercased() ?? "") else { continue }
-            found[volume.url.path] = ServerConnection.displayString(address)
+                  let address = volume.remountAddress else { continue }
+            found[volume.url.path] = address.string
         }
         return found.isEmpty ? nil : found
     }

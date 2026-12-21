@@ -1,5 +1,6 @@
 import Foundation
 import NetFS
+import StrataSupport
 
 /// Go ▸ Connect to Server…: mounts an SMB, AFP, NFS or WebDAV share the way Finder does. macOS asks for the name and
 /// password itself (and can keep them in the Keychain); Strata never sees them unless they're typed into the address.
@@ -34,109 +35,134 @@ nonisolated package enum ServerConnection {
         }
         var normalized = components
         normalized.scheme = scheme
-        guard let url = normalized.url else { return .failure(Problem(message: String(localized: "That isn’t a server address."))) }
+        guard let url = normalized.url, ShareAddress(url) != nil else {
+            return .failure(Problem(message: String(localized: "That isn’t a server address.")))
+        }
         return .success(url)
     }
 
     /// The address as it's kept in the recent list: never with a password.
     package static func displayString(_ url: URL) -> String {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
-        components.password = nil
-        return components.string ?? url.absoluteString
+        ShareAddress(url)?.string ?? ""
     }
 
-    /// A mount in progress, which can be stopped. It finishes exactly once: with what NetFS reports, or (cancelled)
-    /// with nil, since NetFS doesn't call back after a cancel.
-    package final class Request: @unchecked Sendable {
-        private let lock = NSLock()
-        private var id: AsyncRequestID?
-        private var cancelled = false
+    /// NetFS delivers its completion on the main queue. Serializing start, completion and
+    /// cancellation there keeps the native ID confined to the lifetime of the native request.
+    @MainActor package final class Request {
+        typealias Reply = @MainActor (Int32, String?) -> Void
+        typealias Cancel = @MainActor () -> Void
+        typealias Start = @MainActor (URL, @escaping Reply) -> Cancel?
+
+        private enum Phase { case idle, mounting, locating, finished }
+        private var phase = Phase.idle
+        private var stop: Cancel?
         private var continuation: CheckedContinuation<Result<URL, Problem>?, Never>?
 
-        package init() {}
+        nonisolated package init() {}
 
         package func cancel() {
-            let (id, waiting) = lock.withLock { () -> (AsyncRequestID?, CheckedContinuation<Result<URL, Problem>?, Never>?) in
-                cancelled = true
-                defer { continuation = nil }
-                return (self.id, continuation)
-            }
-            if let id { NetFSMountURLCancel(id) }
-            waiting?.resume(returning: nil)
+            let stop = stop
+            finish(nil)
+            stop?()
         }
 
-        /// False when already cancelled (the caller finishes at once).
-        fileprivate func attach(_ continuation: CheckedContinuation<Result<URL, Problem>?, Never>) -> Bool {
-            lock.withLock {
-                guard !cancelled else { return false }
+        func run(_ url: URL, start: Start, locate: @escaping @Sendable (URL) async -> URL?) async -> Result<URL, Problem>? {
+            guard phase == .idle, !Task.isCancelled else { return nil }
+            return await withCheckedContinuation { continuation in
                 self.continuation = continuation
-                return true
+                phase = .mounting
+                let cancelMount = start(url) { [self] status, path in
+                    guard phase == .mounting else { return }
+                    stop = nil
+                    if status == 0 || status == EEXIST, let folder = Self.mountPoint(path) {
+                        finish(.success(folder))
+                    } else if status == EEXIST {
+                        locateVolume(for: url, using: locate)
+                    } else {
+                        finish(problem(status == 0 ? EIO : status).map { .failure($0) })
+                    }
+                }
+                // A failed start can deliver its reply synchronously.
+                if phase == .mounting { stop = cancelMount }
             }
         }
 
-        fileprivate func started(_ id: AsyncRequestID?) {
-            let cancelNow = lock.withLock { () -> Bool in
-                self.id = id
-                return cancelled
-            }
-            if cancelNow, let id { NetFSMountURLCancel(id) }
+        private static func mountPoint(_ path: String?) -> URL? {
+            guard let path, path.hasPrefix("/"), !path.utf8.contains(0) else { return nil }
+            let folder = URL(filePath: path, directoryHint: .isDirectory)
+            return FilePathKey(folder).isRoot ? nil : folder
         }
 
-        fileprivate func finish(_ result: Result<URL, Problem>?) {
-            let waiting = lock.withLock { () -> CheckedContinuation<Result<URL, Problem>?, Never>? in
-                defer { continuation = nil }
-                return continuation
+        private func locateVolume(for url: URL, using locate: @escaping @Sendable (URL) async -> URL?) {
+            phase = .locating
+            let lookup = Task { [weak self] in
+                let found = await locate(url)
+                guard let self, phase == .locating else { return }
+                finish(found.map { .success($0) } ?? problem(EEXIST).map { .failure($0) })
             }
+            stop = { lookup.cancel() }
+        }
+
+        private func finish(_ result: Result<URL, Problem>?) {
+            phase = .finished
+            stop = nil
+            let waiting = continuation
+            continuation = nil
             waiting?.resume(returning: result)
         }
     }
 
-    /// Mounts `url` (or finds it already mounted), letting macOS ask for a name and password. Returns where it's
-    /// mounted; nil when you cancelled.
-    package static func mount(_ url: URL, request: Request) async -> Result<URL, Problem>? {
-        await withCheckedContinuation { continuation in
-            guard request.attach(continuation) else { return continuation.resume(returning: nil) }
-            let open = NSMutableDictionary()
-            open[kNAUIOptionKey] = kNAUIOptionAllowUI
-            let mountOptions = NSMutableDictionary()
-            var id: AsyncRequestID?
-            let status = NetFSMountURLAsync(url as CFURL, nil, nil, nil, open, mountOptions, &id, DispatchQueue.main) { code, _, mountpoints in
-                let paths = (mountpoints as? [String]) ?? []
-                // Already mounted: NetFS says so (EEXIST), sometimes with where; else it's found among the mounted volumes.
-                if code == 0 || code == EEXIST, let path = paths.first {
-                    request.finish(.success(URL(fileURLWithPath: path, isDirectory: true)))
-                } else if code == EEXIST {
-                    Task {
-                        let found = await mounted(url)
-                        request.finish(found.map { .success(URL(fileURLWithPath: $0.path, isDirectory: true)) }
-                                       ?? problem(code).map { .failure($0) })
-                    }
-                } else {
-                    request.finish(problem(code).map { .failure($0) })
-                }
-            }
-            if status != 0 {
-                request.finish(problem(status).map { .failure($0) })
-            } else {
-                request.started(id)
-            }
-        }
+    /// Mounts a share, letting macOS ask for the login. A native cancellation sends no callback.
+    @MainActor package static func mount(_ url: URL, request: Request) async -> Result<URL, Problem>? {
+        await request.run(url, start: startMount, locate: mounted)
     }
 
-    /// Where `url`'s share is mounted already, by the address each mounted volume remounts from.
-    /// Asked of every mounted volume (one that doesn't answer holds it up), so away from the main thread.
-    @concurrent package static func mounted(_ url: URL) async -> URL? {
-        func key(_ url: URL) -> String? {
-            guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false), let host = components.host?.lowercased() else { return nil }
-            let scheme = components.scheme?.lowercased() == "cifs" ? "smb" : components.scheme?.lowercased() ?? ""
-            let path = components.percentEncodedPath.removingPercentEncoding?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
-            return "\(scheme)://\(host)/\(path.lowercased())"
+    @MainActor private static func startMount(_ url: URL, reply: @escaping Request.Reply) -> Request.Cancel? {
+        let open = NSMutableDictionary()
+        open[kNAUIOptionKey] = kNAUIOptionAllowUI
+        var id: AsyncRequestID?
+        let status = NetFSMountURLAsync(url as CFURL, nil, nil, nil, open, NSMutableDictionary(), &id, DispatchQueue.main) { code, _, mountpoints in
+            reply(code, (mountpoints as? [String])?.first)
         }
-        guard let wanted = key(url) else { return nil }
-        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeURLForRemountingKey], options: []) ?? []
-        return volumes.first { volume in
-            (try? volume.resourceValues(forKeys: [.volumeURLForRemountingKey]))?.volumeURLForRemounting.flatMap(key) == wanted
+        guard status == 0 else {
+            reply(status, nil)
+            return nil
         }
+        guard let id else { return nil }
+        return { NetFSMountURLCancel(id) }
+    }
+
+    /// Read a new URL so a held volume URL cannot supply cached metadata after a remount.
+    /// NetFS can provide a remount URL even when Foundation has no resource value.
+    package static func remountAddress(of volume: URL) -> URL? {
+        guard volume.isFileURL else { return nil }
+        let current = URL(filePath: volume.path, directoryHint: .isDirectory)
+        // NetFS also answers for a subfolder of a share. A former mount point can now
+        // be an ordinary directory on its parent volume.
+        guard let root = (try? current.resourceValues(forKeys: [.volumeURLKey]))?.volume,
+              FilePathKey(root) == FilePathKey(current) else { return nil }
+        if let source = (try? current.resourceValues(forKeys: [.volumeURLForRemountingKey]))?.volumeURLForRemounting {
+            return source
+        }
+        return NetFSCopyURLForRemountingVolume(current as CFURL)?.takeRetainedValue() as URL?
+    }
+
+    /// Some servers can stop answering during a lookup. Don't block a cooperative thread, and
+    /// never choose between two mounts of the same share based on enumeration order.
+    package static func mounted(_ url: URL) async -> URL? {
+        guard let wanted = ShareAddress(url)?.key else { return nil }
+        return await OwnThread.runUnlessCancelled(checking: { cancelled -> URL? in
+            let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeIsLocalKey], options: []) ?? []
+            var found: URL?
+            for volume in volumes {
+                guard !cancelled() else { return nil }
+                guard (try? volume.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal != true,
+                      let source = remountAddress(of: volume), ShareAddress(source)?.key == wanted else { continue }
+                guard found == nil else { return nil }
+                found = volume
+            }
+            return found
+        }) ?? nil
     }
 
     /// What a mount error means, in words; nil when you cancelled.

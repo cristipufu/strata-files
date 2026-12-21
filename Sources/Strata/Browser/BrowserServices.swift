@@ -34,7 +34,7 @@ import StrataArchives
     /// Build an independent environment as a unit. Its queue, History, providers and preferences agree from birth;
     /// callers supply external services explicitly so a fixture never silently borrows a native connection or clipboard.
     static func isolated(preferences: Prefs, storage: SecureStorage.Context, credentials: RemoteKeychain,
-                         connector: RemoteConnector, clipboard: Clipboard,
+                         connector: RemoteConnector, clipboard: Clipboard, mounter: ServerMounter = .unavailable,
                          containers: ContainerFiles? = nil, containerStore: ContainerStore = ContainerStore(),
                          windows: BrowserWindows = .headless, directories: DirectoryReader? = nil, volumeSpace: VolumeCapacityCache? = nil,
                          mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
@@ -53,7 +53,7 @@ import StrataArchives
                          showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
                          actionTargets: ActionTargets = .unavailable, actionRunner: ActionRunner = .unavailable) -> BrowserServices {
         let remote = RemoteServices(preferences: preferences, credentials: credentials,
-                                    copyRoot: storage.caches.appending(path: "Servers"), connector: connector)
+                                    copyRoot: storage.caches.appending(path: "Servers"), connector: connector, mounter: mounter)
         let containers = containers ?? ContainerFiles(copies: ContainerCopyStore(root: storage.caches.appending(path: "Containers")))
         let copies = CopyProviders(servers: remote.files, containers: containers)
         let history = OperationLog(storage: storage, copies: copies)

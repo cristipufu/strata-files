@@ -223,7 +223,7 @@ struct AsyncActionContextTests {
         #expect(window.pane === rightPane)
 
         // Now create a sheet on rightPane for `onServer`, switch focus to leftPane, and verify rightPane opens the server.
-        let serverSheet = window.serverController(editing: server)
+        let serverSheet = window.serverController(editing: .server(server))
         window.focusOtherPane(nil)
         #expect(window.pane === leftPane)
         serverSheet.onServer?(server)

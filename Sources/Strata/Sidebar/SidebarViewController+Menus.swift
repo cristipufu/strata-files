@@ -92,8 +92,13 @@ extension SidebarViewController: NSMenuDelegate {
             return
         }
         if case .server(let id) = item.target, let server = services.remote.servers.server(id: id) {
-            addServerItems(server, to: menu)
+            addConnectionItems(.server(server), to: menu)
             return
+        }
+        if case .share(let share) = item.target {
+            addConnectionItems(.share(share), to: menu)
+            guard item.url != nil else { return }
+            menu.addItem(.separator())
         }
         if let name = item.tagName {
             let remove = NSMenuItem(title: String(localized: "Remove “\(item.title)” from Sidebar"), action: #selector(forgetTag(_:)), keyEquivalent: "")
@@ -109,27 +114,27 @@ extension SidebarViewController: NSMenuDelegate {
             menu.addItem(remove)
             return
         }
-        guard let url = item.url else { return }
+        guard let folder = item.folder else { return }
         let add = { (title: String.LocalizationValue, action: Selector) in
             let entry = NSMenuItem(title: String(localized: title), action: action, keyEquivalent: "")
             entry.target = self
-            entry.representedObject = url
+            entry.representedObject = folder
             menu.addItem(entry)
         }
-        if Trash.isTrash(url) {
+        if Trash.isTrash(folder.url) {
             add("Open in New Tab", #selector(openInNewTab(_:)))
             menu.addItem(.separator())
             let empty = NSMenuItem(title: String(localized: "Empty Trash…"), action: #selector(AppDelegate.emptyTrash(_:)), keyEquivalent: "")
             menu.addItem(empty)
             return
         }
-        let favorite = isFavorite(item)
         add("Open in New Tab", #selector(openInNewTab(_:)))
         add("Copy Path", #selector(copyItemPath(_:)))
-        menu.addItem(.separator())
-        if favorite {
+        if isFavorite(item) {
+            menu.addItem(.separator())
             add("Remove from Sidebar", #selector(removeFavorite(_:)))
         } else if canAddToFavorites(item) {
+            menu.addItem(.separator())
             add("Add to Favorites", #selector(addFavorite(_:)))
         }
         if isFrequent(item) {
@@ -168,44 +173,48 @@ extension SidebarViewController: NSMenuDelegate {
     }
 
     /// Disconnect (while connected), edit, copy its address, remove.
-    private func addServerItems(_ server: RemoteServer, to menu: NSMenu) {
+    func addConnectionItems(_ connection: SavedConnection, to menu: NSMenu) {
         func entry(_ title: String, _ action: Selector) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
-            item.representedObject = server.id
+            item.representedObject = connection
             menu.addItem(item)
         }
-        if services.remote.status.connected.contains(server.id) {
+        if let server = connection.server, services.remote.status.connected.contains(server.id) {
             entry(String(localized: "Disconnect", comment: "Button: end the connection to the server"), #selector(disconnectServer(_:)))
             menu.addItem(.separator())
         }
         entry(String(localized: "Edit…", comment: "Sidebar menu: change a saved server's settings"), #selector(editServer(_:)))
         entry(String(localized: "Copy Address", comment: "Sidebar menu: copy a server's address"), #selector(copyServerAddress(_:)))
         menu.addItem(.separator())
-        entry(String(localized: "Remove “\(server.name)”…", comment: "Sidebar menu: forget a saved server"), #selector(removeServer(_:)))
+        entry(String(localized: "Remove “\(connection.name)”…", comment: "Sidebar menu: forget a saved server"), #selector(removeServer(_:)))
     }
 
     private var windowController: BrowserWindowController? { view.window?.windowController as? BrowserWindowController }
 
+    private func currentConnection(_ item: NSMenuItem) -> SavedConnection? {
+        guard let connection = item.representedObject as? SavedConnection, connection.isCurrent(in: services.remote) else { return nil }
+        return connection
+    }
+
     @objc private func disconnectServer(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let server = services.remote.servers.server(id: id) else { return }
+        guard let server = currentConnection(sender)?.server else { return }
         windowController?.disconnectServer(server)
     }
 
     @objc private func editServer(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let server = services.remote.servers.server(id: id) else { return }
-        windowController?.editServer(server)
+        guard let connection = currentConnection(sender) else { return }
+        windowController?.editConnection(connection)
     }
 
     @objc private func copyServerAddress(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let server = services.remote.servers.server(id: id) else { return }
-        services.clipboard.pasteboard.clearContents()
-        services.clipboard.pasteboard.setString(server.address, forType: .string)
+        guard let connection = currentConnection(sender) else { return }
+        services.clipboard.copyText(connection.address)
     }
 
     @objc private func removeServer(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let server = services.remote.servers.server(id: id), let window = view.window else { return }
-        ConnectionsController.confirmRemoval(of: server, in: window, remote: services.remote)
+        guard let connection = currentConnection(sender), let window = view.window else { return }
+        ConnectionsController.confirmRemoval(of: connection, in: window, remote: services.remote)
     }
 
     /// Open, save this window into it (only the window it belongs to), rename or delete.
@@ -253,44 +262,46 @@ extension SidebarViewController: NSMenuDelegate {
     }
 
     @objc private func openInNewTab(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         onOpenInNewTab?(url)
     }
 
     @objc private func copyItemPath(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         services.clipboard.pasteboard.clearContents()
         services.clipboard.pasteboard.setString(url.path, forType: .string)
     }
 
     @objc private func removeFavorite(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         Places.removeFavorite(url, preferences: preferences, checks: services.places)
     }
 
     @objc private func addFavorite(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         addFavorites([url], at: nil)
     }
 
     @objc func removeFrequent(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         services.visits.forget(url)
         reload()
     }
 
     @objc private func ejectItem(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         eject(url)
     }
 }
 
 extension SidebarViewController: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if let connection = item.representedObject as? SavedConnection { return connection.isCurrent(in: services.remote) }
         if item.action == #selector(moveSection(_:)) {
             return (item.representedObject as? SectionMove)?.order(in: layout) != nil
         }
-        guard item.action == #selector(ejectItem(_:)), let url = item.representedObject as? URL else { return true }
-        return !services.volumeEjector.isEjecting(url)
+        guard let folder = item.representedObject as? SidebarFolder else { return true }
+        guard let url = currentFolder(folder) else { return false }
+        return item.action != #selector(ejectItem(_:)) || !services.volumeEjector.isEjecting(url)
     }
 }

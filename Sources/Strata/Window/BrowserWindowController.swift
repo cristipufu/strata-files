@@ -462,6 +462,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case .containers: openContainers()
         case .workspace(let name): if let workspace = services.workspaces.named(name) { services.workspaces.open(workspace) }
         case .server(let id): if let server = services.remote.servers.server(id: id) { openServer(server) }
+        case .share(let share): openShare(share)
         }
     }
 
@@ -496,12 +497,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             switch result {
             case .success(let folder): go(.folder(folder.lexicallyStandardized), in: origin)
             case .failure(let error):
-                if pane === origin { refreshOpeningNotice() }
+                openingStopped(in: origin)
                 if canPresent() { failed(error) }
             }
         }
         if pane === origin { refreshOpeningNotice() }
         return work
+    }
+
+    private func openingStopped(in origin: Pane) {
+        guard pane === origin else { return }
+        split.sidebar.restoreLocation()
+        refreshOpeningNotice()
     }
 
     func refreshOpeningNotice() {
@@ -516,7 +523,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         guard let request = origin.opening.request, let notice = origin.opening.notice else { return false }
         split.noticeBar.show(symbol: notice.symbol, text: notice.text, button: String(localized: "Cancel")) { [weak self, weak origin] in
             guard let self, let origin, origin.opening.cancel(request) else { return }
-            if pane === origin { refreshOpeningNotice() }
+            openingStopped(in: origin)
         }
         return true
     }

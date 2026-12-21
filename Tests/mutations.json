@@ -3214,8 +3214,8 @@
     "tests": "TransferContextTests/windowNavigationAndSuggestionsUseTheirOwnVisitHistory"
   },
   {
-    "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "services.transfers.enqueue(drop.sources, to: drop.target",
+    "file": "Strata/Sidebar/SidebarFileDrops.swift",
+    "find": "transfers.enqueue(drop.sources, to: drop.target",
     "replace": "TransferQueue.shared.enqueue(drop.sources, to: drop.target",
     "rule": "Browser service ownership sidebar drops use the global queue",
     "tests": "TransferContextTests/bothSidebarDropModesUseTheWindowQueue"
@@ -4260,8 +4260,8 @@
     "tests": "HistoryWindowOwnershipTests/aCapturedHistoryActionCannotReviveAClearedEntry"
   },
   {
-    "file": "Strata/Model/ServerConnection.swift",
-    "find": "components.password = nil",
+    "file": "Strata/Model/ShareAddress.swift",
+    "find": "parts.password = nil",
     "replace": "// Keep the supplied password.",
     "rule": "Connection settings never persist a share password",
     "tests": "ServerConnectionSettingsTests/rememberingSharesRemovesPasswordsDeduplicatesAndKeepsTheRecentLimit"
@@ -4317,7 +4317,7 @@
   },
   {
     "file": "Strata/Model/ServerMountSession.swift",
-    "find": "guard let self, self.request === request else { return }",
+    "find": "guard let self, self.request == request else { return }",
     "replace": "guard let self else { return }",
     "rule": "Share mount ownership rejects late results before clearing the replacement",
     "tests": "ServerMountSessionTests/cancelledResultsNeverCompleteOrClearANewerAttempt"
@@ -4363,6 +4363,97 @@
     "replace": "guard true else {",
     "rule": "Share addresses refuse embedded control characters before mounting",
     "tests": "ServerAddressTests/shareAddressesAcceptOrdinaryTextAndRejectEmbeddedControls"
+  },
+  {
+    "file": "Strata/Model/ShareAddress.swift",
+    "find": "components.append(FilePathKey(decoded))",
+    "replace": "components.append(FilePathKey(decoded.lowercased()))",
+    "rule": "Saved network shares confuse exports with different capitalization",
+    "tests": "SavedShareTests/identityIncludesTheAccountPortProtocolAndExactExport"
+  },
+  {
+    "file": "Strata/Remote/NetworkShareStore.swift",
+    "find": "guard let index = shares.firstIndex(of: share) else { return false }",
+    "replace": "guard let index = shares.firstIndex(where: { $0.id == share.id }) else { return false }",
+    "rule": "Saved network shares remove an edited profile after a stale confirmation",
+    "tests": "SavedShareTests/aStaleMountCannotUndoAnEditOrReviveARemovedShare"
+  },
+  {
+    "file": "Strata/Remote/RemoteServices.swift",
+    "find": "guard shares.all.contains(share), let result else { throw CancellationError() }",
+    "replace": "guard let result else { throw CancellationError() }",
+    "rule": "Saved network shares open after a profile was removed or edited during login",
+    "tests": "ShareNavigationTests/aRemovedOrEditedShareCannotNavigateOrRecreateItsProfile"
+  },
+  {
+    "file": "Strata/Model/PlaceChecks.swift",
+    "find": "guard matches.count == 1, let volume = matches.first, volume.url.isFileURL else { return nil }",
+    "replace": "guard let volume = matches.first, volume.url.isFileURL else { return nil }",
+    "rule": "Saved network shares pick the first of two matching mounts",
+    "tests": "ShareSidebarTests/ambiguousVolumesNeverSupplyASavedRowsFileTarget"
+  },
+  {
+    "file": "Strata/Sidebar/ShareLocations.swift",
+    "find": "places.snapshot.mountedVolume(for: mount.share.address)?.url.fileViewKey == mount.root else { return nil }",
+    "replace": "places.snapshot.volumes.contains(where: { $0.url.fileViewKey == mount.root }) else { return nil }",
+    "rule": "Saved network shares eject or accept a drop on a different volume at the old path",
+    "tests": "ShareSidebarTests/offlineAndReplacedMountsRefuseFileDropsAndEjectActions"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarFileDrops.swift",
+    "find": "folder.current(in: places, shares: shares) != nil else { return }",
+    "replace": "folder.url.isFileURL else { return }",
+    "rule": "Saved network shares forget to recheck a pending transfer at delivery",
+    "tests": "ShareSidebarTests/forgettingAShareWhileADropIsPendingDoesNotStartATransfer|ShareSidebarTests/promisedFilesRespectCancellationAndTheMountThatAcceptedThem"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarFileDrops.swift",
+    "find": "self.generation == generation,",
+    "replace": "",
+    "rule": "Saved network shares enqueue a promised drop after the sidebar closed",
+    "tests": "ShareSidebarTests/promisedFilesRespectCancellationAndTheMountThatAcceptedThem"
+  },
+  {
+    "file": "Strata/Model/ServerConnection.swift",
+    "find": "if phase == .mounting { stop = cancelMount }",
+    "replace": "stop = cancelMount",
+    "rule": "Saved network shares cancel a native request after it already completed",
+    "tests": "ServerConnectionRequestTests/immediateCompletionReleasesTheNativeIDAndIgnoresDuplicateReplies|ServerConnectionRequestTests/alreadyMountedHandsCancellationToTheLookupAndNeverTouchesTheExpiredRequest"
+  },
+  {
+    "file": "Strata/Model/ServerConnection.swift",
+    "find": "return FilePathKey(folder).isRoot ? nil : folder",
+    "replace": "return folder",
+    "rule": "Saved network shares accept the startup disk as a share mount point",
+    "tests": "ServerConnectionRequestTests/aMissingOrInvalidMountPointNeverOpensTheCurrentDirectoryOrStartupDisk"
+  },
+  {
+    "file": "Strata/Model/ServerMountSession.swift",
+    "find": "if current.flatMap(ShareAddress.init)?.key == address.key {",
+    "replace": "if current != nil {",
+    "rule": "Saved network shares open a different share that took the old mount path",
+    "tests": "NetworkShareTests/reconnectRechecksTheExistingVolumeAndAcceptsANewMountPoint"
+  },
+  {
+    "file": "Strata/Remote/NetworkShareStore.swift",
+    "find": "if editing == nil, previous != current {",
+    "replace": "if editing == nil, previous != current, current != nil {",
+    "rule": "Saved network shares recreate a removed profile on a late reconnect",
+    "tests": "SavedShareTests/aStaleMountCannotUndoAnEditOrReviveARemovedShare"
+  },
+  {
+    "file": "Strata/Window/ConnectToServerController.swift",
+    "find": "guard shares.all.contains(saved) else { throw RemoteError.unknownServer }",
+    "replace": "",
+    "rule": "Saved network shares remember an address removed during publication",
+    "tests": "NetworkShareTests/aProfileRemovedDuringPublicationCannotOpenOrReachRecents"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController.swift",
+    "find": "        split.sidebar.restoreLocation()",
+    "replace": "",
+    "rule": "Saved network shares require clicking somewhere else before retrying a cancelled login",
+    "tests": "ShareNavigationTests/cancellingLoginAllowsAnImmediateRetryOnTheSameSidebarRow"
   },
   {
     "file": "Strata/Connections/RemoteKeychain.swift",
@@ -14642,14 +14733,14 @@
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "        guard item.isEjectable, let url = item.url else { return nil }",
-    "replace": "        guard let url = item.url else { return nil }",
+    "find": "        guard item.isEjectable, let folder = item.folder else { return nil }",
+    "replace": "        guard let folder = item.folder else { return nil }",
     "rule": "Eject: a sidebar row that isn't an ejectable disk shows an eject button",
     "tests": "VolumeEjectorTests/placesShowAnEjectButtonOnlyOnEjectableDisksAndAClickEjectsThatDiskWithoutSelectingIt"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController+Menus.swift",
-    "find": "        return !services.volumeEjector.isEjecting(url)",
+    "find": "        return item.action != #selector(ejectItem(_:)) || !services.volumeEjector.isEjecting(url)",
     "replace": "        return true",
     "rule": "Eject: the Places menu offers Eject for a disk already ejecting",
     "tests": "VolumeEjectorTests/placesShowAnEjectButtonOnlyOnEjectableDisksAndAClickEjectsThatDiskWithoutSelectingIt"
@@ -14698,8 +14789,8 @@
   },
   {
     "file": "Strata/Sidebar/FolderTreeController.swift",
-    "find": "        guard node.isEjectable, let onEject else { return nil }",
-    "replace": "        guard let onEject else { return nil }",
+    "find": "        guard node.isEjectable, let folder = node.folder, onEject != nil else { return nil }",
+    "replace": "        guard let folder = node.folder, onEject != nil else { return nil }",
     "rule": "Eject: a folder tree row that isn't an ejectable disk shows an eject button",
     "tests": "VolumeEjectorTests/theFolderTreeEjectsOnlyEjectableDisksFromItsButtonAndMenu"
   },
@@ -14712,7 +14803,7 @@
   },
   {
     "file": "Strata/Sidebar/FolderTreeController.swift",
-    "find": "        return isEjecting?(url) != true",
+    "find": "        return item.action != #selector(ejectNode(_:)) || isEjecting?(url) != true",
     "replace": "        return true",
     "rule": "Eject: the folder tree's menu offers Eject for a disk already ejecting",
     "tests": "VolumeEjectorTests/theFolderTreeEjectsOnlyEjectableDisksFromItsButtonAndMenu"
@@ -15307,17 +15398,10 @@
     "tests": "TransferContextTests/everyViewDropsPromisedFilesIntoExactlyTheFolderItLandedOn"
   },
   {
-    "file": "Strata/Sidebar/SidebarViewController.swift",
-    "rule": "Promised files dropped on a sidebar place are moved",
-    "find": "                services.transfers.enqueue(files, to: target, mode: .copy,",
-    "replace": "                services.transfers.enqueue(files, to: target, mode: .move,",
-    "tests": "TransferContextTests/bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem"
-  },
-  {
-    "file": "Strata/Sidebar/FolderTreeController.swift",
-    "rule": "Promised files dropped on a folder in the sidebar tree are moved",
-    "find": "                transfers.enqueue(files, to: node.url, mode: .copy,",
-    "replace": "                transfers.enqueue(files, to: node.url, mode: .move,",
+    "file": "Strata/Sidebar/SidebarFileDrops.swift",
+    "rule": "Promised files dropped in either sidebar mode are moved",
+    "find": "deliver(FileDrop.Transfer(sources: files, target: target, mode: .copy))",
+    "replace": "deliver(FileDrop.Transfer(sources: files, target: target, mode: .move))",
     "tests": "TransferContextTests/bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem"
   },
   {

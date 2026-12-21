@@ -112,6 +112,7 @@ let modelSources = [
     "SecureStorage.swift",
     "ServerConnection.swift",
     "ServerMountSession.swift",
+    "ShareAddress.swift",
     "ViewSettings.swift",
     "Workspace.swift",
 ]
