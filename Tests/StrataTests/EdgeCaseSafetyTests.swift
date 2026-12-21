@@ -457,7 +457,7 @@ struct EdgeCaseSafetyTests {
         let fifo = tree.url("pipe.pdf")
         #expect(mkfifo(fifo.path, 0o600) == 0)
         let media = await MediaInfo.read(fifo, contentType: nil)
-        #expect(media.dimensions == nil && media.duration == nil)
+        #expect(media == MediaInfo())
         let exif = await PlanItem.exif(fifo, contentType: nil)
         #expect(exif.0 == nil && exif.1 == nil)
         #expect(await TextExtractor.extract(fifo) == nil)

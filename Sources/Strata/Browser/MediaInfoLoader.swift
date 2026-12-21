@@ -3,8 +3,10 @@ import UniformTypeIdentifiers
 
 /// Only requested columns read media. Limit concurrent readers, reuse snapshots, and discard work on navigation.
 @MainActor final class MediaInfoLoader {
-    typealias Reader = @Sendable (FileEntry) async -> MediaInfo
-    static let read: Reader = { await MediaInfo.read($0.url, contentType: $0.contentType) }
+    typealias Reader = @Sendable (FileEntry) async -> MediaInfo?
+    static let read: Reader = { entry in
+        await MediaInfo.read(entry.url, contentType: entry.contentType, matching: entry.matchesForReading)
+    }
 
     var onUpdate: ((FileEntry) -> Void)?
     private var cache: [FileEntry: MediaInfo] = [:]

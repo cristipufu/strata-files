@@ -432,7 +432,7 @@ import os
         waiters[key, default: [:]][ticket.id] = completion
         if generations[key] == nil {
             let isFolder = entry.isFolder
-            let fallback = entry.size.map(Format.bytes)
+            let fallback = isFolder ? nil : entry.size.map(Format.bytes)
             let generation = ticket.id
             generations[key] = generation
             let copies = copies, mediaReader = mediaReader, isDataless = isDataless, reads = reads
@@ -492,27 +492,20 @@ import os
     private nonisolated static func load(_ entry: FileEntry, isFolder: Bool, showHidden: Bool,
                                          mediaReader: @escaping MediaInfoLoader.Reader,
                                          isDataless: @Sendable (URL) -> Bool) async -> (text: String?, isComplete: Bool) {
-        if isFolder { return (itemCount(entry, showHidden: showHidden), true) }
-        // Downloading a file changes neither its size nor its date, so nothing would ask again for what it lacks now.
-        if isDataless(entry.url) { return (nil, false) }
-        return (await mediaReader(entry).dimensions, true)
+        guard !Task.isCancelled, !isDataless(entry.url) else { return (nil, false) }
+        let text: String?
+        if isFolder {
+            guard let count = await entry.localChildCount(showHidden: showHidden) else { return (nil, false) }
+            text = String(localized: "\(count) items", comment: "plural")
+        } else {
+            guard let media = await mediaReader(entry) else { return (nil, false) }
+            text = media.dimensions
+        }
+        guard !Task.isCancelled, !isDataless(entry.url) else { return (nil, false) }
+        return (text, true)
     }
 
     nonisolated static func isOnlyInTheCloud(_ url: URL) -> Bool { DatalessFile.isDataless(url.path) }
-
-    private nonisolated static func itemCount(_ folder: FileEntry, showHidden: Bool) -> String? {
-        guard let dir = opendir(folder.url.path) else { return nil }
-        defer { closedir(dir) }
-        var count = 0
-        while let entry = readdir(dir) {
-            if Task.isCancelled { return nil }
-            guard let name = DirectoryEntryName.read(entry) else { return nil }
-            if name == "." || name == ".." { continue }
-            if !showHidden, name.hasPrefix(".") { continue }
-            count += 1
-        }
-        return String(localized: "\(count) items", comment: "plural")
-    }
 }
 
 extension IconCache {

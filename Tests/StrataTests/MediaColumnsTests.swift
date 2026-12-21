@@ -31,15 +31,15 @@ struct MediaColumnsTests {
         let tree = try TestTree()
         try image(tree.url("photo.jpg"), width: 32, height: 16)
         try image(tree.url("portrait.jpg"), width: 32, height: 16, orientation: 6)
-        #expect(await MediaInfo.read(tree.url("photo.jpg"), contentType: .jpeg).dimensions == "32 × 16")
-        #expect(await MediaInfo.read(tree.url("portrait.jpg"), contentType: .jpeg).dimensions == "16 × 32")
+        #expect(await MediaInfo.read(tree.url("photo.jpg"), contentType: .jpeg)?.dimensions == "32 × 16")
+        #expect(await MediaInfo.read(tree.url("portrait.jpg"), contentType: .jpeg)?.dimensions == "16 × 32")
         #expect(tree.snapshot() == ["photo.jpg", "portrait.jpg"])
     }
 
     @Test func readsRotatedMovieDimensionsAndDuration() async throws {
         let tree = try TestTree()
         try await Self.movie(tree.url("clip.mov"))
-        let info = await MediaInfo.read(tree.url("clip.mov"), contentType: .quickTimeMovie)
+        let info = try #require(await MediaInfo.read(tree.url("clip.mov"), contentType: .quickTimeMovie))
         #expect(info.dimensions == "16 × 32")
         #expect(abs((info.duration ?? -1) - 2) < 0.1)
         #expect(info.durationText == "0:02")
@@ -51,8 +51,8 @@ struct MediaColumnsTests {
         try image(tree.url("photo.jpg"), width: 32, height: 16)
         try await Self.movie(tree.url("clip.mov"))
         for (name, type) in [("photo.jpg", UTType.jpeg), ("clip.mov", .quickTimeMovie)] {
-            #expect(await MediaInfo.read(tree.url(name), contentType: type, isDataless: { _ in true }) == MediaInfo())
-            #expect(await MediaInfo.read(tree.url(name), contentType: type, isDataless: { _ in false }).dimensions != nil)
+            #expect(await MediaInfo.read(tree.url(name), contentType: type, isDataless: { _ in true }) == nil)
+            #expect(await MediaInfo.read(tree.url(name), contentType: type, isDataless: { _ in false })?.dimensions != nil)
         }
         #expect(tree.snapshot() == ["clip.mov", "photo.jpg"])
     }
@@ -74,6 +74,108 @@ struct MediaColumnsTests {
         #expect(await shown() == "32 × 16")
         #expect(await shown() == "32 × 16" && reads.withLock { $0 } == 1)
         #expect(tree.snapshot() == ["photo.jpg"])
+    }
+
+    @Test func aDeferredMovieIsRetriedWithTheSameEntryAndACompletedReadIsCached() async throws {
+        let tree = try TestTree(), url = tree.url("local.mov")
+        try await Self.movie(url)
+        let entry = try #require(FileEntry(url: url))
+        let away = OSAllocatedUnfairLock(initialState: true), reads = OSAllocatedUnfairLock(initialState: 0)
+        let loader = MediaInfoLoader(copies: testEnvironment.services.copies) { entry in
+            reads.withLock { $0 += 1 }
+            return await MediaInfo.read(entry.url, contentType: entry.contentType,
+                                        isDataless: { _ in away.withLock { $0 } }, matching: entry.matchesForReading)
+        }
+        var updates = 0
+        loader.onUpdate = { _ in updates += 1 }
+        loader.request(entry)
+        await loader.tasks[entry]?.value
+        #expect(loader.cached(entry) == nil && updates == 0)
+        away.withLock { $0 = false }
+        loader.request(entry)
+        await loader.tasks[entry]?.value
+        #expect(loader.cached(entry)?.dimensions == "16 × 32" && updates == 1)
+        loader.request(entry)
+        #expect(loader.tasks.isEmpty && reads.withLock { $0 } == 2)
+        #expect(tree.snapshot() == ["local.mov"])
+    }
+
+    @Test func aFolderCountWaitsForLocalContentsAndNeverCountsAReplacement() async throws {
+        let tree = try TestTree("folder/a", "folder/.hidden", "other/a", "other/b", "other/c")
+        let folder = try #require(FileEntry(url: tree.url("folder")))
+        let away = OSAllocatedUnfairLock(initialState: true)
+        let info = ItemInfoLoader(copies: testEnvironment.services.copies, containerStore: testEnvironment.services.containerStore,
+                                  isDataless: { _ in away.withLock { $0 } })
+        func count() async -> String {
+            await withCheckedContinuation { reply in
+                _ = info.request(folder, showHidden: false) { reply.resume(returning: $0) }
+            }
+        }
+        #expect(await count().isEmpty)
+        #expect(info.immediate(folder, showHidden: false) == nil)
+        away.withLock { $0 = false }
+        let one = 1
+        #expect(await count() == String(localized: "\(one) items", comment: "plural"))
+        #expect(await folder.localChildCount(showHidden: true) == 2)
+        try FileManager.default.moveItem(at: folder.url, to: tree.url("original"))
+        try FileManager.default.moveItem(at: tree.url("other"), to: folder.url)
+        #expect(await folder.localChildCount(showHidden: true) == nil)
+        let replacement = try #require(FileEntry(url: folder.url))
+        #expect(await replacement.localChildCount(showHidden: false) == 3)
+        #expect(tree.snapshot() == ["folder/", "folder/a", "folder/b", "folder/c", "original/", "original/.hidden", "original/a"])
+    }
+
+    @Test func mediaThatLeavesTheMacOrChangesIdentityCannotPublishOldDetails() async throws {
+        let tree = try TestTree()
+        try image(tree.url("photo.jpg"), width: 12, height: 10)
+        try await Self.movie(tree.url("clip.mov"))
+        for name in ["photo.jpg", "clip.mov"] {
+            let url = tree.url(name), entry = try #require(FileEntry(url: url))
+            let checked = OSAllocatedUnfairLock(initialState: false)
+            let result = await MediaInfo.read(url, contentType: entry.contentType, isDataless: { _ in
+                checked.withLock { previous in defer { previous = true }; return previous }
+            })
+            #expect(result == nil)
+            try FileManager.default.moveItem(at: url, to: tree.url("original-" + name))
+            try Data("Replacement".utf8).write(to: url)
+            #expect(await MediaInfoLoader.read(entry) == nil)
+            #expect(try String(contentsOf: url, encoding: .utf8) == "Replacement")
+        }
+    }
+
+    @Test func aMovieReadKeepsTheOriginalFileOpenAndRejectsItsResultAfterReplacement() async throws {
+        let tree = try TestTree(), url = tree.url("clip.mov"), original = tree.url("original.mov")
+        try await Self.movie(url)
+        let observed = OSAllocatedUnfairLock(initialState: MediaInfo())
+        let result = await MediaInfo.withAsset(url, contentType: .quickTimeMovie) { asset in
+            do {
+                try FileManager.default.moveItem(at: url, to: original)
+                try Data("Replacement".utf8).write(to: url)
+            } catch { Issue.record(error) }
+            let info = await MediaInfo.readAsset(asset)
+            observed.withLock { $0 = info }
+            return info
+        }
+        #expect(observed.withLock { $0.dimensions } == "16 × 32")
+        #expect(result == nil)
+        #expect(try String(contentsOf: url, encoding: .utf8) == "Replacement")
+    }
+
+    @Test func cancellationRejectsEvenAnUncooperativeMovieReader() async throws {
+        let tree = try TestTree(), url = tree.url("clip.mov")
+        try await Self.movie(url)
+        let gate = PreviewReadGate<MediaInfo>()
+        let reading = Task {
+            await MediaInfo.withAsset(url, contentType: .quickTimeMovie) { _ in
+                (try? await gate.read()) ?? MediaInfo()
+            }
+        }
+        await gate.waitUntilStarted()
+        reading.cancel()
+        await gate.waitUntilCancelled()
+        gate.finish(.success(MediaInfo(width: 99, height: 42)))
+        #expect(await reading.value == nil)
+        #expect(tree.snapshot() == ["clip.mov"])
     }
 
     @Test func malformedAndUnsupportedFilesHaveNoMediaInfo() async throws {

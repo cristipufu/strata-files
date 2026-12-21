@@ -15654,5 +15654,40 @@
     "replace": "return .downloaded",
     "rule": "A partial folder listing never certifies offline availability",
     "tests": "CloudFoldersTests/aFoldersOwnStatus"
+  },
+  {
+    "file": "Strata/Model/LocalChildCount.swift",
+    "find": "guard matchesForReading(folder.identity) else { return nil }",
+    "replace": "",
+    "rule": "Passive folder counts refuse a replacement with the same name",
+    "tests": "MediaColumnsTests/aFolderCountWaits"
+  },
+  {
+    "file": "Strata/Model/MediaInfo.swift",
+    "find": "guard !Task.isCancelled, url.isFileURL, !isDataless(url) else { return nil }",
+    "replace": "guard !Task.isCancelled, url.isFileURL, !isDataless(url) else { return Self() }",
+    "rule": "Deferred cloud media is retried using the same listing",
+    "tests": "MediaColumnsTests/aDeferredMovie"
+  },
+  {
+    "file": "Strata/Model/MediaInfo.swift",
+    "find": "return Task.isCancelled || isDataless(url) ? nil : result",
+    "replace": "return Task.isCancelled ? nil : result",
+    "rule": "Details cannot publish after a file leaves the Mac",
+    "tests": "MediaColumnsTests/mediaThatLeaves"
+  },
+  {
+    "file": "Strata/Model/FileSnapshot.swift",
+    "find": "guard matching(source.chosen.identity) else { throw FileIdentity.Mismatch() }",
+    "replace": "",
+    "rule": "Image details reject a different file at the listed path",
+    "tests": "MediaColumnsTests/mediaThatLeaves"
+  },
+  {
+    "file": "StrataMediaSource/PinnedMediaResource.swift",
+    "find": "self.remaining = byteLimit",
+    "replace": "self.remaining = .max",
+    "rule": "Passive media reads honor the metadata byte budget",
+    "tests": "MediaAnalysisTests/aLocalAssetCannotOpen"
   }
 ]
