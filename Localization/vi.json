@@ -24,7 +24,6 @@
     "%@ (Me)": "%@ (Tôi)",
     "%@ (undone)": "%@ (đã hoàn tác)",
     "%@ available including reclaimable space": "Khả dụng %@, gồm cả dung lượng có thể thu hồi",
-    "%@ available on iCloud": "Còn trống %@ trên iCloud",
     "%@ belongs to “%@”.": "%@ là phím tắt của “%@”.",
     "%@ can’t be compared": "Không thể so sánh %@ mục",
     "%@ compressed": "%@ sau khi nén",
@@ -33,6 +32,7 @@
     "%@ file size": "Kích cỡ tệp %@",
     "%@ fps": "%@ khung hình/giây",
     "%@ free": "Còn trống %@",
+    "%@ free on disk": "Còn trống %@ trên ổ đĩa",
     "%@ is used by “%@”.": "“%2$@” đang dùng %1$@.",
     "%@ isn’t running.": "%@ đang không chạy.",
     "%@ named %@": "%@ có tên %@",
@@ -258,10 +258,6 @@
     "%lld more folders weren’t added.": {
       "one": "%lld thư mục khác chưa được thêm.",
       "other": "%lld thư mục khác chưa được thêm."
-    },
-    "%lld more waiting": {
-      "one": "%lld mục nữa đang chờ",
-      "other": "%lld mục nữa đang chờ"
     },
     "%lld moves": {
       "one": "%lld lượt di chuyển",
@@ -1375,6 +1371,7 @@
     "OneNote notebook package": "Gói sổ tay OneNote",
     "OneNote section": "Phần OneNote",
     "OneNote table of contents": "Mục lục OneNote",
+    "Only activity reported for open iCloud folders is shown.": "Chỉ hiển thị hoạt động được báo cáo trong các thư mục iCloud đang mở.",
     "Only in the cloud": "Chỉ có trên đám mây",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Chỉ các tệp phù hợp do Spotlight tìm thấy mới được cập nhật. Tệp ngoại tuyến và tệp chưa lập chỉ mục sẽ không thay đổi.",
     "Only on the Left": "Chỉ ở bên trái",

@@ -23,6 +23,10 @@ package nonisolated enum CloudProvider: Equatable, Sendable {
 
 /// Accounts exposed by the installed sync apps, discovered without launching them or contacting their servers.
 package nonisolated enum CloudFolders {
+    package static func iCloudDrive(in home: URL) -> URL {
+        home.appending(path: "Library/Mobile Documents/com~apple~CloudDocs", directoryHint: .isDirectory)
+    }
+
     /// The cloud account `url` is in, or is: an account folder in Library/CloudStorage, or iCloud Drive. By path alone,
     /// so it never waits on a disk or a sync app.
     package static func cloudRoot(for url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser)
@@ -30,7 +34,7 @@ package nonisolated enum CloudFolders {
         if let root = providerRoot(for: url, home: home) {
             return (root, CloudProvider(accountFolder: root.lastPathComponent))
         }
-        let iCloud = home.appending(path: "Library/Mobile Documents/com~apple~CloudDocs", directoryHint: .isDirectory)
+        let iCloud = iCloudDrive(in: home)
         return contains(url, in: iCloud) ? (iCloud, .iCloud) : nil
     }
 
@@ -59,7 +63,7 @@ package nonisolated enum CloudFolders {
         guard home.isFileURL else { return [] }
         let fm = FileManager.default
         var urls: [URL] = []
-        let iCloud = home.appending(path: "Library/Mobile Documents/com~apple~CloudDocs")
+        let iCloud = iCloudDrive(in: home)
         if let fd = try? ChosenFile.openDirectory(iCloud.path) {
             close(fd)
             urls.append(iCloud)

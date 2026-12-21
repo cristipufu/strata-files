@@ -21,7 +21,6 @@
     "%@ (Me)": "%@ (Saya)",
     "%@ (undone)": "%@ (diurungkan)",
     "%@ available including reclaimable space": "%@ tersedia termasuk ruang yang dapat dikosongkan",
-    "%@ available on iCloud": "%@ tersedia di iCloud",
     "%@ belongs to “%@”.": "%@ adalah pintasan untuk “%@”.",
     "%@ can’t be compared": "%@ item tidak dapat dibandingkan",
     "%@ compressed": "%@ setelah dikompres",
@@ -30,6 +29,7 @@
     "%@ file size": "Ukuran file %@",
     "%@ fps": "%@ fps",
     "%@ free": "%@ kosong",
+    "%@ free on disk": "%@ kosong di disk",
     "%@ is used by “%@”.": "%@ digunakan oleh “%@”.",
     "%@ isn’t running.": "%@ tidak sedang berjalan.",
     "%@ named %@": "%@ bernama %@",
@@ -205,9 +205,6 @@
     },
     "%lld more folders weren’t added.": {
       "other": "%lld folder lainnya tidak ditambahkan."
-    },
-    "%lld more waiting": {
-      "other": "%lld lainnya menunggu"
     },
     "%lld moves": {
       "other": "%lld pemindahan"
@@ -1257,6 +1254,7 @@
     "OneNote notebook package": "Paket buku catatan OneNote",
     "OneNote section": "Bagian OneNote",
     "OneNote table of contents": "Daftar isi OneNote",
+    "Only activity reported for open iCloud folders is shown.": "Hanya aktivitas yang dilaporkan untuk folder iCloud yang terbuka yang ditampilkan.",
     "Only in the cloud": "Hanya di cloud",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Hanya file yang cocok dan ditemukan Spotlight yang akan diperbarui. File offline dan yang tidak diindeks tidak akan berubah.",
     "Only on the Left": "Hanya di Kiri",

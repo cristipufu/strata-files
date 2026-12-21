@@ -20,7 +20,6 @@
     "%@ (Me)": "%@ (Jag)",
     "%@ (undone)": "%@ (ångrad)",
     "%@ available including reclaimable space": "%@ tillgängligt inklusive återvinningsbart utrymme",
-    "%@ available on iCloud": "%@ tillgängligt på iCloud",
     "%@ belongs to “%@”.": "%@ tillhör ”%@”.",
     "%@ can’t be compared": "%@ kan inte jämföras",
     "%@ compressed": "%@ komprimerat",
@@ -29,6 +28,7 @@
     "%@ file size": "%@ filstorlek",
     "%@ fps": "%@ fps",
     "%@ free": "%@ ledigt",
+    "%@ free on disk": "%@ ledigt på skivan",
     "%@ is used by “%@”.": "%@ används av ”%@”.",
     "%@ isn’t running.": "%@ är inte igång.",
     "%@ named %@": "%@ med namnet %@",
@@ -254,10 +254,6 @@
     "%lld more folders weren’t added.": {
       "one": "Ytterligare %lld mapp lades inte till.",
       "other": "Ytterligare %lld mappar lades inte till."
-    },
-    "%lld more waiting": {
-      "one": "%lld till väntar",
-      "other": "%lld till väntar"
     },
     "%lld moves": {
       "one": "%lld flytt",
@@ -1371,6 +1367,7 @@
     "OneNote notebook package": "OneNote-anteckningsbokspaket",
     "OneNote section": "OneNote-avsnitt",
     "OneNote table of contents": "OneNote-innehållsförteckning",
+    "Only activity reported for open iCloud folders is shown.": "Endast rapporterad aktivitet i öppna iCloud-mappar visas.",
     "Only in the cloud": "Endast i molnet",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Endast matchande filer som Spotlight hittar uppdateras. Offlinefiler och filer som inte indexerats förblir oförändrade.",
     "Only on the Left": "Endast till vänster",

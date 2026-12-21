@@ -1155,20 +1155,14 @@ final class BrowserViewController: NSViewController {
 
     private var freeSpace: String? {
         guard !isShowingResults else { return nil }
-        if loading.space.isInICloud { return iCloudFreeSpace }
         return volumeSpace.map {
-            String(localized: "\(Format.bytes($0.free)) free", comment: "Status bar: physically free space on the folder’s disk")
+            String(localized: "\(Format.bytes($0.free)) free on disk", comment: "Status bar: physically free space on the folder’s disk")
         }
-    }
-
-    private var iCloudFreeSpace: String? {
-        guard loading.space.isInICloud, let free = loading.space.iCloudFree else { return nil }
-        return String(localized: "\(Format.bytes(free)) available on iCloud", comment: "Status bar: space left in your iCloud storage")
     }
 
     var volumeSpaceDescription: String? {
         guard !isShowingResults, let space = volumeSpace else { return nil }
-        var lines = [iCloudFreeSpace].compactMap { $0 }
+        var lines: [String] = []
         if let usage = space.usage { lines.append(usage.summary) }
         lines.append(String(localized: "\(Format.bytes(space.free)) physically free", comment: "Drive storage: unallocated space"))
         if let available = loading.space.availableIncludingReclaimable {

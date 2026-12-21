@@ -22,7 +22,6 @@
     "%@ (Me)": "%@ (Já)",
     "%@ (undone)": "%@ (odvoláno)",
     "%@ available including reclaimable space": "%@ dostupných včetně uvolnitelného místa",
-    "%@ available on iCloud": "Na iCloudu k dispozici %@",
     "%@ belongs to “%@”.": "%@ patří k příkazu „%@“.",
     "%@ can’t be compared": "%@ nelze porovnat",
     "%@ compressed": "%@ po komprimaci",
@@ -31,6 +30,7 @@
     "%@ file size": "Velikost souborů: %@",
     "%@ fps": "%@ sn./s",
     "%@ free": "%@ volných",
+    "%@ free on disk": "%@ volného místa na disku",
     "%@ is used by “%@”.": "%@ už používá příkaz „%@“.",
     "%@ isn’t running.": "%@ neběží.",
     "%@ named %@": "%@ s názvem %@",
@@ -306,11 +306,6 @@
       "one": "%lld další složka nebyla přidána.",
       "few": "%lld další složky nebyly přidány.",
       "other": "%lld dalších složek nebylo přidáno."
-    },
-    "%lld more waiting": {
-      "one": "%lld další čeká",
-      "few": "%lld další čekají",
-      "other": "%lld dalších čeká"
     },
     "%lld moves": {
       "one": "%lld přesun",
@@ -1488,6 +1483,7 @@
     "OneNote notebook package": "Balíček poznámkového bloku OneNote",
     "OneNote section": "Oddíl OneNote",
     "OneNote table of contents": "Obsah poznámkového bloku OneNote",
+    "Only activity reported for open iCloud folders is shown.": "Zobrazuje se pouze nahlášená aktivita v otevřených složkách na iCloudu.",
     "Only in the cloud": "Pouze v cloudu",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Aktualizují se pouze odpovídající soubory nalezené Spotlightem. Offline a neindexované soubory zůstanou beze změny.",
     "Only on the Left": "Pouze vlevo",

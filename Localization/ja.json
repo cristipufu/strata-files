@@ -18,7 +18,6 @@
     "%@ (Me)": "%@（自分）",
     "%@ (undone)": "%@（取り消し済み）",
     "%@ available including reclaimable space": "解放可能な領域を含む利用可能容量 %@",
-    "%@ available on iCloud": "iCloudの空き %@",
     "%@ belongs to “%@”.": "%@は「%@」に割り当て済みです。",
     "%@ can’t be compared": "%@件は比較できません",
     "%@ compressed": "圧縮後%@",
@@ -27,6 +26,7 @@
     "%@ file size": "ファイルサイズ %@",
     "%@ fps": "%@ fps",
     "%@ free": "空き %@",
+    "%@ free on disk": "ディスクの空き容量 %@",
     "%@ is used by “%@”.": "%@は「%@」で使用されています。",
     "%@ isn’t running.": "%@が実行されていません。",
     "%@ named %@": "%2$@という名前の%1$@",
@@ -202,9 +202,6 @@
     },
     "%lld more folders weren’t added.": {
       "other": "ほかに%lld個のフォルダは追加されませんでした。"
-    },
-    "%lld more waiting": {
-      "other": "ほか%lld件が待機中"
     },
     "%lld moves": {
       "other": "%lld件の移動"
@@ -1254,6 +1251,7 @@
     "OneNote notebook package": "OneNote ノートブック パッケージ",
     "OneNote section": "OneNote セクション",
     "OneNote table of contents": "OneNote 目次",
+    "Only activity reported for open iCloud folders is shown.": "開いているiCloudフォルダで報告されたアクティビティのみが表示されます。",
     "Only in the cloud": "クラウドのみ",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Spotlightで見つかった一致するファイルのみを更新します。オフラインのファイルやインデックス未登録のファイルは変更されません。",
     "Only on the Left": "左側のみ",

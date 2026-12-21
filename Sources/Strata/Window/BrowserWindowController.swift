@@ -123,6 +123,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func wireBars() {
+        split.sidebar.visibleFolders = { [weak self] in
+            guard let self, !isClosed else { return [] }
+            return panes.flatMap { pane -> [URL] in
+                let browser = pane.browser
+                guard browser.isLoaded, !browser.isShowingResults, browser.loading.error == nil else { return [] }
+                return browser.foldersShown
+            }
+        }
         split.sidebar.onSelect = { [weak self] target in self?.open(target) }
         split.sidebar.onOpenInNewTab = { [weak self] url in
             self?.openTab(at: url)
@@ -383,6 +391,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func updateHeaders() {
+        split.sidebar.updateCloudActivity()
         let dualAddressBars = isDualPane && services.preferences.dualPaneAddressBars
         if dualAddressBars, pathBar.isEditing { pathBar.cancelEditing() }
         toolbarItems.pathBar?.isHidden = dualAddressBars

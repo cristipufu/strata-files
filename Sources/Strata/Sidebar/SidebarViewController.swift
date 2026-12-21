@@ -33,8 +33,11 @@ final class SidebarViewController: NSViewController {
     private lazy var diskSpace = SidebarDiskSpace(cache: services.volumeSpace) { [weak self] url in
         self?.updateDiskCell(at: url)
     }
-    private var stoppedDiskSpace = false
+    private var stopped = false
     private(set) var cloudPopover: NSPopover?
+    var visibleFolders: () -> [URL] = { [] }
+    private var showingSidebar = false
+    private var cloudActivity: CloudTransfers.Observation?
     private let placesScroll = NSScrollView()
     /// Folders mode (preferences.sidebarShowsTree): the tree instead of the sections.
     private let tree: FolderTreeController
@@ -168,8 +171,6 @@ final class SidebarViewController: NSViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(containersChanged), name: .containersChanged, object: services.containerStore)
         NotificationCenter.default.addObserver(self, selector: #selector(ejectionsChanged), name: .volumeEjectionsChanged,
                                                object: services.volumeEjector)
-        NotificationCenter.default.addObserver(self, selector: #selector(cloudTransfersChanged), name: CloudTransfers.changed,
-                                               object: services.cloudTransfers)
         preferences.notifications.addObserver(self, selector: #selector(collapsedSectionsChanged(_:)), name: .sidebarSectionsCollapsed, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(sectionOrderChanged), name: .sidebarSectionOrderChanged, object: preferences)
         for name in [Notification.Name.sidebarHiddenChanged, .sidebarDevicesChanged] {
@@ -340,11 +341,15 @@ final class SidebarViewController: NSViewController {
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        showingSidebar = true
+        updateCloudActivity()
         refreshDiskSpace()
     }
 
     override func viewDidDisappear() {
         super.viewDidDisappear()
+        showingSidebar = false
+        updateCloudActivity()
         diskSpace.display([])
     }
 
@@ -356,12 +361,15 @@ final class SidebarViewController: NSViewController {
     func stopBackgroundWork() {
         fileDrops.cancel()
         tree.fileDrops.cancel()
-        stoppedDiskSpace = true
+        stopped = true
+        cloudRead?.cancel()
+        cloudRead = nil
+        updateCloudActivity()
         diskSpace.display([])
     }
 
     private var visibleDiskRows: [(Int, URL)] {
-        guard !stoppedDiskSpace, isViewLoaded, !preferences.sidebarShowsTree, !outline.isHiddenOrHasHiddenAncestor,
+        guard !stopped, isViewLoaded, !preferences.sidebarShowsTree, !outline.isHiddenOrHasHiddenAncestor,
               let window = outline.window, window.isVisible, window.occlusionState.contains(.visible) else { return [] }
         let range = outline.rows(in: outline.visibleRect)
         guard range.length > 0 else { return [] }
@@ -438,6 +446,7 @@ final class SidebarViewController: NSViewController {
     }
 
     @objc func refreshCloudFolders() {
+        guard !stopped else { return }
         cloudRead?.cancel()
         let read = services.cloudFolders
         cloudRead = Task { [weak self] in
@@ -445,6 +454,7 @@ final class SidebarViewController: NSViewController {
             guard !Task.isCancelled, let self, cloudFolders != folders else { return }
             cloudFolders = folders
             tree.cloudFolders = folders
+            updateCloudActivity()
             reload()
         }
     }
@@ -460,15 +470,36 @@ final class SidebarViewController: NSViewController {
         tree.ejectionsChanged()
     }
 
-    func cloudProgress(at url: URL?) -> SidebarCellView.CloudProgress? {
+    func updateCloudActivity() {
         let transfers = services.cloudTransfers
-        guard transfers.isActive, url?.fileViewKey == transfers.drive.fileViewKey else { return nil }
-        return SidebarCellView.CloudProgress(fraction: transfers.amount.fraction, help: CloudTransfersList.summary(transfers),
+        guard showingSidebar, !stopped, cloudFolders.contains(where: { $0.url.fileViewKey == transfers.drive.fileViewKey }) else {
+            guard cloudActivity != nil else { return }
+            NotificationCenter.default.removeObserver(self, name: CloudTransfers.changed, object: transfers)
+            cloudActivity = nil
+            cloudPopover?.close()
+            cloudPopover = nil
+            cloudTransfersChanged()
+            return
+        }
+        if cloudActivity == nil {
+            cloudActivity = transfers.observe()
+            NotificationCenter.default.addObserver(self, selector: #selector(cloudTransfersChanged),
+                                                   name: CloudTransfers.changed, object: transfers)
+            cloudTransfersChanged()
+        }
+        cloudActivity?.display(visibleFolders())
+    }
+
+    func cloudProgress(at url: URL?) -> SidebarCellView.CloudProgress? {
+        guard cloudActivity != nil, url?.fileViewKey == services.cloudTransfers.drive.fileViewKey else { return nil }
+        let snapshot = services.cloudTransfers.snapshot
+        guard snapshot.isActive else { return nil }
+        return SidebarCellView.CloudProgress(fraction: snapshot.amount?.fraction, help: CloudTransfersList.summary(snapshot),
                                              showFiles: { [weak self] button in self?.showCloudTransfers(from: button) })
     }
 
     @objc private func cloudTransfersChanged() {
-        if !services.cloudTransfers.isActive { cloudPopover?.close() }
+        if !services.cloudTransfers.snapshot.isActive { cloudPopover?.close() }
         for item in sections.flatMap(\.items) where item.url?.fileViewKey == services.cloudTransfers.drive.fileViewKey {
             let row = outline.row(forItem: item)
             guard row >= 0 else { continue }
@@ -478,7 +509,7 @@ final class SidebarViewController: NSViewController {
     }
 
     private func showCloudTransfers(from button: NSView) {
-        guard button.window != nil else { return }
+        guard button.window != nil, cloudActivity != nil, services.cloudTransfers.snapshot.isActive else { return }
         cloudPopover?.close()
         let popover = NSPopover()
         popover.behavior = .transient
@@ -819,7 +850,7 @@ final class SidebarCellView: NSTableCellView {
     }
 
     struct CloudProgress {
-        let fraction: Double
+        let fraction: Double?
         let help: String
         let showFiles: (NSView) -> Void
     }
@@ -968,7 +999,7 @@ final class SidebarCellView: NSTableCellView {
     func showCloudProgress(_ progress: CloudProgress?) {
         let progress = ejection == nil && capacity.isHidden ? progress : nil
         cloudButton.isHidden = progress == nil
-        cloudButton.fraction = progress?.fraction ?? 0
+        cloudButton.fraction = progress?.fraction
         cloudButton.toolTip = progress?.help
         cloudButton.setAccessibilityLabel(progress?.help)
         cloudButton.onClick = progress?.showFiles

@@ -20,7 +20,6 @@
     "%@ (Me)": "%@ (eu)",
     "%@ (undone)": "%@ (desfeito)",
     "%@ available including reclaimable space": "%@ disponíveis, incluindo espaço recuperável",
-    "%@ available on iCloud": "%@ disponíveis na iCloud",
     "%@ belongs to “%@”.": "%@ pertence a “%@”.",
     "%@ can’t be compared": "%@ não comparáveis",
     "%@ compressed": "%@ comprimido",
@@ -29,6 +28,7 @@
     "%@ file size": "Tamanho dos ficheiros: %@",
     "%@ fps": "%@ fps",
     "%@ free": "%@ livres",
+    "%@ free on disk": "%@ livres no disco",
     "%@ is used by “%@”.": "%@ está atribuído a “%@”.",
     "%@ isn’t running.": "%@ não está em execução.",
     "%@ named %@": "%@ com o nome %@",
@@ -254,10 +254,6 @@
     "%lld more folders weren’t added.": {
       "one": "Mais %lld pasta não foi adicionada.",
       "other": "Mais %lld pastas não foram adicionadas."
-    },
-    "%lld more waiting": {
-      "one": "Mais %lld a aguardar",
-      "other": "Mais %lld a aguardar"
     },
     "%lld moves": {
       "one": "%lld movimentação",
@@ -1371,6 +1367,7 @@
     "OneNote notebook package": "Pacote de bloco de notas do OneNote",
     "OneNote section": "Secção do OneNote",
     "OneNote table of contents": "Índice do OneNote",
+    "Only activity reported for open iCloud folders is shown.": "Só é apresentada a atividade comunicada nas pastas abertas de iCloud.",
     "Only in the cloud": "Apenas na nuvem",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Só serão atualizados os ficheiros correspondentes encontrados pelo Spotlight. Os ficheiros offline e não indexados permanecerão inalterados.",
     "Only on the Left": "Apenas à esquerda",

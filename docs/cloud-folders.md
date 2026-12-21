@@ -39,26 +39,22 @@ Remove Download is offered for current, uploaded iCloud files. It frees local sp
 Strata Files checks the selected item, its parent and its current status again before asking iCloud. A stale copy,
 a folder or an unknown upload state cannot authorize removal.
 
-## iCloud's transfers and space
+## iCloud activity and disk space
 
-The sidebar's iCloud Drive row shows a progress pie while iCloud downloads or uploads, and a click lists the files.
-The pie follows the progress macOS publishes for `~/Library/Mobile Documents` (`Progress.addSubscriber`). A file's own
-progress is published only to subscribers of the folder it is in, so while the list is open and files are missing from
-it, `brctl status` names the folders with unfinished files. That makes iCloud's daemon work for seconds, so it never runs
-while the list is closed, and repeated searches wait 10 seconds, then twice as long each time up to 160.
+Click the indicator next to iCloud Drive in either sidebar mode to see uploads and downloads reported by macOS.
+The list covers iCloud Drive and folders open in visible panes. Each subscription covers that folder and its
+immediate children. Strata Files follows up to 64 folders at once, including the drive itself. Other activity
+can be missing. The list is read-only because the system owns these transfers.
 
-Stop cancels a download through that same published progress, and is offered only where macOS says it can be cancelled.
-The file stays in iCloud. Uploads have no Stop: iCloud publishes them as not cancellable.
+The indicator shows a fraction when the byte counts can be combined. If a folder total might include a listed
+file, multiple transfers use the same path or the size is unknown, the indicator shows dots. Each row still
+shows its own progress when available.
 
-In a folder kept in iCloud, the status bar shows the space left in the iCloud account, from `brctl quota`, read at most
-once a minute. The disk's own figures stay in its tooltip.
+The status bar labels the free space on the disk that holds the folder. Hover over the figure for more detail.
+Strata Files does not query your iCloud storage quota.
 
-macOS has no public call for either answer. `brctl` is Apple's command-line tool for iCloud Drive; its built-in help lists
-both commands, its manual page doesn't. When an answer is missing or reads differently, the list has only the total and
-the files in folders open in Strata Files, and the status bar shows no figure for iCloud.
-
-Getting Info on a file that is only in iCloud, such as a movie's dimensions under its icon, must not open it: reading any
-of it downloads all of it. `MediaInfo.read` and `ItemInfoLoader` skip such files.
+When you browse, media details, child counts and previews skip files that require a download. Once a file
+is local, visible views can request its details again.
 
 Headless tests cover discovery, both sidebar modes, multiple accounts, pinned-folder deduplication, delayed
 discovery, local/cloud-only state, coordinated reads and refused changes. Tests inject discovery and eviction;

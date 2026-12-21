@@ -2,7 +2,7 @@ import AppKit
 
 /// Finder's progress pie. A click lists the files.
 final class CloudProgressButton: NSButton {
-    var fraction = 0.0 {
+    var fraction: Double? {
         didSet { if fraction != oldValue { needsDisplay = true } }
     }
     var diameter: CGFloat = 16 {
@@ -36,7 +36,14 @@ final class CloudProgressButton: NSButton {
         ThemeStyle.panelIcon.withAlphaComponent(1).set()
         let ring = NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius, width: diameter, height: diameter).insetBy(dx: 0.5, dy: 0.5))
         ring.stroke()
-        guard fraction > 0 else { return }
+        guard let fraction else {
+            for offset in [-1, 0, 1] {
+                let x = center.x + CGFloat(offset) * radius * 0.4
+                NSBezierPath(ovalIn: NSRect(x: x - 1, y: center.y - 1, width: 2, height: 2)).fill()
+            }
+            return
+        }
+        guard fraction.isFinite, fraction > 0 else { return }
         let wedge = NSBezierPath()
         wedge.move(to: center)
         // A whole turn would start and end on the same angle and draw nothing.
@@ -45,5 +52,5 @@ final class CloudProgressButton: NSButton {
         wedge.fill()
     }
 
-    override var isFlipped: Bool { false }
+    nonisolated override var isFlipped: Bool { false }
 }

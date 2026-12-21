@@ -18,7 +18,6 @@
     "%@ (Me)": "%@(나)",
     "%@ (undone)": "%@(실행 취소됨)",
     "%@ available including reclaimable space": "회수 가능한 공간을 포함한 사용 가능 공간 %@",
-    "%@ available on iCloud": "iCloud 여유 공간 %@",
     "%@ belongs to “%@”.": "%@은(는) ‘%@’에 할당되어 있습니다.",
     "%@ can’t be compared": "%@ 비교할 수 없음",
     "%@ compressed": "압축 크기 %@",
@@ -27,6 +26,7 @@
     "%@ file size": "파일 크기 %@",
     "%@ fps": "%@ fps",
     "%@ free": "여유 공간 %@",
+    "%@ free on disk": "디스크 여유 공간 %@",
     "%@ is used by “%@”.": "%@은(는) ‘%@’에서 사용 중입니다.",
     "%@ isn’t running.": "%@이(가) 실행 중이 아닙니다.",
     "%@ named %@": "%2$@(이)라는 이름의 %1$@",
@@ -202,9 +202,6 @@
     },
     "%lld more folders weren’t added.": {
       "other": "폴더 %lld개를 더 추가하지 않았습니다."
-    },
-    "%lld more waiting": {
-      "other": "%lld개 더 대기 중"
     },
     "%lld moves": {
       "other": "%lld개 이동"
@@ -1254,6 +1251,7 @@
     "OneNote notebook package": "OneNote 전자 필기장 패키지",
     "OneNote section": "OneNote 섹션",
     "OneNote table of contents": "OneNote 목차",
+    "Only activity reported for open iCloud folders is shown.": "열려 있는 iCloud 폴더에서 보고된 활동만 표시됩니다.",
     "Only in the cloud": "클라우드에만 있음",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Spotlight가 찾은 일치하는 파일만 업데이트됩니다. 오프라인 파일과 인덱싱되지 않은 파일은 변경되지 않습니다.",
     "Only on the Left": "왼쪽에만 있음",

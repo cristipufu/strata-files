@@ -24,7 +24,6 @@
     "%@ (Me)": "%@ (minä)",
     "%@ (undone)": "%@ (peruttu)",
     "%@ available including reclaimable space": "%@ käytettävissä vapautettava tila mukaan lukien",
-    "%@ available on iCloud": "%@ käytettävissä iCloudissa",
     "%@ belongs to “%@”.": "%@ kuuluu komennolle ”%@”.",
     "%@ can’t be compared": "Ei voi verrata (%@)",
     "%@ compressed": "%@ pakattuna",
@@ -33,6 +32,7 @@
     "%@ file size": "Tiedostokoko %@",
     "%@ fps": "%@ kuvaa/s",
     "%@ free": "%@ vapaana",
+    "%@ free on disk": "%@ vapaana levyllä",
     "%@ is used by “%@”.": "%@ on komennon ”%@” käytössä.",
     "%@ isn’t running.": "%@ ei ole käynnissä.",
     "%@ named %@": "%@ nimeltä %@",
@@ -258,10 +258,6 @@
     "%lld more folders weren’t added.": {
       "one": "Vielä %lld kansio jäi lisäämättä.",
       "other": "Vielä %lld kansiota jäi lisäämättä."
-    },
-    "%lld more waiting": {
-      "one": "%lld muu odottaa",
-      "other": "%lld muuta odottaa"
     },
     "%lld moves": {
       "one": "%lld siirto",
@@ -1375,6 +1371,7 @@
     "OneNote notebook package": "OneNote-muistikirjapaketti",
     "OneNote section": "OneNote-osio",
     "OneNote table of contents": "OneNote-sisällysluettelo",
+    "Only activity reported for open iCloud folders is shown.": "Vain avoimien iCloud-kansioiden ilmoitettu toiminta näytetään.",
     "Only in the cloud": "Vain pilvessä",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Vain Spotlightin löytämät vastaavat tiedostot päivitetään. Offline-tilassa olevat ja indeksoimattomat tiedostot säilyvät ennallaan.",
     "Only on the Left": "Vain vasemmalla",

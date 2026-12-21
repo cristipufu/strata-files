@@ -20,7 +20,6 @@
     "%@ (Me)": "%@ (Meg)",
     "%@ (undone)": "%@ (angret)",
     "%@ available including reclaimable space": "%@ tilgjengelig inkludert plass som kan frigjøres",
-    "%@ available on iCloud": "%@ tilgjengelig på iCloud",
     "%@ belongs to “%@”.": "%@ tilhører «%@».",
     "%@ can’t be compared": "%@ kan ikke sammenlignes",
     "%@ compressed": "%@ komprimert",
@@ -29,6 +28,7 @@
     "%@ file size": "%@ filstørrelse",
     "%@ fps": "%@ fps",
     "%@ free": "%@ ledig",
+    "%@ free on disk": "%@ ledig på disken",
     "%@ is used by “%@”.": "%@ brukes av «%@».",
     "%@ isn’t running.": "%@ kjører ikke.",
     "%@ named %@": "%@ med navnet %@",
@@ -254,10 +254,6 @@
     "%lld more folders weren’t added.": {
       "one": "%lld mappe til ble ikke lagt til.",
       "other": "%lld mapper til ble ikke lagt til."
-    },
-    "%lld more waiting": {
-      "one": "%lld til venter",
-      "other": "%lld til venter"
     },
     "%lld moves": {
       "one": "%lld flytting",
@@ -1371,6 +1367,7 @@
     "OneNote notebook package": "OneNote-notatblokkpakke",
     "OneNote section": "OneNote-inndeling",
     "OneNote table of contents": "OneNote-innholdsfortegnelse",
+    "Only activity reported for open iCloud folders is shown.": "Bare rapportert aktivitet i åpne iCloud-mapper vises.",
     "Only in the cloud": "Bare i skyen",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Bare samsvarende filer funnet av Spotlight oppdateres. Frakoblede og ikke-indekserte filer forblir uendret.",
     "Only on the Left": "Bare til venstre",

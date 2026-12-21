@@ -1,5 +1,4 @@
 import Foundation
-import StrataModel
 import StrataSupport
 
 nonisolated struct VolumeSpace: Sendable, Equatable {
@@ -35,17 +34,11 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
 nonisolated struct VolumeSpaceReader: Sendable {
     let capacity: @Sendable (URL) async -> VolumeSpace?
     let includingReclaimable: @Sendable (URL) async -> Int64?
-    let isInICloud: @Sendable (URL) async -> Bool
-    let iCloudFree: @Sendable () async -> Int64?
 
     init(capacity: @escaping @Sendable (URL) async -> VolumeSpace? = Self.readCapacity,
-         includingReclaimable: @escaping @Sendable (URL) async -> Int64? = Self.readIncludingReclaimable,
-         isInICloud: @escaping @Sendable (URL) async -> Bool = ICloudReader.contains,
-         iCloudFree: @escaping @Sendable () async -> Int64? = ICloudReader.readFree) {
+         includingReclaimable: @escaping @Sendable (URL) async -> Int64? = Self.readIncludingReclaimable) {
         self.capacity = capacity
         self.includingReclaimable = includingReclaimable
-        self.isInICloud = isInICloud
-        self.iCloudFree = iCloudFree
     }
 
     static func readCapacity(_ folder: URL) async -> VolumeSpace? {
@@ -84,11 +77,6 @@ nonisolated struct VolumeSpaceReader: Sendable {
     private(set) var value: VolumeSpace?
     var capacityTask: Task<Void, Never>? { observation?.disk.task }
     private(set) var detailsTask: Task<Void, Never>?
-    private var iCloudMembership: Bool?
-    private(set) var iCloudFree: Int64?
-    private(set) var iCloudTask: Task<Void, Never>?
-
-    var isInICloud: Bool { iCloudMembership == true }
 
     init(cache: VolumeCapacityCache, now: @escaping @Sendable () -> Date = Date.init) {
         self.cache = cache
@@ -102,17 +90,12 @@ nonisolated struct VolumeSpaceReader: Sendable {
         cancelReads()
         self.folder = folder
         value = nil
-        iCloudFree = nil
-        // iCloud Drive is told by its path, so the disk's space never shows there first.
-        iCloudMembership = folder.flatMap { CloudFolders.cloudRoot(for: $0)?.provider } == .iCloud ? true : nil
     }
 
     func cancelReads() {
         observation = nil
         detailsTask?.cancel()
         detailsTask = nil
-        iCloudTask?.cancel()
-        iCloudTask = nil
     }
 
     var needsMountUpdate: Bool {
@@ -132,39 +115,6 @@ nonisolated struct VolumeSpaceReader: Sendable {
         }
         disk?.refresh()
         apply(disk?.value, changed: changed)
-        refreshICloud(folder, changed: changed)
-    }
-
-    private func refreshICloud(_ folder: URL, changed: @escaping () -> Void) {
-        guard iCloudTask == nil, iCloudMembership != false else { return }
-        if isInICloud {
-            applyICloud(cache.iCloud.free, changed: changed)
-            if cache.iCloud.isFresh { return }
-        }
-        let cache = cache, known = iCloudMembership
-        iCloudTask = Task { [weak self] in
-            let isInside: Bool = if let known { known } else { await cache.reader.isInICloud(folder) }
-            guard !Task.isCancelled else { return }
-            self?.settleICloud(isInside, changed: changed)
-            if isInside { await cache.iCloud.refresh() }
-            guard !Task.isCancelled, let self else { return }
-            iCloudTask = nil
-            if isInside { applyICloud(cache.iCloud.free, changed: changed) }
-        }
-    }
-
-    private func settleICloud(_ isInside: Bool, changed: () -> Void) {
-        guard iCloudMembership != isInside else { return }
-        iCloudMembership = isInside
-        guard isInside else { return }
-        iCloudFree = cache.iCloud.free
-        changed()
-    }
-
-    private func applyICloud(_ free: Int64?, changed: () -> Void) {
-        guard free != iCloudFree else { return }
-        iCloudFree = free
-        changed()
     }
 
     private func apply(_ capacity: VolumeSpace?, changed: () -> Void) {

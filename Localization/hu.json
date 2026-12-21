@@ -20,7 +20,6 @@
     "%@ (Me)": "%@ (Én)",
     "%@ (undone)": "%@ (visszavonva)",
     "%@ available including reclaimable space": "%@ elérhető, a felszabadítható hellyel együtt",
-    "%@ available on iCloud": "%@ szabad az iCloudban",
     "%@ belongs to “%@”.": "%@ ehhez tartozik: „%@”.",
     "%@ can’t be compared": "%@ nem hasonlítható össze",
     "%@ compressed": "%@ tömörítve",
@@ -29,6 +28,7 @@
     "%@ file size": "Fájlméret: %@",
     "%@ fps": "%@ fps",
     "%@ free": "%@ szabad",
+    "%@ free on disk": "%@ szabad hely a lemezen",
     "%@ is used by “%@”.": "%@ már használatban van ehhez: „%@”.",
     "%@ isn’t running.": "A(z) %@ nem fut.",
     "%@ named %@": "%2$@ nevű %1$@",
@@ -254,10 +254,6 @@
     "%lld more folders weren’t added.": {
       "one": "További %lld mappa nem került be.",
       "other": "További %lld mappa nem került be."
-    },
-    "%lld more waiting": {
-      "one": "Még %lld várakozik",
-      "other": "Még %lld várakozik"
     },
     "%lld moves": {
       "one": "%lld áthelyezés",
@@ -1371,6 +1367,7 @@
     "OneNote notebook package": "OneNote-jegyzetfüzetcsomag",
     "OneNote section": "OneNote-szakasz",
     "OneNote table of contents": "OneNote-tartalomjegyzék",
+    "Only activity reported for open iCloud folders is shown.": "Csak a megnyitott iCloud-mappákban észlelt tevékenység látható.",
     "Only in the cloud": "Csak a felhőben",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Csak a Spotlight által megtalált egyező fájlok frissülnek. Az offline és nem indexelt fájlok változatlanok maradnak.",
     "Only on the Left": "Csak a bal oldalon",

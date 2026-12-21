@@ -21,7 +21,6 @@
     "%@ (Me)": "%@ (ฉัน)",
     "%@ (undone)": "%@ (เลิกทำแล้ว)",
     "%@ available including reclaimable space": "ใช้ได้ %@ รวมพื้นที่ที่เรียกคืนได้",
-    "%@ available on iCloud": "iCloud เหลือ %@",
     "%@ belongs to “%@”.": "%@ เป็นปุ่มลัดของ “%@”",
     "%@ can’t be compared": "เปรียบเทียบไม่ได้ %@ รายการ",
     "%@ compressed": "บีบอัดแล้ว %@",
@@ -30,6 +29,7 @@
     "%@ file size": "ขนาดไฟล์ %@",
     "%@ fps": "%@ เฟรม/วินาที",
     "%@ free": "ว่าง %@",
+    "%@ free on disk": "ว่างบนดิสก์ %@",
     "%@ is used by “%@”.": "%@ ถูกใช้โดย “%@”",
     "%@ isn’t running.": "%@ ไม่ได้ทำงานอยู่",
     "%@ named %@": "%@ ที่ชื่อ %@",
@@ -205,9 +205,6 @@
     },
     "%lld more folders weren’t added.": {
       "other": "ยังไม่ได้เพิ่มอีก %lld โฟลเดอร์"
-    },
-    "%lld more waiting": {
-      "other": "รออีก %lld รายการ"
     },
     "%lld moves": {
       "other": "ย้าย %lld รายการ"
@@ -1257,6 +1254,7 @@
     "OneNote notebook package": "ชุดสมุดบันทึก OneNote",
     "OneNote section": "ส่วนของ OneNote",
     "OneNote table of contents": "สารบัญ OneNote",
+    "Only activity reported for open iCloud folders is shown.": "แสดงเฉพาะกิจกรรมที่รายงานในโฟลเดอร์ iCloud ที่เปิดอยู่",
     "Only in the cloud": "อยู่บนคลาวด์เท่านั้น",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "จะอัปเดตเฉพาะไฟล์ที่ตรงกันที่ Spotlight พบ ไฟล์ออฟไลน์และไฟล์ที่ไม่ได้จัดทำดัชนีจะไม่เปลี่ยนแปลง",
     "Only on the Left": "เฉพาะด้านซ้าย",

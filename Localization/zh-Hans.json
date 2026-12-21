@@ -18,7 +18,6 @@
     "%@ (Me)": "%@（我）",
     "%@ (undone)": "%@（已撤销）",
     "%@ available including reclaimable space": "可用 %@，包含可回收空间",
-    "%@ available on iCloud": "iCloud 可用 %@",
     "%@ belongs to “%@”.": "%@已分配给“%@”。",
     "%@ can’t be compared": "%@无法比较",
     "%@ compressed": "压缩后%@",
@@ -27,6 +26,7 @@
     "%@ file size": "文件大小 %@",
     "%@ fps": "%@ 帧/秒",
     "%@ free": "可用 %@",
+    "%@ free on disk": "磁盘可用空间 %@",
     "%@ is used by “%@”.": "%@已被“%@”使用。",
     "%@ isn’t running.": "%@未在运行。",
     "%@ named %@": "名为%2$@的%1$@",
@@ -202,9 +202,6 @@
     },
     "%lld more folders weren’t added.": {
       "other": "另有 %lld 个文件夹未添加。"
-    },
-    "%lld more waiting": {
-      "other": "还有%lld个正在等待"
     },
     "%lld moves": {
       "other": "%lld项移动"
@@ -1254,6 +1251,7 @@
     "OneNote notebook package": "OneNote 笔记本包",
     "OneNote section": "OneNote 分区",
     "OneNote table of contents": "OneNote 目录",
+    "Only activity reported for open iCloud folders is shown.": "仅显示已打开的 iCloud 文件夹中报告的活动。",
     "Only in the cloud": "仅在云端",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "仅更新 Spotlight 找到的匹配文件。离线和未编入索引的文件将保持不变。",
     "Only on the Left": "仅在左侧",

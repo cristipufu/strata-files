@@ -22,7 +22,6 @@
     "%@ (Me)": "%@ (Eu)",
     "%@ (undone)": "%@ (anulată)",
     "%@ available including reclaimable space": "%@ disponibili, inclusiv spațiul recuperabil",
-    "%@ available on iCloud": "%@ disponibili în iCloud",
     "%@ belongs to “%@”.": "%@ aparține comenzii „%@”.",
     "%@ can’t be compared": "%@ nu pot fi comparate",
     "%@ compressed": "%@ comprimat",
@@ -31,6 +30,7 @@
     "%@ file size": "Dimensiune logică: %@",
     "%@ fps": "%@ fps",
     "%@ free": "%@ liberi",
+    "%@ free on disk": "%@ disponibili pe disc",
     "%@ is used by “%@”.": "%@ este folosită de „%@”.",
     "%@ isn’t running.": "%@ nu rulează.",
     "%@ named %@": "%@ cu numele %@",
@@ -306,11 +306,6 @@
       "one": "Încă %lld dosar nu a fost adăugat.",
       "few": "Încă %lld dosare nu au fost adăugate.",
       "other": "Încă %lld de dosare nu au fost adăugate."
-    },
-    "%lld more waiting": {
-      "one": "Încă %lld în așteptare",
-      "few": "Încă %lld în așteptare",
-      "other": "Încă %lld în așteptare"
     },
     "%lld moves": {
       "one": "%lld mutare",
@@ -1488,6 +1483,7 @@
     "OneNote notebook package": "Pachet de blocnotes OneNote",
     "OneNote section": "Secțiune OneNote",
     "OneNote table of contents": "Cuprins OneNote",
+    "Only activity reported for open iCloud folders is shown.": "Se afișează doar activitatea raportată pentru dosarele iCloud deschise.",
     "Only in the cloud": "Doar în cloud",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Vor fi actualizate doar fișierele corespunzătoare găsite de Spotlight. Fișierele offline și cele neindexate vor rămâne neschimbate.",
     "Only on the Left": "Doar în stânga",

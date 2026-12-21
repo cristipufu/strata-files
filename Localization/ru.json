@@ -26,7 +26,6 @@
     "%@ (Me)": "%@ (я)",
     "%@ (undone)": "%@ (отменено)",
     "%@ available including reclaimable space": "%@ доступно, включая освобождаемое место",
-    "%@ available on iCloud": "%@ доступно в iCloud",
     "%@ belongs to “%@”.": "%@ принадлежит команде «%@».",
     "%@ can’t be compared": "Не удается сравнить %@",
     "%@ compressed": "%@ в сжатом виде",
@@ -35,6 +34,7 @@
     "%@ file size": "Размер файлов: %@",
     "%@ fps": "%@ кадр/с",
     "%@ free": "%@ свободно",
+    "%@ free on disk": "%@ свободно на диске",
     "%@ is used by “%@”.": "%@ уже используется командой «%@».",
     "%@ isn’t running.": "%@ не запущен.",
     "%@ named %@": "%@ с именем %@",
@@ -360,12 +360,6 @@
       "few": "Ещё %lld папки не добавлены.",
       "many": "Ещё %lld папок не добавлено.",
       "other": "Ещё %lld папки не добавлено."
-    },
-    "%lld more waiting": {
-      "one": "Ещё %lld ожидает",
-      "few": "Ещё %lld ожидают",
-      "many": "Ещё %lld ожидают",
-      "other": "Ещё %lld ожидают"
     },
     "%lld moves": {
       "one": "%lld перемещение",
@@ -1607,6 +1601,7 @@
     "OneNote notebook package": "Пакет записной книжки OneNote",
     "OneNote section": "Раздел OneNote",
     "OneNote table of contents": "Оглавление OneNote",
+    "Only activity reported for open iCloud folders is shown.": "Показана только активность, о которой сообщено для открытых папок iCloud.",
     "Only in the cloud": "Только в облаке",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Будут обновлены только подходящие файлы, найденные Spotlight. Недоступные и неиндексируемые файлы останутся без изменений.",
     "Only on the Left": "Только слева",

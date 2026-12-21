@@ -66,6 +66,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         for child in visibleExpandedFolders where child !== node && !expandedWatches.contains(child.url) {
             loadChildren(of: child)
         }
+        delegate?.browserVisibleFoldersDidChange(self)
     }
 
     func outlineViewItemDidCollapse(_ notification: Notification) {

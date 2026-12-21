@@ -20,7 +20,6 @@
     "%@ (Me)": "%@ (ik)",
     "%@ (undone)": "%@ (ongedaan gemaakt)",
     "%@ available including reclaimable space": "%@ beschikbaar, inclusief terugwinbare ruimte",
-    "%@ available on iCloud": "%@ beschikbaar op iCloud",
     "%@ belongs to “%@”.": "%@ hoort bij “%@”.",
     "%@ can’t be compared": "%@ niet te vergelijken",
     "%@ compressed": "%@ gecomprimeerd",
@@ -29,6 +28,7 @@
     "%@ file size": "%@ bestandsgrootte",
     "%@ fps": "%@ fps",
     "%@ free": "%@ vrij",
+    "%@ free on disk": "%@ vrij op schijf",
     "%@ is used by “%@”.": "%@ wordt gebruikt door “%@”.",
     "%@ isn’t running.": "%@ is niet actief.",
     "%@ named %@": "%@ met de naam %@",
@@ -254,10 +254,6 @@
     "%lld more folders weren’t added.": {
       "one": "Nog %lld map is niet toegevoegd.",
       "other": "Nog %lld mappen zijn niet toegevoegd."
-    },
-    "%lld more waiting": {
-      "one": "Nog %lld in de wacht",
-      "other": "Nog %lld in de wacht"
     },
     "%lld moves": {
       "one": "%lld verplaatsing",
@@ -1371,6 +1367,7 @@
     "OneNote notebook package": "OneNote-notitieblokpakket",
     "OneNote section": "OneNote-sectie",
     "OneNote table of contents": "OneNote-inhoudsopgave",
+    "Only activity reported for open iCloud folders is shown.": "Alleen gemelde activiteit in geopende iCloud-mappen wordt weergegeven.",
     "Only in the cloud": "Alleen in de cloud",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Alleen overeenkomende bestanden die Spotlight vindt, worden bijgewerkt. Offline en niet-geïndexeerde bestanden blijven ongewijzigd.",
     "Only on the Left": "Alleen links",

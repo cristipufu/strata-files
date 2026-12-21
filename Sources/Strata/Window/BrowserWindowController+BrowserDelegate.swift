@@ -40,8 +40,9 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
     }
 
     func browserVisibleFoldersDidChange(_ browser: BrowserViewController) {
-        guard !isClosed, let owner = tab(of: browser), owner.notices.problem != nil, isOnShow(owner) else { return }
-        updatePaneBars()
+        guard !isClosed, let owner = tab(of: browser), isOnShow(owner) else { return }
+        split.sidebar.updateCloudActivity()
+        if owner.notices.problem != nil { updatePaneBars() }
     }
 
     func browser(_ browser: BrowserViewController, reveal url: URL) {

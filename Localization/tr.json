@@ -20,7 +20,6 @@
     "%@ (Me)": "%@ (Ben)",
     "%@ (undone)": "%@ (geri alındı)",
     "%@ available including reclaimable space": "Geri kazanılabilir alan dahil %@ kullanılabilir",
-    "%@ available on iCloud": "iCloud’da %@ kullanılabilir",
     "%@ belongs to “%@”.": "%@, “%@” komutuna ait.",
     "%@ can’t be compared": "%@ karşılaştırılamıyor",
     "%@ compressed": "%@ sıkıştırılmış",
@@ -29,6 +28,7 @@
     "%@ file size": "Dosya boyutu: %@",
     "%@ fps": "%@ fps",
     "%@ free": "%@ boş",
+    "%@ free on disk": "Diskte %@ boş alan",
     "%@ is used by “%@”.": "%@, “%@” tarafından kullanılıyor.",
     "%@ isn’t running.": "%@ çalışmıyor.",
     "%@ named %@": "%2$@ adlı %1$@",
@@ -254,10 +254,6 @@
     "%lld more folders weren’t added.": {
       "one": "%lld klasör daha eklenmedi.",
       "other": "%lld klasör daha eklenmedi."
-    },
-    "%lld more waiting": {
-      "one": "%lld tane daha bekliyor",
-      "other": "%lld tane daha bekliyor"
     },
     "%lld moves": {
       "one": "%lld taşıma",
@@ -1371,6 +1367,7 @@
     "OneNote notebook package": "OneNote not defteri paketi",
     "OneNote section": "OneNote bölümü",
     "OneNote table of contents": "OneNote içindekiler tablosu",
+    "Only activity reported for open iCloud folders is shown.": "Yalnızca açık iCloud klasörleri için bildirilen etkinlik gösterilir.",
     "Only in the cloud": "Yalnızca bulutta",
     "Only matching files found by Spotlight will be updated. Offline and unindexed files will stay unchanged.": "Yalnızca Spotlight tarafından bulunan eşleşen dosyalar güncellenecek. Çevrimdışı ve dizine eklenmemiş dosyalar değişmeden kalacak.",
     "Only on the Left": "Yalnızca Solda",
