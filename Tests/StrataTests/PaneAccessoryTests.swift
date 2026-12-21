@@ -321,7 +321,7 @@ private extension PaneAccessory {
         #expect(fixture.other.notices.problem?.text == "Offline")
         #expect(fixture.local.notices.problem == nil)
         let retry = try fixture.action(in: fixture.other)
-        #expect(retry.title == String(localized: "Reload"))
+        try #require(retry.title == String(localized: "Reload"))
         #expect(try fixture.action(in: fixture.local).title == String(localized: "Disconnect"))
         var updates = invalidations.makeAsyncIterator()
         try #require(retry.sendAction(retry.action, to: retry.target))
