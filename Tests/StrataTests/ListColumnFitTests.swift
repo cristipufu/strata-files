@@ -85,7 +85,8 @@ import Testing
         #expect(kind.width == 83 && browser.columnFit.width(for: kind) == nil)
 
         _ = truncated(browser)  // Makes the row's cells, as on screen.
-        #expect(kind.width == 83)
+        try await settle(browser)
+        #expect(kind.width == 83 && browser.columnFit.width(for: kind) == nil)
         testEnvironment.preferences.fitColumnWidths = true
         try await settle(browser)
         #expect(kind.width > 83 && kind.width == browser.columnFit.width(for: kind))
