@@ -11,8 +11,6 @@ import os
 /// modification date and size bucket. Requests for the same thumbnail are coalesced; cancelling the last
 /// interested caller cancels the generation.
 @MainActor final class FileThumbnails {
-    static let shared = FileThumbnails(copies: .live, containerStore: .shared, tags: .shared)
-
     typealias Completion = @Sendable (CGImage?, Bool) -> Void
     typealias Generate = (QLThumbnailGenerator.Request, @escaping Completion) -> Void
 
@@ -49,8 +47,9 @@ import os
     private let reads = ReadQueue(limit: 4)
     private let cache: ThumbnailCache
     let copies: CopyProviders
+    private let cloud: CloudStore
     let containerStore: ContainerStore
-    private let generate: Generate
+    private let generator: Generate?
     private let cancelGeneration: (QLThumbnailGenerator.Request) -> Void
     private var pending: [String: Pending] = [:]
     /// Keys Quick Look had nothing for, so they aren't asked for again.
@@ -58,19 +57,18 @@ import os
     private var keysByPath: [String: Set<String>] = [:]
     private var nextID = 0
 
-    init(cache: ThumbnailCache = ThumbnailCache(), coverReader: @escaping BookCoverThumbnails.Reader = { try await BookFormat.cover($0, pixels: $1) }, copies: CopyProviders, containerStore: ContainerStore, tags: TagStore? = nil, generate: @escaping Generate = { request, completion in
-        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { representation, error in
-            let cancelled = (error as? CocoaError)?.code == .userCancelled || (error as NSError?)?.code == NSUserCancelledError
-            let image = representation?.cgImage
-            DispatchQueue.global(qos: .utility).async { completion(image, cancelled) }
-        }
-    }, cancel: @escaping (QLThumbnailGenerator.Request) -> Void = { QLThumbnailGenerator.shared.cancel($0) }) {
+    init(cache: ThumbnailCache = ThumbnailCache(),
+         coverReader: @escaping BookCoverThumbnails.Reader = { try await BookFormat.cover($0, pixels: $1) },
+         copies: CopyProviders, cloud: CloudStore, containerStore: ContainerStore, tags: TagStore? = nil,
+         generate: Generate? = nil,
+         cancel: @escaping (QLThumbnailGenerator.Request) -> Void = { QLThumbnailGenerator.shared.cancel($0) }) {
         self.tags = tags
         covers = BookCoverThumbnails(reader: coverReader)
         self.cache = cache
         self.copies = copies
+        self.cloud = cloud
         self.containerStore = containerStore
-        self.generate = generate
+        generator = generate
         cancelGeneration = cancel
     }
 
@@ -88,7 +86,7 @@ import os
     }
 
     func canThumbnail(_ entry: FileEntry) -> Bool {
-        guard Self.canThumbnail(entry, copies: copies) else {
+        guard !cloud.awaitsDownload(entry.locationKey), Self.canThumbnail(entry, copies: copies) else {
             invalidate(entry)
             return false
         }
@@ -116,11 +114,13 @@ import os
         let stamp = entry.modified?.timeIntervalSinceReferenceDate ?? 0
         let product = Double(bucket * scale)
         let pixels = product.isFinite ? (saturatingInt64(product).map(Int.init(clamping:)) ?? 0) : 0
-        return "\(entry.url.path)|\(stamp)|\(entry.size ?? -1)|\(pixels)"
+        return "\(entry.locationKey)|\(entry.fileNumber ?? 0)|\(stamp)|\(entry.size ?? -1)|\(pixels)"
     }
 
-    private func invalidate(_ entry: FileEntry) {
-        guard let keys = keysByPath.removeValue(forKey: entry.url.path) else { return }
+    private func invalidate(_ entry: FileEntry) { invalidate(path: entry.locationKey) }
+
+    func invalidate(path: String) {
+        guard let keys = keysByPath.removeValue(forKey: path) else { return }
         for key in keys {
             cache.remove(forKey: key)
             failed.remove(key)
@@ -176,10 +176,13 @@ import os
                                                    scale: scale, representationTypes: .thumbnail)
         request.iconMode = true
         let generation = ticket.id
-        if keysByPath.count >= 50_000, keysByPath[entry.url.path] == nil {
+        if keysByPath.count >= 50_000, keysByPath[entry.locationKey] == nil {
             keysByPath.removeAll(keepingCapacity: true)
+            cache.removeAll()
+            failed.removeAll()
+            for (key, job) in pending { keysByPath[job.entry.locationKey, default: []].insert(key) }
         }
-        keysByPath[entry.url.path, default: []].insert(key)
+        keysByPath[entry.locationKey, default: []].insert(key)
         pending[key] = Pending(entry: entry, request: request, generation: generation,
                                stopped: OSAllocatedUnfairLock(initialState: false),
                                callbacks: [ticket.id: Observer(image: completion, finished: finished)])
@@ -189,18 +192,34 @@ import os
 
     private func start(_ key: String, generation: Int) {
         guard let item = pending[key], item.generation == generation else { reads.finish(generation); return }
-        guard BookFormat.hasCover(item.entry.url) else { generate(key, generation: generation); return }
-        // Pin the book before Quick Look can fail and request its cover, without opening a file on the UI thread.
-        let url = item.entry.url, reads = reads
+        let entry = item.entry, book = BookFormat.hasCover(item.entry.url)
+        // The native generator takes a file URL. An injected in-memory generator does not touch the disk.
+        guard book || generator == nil else { generate(key, generation: generation); return }
+        let reads = reads
         pending[key]?.preparing = Task { [weak self] in
-            let source = await OwnThread.run { try? FileReadSource(url) }
+            let local = await PreviewAvailability.isLocal(entry)
+            let source = local && book ? try? await FileReadSource.local(entry.url) : nil
             guard !Task.isCancelled, let self, self.pending[key]?.generation == generation else {
                 reads.finish(generation)
                 return
             }
             self.pending[key]?.preparing = nil
+            guard local, !book || source.map({ entry.matchesForReading($0.chosen.identity) }) == true else {
+                self.finish(key, generation: generation, nil, cancelled: true, cost: 0)
+                return
+            }
             self.pending[key]?.coverSource = source
             self.generate(key, generation: generation)
+        }
+    }
+
+    private static func quickLook(_ request: QLThumbnailGenerator.Request, completion: @escaping Completion) {
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { representation, error in
+            let reason = (error as? QLThumbnailError)?.code
+            let cancelled = (error as? CocoaError)?.code == .userCancelled || (error as NSError?)?.code == NSUserCancelledError
+                || reason == .requestCancelled || reason == .noCloudThumbnail
+            let image = representation?.cgImage
+            DispatchQueue.global(qos: .utility).async { completion(image, cancelled) }
         }
     }
 
@@ -211,6 +230,7 @@ import os
         let stopped = item.stopped
         let entry = item.entry
         let pixels = Int(min(2048, item.request.size.width * max(item.request.scale, 1)))
+        let generate = generator ?? Self.quickLook
         generate(item.request) { [weak self] original, cancelled in
             guard !stopped.withLock({ $0 }) else { return }
             let original = original.flatMap { Self.bounded($0) ? $0 : nil }
@@ -332,180 +352,6 @@ import os
         cache.insert(image, forKey: key, cost: cost)
         for observer in entry.callbacks.values { observer.image(image) }
     }
-}
-
-/// Small facts shown under icons, read off the main thread: a folder's item count, an image's pixel size.
-@MainActor final class ItemInfoLoader {
-    static let shared = ItemInfoLoader(copies: .live, containerStore: .shared)
-
-    private var cache: [String: String] = [:]
-    private(set) var tasks: [String: Task<Void, Never>] = [:]
-    private var waiters: [String: [Int: (String) -> Void]] = [:]
-    private var generations: [String: Int] = [:]
-    private let reads = ReadQueue(limit: 4)
-    private var nextID = 0
-    let copies: CopyProviders
-    let containerStore: ContainerStore
-    private let mediaReader: MediaInfoLoader.Reader
-    private let isDataless: @Sendable (URL) -> Bool
-
-    init(copies: CopyProviders, containerStore: ContainerStore, mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
-         isDataless: @escaping @Sendable (URL) -> Bool = ItemInfoLoader.isOnlyInTheCloud) {
-        self.copies = copies
-        self.containerStore = containerStore
-        self.mediaReader = mediaReader
-        self.isDataless = isDataless
-    }
-
-    isolated deinit {
-        reads.cancelWaiting()
-        tasks.values.forEach { $0.cancel() }
-    }
-
-    final class Ticket {
-        fileprivate let key: String
-        fileprivate let id: Int
-        fileprivate init(key: String, id: Int) {
-            self.key = key
-            self.id = id
-        }
-    }
-
-    /// The text to show right away: a file's size, or a cached count/dimension. Nil means "ask `request`".
-    func immediate(_ entry: FileEntry, showHidden: Bool) -> String? {
-        // A container says whether it runs (its folder only holds what's been browsed, so no count).
-        if entry.isDirectory, let (source, top) = copies.containerCopies.copy(containing: entry.url),
-           top.lexicallyStandardized == entry.url.lexicallyStandardized {
-            return switch containerStore.container(id: source.id)?.state {
-            case .running?: String(localized: "Running", comment: "Container state")
-            case .paused?: String(localized: "Paused", comment: "Container state")
-            case .restarting?: String(localized: "Restarting", comment: "Container state")
-            default: String(localized: "Not Running", comment: "Container state: stopped, exited or created")
-            }
-        }
-        guard needsLoading(entry) else {
-            return entry.isDirectory ? nil : entry.size.map(Format.bytes)
-        }
-        return cache[key(entry, showHidden)]
-    }
-
-    func needsLoading(_ entry: FileEntry) -> Bool {
-        guard Self.canLoad(entry, copies: copies) else {
-            invalidate(entry)
-            return false
-        }
-        return true
-    }
-
-    nonisolated static func canLoad(_ entry: FileEntry, copies: CopyProviders) -> Bool {
-        if entry.isFolder { return !entry.isSymlink && !entry.isVolume && !copies.contains(entry.url) }
-        // A container's image not fetched yet: its size for now, its dimensions once it's here (not cached meanwhile).
-        if copies.isPlaceholder(entry.url) { return false }
-        return entry.contentType?.conforms(to: .audio) != true && MediaInfoLoader.canRead(entry, copies: copies)
-    }
-
-    private func key(_ entry: FileEntry, _ showHidden: Bool) -> String {
-        "\(entry.url.path)|\(entry.modified?.timeIntervalSinceReferenceDate ?? 0)|\(showHidden)"
-    }
-
-    private func invalidate(_ entry: FileEntry) {
-        for hidden in [false, true] {
-            let key = key(entry, hidden)
-            cache[key] = nil
-            waiters[key] = nil
-            if let generation = generations.removeValue(forKey: key) { reads.cancel(generation) }
-            if let task = tasks.removeValue(forKey: key) {
-                task.cancel()
-            }
-        }
-    }
-
-    func request(_ entry: FileEntry, showHidden: Bool, completion: @escaping (String) -> Void) -> Ticket? {
-        guard needsLoading(entry) else { return nil }
-        let key = key(entry, showHidden)
-        if let cached = cache[key] {
-            completion(cached)
-            return nil
-        }
-        nextID += 1
-        let ticket = Ticket(key: key, id: nextID)
-        waiters[key, default: [:]][ticket.id] = completion
-        if generations[key] == nil {
-            let isFolder = entry.isFolder
-            let fallback = isFolder ? nil : entry.size.map(Format.bytes)
-            let generation = ticket.id
-            generations[key] = generation
-            let copies = copies, mediaReader = mediaReader, isDataless = isDataless, reads = reads
-            reads.enqueue(generation) { [weak self] in
-                guard let self else { reads.finish(generation); return }
-                self.tasks[key] = Task { [weak self] in
-                    // Cancelling cannot interrupt every native read. Keep its slot until the reader returns.
-                    defer { reads.finish(generation) }
-                    guard !Task.isCancelled else { return }
-                    guard Self.canLoad(entry, copies: copies) else {
-                        guard let self else { return }
-                        _ = needsLoading(entry)
-                        drop(key, generation: generation)
-                        return
-                    }
-                    let loaded = await Self.load(entry, isFolder: isFolder, showHidden: showHidden, mediaReader: mediaReader,
-                                                 isDataless: isDataless)
-                    guard let self, !Task.isCancelled, generations[key] == generation else { return }
-                    guard needsLoading(entry) else {
-                        drop(key, generation: generation)
-                        return
-                    }
-                    finish(key, generation: generation, loaded.text ?? fallback ?? "", keeping: loaded.isComplete)
-                }
-            }
-        }
-        return ticket
-    }
-
-    func cancel(_ ticket: Ticket?) {
-        guard let ticket else { return }
-        waiters[ticket.key]?[ticket.id] = nil
-        if waiters[ticket.key]?.isEmpty == true {
-            waiters[ticket.key] = nil
-            if let generation = generations.removeValue(forKey: ticket.key) { reads.cancel(generation) }
-            tasks.removeValue(forKey: ticket.key)?.cancel()
-        }
-    }
-
-    private func drop(_ key: String, generation: Int) {
-        guard generations[key] == generation else { return }
-        generations[key] = nil
-        tasks[key] = nil
-        waiters[key] = nil
-    }
-
-    private func finish(_ key: String, generation: Int, _ text: String, keeping: Bool) {
-        guard generations[key] == generation else { return }
-        generations[key] = nil
-        tasks[key] = nil
-        if keeping { cache[key] = text }
-        if cache.count > 20000 { cache.removeAll(keepingCapacity: true) }
-        for callback in (waiters.removeValue(forKey: key) ?? [:]).values { callback(text) }
-    }
-
-    @concurrent
-    private nonisolated static func load(_ entry: FileEntry, isFolder: Bool, showHidden: Bool,
-                                         mediaReader: @escaping MediaInfoLoader.Reader,
-                                         isDataless: @Sendable (URL) -> Bool) async -> (text: String?, isComplete: Bool) {
-        guard !Task.isCancelled, !isDataless(entry.url) else { return (nil, false) }
-        let text: String?
-        if isFolder {
-            guard let count = await entry.localChildCount(showHidden: showHidden) else { return (nil, false) }
-            text = String(localized: "\(count) items", comment: "plural")
-        } else {
-            guard let media = await mediaReader(entry) else { return (nil, false) }
-            text = media.dimensions
-        }
-        guard !Task.isCancelled, !isDataless(entry.url) else { return (nil, false) }
-        return (text, true)
-    }
-
-    nonisolated static func isOnlyInTheCloud(_ url: URL) -> Bool { DatalessFile.isDataless(url.path) }
 }
 
 extension IconCache {

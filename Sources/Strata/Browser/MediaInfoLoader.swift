@@ -10,77 +10,78 @@ import UniformTypeIdentifiers
 
     var onUpdate: ((FileEntry) -> Void)?
     private var cache: [FileEntry: MediaInfo] = [:]
-    private var pending: [FileEntry] = []
-    private var requested: Set<FileEntry> = []
+    private var requests: [FileEntry: Int] = [:]
     private(set) var tasks: [FileEntry: Task<Void, Never>] = [:]
-    private var generation = 0
+    private let reads = ReadQueue(limit: 4)
+    private var nextRequest = 0
     private let reader: Reader
     private let copies: CopyProviders
+    private let cloud: CloudStore
 
-    init(copies: CopyProviders, reader: @escaping Reader = MediaInfoLoader.read) {
+    init(copies: CopyProviders, cloud: CloudStore, reader: @escaping Reader = MediaInfoLoader.read) {
         self.copies = copies
+        self.cloud = cloud
         self.reader = reader
     }
 
-    isolated deinit { tasks.values.forEach { $0.cancel() } }
+    isolated deinit { cancelPending() }
 
     func cached(_ entry: FileEntry) -> MediaInfo? {
         guard canRead(entry) else { invalidate(entry); return nil }
         return cache[entry]
     }
 
-    func canRead(_ entry: FileEntry) -> Bool { Self.canRead(entry, copies: copies) }
+    func canRead(_ entry: FileEntry) -> Bool {
+        !cloud.awaitsDownload(entry.locationKey) && Self.canRead(entry, copies: copies)
+    }
 
     nonisolated static func canRead(_ entry: FileEntry, copies: CopyProviders) -> Bool {
-        !entry.isDirectory && !entry.isSymlink && !copies.isPlaceholder(entry.url)
+        entry.isRegular && !entry.isSymlink && !copies.isPlaceholder(entry.url)
             && (entry.contentType?.conforms(to: .image) == true || entry.contentType?.conforms(to: .audiovisualContent) == true)
     }
 
     func request(_ entry: FileEntry) {
         guard canRead(entry) else { invalidate(entry); return }
-        guard cache[entry] == nil, requested.insert(entry).inserted else { return }
-        pending.append(entry)
-        startNext()
+        guard cache[entry] == nil, requests[entry] == nil else { return }
+        nextRequest += 1
+        let id = nextRequest
+        requests[entry] = id
+        reads.enqueue(id) { [weak self] in self?.start(entry, id: id) }
     }
 
-    private func invalidate(_ entry: FileEntry) {
+    func invalidate(_ entry: FileEntry) {
         cache[entry] = nil
-        pending.removeAll { $0 == entry }
-        requested.remove(entry)
-        if let task = tasks.removeValue(forKey: entry) {
-            task.cancel()
-            startNext()
-        }
+        if let id = requests.removeValue(forKey: entry) { reads.cancel(id) }
+        tasks.removeValue(forKey: entry)?.cancel()
     }
 
     func cancelPending() {
-        generation += 1
-        for task in tasks.values { task.cancel() }
+        reads.cancelWaiting()
+        let previous = tasks.values
         tasks.removeAll()
-        pending.removeAll()
-        requested.removeAll()
+        requests.removeAll()
         cache.removeAll()
+        for task in previous { task.cancel() }
     }
 
-    private func startNext() {
-        while tasks.count < 4, let entry = pending.popLast() {
-            // Files can become placeholders while waiting behind another read.
-            guard canRead(entry) else { requested.remove(entry); continue }
-            let gen = generation
-            let reader = reader, copies = copies
-            tasks[entry] = Task { [weak self] in
-                guard !Task.isCancelled else { return }
-                // Scheduling the task yields too; its copy must still be readable when execution begins.
-                let info = Self.canRead(entry, copies: copies) ? await reader(entry) : nil
-                guard let self, !Task.isCancelled, gen == generation else { return }
-                tasks[entry] = nil
-                requested.remove(entry)
-                // A provider may have invalidated its local copy while this read was running.
-                if let info, canRead(entry) {
-                    cache[entry] = info
-                    onUpdate?(entry)
-                }
-                startNext()
+    private func start(_ entry: FileEntry, id: Int) {
+        guard canRead(entry) else {
+            requests[entry] = nil
+            reads.finish(id)
+            return
+        }
+        let reader = reader, reads = reads
+        tasks[entry] = Task { [weak self] in
+            // A cancelled reader may still be busy. Its slot belongs to it until it actually returns.
+            defer { reads.finish(id) }
+            guard !Task.isCancelled else { return }
+            let info = self?.canRead(entry) == true ? await reader(entry) : nil
+            guard let self, !Task.isCancelled, requests[entry] == id else { return }
+            tasks[entry] = nil
+            requests[entry] = nil
+            if let info, canRead(entry) {
+                cache[entry] = info
+                onUpdate?(entry)
             }
         }
     }

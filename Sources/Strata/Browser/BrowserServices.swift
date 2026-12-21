@@ -217,14 +217,15 @@ import StrataArchives
         }
         let tags = tags ?? TagStore(preferences: transfers.preferences, copies: transfers.copies)
         self.tags = tags
-        self.thumbnails = thumbnails ?? FileThumbnails(copies: self.copies, containerStore: containerStore, tags: tags)
-        self.itemInfo = itemInfo ?? ItemInfoLoader(copies: self.copies, containerStore: containerStore, mediaReader: mediaReader)
+        let cloud = cloud ?? CloudStore()
+        self.cloud = cloud
+        self.thumbnails = thumbnails ?? FileThumbnails(copies: self.copies, cloud: cloud, containerStore: containerStore, tags: tags)
+        self.itemInfo = itemInfo ?? ItemInfoLoader(copies: self.copies, cloud: cloud, containerStore: containerStore, mediaReader: mediaReader)
         self.volumeSpace = volumeSpace ?? VolumeCapacityCache(reader: VolumeSpaceReader(), workspace: workspaceNotifications)
         self.windows = windows
         self.windowTabbingIdentifier = windowTabbingIdentifier
         // An environment of its own reads its own: unstarted indexes in its History's storage, and stores no other window
         // shares.
-        self.cloud = cloud ?? CloudStore()
         let gitWanted = transfers.preferences.gitIntegration && GitRunner.isAvailable
         let git = git ?? GitStatusStore(isEnabled: gitWanted)
         git.isEnabled = gitWanted
@@ -243,9 +244,19 @@ import StrataArchives
         for name in [Notification.Name.indexSwitched, .indexExclusionsChanged] {
             preferences.notifications.addObserver(self, selector: #selector(contentSettingsChanged), name: name, object: preferences)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudFilesChanged(_:)), name: .cloudStatusChanged, object: cloud)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityIndexChanged(_:)), name: .indexDidChange, object: self.index)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityDeletionFinished(_:)), name: FileCommands.deletionDidFinishNotification, object: files)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityOperationChanged(_:)), name: .operationLogChanged, object: transfers.history)
+    }
+
+    /// One owner invalidates the shared caches, including items currently scrolled out of every pane.
+    @objc private func cloudFilesChanged(_ notification: Notification) {
+        guard let changes = CloudStore.Changes(notification) else { return }
+        for path in changes.availability where cloud.awaitsDownload(path) {
+            itemInfo.invalidate(path: path)
+            thumbnails.invalidate(path: path)
+        }
     }
 
     private func configureContentScope() {

@@ -68,7 +68,7 @@ import UniformTypeIdentifiers
         #expect(tree.snapshot() == ["log.txt", "movie.mov", "note.rtfd/", "note.rtfd/TXT.rtf", "notes.txt"])
     }
 
-    @Test func galleryShowsItsThumbnailForTextQuickLookWouldBuildHerePastTheLimit() throws {
+    @Test func galleryShowsItsThumbnailForTextQuickLookWouldBuildHerePastTheLimit() async throws {
         let (tree, folder) = try files()
         let env = try environment(tree)
         let gallery = GalleryViewController(thumbnails: env.services.thumbnails, copies: env.services.copies,
@@ -82,6 +82,7 @@ import UniformTypeIdentifiers
         for entry in entries {
             gallery.select([entry.url], scroll: false)
             try #require(gallery.previewWork).perform()
+            await gallery.previewAvailability.task?.value
             let shown = !Self.pastTheLimit.contains(entry.name)
             #expect(preview.previewItem?.previewItemURL == (shown ? entry.url : nil), "\(entry.name)")
             #expect(preview.isHidden == !shown && gallery.iconView.isHidden == shown, "\(entry.name)")
@@ -91,17 +92,19 @@ import UniformTypeIdentifiers
         let notes = folder.appending(path: "notes.txt")
         gallery.select([notes], scroll: false)
         try #require(gallery.previewWork).perform()
+        await gallery.previewAvailability.task?.value
         #expect(preview.previewItem?.previewItemURL == notes)
         try pad(notes, to: limit + 1)
         gallery.setEntries(try Self.items.map { try #require(FileEntry(url: folder.appending(path: $0))) })
         #expect(preview.previewItem == nil && preview.isHidden && !gallery.iconView.isHidden)
         try #require(gallery.previewWork).perform()
+        await gallery.previewAvailability.task?.value
         #expect(preview.previewItem == nil && preview.isHidden && !gallery.iconView.isHidden)
         #expect(TestTree.listing(of: folder) == Self.listing)
         withExtendedLifetime(env) {}
     }
 
-    @Test func theInspectorShowsTheIconOfTextQuickLookWouldBuildHerePastTheLimit() throws {
+    @Test func theInspectorShowsTheIconOfTextQuickLookWouldBuildHerePastTheLimit() async throws {
         let (tree, folder) = try files()
         let env = try environment(tree)
         let draft = folder.appending(path: "draft.txt")
@@ -122,6 +125,7 @@ import UniformTypeIdentifiers
             let entry = try #require(FileEntry(url: folder.appending(path: name)))
             inspector.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
             try #require(scheduled.last).perform()
+            await inspector.previewAvailability.task?.value
             scheduled.removeAll()
             let shown = !Self.pastTheLimit.contains(name)
             #expect(inspector.preview.previewItem?.previewItemURL == (shown ? entry.url : nil), "\(name)")
@@ -132,6 +136,7 @@ import UniformTypeIdentifiers
         inspector.show(entries: [try #require(FileEntry(url: draft))], folder: nil, folderSize: { _ in nil },
                        canMeasure: { _ in false })
         try #require(scheduled.last).perform()
+        await inspector.previewAvailability.task?.value
         #expect(inspector.richPreview != nil && inspector.iconView.isHidden)
         let giveUp = try #require(fallback)
         giveUp()
@@ -195,7 +200,7 @@ import UniformTypeIdentifiers
 
     private func environment(_ tree: TestTree) throws -> PreviewEnvironment {
         try PreviewEnvironment(tree, makeThumbnails: { copies, store in
-            FileThumbnails(copies: copies, containerStore: store, generate: { _, complete in complete(nil, false) })
+            FileThumbnails(copies: copies, cloud: CloudStore(), containerStore: store, generate: { _, complete in complete(nil, false) })
         })
     }
 

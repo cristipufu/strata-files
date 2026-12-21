@@ -53,6 +53,9 @@ extension Notification.Name {
         status(at: url.lexicallyStandardized.path)
     }
 
+    /// The caller already has a normalized listing key. File views use this same evidence as the status badge.
+    package func awaitsDownload(_ path: String) -> Bool { status(at: path)?.isPendingDownload == true }
+
     private func status(at path: String) -> CloudStatus? {
         let own = statuses[path]
         guard own == .folder, let contents = contents[path] else { return own }
@@ -93,7 +96,7 @@ extension Notification.Name {
         fileprivate mutating func record(_ path: String, from old: CloudStatus?, to new: CloudStatus?) {
             guard old != new else { return }
             paths.insert(path)
-            if old?.isPendingDownload != new?.isPendingDownload { availability.insert(path) }
+            if (old?.isPendingDownload == true) != (new?.isPendingDownload == true) { availability.insert(path) }
         }
     }
 

@@ -143,7 +143,7 @@ struct EdgeCaseSafetyTests {
         #expect((browser.previewPanel(nil, previewItemAt: 0) as? URL) == entry.url)
         #expect(browser.previewPanel(nil, previewItemAt: 1) == nil)
 
-        let pane = ColumnPreviewPane(thumbnails: .shared, itemInfo: .shared)
+        let pane = ColumnPreviewPane(thumbnails: testEnvironment.services.thumbnails, itemInfo: testEnvironment.services.itemInfo)
         pane.frame = NSRect(x: 0, y: 0, width: 10, height: 200)
         pane.show(entry)
         pane.layoutSubtreeIfNeeded()

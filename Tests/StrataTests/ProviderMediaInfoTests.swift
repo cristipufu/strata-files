@@ -150,7 +150,7 @@ struct ProviderMediaInfoTests {
         let tree = try TestTree("provider/photo.jpg", "provider/folder.jpg/", "provider/link.jpg -> provider/photo.jpg", "provider/text.txt")
         let item = tree.url("provider/photo.jpg"), state = State([item]), reads = Reads()
         let copies = CopyProviders([Provider(root: tree.url("provider"), state: state)])
-        let loader = MediaInfoLoader(copies: copies, reader: { await reads.read($0) }), before = tree.snapshot()
+        let loader = MediaInfoLoader(copies: copies, cloud: CloudStore(), reader: { await reads.read($0) }), before = tree.snapshot()
         for name in ["photo.jpg", "folder.jpg", "link.jpg", "text.txt"] {
             let entry = try #require(FileEntry(url: tree.url("provider/" + name)))
             #expect(!loader.canRead(entry))
@@ -167,7 +167,7 @@ struct ProviderMediaInfoTests {
         let tree = try TestTree("provider/photo.jpg"), item = tree.url("provider/photo.jpg"), before = tree.snapshot()
         let state = State([]), reads = Reads(), entry = try #require(FileEntry(url: item))
         let copies = CopyProviders([Provider(root: tree.url("provider"), state: state)])
-        let loader = MediaInfoLoader(copies: copies, reader: { await reads.read($0) })
+        let loader = MediaInfoLoader(copies: copies, cloud: CloudStore(), reader: { await reads.read($0) })
         loader.request(entry)
         await loader.tasks[entry]?.value
         #expect(loader.cached(entry)?.dimensions == "31 × 17")
@@ -187,7 +187,7 @@ struct ProviderMediaInfoTests {
         let tree = try TestTree("provider/photo.jpg"), item = tree.url("provider/photo.jpg"), before = tree.snapshot()
         let state = State([]), reads = Reads(held: true), entry = try #require(FileEntry(url: item))
         let copies = CopyProviders([Provider(root: tree.url("provider"), state: state)])
-        let loader = MediaInfoLoader(copies: copies, reader: { await reads.read($0) })
+        let loader = MediaInfoLoader(copies: copies, cloud: CloudStore(), reader: { await reads.read($0) })
         var updates = 0
         loader.onUpdate = { _ in updates += 1 }
         loader.request(entry)
@@ -213,7 +213,7 @@ struct ProviderMediaInfoTests {
         let entries = try (0..<5).map { try #require(FileEntry(url: tree.url("provider/\($0).jpg"))) }
         let before = tree.snapshot(), state = State([]), reads = Reads(held: true)
         let copies = CopyProviders([Provider(root: tree.url("provider"), state: state)])
-        let loader = MediaInfoLoader(copies: copies, reader: { await reads.read($0) })
+        let loader = MediaInfoLoader(copies: copies, cloud: CloudStore(), reader: { await reads.read($0) })
         for entry in entries { loader.request(entry); loader.request(entry) }
         let first = Array(loader.tasks.values)
         await reads.started(first.count)
@@ -234,10 +234,33 @@ struct ProviderMediaInfoTests {
         #expect(tree.snapshot() == before)
     }
 
+    @Test func cancelledUncooperativeReadersKeepTheirSlotsUntilTheyActuallyReturn() async throws {
+        let names = (0..<5).map { "\($0).jpg" }
+        let tree = try TestTree(names)
+        let entries = try names.map { try #require(FileEntry(url: tree.url($0))) }
+        let reads = Reads(held: true)
+        let loader = MediaInfoLoader(copies: .live, cloud: CloudStore(), reader: { await reads.read($0) })
+        for entry in entries.prefix(4) { loader.request(entry) }
+        let current = Array(loader.tasks.values)
+        await reads.started(4)
+        loader.cancelPending()
+        let next = entries[4]
+        loader.request(next)
+        #expect(loader.tasks.isEmpty && current.allSatisfy(\.isCancelled))
+        await reads.finishAll()
+        for task in current { await task.value }
+        let replacement = try #require(loader.tasks[next])
+        await reads.started(5)
+        await reads.finishAll()
+        await replacement.value
+        #expect(loader.cached(next)?.dimensions == "31 × 17" && loader.tasks.isEmpty)
+        #expect(tree.snapshot() == names)
+    }
+
     @Test func cancelledReadsCannotEraseAReplacementForTheSameEntry() async throws {
         let tree = try TestTree("photo.jpg"), entry = try #require(FileEntry(url: tree.url("photo.jpg"))), before = tree.snapshot()
         for oldFirst in [false, true] {
-            let reads = Reads(held: true), loader = MediaInfoLoader(copies: .live, reader: { await reads.read($0) })
+            let reads = Reads(held: true), loader = MediaInfoLoader(copies: .live, cloud: CloudStore(), reader: { await reads.read($0) })
             var updates = 0
             loader.onUpdate = { _ in updates += 1 }
             loader.request(entry)
@@ -260,7 +283,7 @@ struct ProviderMediaInfoTests {
     @Test func releasingTheLoaderCancelsItsOutstandingReadWithoutRetainingIt() async throws {
         let tree = try TestTree("photo.jpg"), entry = try #require(FileEntry(url: tree.url("photo.jpg"))), before = tree.snapshot()
         let reads = Reads(held: true)
-        var loader: MediaInfoLoader? = MediaInfoLoader(copies: .live, reader: { await reads.read($0) })
+        var loader: MediaInfoLoader? = MediaInfoLoader(copies: .live, cloud: CloudStore(), reader: { await reads.read($0) })
         weak let released = loader
         var updates = 0
         loader?.onUpdate = { _ in updates += 1 }
@@ -277,7 +300,7 @@ struct ProviderMediaInfoTests {
 
     @Test func cancellingBeforeAReadStartsPreventsInvokingTheReader() async throws {
         let tree = try TestTree("photo.jpg"), entry = try #require(FileEntry(url: tree.url("photo.jpg"))), before = tree.snapshot()
-        let reads = Reads(), loader = MediaInfoLoader(copies: .live, reader: { await reads.read($0) })
+        let reads = Reads(), loader = MediaInfoLoader(copies: .live, cloud: CloudStore(), reader: { await reads.read($0) })
         loader.request(entry)
         let work = try #require(loader.tasks[entry])
         loader.cancelPending()
@@ -289,7 +312,7 @@ struct ProviderMediaInfoTests {
 
     @Test func emptyMetadataResultsAreCachedWithoutRepeatedReads() async throws {
         let tree = try TestTree("photo.jpg"), entry = try #require(FileEntry(url: tree.url("photo.jpg"))), before = tree.snapshot()
-        let reads = Reads(result: MediaInfo()), loader = MediaInfoLoader(copies: .live, reader: { await reads.read($0) })
+        let reads = Reads(result: MediaInfo()), loader = MediaInfoLoader(copies: .live, cloud: CloudStore(), reader: { await reads.read($0) })
         loader.request(entry)
         await loader.tasks[entry]?.value
         loader.request(entry)
@@ -302,7 +325,7 @@ struct ProviderMediaInfoTests {
         let tree = try TestTree("provider/photo.jpg"), item = tree.url("provider/photo.jpg"), before = tree.snapshot()
         let entry = try #require(FileEntry(url: item)), state = State([]), reads = Reads()
         let copies = CopyProviders([Provider(root: tree.url("provider"), state: state)])
-        let loader = MediaInfoLoader(copies: copies, reader: { await reads.read($0) })
+        let loader = MediaInfoLoader(copies: copies, cloud: CloudStore(), reader: { await reads.read($0) })
         loader.request(entry)
         let work = try #require(loader.tasks[entry])
         state.set(item, missing: true)
@@ -318,7 +341,7 @@ struct ProviderMediaInfoTests {
 
     @Test func completionMayInvalidateAndRequestTheSameEntryAgain() async throws {
         let tree = try TestTree("photo.jpg"), entry = try #require(FileEntry(url: tree.url("photo.jpg"))), before = tree.snapshot()
-        let reads = Reads(), loader = MediaInfoLoader(copies: .live, reader: { await reads.read($0) })
+        let reads = Reads(), loader = MediaInfoLoader(copies: .live, cloud: CloudStore(), reader: { await reads.read($0) })
         var updates = 0
         var replacement: Task<Void, Never>?
         loader.onUpdate = { [weak loader] entry in
@@ -344,7 +367,7 @@ struct ProviderMediaInfoTests {
         for oldFirst in [false, true] {
             let state = State([]), reads = Reads(held: true)
             let copies = CopyProviders([Provider(root: tree.url("provider"), state: state)])
-            let loader = MediaInfoLoader(copies: copies, reader: { await reads.read($0) })
+            let loader = MediaInfoLoader(copies: copies, cloud: CloudStore(), reader: { await reads.read($0) })
             var updates = 0
             loader.onUpdate = { _ in updates += 1 }
             loader.request(entry)

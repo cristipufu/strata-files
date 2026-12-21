@@ -62,7 +62,7 @@ struct MediaColumnsTests {
         try image(tree.url("photo.jpg"), width: 32, height: 16)
         let entry = try #require(FileEntry(url: tree.url("photo.jpg")))
         let away = OSAllocatedUnfairLock(initialState: true), reads = OSAllocatedUnfairLock(initialState: 0)
-        let info = ItemInfoLoader(copies: testEnvironment.services.copies, containerStore: testEnvironment.services.containerStore,
+        let info = ItemInfoLoader(copies: testEnvironment.services.copies, cloud: testEnvironment.services.cloud, containerStore: testEnvironment.services.containerStore,
                                   mediaReader: { _ in reads.withLock { $0 += 1 }; return MediaInfo(width: 32, height: 16) },
                                   isDataless: { _ in away.withLock { $0 } })
         func shown() async -> String {
@@ -81,7 +81,7 @@ struct MediaColumnsTests {
         try await Self.movie(url)
         let entry = try #require(FileEntry(url: url))
         let away = OSAllocatedUnfairLock(initialState: true), reads = OSAllocatedUnfairLock(initialState: 0)
-        let loader = MediaInfoLoader(copies: testEnvironment.services.copies) { entry in
+        let loader = MediaInfoLoader(copies: testEnvironment.services.copies, cloud: testEnvironment.services.cloud) { entry in
             reads.withLock { $0 += 1 }
             return await MediaInfo.read(entry.url, contentType: entry.contentType,
                                         isDataless: { _ in away.withLock { $0 } }, matching: entry.matchesForReading)
@@ -104,7 +104,7 @@ struct MediaColumnsTests {
         let tree = try TestTree("folder/a", "folder/.hidden", "other/a", "other/b", "other/c")
         let folder = try #require(FileEntry(url: tree.url("folder")))
         let away = OSAllocatedUnfairLock(initialState: true)
-        let info = ItemInfoLoader(copies: testEnvironment.services.copies, containerStore: testEnvironment.services.containerStore,
+        let info = ItemInfoLoader(copies: testEnvironment.services.copies, cloud: testEnvironment.services.cloud, containerStore: testEnvironment.services.containerStore,
                                   isDataless: { _ in away.withLock { $0 } })
         func count() async -> String {
             await withCheckedContinuation { reply in

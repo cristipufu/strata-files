@@ -46,6 +46,7 @@ final class InspectorViewController: NSViewController {
     /// The items whose icons the icon view shows, to draw again when their own icons arrive.
     private var iconItems: [FileEntry] = []
     private var previewWork: DispatchWorkItem?
+    let previewAvailability = PreviewAvailability()
     private var previewingContent = false
     let projectView: ProjectInspectorView
     let summary = SummaryView()
@@ -77,7 +78,7 @@ final class InspectorViewController: NSViewController {
          makePreview: PreviewFactory? = nil) {
         self.services = services
         self.readSelectionSizes = readSelectionSizes
-        mediaDetails = InspectorMediaDetails(copies: services.copies, read: services.mediaDetailsReader)
+        mediaDetails = InspectorMediaDetails(copies: services.copies, cloud: services.cloud, read: services.mediaDetailsReader)
         tagPicker = TagPicker(listWhileEditing: true, maxRows: 6, tags: services.tags)
         self.containerView = ContainerInspectorView(preferences: services.preferences,
                                                     copies: services.copies.containerCopies,
@@ -262,7 +263,7 @@ final class InspectorViewController: NSViewController {
     }
 
     private func canPreview(_ entry: FileEntry) -> Bool {
-        !entry.isFolder && !entry.isSymlink && !services.copies.isPlaceholder(entry.url)
+        !entry.isFolder && !entry.isSymlink && !services.cloud.awaitsDownload(entry.locationKey) && !services.copies.isPlaceholder(entry.url)
     }
 
     private func updateSummary(for items: [FileEntry]) {
@@ -338,7 +339,8 @@ final class InspectorViewController: NSViewController {
     /// The project section follows a single selected folder, or the current folder when nothing is selected; never in
     /// a read-only copy (a container's scripts are not this Mac's to run).
     private func showProject(of items: [FileEntry]) {
-        let projectFolder = items.count == 1 && items[0].isFolder && !isReadOnlyCopy(items[0].url) && FileOps.canTrash(spelled: items[0].url, copies: services.copies) ? items[0].url : nil
+        let projectFolder = items.count == 1 && items[0].isFolder && !services.cloud.awaitsDownload(items[0].locationKey)
+            && !isReadOnlyCopy(items[0].url) && FileOps.canTrash(spelled: items[0].url, copies: services.copies) ? items[0].url : nil
         loadProject(projectFolder)
         composeFolder = projectFolder
         composeView.configure(projectFolder)
@@ -567,6 +569,7 @@ final class InspectorViewController: NSViewController {
         let revision = previewRevision
         let previous = previewWork
         previewWork = nil
+        previewAvailability.cancel()
         previous?.cancel()
         guard previewRevision == revision else { return }
         removeRichPreview()
@@ -581,23 +584,28 @@ final class InspectorViewController: NSViewController {
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.previewRevision == revision, self.shownURLs == [entry.url] else { return }
-                // A container's file not fetched yet: its icon until it arrives.
-                guard self.canPreview(entry) else {
-                    self.previewingContent = false
-                    return
+                guard self.canPreview(entry) else { self.previewingContent = false; return }
+                self.previewAvailability.check(entry) { [weak self] local in
+                    guard let self, self.previewRevision == revision, self.shownURLs == [entry.url] else { return }
+                    guard local, self.canPreview(entry) else { self.previewingContent = false; return }
+                    self.presentPreview(entry, revision: revision)
                 }
-                self.previewingContent = true
-                let rich = entry.isDirectory ? nil : self.makePreview(entry, { [weak self] in
-                    guard let self, self.previewRevision == revision, self.shownURLs == [entry.url], self.canPreview(entry) else { return }
-                    self.removeRichPreview()
-                    self.showQuickLook(entry)
-                })
-                guard self.previewRevision == revision, !self.previewingStopped else { Self.discard(rich); return }
-                if let rich { self.showRich(rich) } else { self.showQuickLook(entry) }
             }
         }
         previewWork = work
         previewScheduler(work)
+    }
+
+    private func presentPreview(_ entry: FileEntry, revision: Int) {
+        previewingContent = true
+        let rich = entry.isDirectory ? nil : makePreview(entry, { [weak self] in
+            guard let self, self.previewRevision == revision, self.shownURLs == [entry.url], self.canPreview(entry) else { return }
+            self.removeRichPreview()
+            guard self.previewRevision == revision, self.canPreview(entry) else { return }
+            self.showQuickLook(entry)
+        })
+        guard previewRevision == revision, !previewingStopped, canPreview(entry) else { Self.discard(rich); return }
+        if let rich { showRich(rich) } else { showQuickLook(entry) }
     }
 
     private func showQuickLook(_ entry: FileEntry) {
@@ -739,6 +747,7 @@ final class InspectorViewController: NSViewController {
         let previous = previewWork
         let revision = previewRevision
         previewWork = nil
+        previewAvailability.cancel()
         previewingContent = false
         removeRichPreview()
         guard previewRevision == revision else { return }

@@ -24,7 +24,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { return nil }
 
     private(set) var entries: [FileEntry] = []
     private var details: FileCollectionDetails?
@@ -44,17 +44,20 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     private var lead: Int?
     private var anchor: Int?
     private(set) var previewWork: DispatchWorkItem?
+    let previewAvailability = PreviewAvailability()
     private var previewTicket: FileThumbnails.Ticket?
     /// What the big preview shows (its entry, so a change to the file shows too).
     private(set) var previewed: FileEntry?
 
     isolated deinit {
         previewWork?.cancel()
+        previewAvailability.cancel()
         thumbnails.cancel(previewTicket)
     }
 
     func stopBackgroundWork() {
         previewWork?.cancel()
+        previewAvailability.cancel()
         previewWork = nil
         thumbnails.cancel(previewTicket)
         previewTicket = nil
@@ -225,6 +228,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         super.viewDidDisappear()
         // A movie mustn't play on (or hold its file) once the gallery isn't shown.
         previewWork?.cancel()
+        previewAvailability.cancel()
         thumbnails.cancel(previewTicket)
         previewTicket = nil
         preview.clear()
@@ -377,7 +381,8 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
             guard let self, self.previewed == entry, self.preview.isHidden else { return }
             self.iconView.image = image
         }
-        item.configure(entry, size: Self.thumbnailSize, scale: view.window?.backingScaleFactor ?? 2, thumbnails: thumbnails)
+        item.configure(entry, size: Self.thumbnailSize, scale: view.window?.backingScaleFactor ?? 2,
+                       thumbnails: thumbnails, cloud: statuses.cloud.status(for: entry.url))
         item.dimmed = isDimmed(entry)
         item.emphasized = strip.isEmphasized
     }
@@ -399,6 +404,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         let staleThumbnail = canThumbnail && preview.isHidden && iconView.image === fallback
         guard force || entry != previewed || stalePlaceholder || staleThumbnail else { return }
         previewWork?.cancel()
+        previewAvailability.cancel()
         thumbnails.cancel(previewTicket)
         previewTicket = nil
         let sameItem = entry?.url == previewed?.url
@@ -427,13 +433,16 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
             }
         }
         // Folders and apps show their icon; an item only in the cloud isn't downloaded just to be looked at.
-        guard !entry.isFolder, canThumbnail, statuses.cloud.status(for: entry.url)?.isPlaceholder != true else { return }
+        guard !entry.isFolder, canThumbnail else { return }
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.previewed == entry, self.thumbnails.canThumbnail(entry) else { return }
-                guard self.preview.show(entry.url, size: entry.size, contentType: entry.contentType) else { return }
-                self.preview.isHidden = false
-                self.iconView.isHidden = true
+                self.previewAvailability.check(entry) { [weak self] local in
+                    guard local, let self, self.previewed == entry, self.thumbnails.canThumbnail(entry),
+                          self.preview.show(entry.url, size: entry.size, contentType: entry.contentType) else { return }
+                    self.preview.isHidden = false
+                    self.iconView.isHidden = true
+                }
             }
         }
         previewWork = work
@@ -717,6 +726,7 @@ final class GalleryThumbnailItem: NSCollectionViewItem {
 
     private(set) var entry: FileEntry?
     private let thumbnail = NSImageView()
+    private let cloudBadge = CloudBadge()
     private var thumbnails: FileThumbnails?
     private var ticket: FileThumbnails.Ticket?
     var onThumbnail: ((FileEntry, NSImage) -> Void)?
@@ -752,7 +762,14 @@ final class GalleryThumbnailItem: NSCollectionViewItem {
         thumbnail.unregisterDraggedTypes()
         thumbnail.setAccessibilityElement(false)
         root.addSubview(thumbnail)
+        cloudBadge.drawsBacking = true
+        cloudBadge.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(cloudBadge)
         NSLayoutConstraint.activate([
+            cloudBadge.topAnchor.constraint(equalTo: root.topAnchor, constant: 2),
+            cloudBadge.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 2),
+            cloudBadge.widthAnchor.constraint(equalToConstant: 19),
+            cloudBadge.heightAnchor.constraint(equalToConstant: 19),
             thumbnail.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 6),
             thumbnail.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -6),
             thumbnail.topAnchor.constraint(equalTo: root.topAnchor, constant: 6),
@@ -762,13 +779,15 @@ final class GalleryThumbnailItem: NSCollectionViewItem {
         imageView = thumbnail
     }
 
-    func configure(_ entry: FileEntry, size: CGFloat, scale: CGFloat, thumbnails: FileThumbnails) {
+    func configure(_ entry: FileEntry, size: CGFloat, scale: CGFloat, thumbnails: FileThumbnails, cloud: CloudStatus?) {
         self.thumbnails?.cancel(ticket)
         self.thumbnails = thumbnails
         ticket = nil
         self.entry = entry
-        view.setAccessibilityLabel(entry.displayName)
-        view.toolTip = entry.displayName
+        cloudBadge.status = cloud
+        let label = [entry.displayName, cloudBadge.shownLabel].compactMap { $0 }.joined(separator: ", ")
+        view.setAccessibilityLabel(label)
+        view.toolTip = label
         let canThumbnail = thumbnails.canThumbnail(entry)
         let cached = canThumbnail ? thumbnails.cached(entry, size: size, scale: scale) : nil
         thumbnail.image = cached?.image ?? thumbnails.icon(for: entry)
@@ -786,6 +805,9 @@ final class GalleryThumbnailItem: NSCollectionViewItem {
         thumbnails?.cancel(ticket)
         ticket = nil
         entry = nil
+        cloudBadge.status = nil
+        view.toolTip = nil
+        view.setAccessibilityLabel(nil)
         onThumbnail = nil
     }
 

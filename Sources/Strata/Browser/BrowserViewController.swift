@@ -66,7 +66,7 @@ final class BrowserViewController: NSViewController {
         mode = BrowserViewMode(rawValue: services.preferences.viewMode) ?? .list
         iconSize = services.preferences.gridIconSize
         loading = BrowserLoading(reader: services.directories, volumeSpace: services.volumeSpace)
-        mediaInfo = MediaInfoLoader(copies: services.copies, reader: services.mediaReader)
+        mediaInfo = MediaInfoLoader(copies: services.copies, cloud: services.cloud, reader: services.mediaReader)
         outlineView = FileOutlineView(copies: services.copies)
         sizer = FolderSizer(reader: services.folderSizes)
         super.init(nibName: nil, bundle: nil)

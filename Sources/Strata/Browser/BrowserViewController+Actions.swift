@@ -168,6 +168,7 @@ extension BrowserViewController {
         folderOptions?.detach(self)
         cancelPendingActions()
         NotificationCenter.default.removeObserver(self, name: ServerCommands.FolderChange.notification, object: services.transfers)
+        NotificationCenter.default.removeObserver(self, name: .cloudStatusChanged, object: services.cloud)
         closeAccountBrowser(restorePresentation: false)
         requestedDiskUsage = false
         treemapController?.onCalculateSizes = nil
@@ -499,8 +500,19 @@ extension BrowserViewController {
     }
 
     @objc func cloudStatusChanged(_ notification: Notification) {
+        var sortChanged = ordering.choice?.key == .cloud
+        if let changes = CloudStore.Changes(notification) {
+            let mediaSort = ordering.choice?.key.isMedia == true
+            for path in changes.availability {
+                guard let entry = listing.node(forKey: FilePathKey(path))?.entry else { continue }
+                if services.cloud.awaitsDownload(path) {
+                    mediaInfo.invalidate(entry)
+                    if mediaSort { sortChanged = true }
+                } else if mediaSort { mediaInfo.request(entry) }
+            }
+        }
         reloadVisibleCells()
-        if ordering.choice?.key == .cloud { scheduleResort() }
+        if sortChanged { scheduleResort() }
     }
 
     /// Items' own icons arrived (an app's, a package's, a special folder's): rows drawn with their kind's draw them.

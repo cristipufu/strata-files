@@ -18,7 +18,7 @@ extension ColorThemeTests {
                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let image = try #require(context.makeImage())
         let env = try PreviewEnvironment(tree, makeThumbnails: { copies, store in
-            FileThumbnails(copies: copies, containerStore: store, generate: { _, complete in complete(image, false) })
+            FileThumbnails(copies: copies, cloud: CloudStore(), containerStore: store, generate: { _, complete in complete(image, false) })
         })
         env.preferences.showIconPreviews = true
         let before = tree.snapshot()
