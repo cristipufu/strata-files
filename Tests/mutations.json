@@ -478,7 +478,7 @@
     "tests": "RemoteFilesTests/theServersTop|ServerSafetyTests/aLargeSelectionKeepsOrder"
   },
   {
-    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "file": "Strata/Browser/BrowserViewController+Reload.swift",
     "find": "if serverKind != nil, effectiveMode == .columns, columnController?.reloadActiveChild(invalidateCopy: true) == true { return }",
     "replace": "// Only the first column reloads.",
     "rule": "Server progress reloads the affected column without repeating the write",
@@ -4471,7 +4471,7 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "        split.sidebar.restoreLocation()",
+    "find": "                if pane === origin { split.sidebar.restoreLocation() }",
     "replace": "",
     "rule": "Saved network shares require clicking somewhere else before retrying a cancelled login",
     "tests": "ShareNavigationTests/cancellingLoginAllowsAnImmediateRetryOnTheSameSidebarRow"
@@ -5107,9 +5107,9 @@
     "tests": "RemoteSessionOwnershipTests/theLastCancelledWaiterRetiresItsAttemptBeforeARetryInEitherCompletionOrder"
   },
   {
-    "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "guard let self, let origin, origin.opening.cancel(request) else { return }",
-    "replace": "guard let self, let origin else { return }",
+    "file": "Strata/Window/BrowserWindowController+Notices.swift",
+    "find": "guard let self, let owner, !isClosed, isOnShow(owner), owner.opening.cancel(request) else { return }",
+    "replace": "guard let self, let owner, !isClosed, isOnShow(owner) else { return }",
     "rule": "Server reader cancellation native browser Cancel prevents delayed navigation",
     "tests": "RemoteSessionOwnershipTests/theNativeBrowserCancelButtonPreventsNavigationAfterADeferredReveal"
   },
@@ -5346,6 +5346,125 @@
     "tests": "FolderWatcherTests"
   },
   {
+    "file": "Strata/Window/BrowserWindowController.swift",
+    "find": "p.host.setHeader(visible: visible, title: title.text, symbol: title.symbol, active: p === pane,",
+    "replace": "p.host.setHeader(visible: visible && p === pane, title: title.text, symbol: title.symbol, active: p === pane,",
+    "rule": "Pane notices changing focus moves the file under the pointer",
+    "tests": "PaneAccessoryTests/theLocalFileUnderThePointerStaysPutWhenFocusLeavesAServerOrSearch"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Notices.swift",
+    "find": "side.container.showHeaderAccessory(isDualPane ? bar : nil)",
+    "replace": "side.container.showHeaderAccessory(isDualPane && side.pane === pane ? bar : nil)",
+    "rule": "Pane notices the unfocused side loses its search and server controls",
+    "tests": "PaneAccessoryTests/theLocalFileUnderThePointerStaysPutWhenFocusLeavesAServerOrSearch"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Notices.swift",
+    "find": "case .extract(let archive): owner.browser.extractArchive(archive)",
+    "replace": "case .extract(let archive): browser.extractArchive(archive)",
+    "rule": "Pane notices Extract All is redirected to the focused pane",
+    "tests": "AsyncActionContextTests/completedExtractionRevealsOnlyInThePaneThatStillWantsIt"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Notices.swift",
+    "find": "case .tryAgain(let folder): owner.browser.retryListing(of: folder)",
+    "replace": "case .tryAgain(let folder): browser.retryListing(of: folder)",
+    "rule": "Pane notices Reload reads the focused pane instead of the failed folder",
+    "tests": "PaneAccessoryTests/onlyTheOpenFolderShowsItsErrorAndReloadReadsThatPane"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Reload.swift",
+    "find": "if directory.lexicallyStandardized.fileViewKey == key { return .root }",
+    "replace": "if !directory.path.isEmpty { return .root }",
+    "rule": "Pane notices one failed listing covers an unopened folder in the other pane",
+    "tests": "PaneAccessoryTests/onlyTheOpenFolderShowsItsErrorAndReloadReadsThatPane"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Reload.swift",
+    "find": "if directory.lexicallyStandardized.fileViewKey == key { return .root }\n        switch effectiveMode {",
+    "replace": "if directory.lexicallyStandardized.fileViewKey == key { return .root }\n        switch BrowserViewMode.grid {",
+    "rule": "Pane notices ignore failed listings in expanded folders and deeper columns",
+    "tests": "PaneAccessoryTests/aFailedSubfolderIsReportedOnlyWhereItIsOpen"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Notices.swift",
+    "find": "case .tryAgain(let folder): owner.browser.retryListing(of: folder)",
+    "replace": "case .tryAgain: owner.browser.reloadFolder(nil)",
+    "rule": "Pane notices retrying a failed child refreshes the active folder instead",
+    "tests": "PaneAccessoryTests/aFailedSubfolderIsReportedOnlyWhereItIsOpen"
+  },
+  {
+    "file": "Strata/Browser/BrowserLoading.swift",
+    "find": "if invalidateCopy { invalidateChildren(of: node) }",
+    "replace": "",
+    "rule": "Pane notices retrying an expanded folder adopts the superseded read",
+    "tests": "BrowserLoadingTests/retryingAnExpandedFolderReplacesOnlyItsReadAndCollapseCancelsTheRetry"
+  },
+  {
+    "file": "Strata/Window/AccessoryBar.swift",
+    "find": "stack.setClippingResistancePriority(.init(150), for: .horizontal)",
+    "replace": "stack.setClippingResistancePriority(.defaultHigh, for: .horizontal)",
+    "rule": "Pane notices the search controls push the divider during a resize",
+    "tests": "PaneAccessoryTests/searchAdaptsToTheDividerWithoutMovingIt"
+  },
+  {
+    "file": "Strata/Window/PaneTabStrip.swift",
+    "find": "if keepVisible, let selected { row.scrollToVisible(selected.frame) }",
+    "replace": "_ = keepVisible",
+    "rule": "Pane notices search controls push the active tab out of sight",
+    "tests": "PaneAccessoryTests/searchLeavesRoomForTabsAndKeepsTheCurrentTabBesideItsControls"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController.swift",
+    "find": "            go(.folder(services.homeFolder), in: p)",
+    "replace": "            go(.folder(Places.home), in: p)",
+    "rule": "Pane notices Disconnect sends a hidden tab to the application home instead of its window’s Home",
+    "tests": "BackgroundTabTests/aBackgroundTabOnADisconnectedServerGoesHome"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Notices.swift",
+    "find": "case .disconnect(let server): disconnectServer(server)",
+    "replace": "case .disconnect(let server): disconnectServer(services.remote.copies.server(containing: pane.location)?.server ?? server)",
+    "rule": "Pane notices Disconnect ends the focused server instead of the chosen one",
+    "tests": "PaneAccessoryTests/disconnectOnTheUnfocusedSideLeavesTheOtherServerAlone"
+  },
+  {
+    "file": "Strata/Window/PaneNotices.swift",
+    "find": "            guard !Task.isCancelled, let self else { return }",
+    "replace": "            guard let self else { return }",
+    "rule": "Pane notices a late Trash read replaces the next visit",
+    "tests": "PaneAccessoryTests/aTrashReadBelongsToOneVisitEvenWhenTheFolderComesBack"
+  },
+  {
+    "file": "Strata/Window/PaneSearchContext.swift",
+    "find": "pane.browser.visibilityRevision == visibility,",
+    "replace": "true,",
+    "rule": "Pane notices a search button survives hiding and reopening its tab",
+    "tests": "PaneAccessoryTests/bothSearchBarsKeepTheirOwnScopeCaseSummaryAndSaveAction"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Search.swift",
+    "find": "let context = PaneSearchContext(self, pane: owner)",
+    "replace": "let context = PaneSearchContext(self, pane: pane)",
+    "rule": "Pane notices search controls act on the focused side when built",
+    "tests": "PaneAccessoryTests/bothSearchBarsKeepTheirOwnScopeCaseSummaryAndSaveAction"
+  },
+  {
+    "file": "Strata/Browser/PaneFetches.swift",
+    "find": "        replaced?()",
+    "replace": "        _ = replaced",
+    "rule": "Pane notices superseded archive progress survives until the next focus change",
+    "tests": "PaneAccessoryTests/archiveProgressReturnsToItsTabAndAStaleStopCannotReachANewArchive"
+  },
+  {
+    "file": "Strata/Window/FolderOpenSession.swift",
+    "find": "        if changesNotice { onNoticeChange?() }\n        return work",
+    "replace": "        return work",
+    "rule": "Pane notices the connection starts before its Cancel button can stop it",
+    "tests": "FolderOpenSessionTests/aNoticeCanCancelItsOwnInstalledTaskAndACancelledTaskClearsItsNotice"
+  },
+  {
     "file": "Strata/Window/FolderOpenSession.swift",
     "find": "guard let self, self.request === request else { return }",
     "replace": "guard let self else { return }",
@@ -5375,8 +5494,8 @@
   },
   {
     "file": "Strata/Window/Pane.swift",
-    "find": "        opening.cancel()\n        guard target != destination else { return }",
-    "replace": "        guard target != destination else { return }",
+    "find": "    func navigate(to target: Destination) {\n        opening.cancel()",
+    "replace": "    func navigate(to target: Destination) {",
     "rule": "Pane opening ownership a delayed open overrides newer navigation",
     "tests": "RemoteSessionOwnershipTests/navigatingAwayAndBackDiscardsADeferredServerOpening"
   },
@@ -5396,8 +5515,8 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController+Notices.swift",
-    "find": "    @objc func containerCopyProblem(_ notification: Notification) {\n        guard !showPendingOpening() else { return }",
-    "replace": "    @objc func containerCopyProblem(_ notification: Notification) {",
+    "find": "            guard case .folder = owner.destination, owner.opening.notice == nil, owner.notices.archive == nil else { continue }",
+    "replace": "",
     "rule": "Pane opening ownership an old listing failure replaces the Cancel button",
     "tests": "RemoteSessionOwnershipTests/aPendingOpeningNoticeFollowsItsPaneAndSurvivesOldListingFailures"
   },
@@ -5451,7 +5570,7 @@
     "tests": "InspectorFolderOpeningTests/providerFoldersArePreparedWithoutBecomingLocalSavedLocationsOrDraggableTitles"
   },
   {
-    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "file": "Strata/Browser/BrowserViewController+Reload.swift",
     "find": "refresh(invalidateCopy: true)",
     "replace": "refresh(invalidateCopy: false)",
     "rule": "Provider directory ownership explicit Reload keeps a stale provider listing",
@@ -6203,8 +6322,8 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController+Notices.swift",
-    "find": "        if let root = notification.userInfo?[\"copyRoot\"] as? String {\n            let ownedRoots = [services.copies.remoteCopies.root.path, services.copies.containerCopies.root.path]\n            guard ownedRoots.contains(root) else { return }\n        }",
-    "replace": "        // Accept problem notifications from any copy store.",
+    "find": "              root == services.copies.remoteCopies.root.path || root == services.copies.containerCopies.root.path else { return }",
+    "replace": "              !root.isEmpty else { return }",
     "rule": "Async action context ownership container copy problem notifications cross into another window's copy environment",
     "tests": "AsyncActionContextTests/containerStoresAndProblemNoticesStayScopedToTheirOwningBrowserServices"
   },
@@ -8169,7 +8288,7 @@
     "tests": "SessionNavigationTests/serverHistoryUsesItsOwnersCacheAndReopeningNeverStartsALogin"
   },
   {
-    "file": "Strata/Window/SearchFilterDraft.swift",
+    "file": "Strata/Window/PaneSearchContext.swift",
     "find": "pane.navigationRevision == revision,",
     "replace": "true,",
     "rule": "Search filters never apply after leaving and returning to the original search",
@@ -10475,8 +10594,8 @@
   },
   {
     "file": "Strata/Browser/PaneFetches.swift",
-    "find": "        replaceAction(from: origin)\n        self.action = Task { [weak self] in\n",
-    "replace": "        replaceAction(from: origin)\n        _ = Task { [weak self] in\n",
+    "find": "        guard replaceAction(from: origin) else { return }\n        self.action = Task { [weak self] in\n",
+    "replace": "        guard replaceAction(from: origin) else { return }\n        _ = Task { [weak self] in\n",
     "rule": "An archive looked up before going elsewhere is still unpacked: the pane doesn't hold its read",
     "tests": "AsyncActionContextTests/archiveBrowsingOpensInItsOriginatingPaneAndStopsWhenNavigationContextChanges"
   },
@@ -10720,8 +10839,8 @@
   },
   {
     "file": "Strata/Browser/PaneResults.swift",
-    "find": "            [total > shown ? String(",
-    "replace": "            [false ? String(",
+    "find": "            if total > shown { return [String(",
+    "replace": "            if false { return [String(",
     "rule": "A capped search's status says only how many are shown, not how many matched",
     "tests": "PaneResultsTests/aCappedSearchSaysSoAndASummaryIsSaidInsteadOfACount"
   },
@@ -10762,8 +10881,8 @@
   },
   {
     "file": "Strata/Browser/PaneResults.swift",
-    "find": "            summary.isEmpty ? [] : [summary]\n",
-    "replace": "            [summary]\n",
+    "find": "            return summary.isEmpty ? [] : [summary]\n",
+    "replace": "            return [summary]\n",
     "rule": "An empty results summary still takes a place in the status bar",
     "tests": "PaneResultsTests/aCappedSearchSaysSoAndASummaryIsSaidInsteadOfACount"
   },

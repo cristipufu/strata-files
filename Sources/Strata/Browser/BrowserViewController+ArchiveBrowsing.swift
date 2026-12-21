@@ -40,6 +40,10 @@ extension BrowserViewController: ArchiveOpeningPane {
     }
 
     func showOpening(_ archive: URL?, stop: (() -> Void)?) {
+        fetches.onActionReplaced = archive == nil ? nil : { [weak self] in
+            guard let self else { return }
+            delegate?.browser(self, openingArchive: nil, stop: nil)
+        }
         delegate?.browser(self, openingArchive: archive, stop: stop)
     }
 

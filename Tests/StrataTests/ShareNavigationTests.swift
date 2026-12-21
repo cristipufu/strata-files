@@ -53,7 +53,7 @@ import Testing
         #expect(window.location == original && window.window?.attachedSheet == nil)
         let cancelled = try selectShare()
         await fixture.driver.waitForStarts(2)
-        let bar = window.split.noticeBar
+        let bar = try #require(window.pane.notices.bar)
         let button = try #require(bar.view.subviews.compactMap { $0 as? NSStackView }.first?.views.compactMap { $0 as? NSButton }.first)
         try #require(button.sendAction(button.action, to: button.target))
         #expect(cancelled.isCancelled)

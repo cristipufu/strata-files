@@ -86,6 +86,7 @@ extension BrowserViewController {
         guard navigationRevision == revision, effectiveMode == newMode else { return }
         restoreSelection(selection, scroll: true)
         view.window?.makeFirstResponder(focusView)
+        delegate?.browserVisibleFoldersDidChange(self)
         delegate?.browserSelectionDidChange(self)
     }
 

@@ -5,6 +5,8 @@ protocol BrowserViewControllerDelegate: AnyObject {
     func browserShowInspector(_ browser: BrowserViewController)
     func browserSelectionDidChange(_ browser: BrowserViewController)
     func browserContentDidChange(_ browser: BrowserViewController)
+    func browserWillReload(_ browser: BrowserViewController)
+    func browserVisibleFoldersDidChange(_ browser: BrowserViewController)
     func browserStatusDidChange(_ browser: BrowserViewController)
     /// Column view moved deeper without changing the browser's folder.
     func browser(_ browser: BrowserViewController, columnLocationChanged url: URL)
@@ -24,6 +26,8 @@ protocol BrowserViewControllerDelegate: AnyObject {
 }
 
 extension BrowserViewControllerDelegate {
+    func browserWillReload(_ browser: BrowserViewController) {}
+    func browserVisibleFoldersDidChange(_ browser: BrowserViewController) {}
     func browser(_ browser: BrowserViewController, openInNewTab folder: URL) {}
 }
 
@@ -721,9 +725,10 @@ final class BrowserViewController: NSViewController {
         if complete, generation == appliedGeneration { refreshChangedFiles([]) }
     }
 
-    func loadChildren(of node: FileNode, selecting requested: [URL] = []) {
+    func loadChildren(of node: FileNode, selecting requested: [URL] = [], invalidateCopy: Bool = false) {
         let watched = watchExpandedFolder(node)
-        loading.loadChildren(of: node, showHidden: preferences.showHidden, applications: applicationFolders, after: watched) { [weak self, weak node] entries in
+        loading.loadChildren(of: node, showHidden: preferences.showHidden, applications: applicationFolders,
+                             invalidateCopy: invalidateCopy, after: watched) { [weak self, weak node] entries in
             guard let self, let node, self.node(for: node.url) === node else { return }
             if inlineRename.isEditing {
                 // The root listing is held until editing ends; applying it rereads the expanded folders.
@@ -1080,7 +1085,9 @@ final class BrowserViewController: NSViewController {
         if scroll, let first = indexes.first { outlineView.scrollRowToVisible(first) }
     }
 
-    var footer: BrowserFooter {
+    var footer: BrowserFooter { footer(searchSummary: "") }
+
+    func footer(searchSummary: String) -> BrowserFooter {
         if serverCommands.isCheckingDeletion {
             return BrowserFooter(details: String(localized: "Checking…"), showsProgress: true)
         }
@@ -1095,10 +1102,11 @@ final class BrowserViewController: NSViewController {
         if accountBrowser != nil, let directory, let (server, _) = services.remote.copies.server(containing: directory) {
             return BrowserFooter(details: server.name)
         }
+        if isShowingResults && !isLoaded { return BrowserFooter(details: searchSummary) }
         guard isLoaded, loadError == nil || loading.hasPartialListing else { return BrowserFooter() }
         var parts: [String]
         if isShowingResults {
-            parts = results.status(shown: filter.isEmpty ? nodes.count : rows.count)
+            parts = results.status(shown: filter.isEmpty ? nodes.count : rows.count, searchSummary: searchSummary)
         } else {
             parts = [filter.isEmpty
                 ? String(localized: "\(nodes.count) items", comment: "plural")

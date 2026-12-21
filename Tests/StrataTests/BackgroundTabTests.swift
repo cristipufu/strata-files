@@ -252,8 +252,8 @@ import Testing
         #expect(controller.showTab(shown))
         fixture.services.remote.notifications.post(name: .remoteServerDisconnected, object: fixture.services.remote.servers,
                                                    userInfo: ["serverID": server.id])
-        #expect(hidden.location == Places.home && shows(hidden, Places.home))
-        #expect(hidden.waiting?.server == server.id)
+        #expect(hidden.location == fixture.url("home") && shows(hidden, fixture.url("home")))
+        #expect(hidden.waiting?.server == server.id && hidden.waiting?.path == top.path)
         #expect(controller.pane === shown && shows(shown, fixture.url("a")))
         #expect(fixture.tree.snapshot() == Self.files)
     }
@@ -734,16 +734,17 @@ import Testing
             opener = tab
             work = controller.openFolder(in: tab, notice: .init(symbol: "server.rack", text: "Opening"),
                                          operation: { try await gate.read() }, failed: { _ in })
-            #expect(!controller.split.noticeBar.isHidden)
+            #expect(tab.notices.bar?.view.window === controller.window)
             let first = controller.sides[0].tabs[0]
             #expect(controller.showTab(first))
             return first
         }
         await gate.waitUntilStarted()
         if closing { autoreleasepool { #expect(opener.map { controller.closeTab($0) } == true) } }
-        #expect(controller.split.noticeBar.isHidden)
-        controller.refreshOpeningNotice()
-        #expect(controller.split.noticeBar.isHidden)
+        #expect(controller.pane.notices.bar == nil)
+        controller.updatePaneBars()
+        #expect(controller.pane.notices.bar == nil)
+        #expect(controller.split.splitViewItems[1].topAlignedAccessoryViewControllers.isEmpty)
         gate.finish(.success(fixture.url("c")))
         await work?.value
         work = nil
@@ -755,7 +756,7 @@ import Testing
             await tab.browser.directoryReads.task?.value
         }
         #expect(controller.pane === shown && shows(shown, fixture.url("a")))
-        #expect(controller.window?.title == "a" && controller.split.noticeBar.isHidden)
+        #expect(controller.window?.title == "a" && controller.pane.notices.bar == nil)
         #expect(fixture.tree.snapshot() == Self.files)
     }
 

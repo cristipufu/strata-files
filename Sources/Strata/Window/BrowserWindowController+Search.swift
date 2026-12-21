@@ -29,8 +29,6 @@ extension BrowserWindowController {
         if case .search(_, let scope) = destination {
             destination = .search(query, scope: scope)
             if let title = ResultsTitle(destination) { window?.title = title.window }
-            // Typing or deleting case: shows on the checkbox.
-            split.scopeBar.setMatchCase(IndexQuery.isCaseSensitive(query), applies: Self.caseApplies(query))
             updateHeaders()
             pane.search.run()
         } else {
@@ -48,9 +46,29 @@ extension BrowserWindowController {
         }
     }
 
+    func searchBar(for owner: Pane, text: String, scope: URL?) -> SearchScopeBar {
+        let bar = owner.searchBar(at: barPlacement)
+        let revision = owner.navigationRevision
+        let name = Places.displayName(scope ?? owner.location, copies: services.copies, names: services.folderNames)
+        bar.setSummary(owner.search.summary)
+        if bar.shows(revision: revision, folder: name) { return bar }
+        bar.configure(folderName: name, everywhere: scope == nil, matchCase: IndexQuery.isCaseSensitive(text),
+                      caseApplies: Self.caseApplies(text), revision: revision)
+        let context = PaneSearchContext(self, pane: owner)
+        bar.onScopeChange = { context.activate()?.changeSearchScope(everywhere: $0) }
+        bar.onMatchCase = { context.activate()?.setSearchCase($0) }
+        bar.onSave = { context.activate()?.saveSearch() }
+        bar.onFilters = { anchor in
+            guard let window = context.activate(), anchor.window === window.window else { return }
+            SearchFiltersController(query: text, context: context).show(from: anchor)
+        }
+        return bar
+    }
+
     func changeSearchScope(everywhere: Bool) {
         guard case .search(let text, _) = destination else { return }
         destination = .search(text, scope: everywhere ? nil : location)
+        updateChrome()
         pane.search.run()
     }
 
@@ -60,7 +78,7 @@ extension BrowserWindowController {
     }
 
     /// Match Case: the same search with `case:` added or taken out (so a saved search keeps it).
-    func setSearchCase(_ on: Bool) {
+    private func setSearchCase(_ on: Bool) {
         guard case .search(let text, let scope) = destination else { return }
         let updated = IndexQuery.settingCase(on, in: text)
         guard updated != text, !updated.isEmpty else { return }
@@ -69,7 +87,7 @@ extension BrowserWindowController {
         pane.search.run()
     }
 
-    func saveSearch() {
+    private func saveSearch() {
         guard case .search(let text, let scope) = destination else { return }
         let saved = SavedSearch(name: text, query: text, scopePath: scope?.path)
         guard services.savedSearches.save(saved) else { return }

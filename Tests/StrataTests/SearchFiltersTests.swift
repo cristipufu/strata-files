@@ -123,7 +123,7 @@ struct SearchFiltersTests {
         for pane in owner.panes { await pane.browser.directoryReads.task?.value }
         let pane = owner.pane
         pane.navigate(to: .search("invoice", scope: tree.url("left")))
-        let controller = SearchFiltersController(query: "invoice", context: SearchFilterContext(owner))
+        let controller = SearchFiltersController(query: "invoice", context: PaneSearchContext(owner, pane: pane))
         controller.loadViewIfNeeded()
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
         let controls = descendants(controller.view)
@@ -133,15 +133,15 @@ struct SearchFiltersTests {
         let apply = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == String(localized: "Apply") })
         #expect(apply.sendAction(apply.action, to: apply.target))
         #expect(pane.destination == .search(#"invoice size:">1mb""#, scope: tree.url("left")))
-        let context = SearchFilterContext(owner)
+        let context = PaneSearchContext(owner, pane: pane)
         let saved = pane.destination
         pane.navigate(to: .folder(tree.url("left"))); pane.navigate(to: saved)
         #expect(!context.apply("kind:pdf"))
-        let switched = SearchFilterContext(owner)
+        let switched = PaneSearchContext(owner, pane: pane)
         owner.window?.makeFirstResponder(owner.panes[1].browser.focusView)
         #expect(!switched.apply("kind:pdf"))
         owner.window?.makeFirstResponder(pane.browser.focusView)
-        let closed = SearchFilterContext(owner)
+        let closed = PaneSearchContext(owner, pane: pane)
         owner.windowWillClose(Notification(name: NSWindow.willCloseNotification))
         #expect(!closed.apply("kind:pdf"))
         #expect(tree.snapshot() == ["left/", "left/Invoice.pdf", "right/"])
