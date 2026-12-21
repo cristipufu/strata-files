@@ -44,9 +44,11 @@ extension NSUserInterfaceItemIdentifier {
     static let size = Self("size")
     static let kind = Self("kind")
     static let tags = Self("tags")
+    static let cloud = Self("cloud")
     static let location = Self("location")
     static let nameCell = Self("NameCell")
     static let textCell = Self("TextCell")
+    static let cloudCell = Self("CloudCell")
     static let groupCell = Self("GroupCell")
 }
 
@@ -190,7 +192,8 @@ final class BrowserViewController: NSViewController {
                         childFolderSizes: { [weak self] in self?.childFolderSizes($0) ?? [:] },
                         media: { [weak self] in self?.mediaInfo.cached($0) },
                         requestMedia: { [weak self] in self?.mediaInfo.request($0) },
-                        tags: { [tags = services.tags] in tags.cachedTags(for: $0).map(\.name) }))
+                        tags: { [tags = services.tags] in tags.cachedTags(for: $0).map(\.name) },
+                        cloud: { [cloud = services.cloud] in cloud.status(for: $0) }))
     let pending = BrowserPendingActions()
     var isApplyingListing = false {
         willSet {
@@ -359,6 +362,7 @@ final class BrowserViewController: NSViewController {
         for column in ListColumn.allCases {
             addColumn(NSUserInterfaceItemIdentifier(column.rawValue), column.title, width: column.preferredWidth,
                       min: column.minWidth, ascending: column.ascending, alignment: column.alignment)
+            if let symbol = column.headerSymbol { showSymbol(symbol, titled: column.title, inHeaderOf: column) }
         }
         addColumn(.location, String(localized: "Where"), width: 220, min: 100, ascending: true)
         ov.tableColumn(withIdentifier: .location)?.isHidden = true
@@ -368,12 +372,26 @@ final class BrowserViewController: NSViewController {
         }
     }
 
+    private func showSymbol(_ name: String, titled title: String, inHeaderOf column: ListColumn) {
+        guard let column = outlineView.tableColumn(withIdentifier: .init(column.rawValue)),
+              let image = NSImage(systemSymbolName: name, accessibilityDescription: title)?
+                .withSymbolConfiguration(.init(pointSize: 11, weight: .regular)) else { return }
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        let header = NSMutableAttributedString(attachment: attachment)
+        let centered = NSMutableParagraphStyle()
+        centered.alignment = .center
+        header.addAttributes([.paragraphStyle: centered, .foregroundColor: NSColor.headerTextColor], range: NSRange(location: 0, length: header.length))
+        column.headerCell.attributedStringValue = header
+        column.headerToolTip = title
+    }
+
     /// Right-click the column titles to show or hide a column (Name always shows; Where comes with results).
     private func columnsMenu() -> NSMenu {
         let ov = outlineView
         let columnsMenu = NSMenu()
         for id in Self.optionalColumns {
-            guard let column = ov.tableColumn(withIdentifier: id) else { continue }
+            guard let column = ListColumn(rawValue: id.rawValue) else { continue }
             let item = NSMenuItem(title: column.title, action: #selector(toggleListColumn(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = id.rawValue
@@ -416,7 +434,7 @@ final class BrowserViewController: NSViewController {
     /// Shows the columns you haven't hidden (and ticks them in the menu on the titles); Name takes up the difference
     /// (before the list is laid out, the window's first layout does that).
     private func applyColumnVisibility(fitName: Bool) {
-        let hidden = preferences.hiddenListColumns
+        let hidden = preferences.hiddenListColumns, showedCloud = showsCloudColumn
         for id in Self.optionalColumns {
             outlineView.tableColumn(withIdentifier: id)?.isHidden = hidden.contains(id.rawValue)
         }
@@ -424,7 +442,11 @@ final class BrowserViewController: NSViewController {
             item.state = (item.representedObject as? String).map { hidden.contains($0) ? .off : .on } ?? .off
         }
         if fitName { fitNameColumn() }
+        // The badges beside the names come and go with it.
+        if showedCloud != showsCloudColumn { clipboardChanged() }
     }
+
+    var showsCloudColumn: Bool { outlineView.tableColumn(withIdentifier: .cloud)?.isHidden == false }
 
     private func addColumn(_ id: NSUserInterfaceItemIdentifier, _ title: String, width: CGFloat, min: CGFloat,
                            ascending: Bool, alignment: NSTextAlignment = .left) {
@@ -935,7 +957,7 @@ final class BrowserViewController: NSViewController {
     func resortAfterMetadata() {
         guard canResortDisplayedRows, filtering.typed.isEmpty else { return }
         if inlineRename.isEditing { return resorting.holdForEditing() }
-        if ordering.choice?.key == .tags { columnController?.resortLoadedColumns() }
+        if [.tags, .cloud].contains(ordering.choice?.key) { columnController?.resortLoadedColumns() }
         let selection = selectedURLs
         var sorted = nodes
         let changedParents = ordering.sort(&sorted)

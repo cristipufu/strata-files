@@ -49,12 +49,13 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
         go(.folder(url.deletingLastPathComponent().lexicallyStandardized), in: owner, select: url)
     }
 
-    /// The folders every window's panes show, in their tabs in the background too.
+    /// The folders every window's panes show, in their tabs in the background too, with those expanded in List view
+    /// and every column's.
     static func foldersShown() -> Set<String> {
         var shown: Set<String> = []
         for case let controller as BrowserWindowController in NSApp.windows.compactMap(\.windowController) {
             for pane in controller.allPanes {
-                if let folder = pane.browser.directory { shown.insert(folder.lexicallyStandardized.path) }
+                for folder in pane.browser.foldersShown { shown.insert(folder.lexicallyStandardized.path) }
             }
         }
         return shown

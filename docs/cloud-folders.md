@@ -6,7 +6,19 @@ Folders sidebar. Discovery runs in the background at launch, when Strata Files b
 Different accounts stay separate. An app must be signed in and have created its local account folder; installing
 the app alone creates no shortcut. Symlinks and hidden scratch folders are skipped.
 
-File Provider placeholders show a cloud badge. Download Now uses a coordinated read to ask the installed provider
+An item only in the cloud has a cloud with a down arrow, and one in both places a cloud without an arrow, as in Finder's
+iCloud Status column. One still to upload or uploading has a cloud with an up arrow, and a circled down arrow marks one
+that is downloading.
+
+A folder is in both places only when everything in it is. iCloud reports just the folder itself, so Strata Files looks
+through what it holds, without fetching anything: one thing only in the cloud, at any depth, gives the folder the down
+arrow, and Download Now asks for each such thing. The search stops at the first it finds, or after 10,000 items.
+
+List view has an iCloud Status column, hidden until chosen from the header's menu or View Options. While it shows, the
+names carry no badge. Sorting by it, there or with View → Sort By, puts items on the move first, then those in both
+places, then folders not fully downloaded, then those only in the cloud. States are read for the folders shown, not for search results.
+
+File Provider placeholders show the badge of an item only in the cloud. Download Now uses a coordinated read to ask the installed provider
 to materialize an individual file. Reading and coordination run on a worker, and the chosen item and parent are
 verified before requesting and after coordination. Links, replaced items and redirected parents are refused.
 Provider folders can be browsed normally; making an entire folder available offline remains a provider action.

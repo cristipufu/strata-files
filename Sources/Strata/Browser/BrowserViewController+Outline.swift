@@ -17,6 +17,12 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         }.sorted { $0.0 < $1.0 }.map(\.1)
     }
 
+    /// The folders whose items this pane shows: its own, those expanded in List view, and every column's.
+    var foldersShown: [URL] {
+        let others = effectiveMode == .columns ? columnController?.columnFolders ?? [] : visibleExpandedFolders.map(\.url)
+        return (directory.map { [$0] } ?? []) + others
+    }
+
     /// A capped allowance or a failed directory open falls back to the root watch's periodic refresh.
     var hasUnwatchedExpandedFolders: Bool {
         visibleExpandedFolders.contains { !expandedWatches.covers($0.url) }
@@ -131,9 +137,15 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             }()
             cell.configure(name: entry.listName(showingExtension: preferences.showListNameExtensions), icon: services.thumbnails.icon(for: entry), matches: node.matchIndices, dimmed: dimmed,
                            git: git.badge(for: entry.url, isDirectory: entry.isDirectory), tags: services.tags.tags(for: entry.url),
-                           cloud: services.cloud.status(for: entry.url), thumbnail: preferences.showIconPreviews ? entry : nil,
+                           cloud: showsCloudColumn ? nil : services.cloud.status(for: entry.url), thumbnail: preferences.showIconPreviews ? entry : nil,
                            thumbnails: services.thumbnails, scale: outlineView.window?.backingScaleFactor ?? 2,
                            typography: listTypography)
+            return cell
+        }
+        if column.identifier == .cloud {
+            let cell = outlineView.makeView(withIdentifier: .cloudCell, owner: nil) as? CloudStatusCellView ?? CloudStatusCellView()
+            cell.identifier = .cloudCell
+            cell.badge.status = services.cloud.status(for: entry.url)
             return cell
         }
         let cell = outlineView.makeView(withIdentifier: .textCell, owner: nil) as? TextCellView ?? {

@@ -2343,14 +2343,14 @@
   },
   {
     "file": "Strata/Model/CloudStatus.swift",
-    "find": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url) == .downloaded else { return false }",
-    "replace": "guard lstat(url.path, &info) == 0, status(url) == .downloaded else { return false }",
+    "find": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url)?.isRemovable == true else { return false }",
+    "replace": "guard lstat(url.path, &info) == 0, status(url)?.isRemovable == true else { return false }",
     "rule": "Remove Download evicts through a link",
     "tests": "DeleteScopeTests/removeDownload"
   },
   {
     "file": "Strata/Model/CloudStatus.swift",
-    "find": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url) == .downloaded else { return false }",
+    "find": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url)?.isRemovable == true else { return false }",
     "replace": "guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url) != .cloudOnly else { return false }",
     "rule": "Remove Download evicts what's still uploading",
     "tests": "DeleteScopeTests/removeDownload"
@@ -8190,14 +8190,14 @@
   },
   {
     "file": "Strata/Model/CloudStatus.swift",
-    "find": "            guard url.isFileURL, status == .cloudOnly || status == .providerOnly else { throw POSIXError(.EINVAL) }",
-    "replace": "            guard url.isFileURL, status != nil else { throw POSIXError(.EINVAL) }",
+    "find": "            guard url.isFileURL, status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
+    "replace": "            guard url.isFileURL, status != nil else {",
     "rule": "Cloud downloads refuse local files before requesting materialization",
     "tests": "CloudFoldersTests/downloadsRefuse"
   },
   {
     "file": "Strata/Model/CloudStatus.swift",
-    "find": "                guard status(url) == .downloaded else { throw POSIXError(.EPERM) }",
+    "find": "                guard status(url)?.isRemovable == true else { throw POSIXError(.EPERM) }",
     "replace": "                // Broken: trust the previous upload state.",
     "rule": "Cloud eviction rechecks upload state before freeing local content",
     "tests": "CloudFoldersTests/evictionRechecks"
@@ -8226,8 +8226,8 @@
   },
   {
     "file": "Strata/Model/CloudStatus.swift",
-    "find": "            guard url.isFileURL, status == .cloudOnly || status == .providerOnly else { throw POSIXError(.EINVAL) }",
-    "replace": "            guard status == .cloudOnly || status == .providerOnly else { throw POSIXError(.EINVAL) }",
+    "find": "            guard url.isFileURL, status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
+    "replace": "            guard status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {",
     "rule": "Cloud downloads never interpret a remote URL as a local file",
     "tests": "CloudFoldersTests/remoteURLsCannot"
   },
@@ -10047,8 +10047,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Cloud.swift",
-    "find": "            return status == .cloudOnly || status == .providerOnly && !entry.isDirectory && !entry.isSymlink",
-    "replace": "            return status == .cloudOnly || status == .providerOnly && !entry.isDirectory",
+    "find": "            return status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly && !entry.isDirectory && !entry.isSymlink",
+    "replace": "            return status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly && !entry.isDirectory",
     "rule": "Download Now asks a provider to download a link",
     "tests": "SelectionChoiceTests/downloadNowTakesICloudItemsAndOtherProvidersFilesOnly"
   },

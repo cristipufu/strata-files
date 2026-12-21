@@ -17,7 +17,7 @@ extension BrowserViewController {
     static func downloadable(_ entries: [FileEntry], status: (URL) -> CloudStatus?) -> [URL] {
         entries.filter { entry in
             let status = status(entry.url)
-            return status == .cloudOnly || status == .providerOnly && !entry.isDirectory && !entry.isSymlink
+            return status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly && !entry.isDirectory && !entry.isSymlink
         }.map(\.url)
     }
 
@@ -35,7 +35,7 @@ extension BrowserViewController {
             if let self, let window, self.view.window === window, window.isVisible, !failures.isEmpty {
                 FileAlerts.report(failures.map { (url: $0.0, error: $0.1) }, .download, in: window)
             }
-            cloud.refresh(Set(urls.map { $0.deletingLastPathComponent() }))
+            cloud.refresh(Set(urls.map { $0.deletingLastPathComponent() } + urls))
         }
     }
 
@@ -48,7 +48,7 @@ extension BrowserViewController {
             guard !urls.isEmpty else { return }
             // Said in its window; one closed meanwhile isn't told with an alert of the app's.
             if !failures.isEmpty, let window { FileAlerts.report(failures.map { (url: $0.0, error: $0.1) }, .removeDownload, in: window) }
-            cloud.refresh(Set(urls.map { $0.deletingLastPathComponent() }))
+            cloud.refresh(Set(urls.map { $0.deletingLastPathComponent() } + urls))
         }
     }
 }

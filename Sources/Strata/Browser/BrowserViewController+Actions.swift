@@ -220,7 +220,7 @@ extension BrowserViewController {
 
     /// View ▸ Sort By: the same orders as the list's column headers, for every view. Tags follow `sortMenuKeys`.
     static let sortMenuKeys: [(key: NSUserInterfaceItemIdentifier, ascending: Bool)] = [
-        (.name, true), (.kind, true), (.modified, false), (.created, false), (.size, false), (.tags, true),
+        (.name, true), (.kind, true), (.modified, false), (.created, false), (.size, false), (.tags, true), (.cloud, true),
     ]
 
     @objc func sortBy(_ sender: NSMenuItem) {
@@ -493,10 +493,10 @@ extension BrowserViewController {
         services.cloud.load(paths: nodes.map(\.entry.locationKey), in: directory)
     }
 
-    /// Tags changed (here or in another window) or were read: redraw what's shown.
+    /// Tags or cloud states changed (here or in another window) or were read: redraw what's shown.
     @objc func tagsChanged() {
         reloadVisibleCells()
-        if ordering.choice?.key == .tags { scheduleResort() }
+        if [.tags, .cloud].contains(ordering.choice?.key) { scheduleResort() }
     }
 
     /// Items' own icons arrived (an app's, a package's, a special folder's): rows drawn with their kind's draw them.

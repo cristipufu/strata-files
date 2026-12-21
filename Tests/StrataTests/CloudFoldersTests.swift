@@ -10,6 +10,128 @@ import Testing
 @testable import StrataSearch
 
 struct CloudFoldersTests {
+    @Test func badgesTellWhetherAnItemIsInTheCloudHereOrBoth() {
+        let badge = CloudBadge()
+        let symbols: [(CloudStatus, String?)] = [
+            (.cloudOnly, "icloud.and.arrow.down"), (.downloaded, "icloud"), (.providerOnly, "icloud.and.arrow.down"), (.local, nil),
+            (.uploading, "icloud.and.arrow.up"), (.waitingToUpload, "icloud.and.arrow.up"), (.downloading, "arrow.down.circle"),
+            (.partlyDownloaded, "icloud.and.arrow.down"),
+        ]
+        for (status, symbol) in symbols {
+            badge.status = status
+            #expect(status.symbolName == symbol && badge.isHidden == (symbol == nil) && (badge.image == nil) == (symbol == nil))
+            #expect(badge.toolTip == (symbol == nil ? nil : status.label))
+        }
+    }
+
+    @Test func aFolderIsInBothPlacesOnlyWhenAllItHoldsIs() throws {
+        let tree = try TestTree("here/a.mov", "here/deep/b.mov", "gone/cloud a.mov", "gone/cloud b.mov", "mixed/a.mov", "mixed/cloud b.mov",
+                                "nested/deep/deeper/cloud a.mov", "unlisted/cloud folder/cloud a.mov", "empty/", "linked/link -> ../cloud target",
+                                "cloud target/cloud a.mov")
+        let before = tree.snapshot()
+        var checked: [String] = []
+        let isDataless = { (path: String, _: stat) -> Bool in
+            checked.append(path)
+            return (path as NSString).lastPathComponent.hasPrefix("cloud")
+        }
+        func status(_ folder: String, limit: Int = 10_000, coming: Bool = false) -> CloudStatus {
+            CloudStatus.folderStatus(tree.url(folder).path, limit: limit, isDataless: isDataless, isComing: { _ in coming })
+        }
+        #expect(["here", "empty", "linked"].map { status($0) } == [.downloaded, .downloaded, .downloaded])
+        #expect(["gone", "mixed", "nested", "unlisted"].map { status($0) } == Array(repeating: .partlyDownloaded, count: 4))
+        // A folder that is itself only in the cloud would be fetched by listing it, and a link leads elsewhere.
+        #expect(!checked.contains { $0.contains("cloud folder/") || $0.contains("link/") })
+        #expect(status("gone", coming: true) == .downloading && status("here", coming: true) == .downloaded)
+        #expect(status("nested", limit: 2) == .downloaded && status("nested", limit: 3) == .partlyDownloaded)
+        // Its size is still worked out, and both of the cloud's commands have something to do in it.
+        #expect(!CloudStatus.partlyDownloaded.isPlaceholder && CloudStatus.partlyDownloaded.isRemovable && !CloudStatus.partlyDownloaded.isActive)
+        #expect(CloudActions.removable([tree.url("mixed")], status: { _ in .partlyDownloaded }) == [tree.url("mixed")])
+        #expect(throws: Never.self) { try CloudActions.Download(tree.url("mixed"), status: .partlyDownloaded) }
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func downloadingAFolderAsksForEachThingInItThatIsOnlyInTheCloud() throws {
+        let tree = try TestTree("folder/a", "folder/cloud b", "folder/deep/cloud c", "folder/cloud deep/d", "folder/link -> ../cloud other", "cloud other")
+        let before = tree.snapshot()
+        var asked: [String] = []
+        #expect(throws: POSIXError(.EBUSY)) {
+            try CloudActions.Download.requestDownload(of: tree.url("folder").path, isDataless: { path, _ in
+                (path as NSString).lastPathComponent.hasPrefix("cloud")
+            }) { url in
+                asked.append(String(url.path.dropFirst(tree.root.path.count + 1)))
+                if url.lastPathComponent == "cloud b" { throw POSIXError(.EBUSY) }
+            }
+        }
+        #expect(asked.first == "folder" && asked.last == "folder/deep/cloud c")
+        #expect(asked.sorted() == ["folder", "folder/cloud b", "folder/cloud deep", "folder/deep/cloud c"])
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func transfersAreFollowedInExpandedFoldersAndEveryColumn() async throws {
+        let tree = try TestTree("folder/movie.mov", "folder/inner/note.txt", "other.txt")
+        let before = tree.snapshot()
+        let owner = try await ActionBrowser(tree.root)
+        defer { owner.close() }
+        let browser = owner.browser
+        func shown() -> [String] { browser.foldersShown.map(\.lexicallyStandardized.path) }
+        let root = tree.root.lexicallyStandardized.path, folder = tree.url("folder").lexicallyStandardized.path
+        #expect(shown() == [root])
+        let node = try #require(browser.node(for: tree.url("folder")))
+        browser.outlineView.expandItem(node)
+        for _ in 0..<200 where browser.node(for: tree.url("folder/movie.mov")) == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(shown() == [root, folder])
+        #expect(BrowserWindowController.foldersShown().isSuperset(of: [root, folder]))
+        browser.outlineView.collapseItem(node)
+        #expect(shown() == [root])
+        browser.setMode(.columns, remember: false)
+        browser.columns.select([tree.url("folder")], scroll: false)
+        for _ in 0..<200 where shown().count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(shown() == [root, root, folder])
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func theStatusColumnTakesOverTheNamesBadgesAndSortsByState() async throws {
+        let tree = try TestTree("a.mov", "b.mov", "c.mov", "d.txt"), state = try TestTree()
+        let environment = try PreviewEnvironment(state)
+        let states: [String: CloudStatus] = ["a.mov": .cloudOnly, "b.mov": .downloaded, "c.mov": .uploading]
+        let store = CloudStore(reader: { paths, _ in
+            (paths, Dictionary(uniqueKeysWithValues: paths.compactMap { path in states[URL(filePath: path).lastPathComponent].map { (path, $0) } }))
+        })
+        let owner = environment.services
+        let services = BrowserServices.configured(transfers: owner.transfers, visits: owner.visits, windows: .headless, remote: owner.remote,
+                                                  containers: owner.containers, containerStore: owner.containerStore, clipboard: owner.clipboard,
+                                                  cloud: store)
+        let browser = BrowserViewController(services: services)
+        defer { browser.stopBackgroundWork() }
+        browser.view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
+        browser.setMode(.list, remember: false)
+        let entries = try ["a.mov", "b.mov", "c.mov", "d.txt"].map { try #require(FileEntry(url: tree.url($0))) }
+        browser.showResults(entries, total: entries.count)
+        await store.load(paths: entries.map(\.locationKey), in: tree.root)?.value
+        let column = try #require(browser.outlineView.tableColumn(withIdentifier: .cloud))
+        let name = try #require(browser.outlineView.tableColumn(withIdentifier: .name))
+        func cell(_ column: NSTableColumn, _ file: String) throws -> NSView {
+            let node = try #require(browser.node(for: tree.url(file)))
+            return try #require(browser.outlineView(browser.outlineView, viewFor: column, item: node))
+        }
+        func nameBadge() throws -> Bool {
+            try cell(name, "a.mov").subviews.compactMap { $0 as? CloudBadge }.contains { !$0.isHidden }
+        }
+        #expect(try column.isHidden && nameBadge())
+        let item = try #require(browser.outlineView.headerView?.menu?.items.first { $0.representedObject as? String == "cloud" })
+        #expect(item.title == ListColumn.cloud.title && column.headerToolTip == item.title)
+        browser.perform(try #require(item.action), with: item)
+        #expect(try !column.isHidden && item.state == .on && !nameBadge())
+        let shown = try ["a.mov", "b.mov", "c.mov", "d.txt"].map { try #require(cell(column, $0) as? CloudStatusCellView).badge.status }
+        #expect(shown == [.cloudOnly, .downloaded, .uploading, nil])
+        browser.applySort(.cloud, ascending: true)
+        #expect(browser.topLevelEntries.map(\.name) == ["c.mov", "b.mov", "a.mov", "d.txt"])
+        browser.applySort(.cloud, ascending: false)
+        #expect(browser.topLevelEntries.map(\.name) == ["d.txt", "a.mov", "b.mov", "c.mov"])
+        #expect(tree.snapshot() == ["a.mov", "b.mov", "c.mov", "d.txt"])
+        withExtendedLifetime((environment, state)) {}
+    }
+
     @Test func discoveryIncludesOnlyPresentPhysicalAccounts() throws {
         let tree = try TestTree("Library/Mobile Documents/com~apple~CloudDocs/", "Library/CloudStorage/Dropbox/",
                                 "Library/CloudStorage/GoogleDrive-first/", "Library/CloudStorage/GoogleDrive-second/",

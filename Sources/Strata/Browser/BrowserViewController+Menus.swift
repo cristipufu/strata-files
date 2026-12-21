@@ -106,7 +106,7 @@ extension BrowserViewController {
             hasApps: !selectedApps.isEmpty,
             containers: selectedContainers,
             canDownload: !downloadableCloudURLs.isEmpty,
-            canRemoveDownload: selectedCloudStatuses.contains(.downloaded),
+            canRemoveDownload: selectedCloudStatuses.contains(where: \.isRemovable),
             folderIsStack: folderIsStack,
             folderIsEngine: targetDirectory.map(containerCopies.engineFolder) != nil,
             folderIsArchiveCopy: targetDirectory.map(ArchiveCache.contains) == true,

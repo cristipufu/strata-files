@@ -16,6 +16,8 @@ package nonisolated enum CloudStatus: Sendable, Equatable {
     case waitingToUpload
     /// Here, and in the cloud (Remove Download frees the space).
     case downloaded
+    /// A folder that is here and in the cloud, with items in it that are only in the cloud.
+    case partlyDownloaded
 
     package static let keys: Set<URLResourceKey> = [
         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey,
@@ -33,8 +35,51 @@ package nonisolated enum CloudStatus: Sendable, Equatable {
             guard CloudFolders.providerRoot(for: url, home: home) != nil else { return nil }
             return providerStatus(flags: info.st_flags)
         }
-        return ubiquitousStatus(downloading: values.ubiquitousItemIsDownloading, uploading: values.ubiquitousItemIsUploading,
-                                downloadStatus: values.ubiquitousItemDownloadingStatus, uploaded: values.ubiquitousItemIsUploaded)
+        let own = ubiquitousStatus(downloading: values.ubiquitousItemIsDownloading, uploading: values.ubiquitousItemIsUploading,
+                                   downloadStatus: values.ubiquitousItemDownloadingStatus, uploaded: values.ubiquitousItemIsUploaded)
+        return own == .downloaded && info.st_mode & S_IFMT == S_IFDIR ? folderStatus(url.path) : own
+    }
+
+    /// The state of a folder that is here and in the cloud. iCloud reports only the folder itself, so what it holds
+    /// decides: anything in it only in the cloud, at any depth, and it isn't all here. Past `limit` items it counts as
+    /// here, since folders are read again while they're shown.
+    package static func folderStatus(_ folder: String, limit: Int = 10_000, isDataless: (String, stat) -> Bool = { DatalessFile.isDataless($1) },
+                                     isComing: (String) -> Bool = isComing) -> CloudStatus {
+        var missing: String?
+        visitCloudOnly(in: folder, limit: limit, isDataless: isDataless) { missing = $0; return false }
+        guard let missing else { return .downloaded }
+        return isComing(missing) ? .downloading : .partlyDownloaded
+    }
+
+    /// Whether iCloud is downloading the item, or was asked to.
+    package static func isComing(_ path: String) -> Bool {
+        let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.ubiquitousItemIsDownloadingKey, .ubiquitousItemDownloadRequestedKey])
+        return values?.ubiquitousItemIsDownloading == true || values?.ubiquitousItemDownloadRequested == true
+    }
+
+    /// Visits what is only in the cloud inside `folder`, nearest first, until `visit` returns false. It fetches nothing:
+    /// a folder that is itself only in the cloud is visited but not entered, and links aren't followed.
+    package static func visitCloudOnly(in folder: String, limit: Int = .max, isDataless: (String, stat) -> Bool = { DatalessFile.isDataless($1) },
+                                       visit: (String) -> Bool) {
+        DatalessFile.withoutMaterializing {
+            var folders = [folder], next = 0, left = limit
+            while next < folders.count {
+                let parent = folders[next]
+                next += 1
+                for name in (try? FileManager.default.contentsOfDirectory(atPath: parent)) ?? [] {
+                    guard left > 0, !Task.isCancelled else { return }
+                    left -= 1
+                    let path = parent + "/" + name
+                    var info = stat()
+                    guard lstat(path, &info) == 0 else { continue }
+                    if isDataless(path, info) {
+                        guard visit(path) else { return }
+                    } else if info.st_mode & S_IFMT == S_IFDIR {
+                        folders.append(path)
+                    }
+                }
+            }
+        }
     }
 
     package static func ubiquitousStatus(downloading: Bool?, uploading: Bool?, downloadStatus: URLUbiquitousItemDownloadingStatus?,
@@ -60,13 +105,15 @@ package nonisolated enum CloudStatus: Sendable, Equatable {
         return (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true
     }
 
-    package var symbolName: String {
+    /// The arrow says which way an item still has to go, and a plain cloud that all of it is in both places. None for local
+    /// File Provider content, which may not have been uploaded.
+    package var symbolName: String? {
         switch self {
-        case .cloudOnly, .providerOnly: "icloud"
-        case .local: "arrow.down.circle"
-        case .downloading: "icloud.and.arrow.down"
+        case .cloudOnly, .providerOnly, .partlyDownloaded: "icloud.and.arrow.down"
+        case .downloading: "arrow.down.circle"
         case .uploading, .waitingToUpload: "icloud.and.arrow.up"
-        case .downloaded: "checkmark.icloud"
+        case .downloaded: "icloud"
+        case .local: nil
         }
     }
 
@@ -79,12 +126,15 @@ package nonisolated enum CloudStatus: Sendable, Equatable {
         case .uploading: String(localized: "Uploading", comment: "Cloud status of an item")
         case .waitingToUpload: String(localized: "Waiting to upload", comment: "Cloud status of an item")
         case .downloaded: String(localized: "Downloaded", comment: "Cloud status of an item: here and in the cloud")
+        case .partlyDownloaded: String(localized: "Not fully downloaded", comment: "Cloud status of a folder: some or all of what's in it is only in the cloud")
         }
     }
 
     /// Whether it's mid-transfer (worth checking again soon).
     package var isActive: Bool { self == .downloading || self == .uploading || self == .waitingToUpload }
     package var isPlaceholder: Bool { self == .cloudOnly || self == .providerOnly }
+    /// Whether Remove Download can free its space: it's in the cloud, and here at least in part.
+    package var isRemovable: Bool { self == .downloaded || self == .partlyDownloaded }
 }
 
 /// Asks the cloud provider to bring items here, or to free their space (they stay in the cloud). Each returns the items
@@ -95,7 +145,9 @@ package enum CloudActions {
         package let provider: Bool
 
         package init(_ url: URL, status: CloudStatus?) throws {
-            guard url.isFileURL, status == .cloudOnly || status == .providerOnly else { throw POSIXError(.EINVAL) }
+            guard url.isFileURL, status == .cloudOnly || status == .partlyDownloaded || status == .providerOnly else {
+                throw POSIXError(.EINVAL)
+            }
             chosen = try ChosenFile(url, resolveParent: false)
             provider = status == .providerOnly
             try chosen.withDescriptor { _, info in
@@ -112,7 +164,7 @@ package enum CloudActions {
         package static func request(_ chosen: ChosenFile, provider: Bool) throws {
             let url = chosen.url
             if !provider {
-                try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                try requestDownload(of: url.path)
                 return
             }
             // File coordination asks the installed provider to materialize the file before handing it to a reader.
@@ -133,6 +185,19 @@ package enum CloudActions {
             if let error = coordinationError { throw error }
             if let error = readError { throw error }
             guard accessed else { throw POSIXError(.EIO) }
+        }
+
+        /// Asks for the item and, in a folder that is already here, for each thing in it that isn't, going on past
+        /// failures (the first is thrown).
+        package static func requestDownload(of path: String, isDataless: (String, stat) -> Bool = { DatalessFile.isDataless($1) },
+                                            start: (URL) throws -> Void = { try FileManager.default.startDownloadingUbiquitousItem(at: $0) }) throws {
+            var failure: (any Error)?
+            func ask(_ path: String) {
+                do { try start(URL(fileURLWithPath: path)) } catch { failure = failure ?? error }
+            }
+            ask(path)
+            CloudStatus.visitCloudOnly(in: path, isDataless: isDataless) { ask($0); return true }
+            if let failure { throw failure }
         }
     }
 
@@ -155,7 +220,7 @@ package enum CloudActions {
         var seen = Set<String>()
         return urls.filter { url in
             var info = stat()
-            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url) == .downloaded else { return false }
+            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, status(url)?.isRemovable == true else { return false }
             return seen.insert(url.lexicallyStandardized.path).inserted
         }
     }
@@ -175,7 +240,7 @@ package enum CloudActions {
         return choices.compactMap { url, choice in
             do {
                 let chosen = try choice.get()
-                guard status(url) == .downloaded else { throw POSIXError(.EPERM) }
+                guard status(url)?.isRemovable == true else { throw POSIXError(.EPERM) }
                 try chosen.withDescriptor { _, info in
                     guard info.st_mode & S_IFMT != S_IFLNK else { throw POSIXError(.EPERM) }
                 }
@@ -302,8 +367,18 @@ extension Notification.Name {
         folders.removeAll { $0 == key }
         folders.append(key)
         trim()
-        if changed { NotificationCenter.default.post(name: .cloudStatusChanged, object: self) }
+        if changed {
+            NotificationCenter.default.post(name: .cloudStatusChanged, object: self)
+            if !previous.isEmpty { readHolder(of: key) }
+        }
         schedulePoll()
+    }
+
+    /// A folder's state follows from what's in it: once that changes, the folder is read again where it's listed.
+    private func readHolder(of key: String) {
+        let holder = (key as NSString).deletingLastPathComponent
+        guard statuses[key] != nil, let generation = generations[holder], generation.known.contains(key) else { return }
+        enqueue([key], in: holder, generation: generation.id)
     }
 
     /// Forgets the oldest folders no window shows, past the limit.

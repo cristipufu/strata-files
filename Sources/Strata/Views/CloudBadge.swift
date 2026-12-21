@@ -1,13 +1,13 @@
 import AppKit
 
-/// An item's iCloud (or File Provider) state, the way Finder shows it: a cloud for items only in the cloud, arrows
-/// while they move. Items that are here show nothing.
+/// An item's iCloud (or File Provider) state: a cloud with a down arrow for items only in the cloud, an up arrow for
+/// items only here, and no arrow for items in both places.
 final class CloudBadge: NSImageView, ColorThemeUpdating {
     var status: CloudStatus? {
         didSet {
             guard status != oldValue else { return }
-            let shown = status.flatMap { $0 == .downloaded || $0 == .local ? nil : $0 }
-            image = shown.flatMap { NSImage(systemSymbolName: $0.symbolName, accessibilityDescription: $0.label) }
+            let shown = status.flatMap { $0.symbolName == nil ? nil : $0 }
+            image = shown?.symbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: shown?.label) }
             isHidden = shown == nil
             toolTip = shown?.label
             setAccessibilityElement(shown != nil)
@@ -60,4 +60,25 @@ final class CloudBadge: NSImageView, ColorThemeUpdating {
     override var intrinsicContentSize: NSSize {
         isHidden ? NSSize(width: 0, height: 14) : NSSize(width: Self.visibleWidth, height: 14)
     }
+}
+
+/// The list's iCloud Status column.
+final class CloudStatusCellView: NSTableCellView, ColorThemeUpdating {
+    let badge = CloudBadge()
+
+    init() {
+        super.init(frame: .zero)
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(badge)
+        NSLayoutConstraint.activate([badge.centerXAnchor.constraint(equalTo: centerXAnchor), badge.centerYAnchor.constraint(equalTo: centerYAnchor)])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { badge.backgroundStyle = backgroundStyle }
+    }
+
+    func updateColorTheme() { badge.updateColorTheme() }
 }

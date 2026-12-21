@@ -35,7 +35,7 @@ package struct IconViewOptions: Equatable {
 }
 
 package nonisolated enum SortKey: String, CaseIterable, Sendable {
-    case name, modified, created, added, size, kind, tags, dimensions, width, height, duration
+    case name, modified, created, added, size, kind, tags, cloud, dimensions, width, height, duration
     case fileExtension = "extension"
 
     package var isMedia: Bool {
@@ -48,14 +48,14 @@ package nonisolated enum SortKey: String, CaseIterable, Sendable {
 
 /// The list's optional columns, by the identifiers settings keep (titles and widths are the list's).
 package enum ListColumn: String, CaseIterable {
-    case modified, created, added, size, kind, tags
+    case modified, created, added, size, kind, tags, cloud
     case fileExtension = "extension"
     case dimensions, width, height, duration
 
     package var isMedia: Bool { [.dimensions, .width, .height, .duration].contains(self) }
-    package var ascending: Bool { [.kind, .fileExtension, .tags].contains(self) }
+    package var ascending: Bool { [.kind, .fileExtension, .tags, .cloud].contains(self) }
 
-    package static let initiallyHidden: Set<String> = ["tags", "created", "added", "extension", "dimensions", "width", "height", "duration"]
+    package static let initiallyHidden: Set<String> = ["tags", "cloud", "created", "added", "extension", "dimensions", "width", "height", "duration"]
 
     /// New optional columns start hidden even for someone who already chose their columns in an older release.
     package static func hidden(stored: [String]?, known: [String]?) -> Set<String> {
