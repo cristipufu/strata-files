@@ -8,10 +8,31 @@ import UniformTypeIdentifiers
         let path: FilePathKey
         let showHidden: Bool
     }
-    private var cache: [Key: (entry: FileEntry, text: String)] = [:]
+
+    /// A listing and a direct lookup can spell a folder URL differently. The key already identifies the
+    /// normalized path and visibility setting. Only reuse work for the same item and content revision there.
+    private struct Revision: Equatable {
+        let fileNumber: UInt64?
+        let created: Date?
+        let modified: Date?
+        let size: Int64?
+        let isFolder: Bool
+        let type: UTType?
+
+        init(_ entry: FileEntry) {
+            fileNumber = entry.fileNumber
+            created = entry.created
+            modified = entry.modified
+            size = entry.size
+            isFolder = entry.isFolder
+            type = entry.contentType
+        }
+    }
+
+    private var cache: [Key: (revision: Revision, text: String)] = [:]
     private(set) var tasks: [Key: Task<Void, Never>] = [:]
     private var waiters: [Key: [Int: (String) -> Void]] = [:]
-    private var pending: [Key: (entry: FileEntry, id: Int)] = [:]
+    private var pending: [Key: (revision: Revision, id: Int)] = [:]
     private let reads = ReadQueue(limit: 4)
     private var nextID = 0
     let copies: CopyProviders
@@ -59,7 +80,7 @@ import UniformTypeIdentifiers
             return entry.isDirectory ? nil : entry.size.map(Format.bytes)
         }
         let cached = cache[Key(path: FilePathKey(entry.locationKey), showHidden: showHidden)]
-        return cached?.entry == entry ? cached?.text : nil
+        return cached?.revision == Revision(entry) ? cached?.text : nil
     }
 
     func needsLoading(_ entry: FileEntry) -> Bool {
@@ -95,8 +116,9 @@ import UniformTypeIdentifiers
     func request(_ entry: FileEntry, showHidden: Bool, completion: @escaping (String) -> Void) -> Ticket? {
         guard needsLoading(entry) else { return nil }
         let key = Key(path: FilePathKey(entry.locationKey), showHidden: showHidden)
-        if let job = pending[key], job.entry != entry { cancel(key) }
-        if let cached = cache[key], cached.entry == entry {
+        let revision = Revision(entry)
+        if let job = pending[key], job.revision != revision { cancel(key) }
+        if let cached = cache[key], cached.revision == revision {
             completion(cached.text)
             return nil
         }
@@ -107,7 +129,7 @@ import UniformTypeIdentifiers
             let isFolder = entry.isFolder
             let fallback = isFolder ? nil : entry.size.map(Format.bytes)
             let generation = ticket.id
-            pending[key] = (entry, generation)
+            pending[key] = (revision, generation)
             let copies = copies, cloud = cloud, mediaReader = mediaReader, isDataless = isDataless, reads = reads
             reads.enqueue(generation) { [weak self] in
                 guard let self else { reads.finish(generation); return }
@@ -152,7 +174,7 @@ import UniformTypeIdentifiers
         guard let job = pending[key], job.id == generation else { return }
         pending[key] = nil
         tasks[key] = nil
-        if keeping { cache[key] = (job.entry, text) }
+        if keeping { cache[key] = (job.revision, text) }
         if cache.count > 20000 { cache.removeAll(keepingCapacity: true) }
         for callback in (waiters.removeValue(forKey: key) ?? [:]).values { callback(text) }
     }
