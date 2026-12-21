@@ -11,6 +11,9 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
     static let height: CGFloat = 30
     static let minimumTabWidth: CGFloat = 96
     private static let newButtonWidth: CGFloat = 30
+    static let minimumWidth = minimumTabWidth + newButtonWidth
+
+    var preferredWidth: CGFloat { CGFloat(items.count) * Self.minimumTabWidth + Self.newButtonWidth }
 
     var onSelect: ((ObjectIdentifier) -> Void)?
     var onClose: ((ObjectIdentifier) -> Void)?
@@ -124,12 +127,16 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
 
     override func layout() {
         super.layout()
+        // Search controls can narrow the strip without changing tabs. Respect a manual scroll away from this tab.
+        let selected = shown.flatMap { tabs[$0] }
+        let keepVisible = visibleWidth < scrollView.frame.width && selected.map { row.visibleRect.intersects($0.frame) } == true
         scrollView.frame = NSRect(x: 0, y: 0, width: visibleWidth, height: bounds.height)
         let width = tabWidth
         row.setFrameSize(NSSize(width: max(visibleWidth, width * CGFloat(items.count)), height: bounds.height))
         for (index, item) in items.enumerated() {
             tabs[item.id]?.frame = NSRect(x: width * CGFloat(index), y: 0, width: width, height: bounds.height)
         }
+        if keepVisible, let selected { row.scrollToVisible(selected.frame) }
         newButton.frame = NSRect(x: visibleWidth, y: 0, width: Self.newButtonWidth, height: bounds.height)
         border.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 1)
     }

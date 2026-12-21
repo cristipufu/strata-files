@@ -18,6 +18,8 @@ import AppKit
     /// The pane's pending action, waiting for a fetch or a read.
     private(set) var action: Task<Void, Never>?
     private(set) var actionRevision = 0
+    /// Progress reported after the read can outlive the task itself. Withdraw it with this action.
+    var onActionReplaced: (() -> Void)?
     private(set) var origin = Origin.pane
 
     init(services: BrowserServices, revision: @escaping () -> Int?, window: @escaping () -> NSWindow?) {
@@ -50,12 +52,17 @@ import AppKit
     /// Stops the action waiting for a fetch or a read, if any: the pane has one at a time.
     func cancelAction() { replaceAction(from: .pane) }
 
-    private func replaceAction(from origin: Origin) {
+    @discardableResult private func replaceAction(from origin: Origin) -> Bool {
         let previous = action
+        let replaced = onActionReplaced
+        onActionReplaced = nil
         actionRevision += 1
+        let starting = actionRevision
         self.origin = origin
         action = nil
         previous?.cancel()
+        replaced?()
+        return actionRevision == starting
     }
 
     func cancelDocumentOpen() {
@@ -80,7 +87,7 @@ import AppKit
                        _ action: @escaping () -> Void) -> Task<Void, Never>? {
         let copies = services.copies
         guard whileCurrent(), let started = revision() else { return nil }
-        replaceAction(from: origin)
+        guard replaceAction(from: origin) else { return nil }
         let pending = urls.filter(copies.isPlaceholder)
         guard !pending.isEmpty else { action(); return nil }
         // A queued fetch outlives this task, but must not start an action that has since been replaced.
@@ -132,7 +139,7 @@ import AppKit
 
     func afterReading<Answer: Sendable>(checking read: @escaping @Sendable (_ isCancelled: @Sendable () -> Bool) -> Answer,
                                         from origin: Origin = .pane, _ action: @escaping (Answer) -> Void) {
-        replaceAction(from: origin)
+        guard replaceAction(from: origin) else { return }
         self.action = Task { [weak self] in
             let answer = await OwnThread.runUnlessCancelled(checking: read)
             guard let answer, let self, !Task.isCancelled else { return }

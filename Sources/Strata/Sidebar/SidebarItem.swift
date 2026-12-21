@@ -3,6 +3,7 @@ import AppKit
 final class SidebarSection {
     static let devicesID = "devices"
     static let locationsID = "locations"
+    static let serversID = "servers"
     /// Names the section in code ("favorites"); `title` is what's shown, in your language.
     let id: String
     let title: String
@@ -38,6 +39,7 @@ enum SidebarTarget: Equatable {
     case workspace(String)
     /// A saved SFTP server or bucket, by ID: connects and shows its files.
     case server(String)
+    case share(SavedShare)
 }
 
 final class SidebarItem {
@@ -51,6 +53,7 @@ final class SidebarItem {
     /// a saved search.
     let hideKey: String?
     private let placeKind: PlaceKind?
+    let folder: SidebarFolder?
     /// A Finder tag's color for its dot (Tags section).
     var tint: NSColor?
     /// A Finder tag's stored name (Tags section): `title` shows it in your language, this is what's matched and removed.
@@ -58,12 +61,14 @@ final class SidebarItem {
     /// Shown on hover and read by VoiceOver.
     var help: String?
 
-    init(_ place: Place, kind: PlaceKind = .shortcut) {
+    init(_ place: Place, kind: PlaceKind = .shortcut, share: SavedShare? = nil) {
         title = place.title
-        target = .folder(place.url.lexicallyStandardized)
+        let url = place.url.lexicallyStandardized
+        target = .folder(url)
         symbol = place.symbol
         isEjectable = place.isEjectable
         placeKind = kind
+        folder = SidebarFolder(url, share: share)
         hideKey = kind == .shortcut ? nil : Self.hideKey(forFolder: place.url)
     }
 
@@ -73,6 +78,19 @@ final class SidebarItem {
         self.symbol = symbol
         self.hideKey = hideKey
         placeKind = nil
+        if case .folder(let url) = target { folder = SidebarFolder(url) } else { folder = nil }
+    }
+
+    init(share: SavedShare, volume: Place?) {
+        title = share.name
+        target = .share(share)
+        symbol = "network"
+        help = share.address.string
+        placeKind = nil
+        hideKey = nil
+        folder = volume.map { SidebarFolder($0.url.lexicallyStandardized, share: share) }
+        isEjectable = volume?.isEjectable == true
+        if volume != nil { tint = .systemGreen }
     }
 
     static let recentsKey = "recents"
@@ -89,10 +107,10 @@ final class SidebarItem {
     /// A folder row you can hide: a disk, a cloud folder or the Trash, by where it is.
     static func hideKey(forFolder url: URL) -> String { "folder:" + url.lexicallyStandardized.path }
 
-    var diskURL: URL? { placeKind == .disk ? url : nil }
-
-    var url: URL? {
-        if case .folder(let url) = target { return url }
-        return nil
+    var diskURL: URL? {
+        if case .share = target { return url }
+        return placeKind == .disk ? url : nil
     }
+
+    var url: URL? { folder?.url }
 }

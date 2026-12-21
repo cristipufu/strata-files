@@ -5,8 +5,23 @@ import Testing
 @testable import StrataFiles
 @testable import StrataModel
 
-/// What the bar under the toolbar says over a folder, and what its button does, decided from paths alone.
 struct FolderNoticeTests {
+    @Test func theShortNoticeIdentifiesTheConnectionEvenWhenTwoPanesShowBuckets() throws {
+        let tree = try TestTree("plain/")
+        let containers = ContainerCopyStore(root: tree.url("containers"))
+        let examples: [(RemoteServer.Kind, RemoteServer.FTPProtection?, String)] = [
+            (.sftp, nil, "SFTP"), (.ftp, .explicit, "FTPS"), (.ftp, .implicit, "FTPS"), (.ftp, .plain, "FTP"),
+            (.s3, nil, "S3"), (.azure, nil, "Azure Blob"), (.googleStorage, nil, "GCS"),
+        ]
+        for (kind, protection, label) in examples {
+            let server = RemoteServer(id: UUID().uuidString, kind: kind, name: "Photos", host: "photos.invalid",
+                                      bucket: kind.isObjectStorage ? "photos" : nil, ftpProtection: protection)
+            let servers = RemoteCopyStore(root: tree.url("Servers"), server: { $0 == server.id ? server : nil })
+            let notice = try #require(FolderNotice.over(servers.top(of: server.id), containers: containers, servers: servers))
+            #expect(notice.shortText == label && notice.action == .disconnect(server))
+        }
+    }
+
     @Test func aCopysNoticeSaysWhatItIsAndItsButtonActsOnThatCopy() throws {
         let tree = try TestTree("plain/")
         let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Fixture", host: "fixture.invalid")
@@ -20,7 +35,7 @@ struct FolderNoticeTests {
         #expect(onServer.action == .disconnect(server))
         #expect(onServer.text.contains("Fixture"))
         let failedListing = FolderNotice.problem("Offline", in: servers.top(of: server.id), servers: servers)
-        #expect(failedListing.button == String(localized: "Reload") && failedListing.action == .tryAgain)
+        #expect(failedListing.button == String(localized: "Reload") && failedListing.action == .tryAgain(servers.top(of: server.id)))
         #expect(FolderNotice.problem("Offline", in: engineFolder, servers: servers).button == String(localized: "Try Again"))
         // Another server's ID in the same root is no server of this window's.
         #expect(FolderNotice.over(servers.top(of: UUID().uuidString), containers: containers, servers: servers) == nil)

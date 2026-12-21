@@ -91,7 +91,8 @@ import Testing
         let settings = ServerConnectionSettings(preferences: try Prefs.isolated())
         settings.kind = .sftp
         let environment = try IndependentEnvironment()
-        let sheet = ConnectToServerController(settings: settings, mounts: ServerMountSession(mounter: .live),
+        let sheet = ConnectToServerController(settings: settings, shares: try .isolated(),
+                                              mounts: ServerMountSession(mounter: .unavailable),
                                               connections: environment.services.remote.connections, sshHosts: { ["build-box"] })
         _ = sheet.view
         await sheet.readingHosts?.value

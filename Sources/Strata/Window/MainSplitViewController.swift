@@ -6,9 +6,8 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
     let panes: PaneContainerViewController
     let inspector: InspectorViewController
     let status: StatusBarController
-    let scopeBar = SearchScopeBar()
-    let noticeBar = NoticeBar()
     let inspectorItem: NSSplitViewItem
+    private let contentItem: NSSplitViewItem
 
     init(firstPane: NSViewController, services: BrowserServices) {
         status = StatusBarController(clipboard: services.clipboard)
@@ -16,6 +15,8 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
         panes = PaneContainerViewController(first: firstPane)
         inspector = InspectorViewController(services: services)
         inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
+        let content = NSViewController()
+        contentItem = NSSplitViewItem(viewController: content)
         super.init(nibName: nil, bundle: nil)
 
         // The minimums (180 + 320 + 240) fit inside the window's minimum width (760), so the panes never make the
@@ -27,7 +28,6 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
 
         // Keep the split view itself out of the shared footer. Closing a pane can leave its old divider in the
         // backing layer, which otherwise shows through the footer in Columns and Disk Usage.
-        let content = NSViewController()
         content.view = NSView()
         content.addChild(panes)
         panes.view.translatesAutoresizingMaskIntoConstraints = false
@@ -39,13 +39,8 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
             panes.view.topAnchor.constraint(equalTo: content.view.topAnchor),
             panes.view.bottomAnchor.constraint(equalTo: content.view.safeAreaLayoutGuide.bottomAnchor),
         ])
-        let contentItem = NSSplitViewItem(viewController: content)
         contentItem.minimumThickness = 320
         contentItem.addBottomAlignedAccessoryViewController(status)
-        scopeBar.isHidden = true
-        contentItem.addTopAlignedAccessoryViewController(scopeBar)
-        noticeBar.isHidden = true
-        contentItem.addTopAlignedAccessoryViewController(noticeBar)
 
         inspectorItem.minimumThickness = 240
         inspectorItem.maximumThickness = 440
@@ -57,6 +52,11 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    func showAccessory(_ accessory: PaneAccessory?) {
+        guard contentItem.topAlignedAccessoryViewControllers.first !== accessory else { return }
+        contentItem.topAlignedAccessoryViewControllers = accessory.map { [$0] } ?? []
+    }
 
     override func loadView() {
         super.loadView()

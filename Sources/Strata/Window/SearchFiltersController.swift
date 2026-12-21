@@ -4,13 +4,13 @@ import StrataTheme
 /// Native form controls inside a transient popover; applying is a separate, pane-bound decision.
 final class SearchFiltersController: NSViewController {
     private var draft: SearchFilterDraft
-    private let context: SearchFilterContext
+    private let context: PaneSearchContext
     private let kind = NSPopUpButton()
     private let fields = (0..<4).map { _ in NSComboBox() }
     private let problem = NSTextField(wrappingLabelWithString: "")
     private weak var popover: NSPopover?
 
-    init(query: String, context: SearchFilterContext) {
+    init(query: String, context: PaneSearchContext) {
         draft = SearchFilterDraft(query); self.context = context
         super.init(nibName: nil, bundle: nil)
     }

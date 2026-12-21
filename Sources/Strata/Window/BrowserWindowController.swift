@@ -122,7 +122,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         toolbarCustomization = BrowserToolbar(toolbar, preferences: services.preferences, window: window)
     }
 
-    /// The sidebar, path bar and search scope bar act on this window.
     private func wireBars() {
         split.sidebar.onSelect = { [weak self] target in self?.open(target) }
         split.sidebar.onOpenInNewTab = { [weak self] url in
@@ -130,13 +129,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         pathBar.onNavigate = { [weak self] url, select in self?.navigate(to: url, select: select) }
         pathBar.onFinishEditing = { [weak self] in self?.focusList() }
-        split.scopeBar.onScopeChange = { [weak self] everywhere in self?.changeSearchScope(everywhere: everywhere) }
-        split.scopeBar.onSave = { [weak self] in self?.saveSearch() }
-        split.scopeBar.onMatchCase = { [weak self] on in self?.setSearchCase(on) }
-        split.scopeBar.onFilters = { [weak self] anchor in
-            guard let self, case .search(let text, _) = self.destination else { return }
-            SearchFiltersController(query: text, context: SearchFilterContext(self)).show(from: anchor)
-        }
     }
 
     private func observeChanges() {
@@ -215,10 +207,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self, let pane, !isClosed, side(of: pane) != nil else { return nil }
             return window
         }
-        // Each pane keeps its search's line; the active pane's shows (the other's when you switch).
+        pane.opening.onNoticeChange = { [weak self, weak pane] in
+            guard let self, let pane, isOnShow(pane) else { return }
+            updatePaneBars()
+        }
         pane.search.onSummary = { [weak self, weak pane] summary in
-            guard let self, pane === self.pane else { return }
-            split.scopeBar.setSummary(summary)
+            guard let self, let pane, case .search = pane.destination, pane.browser.isOnShow() else { return }
+            pane.scopeBar?.setSummary(summary)
+            if isDualPane { updatePaneStatus(pane) }
         }
         pane.host.onActivate = { [weak self, weak pane] in
             guard let self, let pane else { return }
@@ -393,6 +389,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         for p in panes { syncPathBar(p.host.pathBar, for: p) }
         showHeaderTitles()
         updateTabStrips()
+        updatePaneBars()
     }
 
     /// While the tab strips show, they carry the titles: a header stays only for its address bar.
@@ -462,6 +459,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case .containers: openContainers()
         case .workspace(let name): if let workspace = services.workspaces.named(name) { services.workspaces.open(workspace) }
         case .server(let id): if let server = services.remote.servers.server(id: id) { openServer(server) }
+        case .share(let share): openShare(share)
         }
     }
 
@@ -491,36 +489,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         navigationGestures.cancel()
         let origin = originPane ?? pane
         let canPresent = origin.browser.currentPresentation()
-        let work = origin.opening.open(notice: notice, operation: operation) { [weak self, weak origin] result in
+        return origin.opening.open(notice: notice, operation: operation) { [weak self, weak origin] result in
             guard let self, !isClosed, let origin, allPanes.contains(where: { $0 === origin }) else { return }
             switch result {
             case .success(let folder): go(.folder(folder.lexicallyStandardized), in: origin)
             case .failure(let error):
-                if pane === origin { refreshOpeningNotice() }
+                if pane === origin { split.sidebar.restoreLocation() }
                 if canPresent() { failed(error) }
             }
         }
-        if pane === origin { refreshOpeningNotice() }
-        return work
     }
-
-    func refreshOpeningNotice() {
-        guard !showPendingOpening() else { return }
-        if case .folder(let shown) = destination { updateNotice(for: shown) }
-        else { split.noticeBar.hide() }
-    }
-
-    @discardableResult
-    func showPendingOpening() -> Bool {
-        let origin = pane
-        guard let request = origin.opening.request, let notice = origin.opening.notice else { return false }
-        split.noticeBar.show(symbol: notice.symbol, text: notice.text, button: String(localized: "Cancel")) { [weak self, weak origin] in
-            guard let self, let origin, origin.opening.cancel(request) else { return }
-            if pane === origin { refreshOpeningNotice() }
-        }
-        return true
-    }
-
 
     func go(_ target: Destination, in targetPane: Pane? = nil, select: URL?, recordHistory: Bool = true) {
         go(target, in: targetPane, selection: select.map { [$0] } ?? [], recordHistory: recordHistory)
@@ -562,7 +540,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// Path bar, sidebar, title, search field and scope bar for the focused pane.
+    /// Only the window-wide controls follow focus.
     func updateChrome() {
         switch destination {
         case .folder(let url):
@@ -574,8 +552,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             // Not a container's copy: dragging the title's icon would hand out what isn't fully read yet.
             window?.representedURL = services.copies.contains(url) ? nil : url
             setSearchField("")
-            split.scopeBar.isHidden = true
-            updateNotice(for: url)
         case .search(let text, let scope):
             setSearchField(text)
             showResultsTitle()
@@ -584,20 +560,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             } else {
                 split.sidebar.highlight(services.savedSearches.all.first { $0.query == text && $0.scopePath == scope?.path }.map { .search($0) })
             }
-            split.scopeBar.configure(folderName: Places.displayName((scope ?? location), copies: services.copies, names: services.folderNames),
-                                     everywhere: scope == nil, matchCase: IndexQuery.isCaseSensitive(text),
-                                     caseApplies: Self.caseApplies(text))
-            split.scopeBar.setSummary(pane.search.summary)
-            split.scopeBar.isHidden = false
-            split.noticeBar.hide()
         case .duplicates, .recents:
             setSearchField("")
             showResultsTitle()
             split.sidebar.highlight(destination == .duplicates ? .duplicates : .recents)
-            split.scopeBar.isHidden = true
-            split.noticeBar.hide()
         }
-        showPendingOpening()
         syncViewModeItem()
         window?.toolbar?.validateVisibleItems()
         updateHeaders()
@@ -794,10 +761,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// A server's files were let go: panes showing them go home.
     @objc private func serverDisconnected(_ notification: Notification) {
-        guard let id = notification.userInfo?["serverID"] as? String else { return }
+        guard !isClosed, let id = notification.userInfo?["serverID"] as? String else { return }
         for p in allPanes where services.remote.copies.server(containing: p.location)?.server.id == id || p.location.lexicallyStandardized == services.remote.copies.top(of: id).lexicallyStandardized {
             let folder = WaitingFolder(path: p.location.path, mode: p.browser.mode.rawValue, server: id)
-            go(.folder(Places.home), in: p)
+            go(.folder(services.homeFolder), in: p)
             // Kept for its server folder, so updating a workspace (or the session) doesn't lose it.
             p.waiting = folder
         }
@@ -854,7 +821,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         navigationGestures.cancel()
         cancelHiddenSideRestore()
         isClosed = true
-        split.sidebar.stopDiskSpace()
+        split.sidebar.stopBackgroundWork()
         split.inspector.stopPreviewing()
         stopClipboardMonitoring()
         allPanes.forEach { $0.stopBackgroundWork() }
@@ -969,7 +936,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         split.status.show(status, for: isDualPane ? nil : browser)
         // Two panes: each shows its own counts under its list; the shared bar would sit across both.
         split.status.isHidden = isDualPane
-        for p in panes { p.host.setStatus(isDualPane ? p.browser.footer : nil) }
+        for p in panes { updatePaneStatus(p) }
+    }
+
+    func updatePaneStatus(_ owner: Pane) {
+        guard isDualPane else { return owner.host.setStatus(nil) }
+        owner.host.setStatus(owner.browser.footer(searchSummary: owner.search.summary))
     }
 
     private func refreshInspector() {

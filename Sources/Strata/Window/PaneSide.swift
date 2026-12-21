@@ -22,6 +22,7 @@ struct PaneSide {
 /// strip that view fills the side edge to edge.
 final class PaneSideViewController: NSViewController {
     let strip = PaneTabStrip()
+    private let tabControls = PaneHeaderControls()
     private(set) var host: PaneHostViewController
     private var showsStrip = false
     private var hostAtTop: NSLayoutConstraint?
@@ -42,9 +43,10 @@ final class PaneSideViewController: NSViewController {
         strip.translatesAutoresizingMaskIntoConstraints = false
         strip.isHidden = true
         root.addSubview(strip)
+        tabControls.attach(to: root, centeredOn: strip.centerYAnchor)
         NSLayoutConstraint.activate([
             strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            strip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            strip.trailingAnchor.constraint(equalTo: tabControls.leadingAnchor),
             strip.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             strip.heightAnchor.constraint(equalToConstant: PaneTabStrip.height),
         ])
@@ -56,6 +58,7 @@ final class PaneSideViewController: NSViewController {
     func show(_ next: PaneHostViewController) {
         guard next !== host else { return }
         let previous = host
+        showHeaderAccessory(nil)
         host = next
         guard isViewLoaded else { return }
         previous.view.removeFromSuperview()
@@ -70,6 +73,24 @@ final class PaneSideViewController: NSViewController {
         showsStrip = visible
         strip.isHidden = !visible
         hold(visible ? hostBelowStrip : hostAtTop, over: visible ? hostAtTop : hostBelowStrip)
+    }
+
+    func showHeaderAccessory(_ accessory: PaneAccessory?) {
+        let next = host.showsHeader ? host.headerControls : tabControls
+        let other = host.showsHeader ? tabControls : host.headerControls
+        other.show(nil)
+        next.show(accessory)
+        if isViewLoaded { fitHeaderAccessory() }
+    }
+
+    override func viewWillLayout() {
+        super.viewWillLayout()
+        fitHeaderAccessory()
+    }
+
+    private func fitHeaderAccessory() {
+        if host.showsHeader { host.headerControls.fit(in: view.bounds.width) }
+        else { tabControls.fit(in: view.bounds.width, reserving: strip.preferredWidth) }
     }
 
     private func attach(_ host: PaneHostViewController) {

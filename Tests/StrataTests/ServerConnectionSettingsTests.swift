@@ -14,10 +14,12 @@ struct ServerConnectionSettingsTests {
         let preferences: Prefs
         var defaults: UserDefaults { preferences.defaults }
         let settings: ServerConnectionSettings
+        let shares: NetworkShareStore
 
         init() throws {
             preferences = try Prefs.isolated()
             settings = ServerConnectionSettings(preferences: preferences)
+            shares = NetworkShareStore(preferences: preferences, notifications: preferences.notifications)
         }
     }
 
@@ -72,8 +74,10 @@ struct ServerConnectionSettingsTests {
         let first = try Environment(), second = try Environment()
         first.defaults.set(["smb://one/share"], forKey: "recentServers")
         second.defaults.set(["smb://other/share"], forKey: "recentServers")
-        let left = ConnectToServerController(settings: first.settings, mounts: ServerMountSession(mounter: .live), connections: .shared)
-        let right = ConnectToServerController(settings: second.settings, mounts: ServerMountSession(mounter: .live), connections: .shared)
+        let left = ConnectToServerController(settings: first.settings, shares: first.shares,
+                                                mounts: ServerMountSession(mounter: .unavailable), connections: .shared)
+        let right = ConnectToServerController(settings: second.settings, shares: second.shares,
+                                                mounts: ServerMountSession(mounter: .unavailable), connections: .shared)
         let leftAddress = try #require(views(left.view, of: NSComboBox.self).first)
         let rightAddress = try #require(views(right.view, of: NSComboBox.self).first)
         let picker = try #require(views(left.view, of: NSSegmentedControl.self).first)
@@ -93,7 +97,8 @@ struct ServerConnectionSettingsTests {
         #expect(rightAddress.stringValue == "smb://other/share")
         let server = RemoteServer(id: UUID().uuidString, kind: .s3, name: "Fixture", host: "s3.eu-west-1.amazonaws.com",
                                   bucket: "fixture", region: "eu-west-1", accessKeyID: "fixture")
-        let editing = ConnectToServerController(editing: server, settings: first.settings, mounts: ServerMountSession(mounter: .live), connections: .shared)
+        let editing = ConnectToServerController(editing: .server(server), settings: first.settings, shares: first.shares,
+                                                mounts: ServerMountSession(mounter: .unavailable), connections: .shared)
         let editPicker = try #require(views(editing.view, of: NSSegmentedControl.self).first)
         #expect(editPicker.isHidden && editPicker.selectedSegment == ServerConnectionSettings.Kind.s3.rawValue)
         #expect(first.settings.kind == .share && first.settings.recents.isEmpty)

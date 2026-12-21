@@ -748,8 +748,9 @@ private actor DiskList {
                 if row >= 0 { #expect(try button(of: cell(row, in: outline)).isHidden, "\(item.title)") }
             }
         }
-        let menuItem = NSMenuItem(title: "", action: NSSelectorFromString("ejectItem:"), keyEquivalent: "")
-        menuItem.representedObject = diskItem.url
+        let menu = NSMenu()
+        sidebar.updateMenu(menu, for: diskItem)
+        let menuItem = try #require(menu.items.first { $0.action == NSSelectorFromString("ejectItem:") })
         #expect(sidebar.validateMenuItem(menuItem))
 
         outline.selectRowIndexes([trash], byExtendingSelection: false)
