@@ -4,6 +4,14 @@ import AppKit
 class PaneAccessory: NSSplitViewItemAccessoryViewController {
     enum Placement { case toolbar, header }
 
+    /// Compress secondary content first. Keep a usable action before allowing the stack to clip.
+    enum FittingPriority {
+        static let secondary = NSLayoutConstraint.Priority(110)
+        static let action = NSLayoutConstraint.Priority(120)
+        static let minimumWidth = NSLayoutConstraint.Priority(140)
+        static let clipping = NSLayoutConstraint.Priority(150)
+    }
+
     let placement: Placement
 
     init(placement: Placement = .toolbar) {
@@ -16,13 +24,19 @@ class PaneAccessory: NSSplitViewItemAccessoryViewController {
 
     func content(holding stack: NSStackView) -> NSView {
         // A stack's preferred width must yield to the split view before the pane gets its new width to lay out.
-        stack.setClippingResistancePriority(.init(150), for: .horizontal)
+        stack.setClippingResistancePriority(FittingPriority.clipping, for: .horizontal)
         guard placement == .header else { return ThemeAccessoryView.bar(holding: stack) }
         let container = NSView()
         stack.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(stack)
         NSLayoutConstraint.activate(stack.fillingConstraints(in: container))
         return container
+    }
+
+    func preferMinimumWidth(_ width: CGFloat, for control: NSControl) {
+        let minimum = control.widthAnchor.constraint(greaterThanOrEqualToConstant: width)
+        minimum.priority = FittingPriority.minimumWidth
+        minimum.isActive = true
     }
 
     func fitHeader(width: CGFloat) {}

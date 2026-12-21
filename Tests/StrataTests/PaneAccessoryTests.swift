@@ -97,7 +97,8 @@ private extension PaneAccessory {
                 try checkHit(control)
                 let frame = control.convert(control.bounds, to: bar.view)
                 #expect(!control.isHiddenOrHasHiddenAncestor && control.window === window)
-                #expect(!frame.isEmpty && bar.view.bounds.contains(frame))
+                #expect(!frame.isEmpty)
+                #expect(bar.view.bounds.contains(frame), "\(type(of: control)) at \(frame) in \(bar.view.bounds)")
             }
         }
 
@@ -532,7 +533,8 @@ private extension PaneAccessory {
         let scope = try bar.firstControl(NSSegmentedControl.self)
         await fixture.layout()
         #expect(abs(side.bounds.width - 300) <= 1)
-        for width in [CGFloat(700), 385, 300, 700] {
+        // A single large resize can skip the intermediate layout entirely.
+        for width in [CGFloat(700), 300, 700, 385, 300, 700] {
             split.setPosition(width, ofDividerAt: 0)
             await fixture.layout()
             #expect(abs(side.bounds.width - width) <= 1, "Asked for \(width), got \(side.bounds.width)")
@@ -594,6 +596,36 @@ private extension PaneAccessory {
             try fixture.checkSearchControls(in: bar)
         }
         #expect(bar.view.toolTip == summary)
+    }
+
+    @Test func widerScopeButtonsKeepTheWholeSearchBarInsideTheSmallestPane() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, pane = fixture.local
+        let split = controller.split.panes.splitView
+        split.setPosition(300, ofDividerAt: 0)
+        controller.go(.search("file", scope: pane.location), in: pane)
+        await pane.search.task?.value
+        await fixture.layout()
+        let bar = try #require(pane.scopeBar)
+        let scope = try bar.firstControl(NSSegmentedControl.self)
+        try #require(scope.image(forSegment: 0) != nil)
+        // Native symbol and bezel widths vary across macOS versions.
+        for segment in 0..<scope.segmentCount { scope.setWidth(30, forSegment: segment) }
+        await fixture.layout()
+        #expect(abs(controller.sides[0].container.view.bounds.width - 300) <= 1)
+        try fixture.checkSearchControls(in: bar)
+        let buttons = try bar.controls(NSButton.self).filter { $0.imagePosition == .imageOnly }
+        try #require(buttons.count == 2)
+        for button in buttons { #expect(button.bounds.width >= 24) }
+
+        split.setPosition(480, ofDividerAt: 0)
+        await fixture.layout()
+        try fixture.checkSearchControls(in: bar)
+        let pixel = 1 / fixture.window.backingScaleFactor
+        for button in buttons {
+            #expect(abs(button.bounds.width - button.intrinsicContentSize.width) <= pixel)
+        }
     }
 
     @Test func archiveProgressReturnsToItsTabAndAStaleStopCannotReachANewArchive() async throws {

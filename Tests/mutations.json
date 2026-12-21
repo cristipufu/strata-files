@@ -5403,10 +5403,17 @@
   },
   {
     "file": "Strata/Window/AccessoryBar.swift",
-    "find": "stack.setClippingResistancePriority(.init(150), for: .horizontal)",
+    "find": "stack.setClippingResistancePriority(FittingPriority.clipping, for: .horizontal)",
     "replace": "stack.setClippingResistancePriority(.defaultHigh, for: .horizontal)",
     "rule": "Pane notices the search controls push the divider during a resize",
     "tests": "PaneAccessoryTests/searchAdaptsToTheDividerWithoutMovingIt"
+  },
+  {
+    "file": "Strata/Window/SearchScopeBar.swift",
+    "find": "let resistance = compact ? FittingPriority.action : .defaultHigh",
+    "replace": "let resistance = NSLayoutConstraint.Priority.defaultHigh",
+    "rule": "Pane notices wider native scope buttons clip the trailing search action",
+    "tests": "PaneAccessoryTests/widerScopeButtonsKeepTheWholeSearchBarInsideTheSmallestPane"
   },
   {
     "file": "Strata/Window/PaneTabStrip.swift",

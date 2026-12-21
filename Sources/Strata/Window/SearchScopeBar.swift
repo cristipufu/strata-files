@@ -72,6 +72,7 @@ final class SearchScopeBar: PaneAccessory {
         }
         if placement == .header {
             stack.setViews([scope, matchCase, filters, save], in: .leading)
+            constrainHeaderActions()
         } else {
             let spacer = NSView()
             spacer.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -85,6 +86,7 @@ final class SearchScopeBar: PaneAccessory {
         case regular, compactActions, compact
 
         static let minimumSummary: CGFloat = 44
+        static let minimumActionWidth: CGFloat = 24
         static let spacing: CGFloat = 8
         static let compactSpacing: CGFloat = 4
     }
@@ -101,6 +103,17 @@ final class SearchScopeBar: PaneAccessory {
 
     override func fitHeader(width: CGFloat) {
         fitControls(width: width)
+    }
+
+    /// Symbol and bezel widths vary across macOS versions. Share any loss of padding
+    /// between the two actions before the stack clips the trailing button.
+    private func constrainHeaderActions() {
+        for button in [filters, save] {
+            preferMinimumWidth(Layout.minimumActionWidth, for: button)
+        }
+        let balanced = filters.widthAnchor.constraint(equalTo: save.widthAnchor)
+        balanced.priority = FittingPriority.secondary
+        balanced.isActive = true
     }
 
     /// Keep every action reachable even with a long folder name or a divider all the way to one side.
@@ -131,7 +144,13 @@ final class SearchScopeBar: PaneAccessory {
         let compact = next == .compact
         stack.spacing = compact ? Layout.compactSpacing : Layout.spacing
         matchCase.title = compact ? "Aa" : caseTitle
-        for button in [filters, save] { button.imagePosition = next == .regular ? .imageLeading : .imageOnly }
+        for button in [filters, save] {
+            button.imagePosition = next == .regular ? .imageLeading : .imageOnly
+            if placement == .header {
+                let resistance = compact ? FittingPriority.action : .defaultHigh
+                button.setContentCompressionResistancePriority(resistance, for: .horizontal)
+            }
+        }
         for (index, title) in scopeTitles.enumerated() {
             let symbol = index == 0 ? "globe" : "folder"
             scope.setLabel(compact ? "" : title, forSegment: index)

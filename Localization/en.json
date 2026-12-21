@@ -4038,7 +4038,7 @@
     "Zoom In": "LiveTextImagePreview.swift:42",
     "Zoom Out": "LiveTextImagePreview.swift:41",
     "{name} the current name · {n} a number · {date} {time} {year} {month} {day} when it was taken or made · {camera} · {kind} · {parent} its folder": "Keep the tokens in braces as they are: they’re what people type · BatchRenameController.swift:223",
-    "“%@”": "Path bar title while searching: the search text in quotes · Search scope: the current folder, by name in quotes · ResultsTitle.swift:18, SearchScopeBar.swift:151",
+    "“%@”": "Path bar title while searching: the search text in quotes · Search scope: the current folder, by name in quotes · ResultsTitle.swift:18, SearchScopeBar.swift:170",
     "“%@” (%@)": "A disk and how many items its Trash holds · FolderNotice.swift:77",
     "“%@” (left)   ⇄   “%@” (right)": "The two folders being compared, by name · CompareController.swift:85",
     "“%@” and %lld more in %@": "HistoryWindowController.swift:144",

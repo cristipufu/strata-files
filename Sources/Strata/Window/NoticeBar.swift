@@ -25,11 +25,9 @@ final class NoticeBar: PaneAccessory {
             label.setContentHuggingPriority(.init(1), for: .horizontal)
         }
         // Truncate the message first, then a long disk name on the button, before the stack clips either.
-        label.setContentCompressionResistancePriority(.init(110), for: .horizontal)
-        button.setContentCompressionResistancePriority(.init(120), for: .horizontal)
-        let readable = label.widthAnchor.constraint(greaterThanOrEqualToConstant: 44)
-        readable.priority = .init(140)
-        readable.isActive = true
+        label.setContentCompressionResistancePriority(FittingPriority.secondary, for: .horizontal)
+        button.setContentCompressionResistancePriority(FittingPriority.action, for: .horizontal)
+        preferMinimumWidth(44, for: label)
         view = content(holding: stack)
     }
 
