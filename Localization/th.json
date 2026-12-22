@@ -1676,6 +1676,7 @@
     "Storyboard unavailable": "ไม่สามารถแสดงภาพตัวอย่างตามลำดับได้",
     "Strata Files": "Strata Files",
     "Strata Files can do these without it": "Strata Files ทำสิ่งเหล่านี้ได้โดยไม่ต้องใช้ Apple Intelligence",
+    "Strata Files can’t access the Trash on this disk.": "Strata Files ไม่สามารถเข้าถึงถังขยะบนดิสก์นี้ได้",
     "Strata Files can’t keep a recovery copy here. Replacing this file can’t be undone.": "Strata Files ไม่สามารถเก็บสำเนากู้คืนไว้ที่นี่ได้ หากแทนที่ไฟล์นี้จะไม่สามารถเลิกทำได้",
     "Strata Files can’t read this app’s information.": "Strata Files อ่านข้อมูลของแอปนี้ไม่ได้",
     "Strata Files can’t read this folder": "Strata Files อ่านโฟลเดอร์นี้ไม่ได้",

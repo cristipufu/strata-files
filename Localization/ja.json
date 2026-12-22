@@ -1673,6 +1673,7 @@
     "Storyboard unavailable": "ストーリーボードを表示できません",
     "Strata Files": "Strata Files",
     "Strata Files can do these without it": "これらはApple IntelligenceなしでもStrata Filesで実行できます",
+    "Strata Files can’t access the Trash on this disk.": "Strata Files はこのディスクのゴミ箱にアクセスできません。",
     "Strata Files can’t keep a recovery copy here. Replacing this file can’t be undone.": "ここには復元用コピーを保存できません。このファイルを置き換えると、元に戻せません。",
     "Strata Files can’t read this app’s information.": "Strata Filesはこのアプリの情報を読み込めません。",
     "Strata Files can’t read this folder": "Strata Filesはこのフォルダを読み込めません",

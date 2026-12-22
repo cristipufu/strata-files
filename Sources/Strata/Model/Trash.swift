@@ -312,6 +312,21 @@ package enum Trash {
 
     // MARK: - Private
 
+    /// A local macFUSE mount can advertise a Trash that macOS won't let us write to.
+    /// A permission error on the source alone must never offer permanent deletion.
+    nonisolated static func accessDenied(on root: URL, for item: ChosenFile) -> Bool {
+        let trashes = root.appending(path: ".Trashes", directoryHint: .isDirectory)
+        let mine = trashes.appending(path: uid, directoryHint: .isDirectory)
+        guard isRealFolder(trashes), isRealFolder(mine),
+              FileIdentity.read(mine.path)?.device == item.identity.device,
+              access(mine.path, W_OK | X_OK) != 0, errno == EPERM || errno == EACCES,
+              FileManager.default.isDeletableFile(atPath: item.url.path) else { return false }
+        return (try? item.withParent { parent, _, info in
+            info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND) == 0
+                && faccessat(parent, ".", W_OK | X_OK, 0) == 0
+        }) == true
+    }
+
     nonisolated private static func isRealFolder(_ url: URL) -> Bool {
         var info = stat()
         return lstat(url.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR

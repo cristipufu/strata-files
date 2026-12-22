@@ -1,18 +1,18 @@
 import AppKit
 
 /// Deleting items for good, skipping the Trash: Delete Immediately (⌥⌘⌫), and items headed for the Trash on a disk
-/// that has none. What may go is decided first (`plan`), then asked about, then deleted.
+/// where it is unavailable. What may go is decided first (`plan`), then asked about, then deleted.
 enum Deletion {
     /// Asks, then deletes `urls` for good (see `plan`): everything it may delete is tried, and whatever couldn't
-    /// be deleted is listed. `noTrash`: they were headed for the Trash, but their disk has none. `canAsk` says, once
+    /// be deleted is listed. `noTrash` keeps the failed move's selection. `canAsk` says, once
     /// the plan is read, whether the original tab and selection still own the decision. It is checked again on approval.
     @discardableResult
-    static func confirm(_ urls: [URL], in window: NSWindow?, noTrash: Bool = false, files: FileCommands,
+    static func confirm(_ urls: [URL], in window: NSWindow?, noTrash: FileOps.NoTrash? = nil, files: FileCommands,
                         canAsk: @escaping () -> Bool, present: @escaping BrowserWindows.Alert,
                         then done: @escaping () -> Void) -> Task<Void, Never> {
         let asked = window != nil
         return Task { [weak window] in
-            let decided = await plan(urls, copies: files.copies)
+            let decided = await plan(urls, copies: files.copies, denied: noTrash?.denied ?? [:])
             guard canAsk() else { return }
             // The window to ask in closed while the plan was read: nothing changes.
             guard !asked || FileAlerts.canStillAsk(in: window) else { return }
@@ -20,7 +20,7 @@ enum Deletion {
         }
     }
 
-    private static func ask(_ plan: Plan, in window: NSWindow?, noTrash: Bool, files: FileCommands,
+    private static func ask(_ plan: Plan, in window: NSWindow?, noTrash: FileOps.NoTrash?, files: FileCommands,
                             canAsk: @escaping () -> Bool, present: BrowserWindows.Alert, then done: @escaping () -> Void) {
         let (candidates, refused) = (plan.candidates, plan.refused)
         guard let first = candidates.first else {
@@ -41,11 +41,15 @@ enum Deletion {
         }
         let chosen = plan.choices
         let alert = NSAlert()
-        if noTrash {
+        if let noTrash {
             alert.messageText = candidates.count == 1 ? String(localized: "“\(first.lastPathComponent)” will be deleted immediately.")
                                                       : String(localized: "These \(candidates.count) items will be deleted immediately.", comment: "plural")
-            alert.informativeText = candidates.count == 1 ? String(localized: "Its disk has no Trash. You can’t undo this action.")
-                                                          : String(localized: "Their disk has no Trash. You can’t undo this action.")
+            if !noTrash.denied.isEmpty {
+                alert.informativeText = noTrash.localizedDescription + " " + String(localized: "You can’t undo this action.")
+            } else {
+                alert.informativeText = candidates.count == 1 ? String(localized: "Its disk has no Trash. You can’t undo this action.")
+                                                              : String(localized: "Their disk has no Trash. You can’t undo this action.")
+            }
         } else {
             alert.messageText = candidates.count == 1 ? String(localized: "Delete “\(first.lastPathComponent)” immediately?")
                                                       : String(localized: "Delete these \(candidates.count) items immediately?", comment: "plural")
@@ -63,6 +67,7 @@ enum Deletion {
         let hadWindow = window != nil
         present(alert, window) { [weak window] response in
             guard response == .alertFirstButtonReturn, canAsk() else { return }
+            guard !hadWindow || FileAlerts.canStillAsk(in: window) else { return }
             Task { [weak window] in
                 let failures = await deleteAll(chosen)
                 files.deletionFinished(at: candidates)
@@ -85,7 +90,7 @@ enum Deletion {
         let readOnlyRefusal: RemovalVolume.Refusal?
     }
 
-    nonisolated static func plan(_ urls: [URL], copies: CopyProviders,
+    nonisolated static func plan(_ urls: [URL], copies: CopyProviders, denied: [FilePathKey: ChosenFile.Snapshot] = [:],
                                 volume: @escaping RemovalVolume.Reader = RemovalVolume.read) async -> Plan {
         await OwnThread.run {
             var refused: [URL] = []
@@ -101,13 +106,23 @@ enum Deletion {
                 if fixed || !changeable { refused.append(url) }
                 return !fixed && changeable
             }
-            return Plan(candidates: candidates, refused: refused, choices: candidates.map(Request.init), readOnlyRefusal: readOnlyRefusal)
+            let choices = candidates.compactMap { url -> Request? in
+                guard let original = denied[FilePathKey(url)] else { return Request(url) }
+                guard let item = try? original.reopen() else { refused.append(url); return nil }
+                return Request(item)
+            }
+            return Plan(candidates: choices.map(\.url), refused: refused, choices: choices, readOnlyRefusal: readOnlyRefusal)
         }
     }
 
     nonisolated struct Request: Sendable {
         let url: URL
         let chosen: Result<ChosenFile, Error>
+
+        init(_ item: ChosenFile) {
+            url = item.url
+            chosen = .success(item)
+        }
 
         init(_ url: URL) {
             self.url = url

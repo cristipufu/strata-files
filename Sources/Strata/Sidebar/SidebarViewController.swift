@@ -1119,7 +1119,7 @@ extension SidebarViewController {
             do {
                 try await files.trash(urls, undo: window?.undoManager)
             } catch let noTrash as FileOps.NoTrash {
-                Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files, canAsk: { true }, present: present) {}
+                Deletion.confirm(noTrash.urls, in: window, noTrash: noTrash, files: files, canAsk: { true }, present: present) {}
             } catch {
                 if let window { NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil) }
             }

@@ -381,27 +381,30 @@ package enum FileOps {
         }
     }
 
-    /// Items that couldn't go to the Trash because their disk has none (network shares, some external disks).
-    package struct NoTrash: LocalizedError {
-        package let urls: [URL]
+    /// Only interactive callers can offer permanent deletion. A denied Trash keeps the identities
+    /// from before the failed move, so a replacement cannot become the subject of that offer.
+    package nonisolated struct NoTrash: LocalizedError {
+        package fileprivate(set) var urls: [URL]
+        package fileprivate(set) var denied: [FilePathKey: ChosenFile.Snapshot] = [:]
 
-        package nonisolated var errorDescription: String? {
-            String(localized: "The disk has no Trash.", comment: "Error when a disk cannot move files to the Trash")
+        package var errorDescription: String? {
+            if !denied.isEmpty { return String(localized: "Strata Files can’t access the Trash on this disk.") }
+            return String(localized: "The disk has no Trash.", comment: "Error when a disk cannot move files to the Trash")
         }
     }
 
     /// Moves `urls` to the Trash off the main thread (a big selection or a slow disk would freeze the window), then
     /// records and registers undo like `trash`. Items on disks without a Trash come back in `NoTrash`.
     package static func trashInBackground(_ urls: [URL], undo: UndoManager?, copies: CopyProviders, history: OperationLog,
-                                         volume: @escaping RemovalVolume.Reader = RemovalVolume.read) async throws {
-        let (moved, identities, noTrash, failure) = await trashItems(urls, copies: copies, volume: volume)
+                                         volume: @escaping RemovalVolume.Reader = RemovalVolume.read,
+                                         move: @escaping @Sendable (URL) throws -> URL? = moveToTrash) async throws {
+        let (moved, identities, failure) = await trashItems(urls, copies: copies, volume: volume, move: move)
         let landed = LandedFiles()
         for (move, identity) in zip(moved, identities) { landed.set(identity, at: move.to) }
         let entry = history.recordMove("Move to Trash", moved, fileIdentities: await landed.historyKeys(for: moved.map(\.to)))
         registerMoveUndo(moved, "Move to Trash", undo, entry: entry, copies: copies, landed: landed, history: history)
         if !moved.isEmpty { Sounds.movedToTrash() }
         if let failure { throw failure }
-        if !noTrash.isEmpty { throw NoTrash(urls: noTrash) }
     }
 
     /// `trash` for part of an undo under way: each item goes to the Trash away from the main thread only if `owns` says
@@ -510,29 +513,45 @@ package enum FileOps {
         }
     }
 
+    nonisolated private static func moveToTrash(_ url: URL) throws -> URL? {
+        var result: NSURL?
+        try FileManager.default.trashItem(at: url, resultingItemURL: &result)
+        return result as URL?
+    }
+
     @concurrent
-    private static func trashItems(_ urls: [URL], copies: CopyProviders, volume: RemovalVolume.Reader) async
-        -> (moved: [Move], identities: [FileIdentity?], noTrash: [URL], failure: Error?) {
+    private static func trashItems(_ urls: [URL], copies: CopyProviders, volume: RemovalVolume.Reader,
+                                   move: @Sendable (URL) throws -> URL?) async
+        -> (moved: [Move], identities: [FileIdentity?], failure: Error?) {
         var moved: [Move] = []
         var identities: [FileIdentity?] = []
-        var noTrash: [URL] = []
-        guard let urls = trashable(urls, copies: copies) else { return ([], [], [], HoldsADisk()) }
-        if let refusal = RemovalVolume.refusal(in: urls, read: volume) { return ([], [], [], refusal) }
+        var noTrash = NoTrash(urls: [])
+        var mounts: [FilePathKey: URL] = [:]
+        guard let urls = trashable(urls, copies: copies) else { return ([], [], HoldsADisk()) }
+        if let refusal = RemovalVolume.refusal(in: urls, read: volume, macFUSE: { mounts[FilePathKey($0)] = $1 }) {
+            return ([], [], refusal)
+        }
         for url in urls {
-            var result: NSURL?
+            let root = mounts[FilePathKey(url)]
+            let original = root == nil ? nil : try? ChosenFile(url, resolveParent: false)
             do {
-                try FileManager.default.trashItem(at: url, resultingItemURL: &result)
-                if let result {
-                    moved.append((from: url, to: result as URL))
-                    identities.append(FileIdentity.read(result.path ?? ""))
+                if let result = try move(url) {
+                    moved.append((from: url, to: result))
+                    identities.append(FileIdentity.read(result.path))
                 }
             } catch let error as CocoaError where error.code == .featureUnsupported {
-                noTrash.append(url)
+                noTrash.urls.append(url)
+            } catch let error as CocoaError where error.code == .fileWriteNoPermission {
+                guard let root, let original, Trash.accessDenied(on: root, for: original) else {
+                    return (moved, identities, error)
+                }
+                noTrash.urls.append(url)
+                noTrash.denied[FilePathKey(url)] = original.snapshot
             } catch {
-                return (moved, identities, noTrash, error)
+                return (moved, identities, error)
             }
         }
-        return (moved, identities, noTrash, nil)
+        return (moved, identities, noTrash.urls.isEmpty ? nil : noTrash)
     }
 
     /// `name 2.txt`, `name 3.txt`… or Finder's `name copy.txt`, `name copy 2.txt`… for copies next to the original.

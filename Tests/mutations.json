@@ -11397,7 +11397,42 @@
   },
   {
     "file": "Strata/Model/FileOps.swift",
-    "find": "if let refusal = RemovalVolume.refusal(in: urls, read: volume) { return ([], [], [], refusal) }",
+    "find": "try FileManager.default.trashItem(at: url, resultingItemURL: &result)\n        return result as URL?",
+    "replace": "throw CocoaError(.fileWriteNoPermission)",
+    "rule": "macFUSE Trash fallback: a working Trash never gets the chosen items",
+    "tests": "TrashUndoTests/onlyTheSelectionGoesAndUndoPutsItBack"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "alert.buttons[1].keyEquivalent = \"\\r\"",
+    "replace": "alert.buttons[1].keyEquivalent = \"\"",
+    "rule": "macFUSE Trash fallback: Cancel loses its default shortcut",
+    "tests": "TrashFallbackTests/deniedTrashRequiresExplicitApprovalAndKeepsTheWholeSelection"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
+    "find": "access(mine.path, W_OK | X_OK) != 0, errno == EPERM || errno == EACCES,",
+    "replace": "",
+    "rule": "macFUSE Trash fallback: a source permission error offers permanent deletion even with a writable Trash",
+    "tests": "TrashFallbackTests/sourcePermissionsAndUnrelatedErrorsNeverOfferDeletion"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "guard let item = try? original.reopen()",
+    "replace": "guard let item = try? ChosenFile(url)",
+    "rule": "macFUSE Trash fallback: a new parent inherits a failed move before the question",
+    "tests": "TrashFallbackTests/aReplacementCannotInheritTheFailedMoveBeforeOrAfterThePrompt"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "noTrash.urls.append(url)\n                noTrash.denied",
+    "replace": "noTrash.urls.append(contentsOf: urls)\n                noTrash.denied",
+    "rule": "macFUSE Trash fallback: the prompt includes items already in the Trash",
+    "tests": "TrashFallbackTests/onlyFailedItemsAreOfferedAndOnlySuccessfulMovesAreUndoable"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "if let refusal = RemovalVolume.refusal(in: urls, read: volume, macFUSE: { mounts[FilePathKey($0)] = $1 }) {\n            return ([], [], refusal)\n        }",
     "replace": "// Skip the read-only batch preflight.",
     "rule": "Read-only removal Trash moves writable items before discovering a protected item",
     "tests": "RemovalVolumeTests/aReadOnlyItemRefusesTheWholeTrashSelectionBeforeAnythingMoves"

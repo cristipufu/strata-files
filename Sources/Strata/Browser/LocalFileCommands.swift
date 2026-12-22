@@ -166,7 +166,7 @@ final class LocalFileCommands {
                           !asked || FileAlerts.canStillAsk(in: window) else { return nil }
                     defer { context.refresh() }
                     let remaining = Set(noTrash.urls)
-                    return Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files,
+                    return Deletion.confirm(noTrash.urls, in: window, noTrash: noTrash, files: files,
                                             canAsk: { selection.matches(remaining: remaining) },
                                             present: present) { [weak context] in
                         guard let context, context.navigationRevision == revision else { return }
