@@ -4800,6 +4800,13 @@
     "tests": "FileCommandOwnershipTests/renameConfirmationCannotOutliveItsNavigationOrRenameAnotherSelection"
   },
   {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "return underlying?.domain == NSOSStatusErrorDomain && underlying?.code == Int(errFSNotAFolder)",
+    "replace": "return underlying?.domain == NSOSStatusErrorDomain",
+    "rule": "Unusable-Trash disks: a Trash path that is a file offers Delete Immediately",
+    "tests": "NoTrashTests/otherTrashFailuresAreNotAnExcuseToDelete"
+  },
+  {
     "file": "Strata/Queue/FileCommands.swift",
     "find": "try await FileOps.trashInBackground(urls, undo: undo, copies: copies, history: history)",
     "replace": "try await FileOps.trashInBackground(urls, undo: undo, copies: copies, history: .shared)",
