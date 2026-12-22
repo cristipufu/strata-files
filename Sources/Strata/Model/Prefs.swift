@@ -94,6 +94,7 @@ package final class Prefs: PreviewTextSettings {
         static let previewBrowserFraction = "previewBrowserFraction"
         static let previewColumnWidths = "previewColumnWidths"
         static let verifyCopies = "verifyCopies"
+        static let confirmCustomActions = "confirmCustomActions"
         static let gitIntegration = "gitIntegration"
         static let dimsIgnoredFiles = "dimIgnoredFiles"
         static let favoritePaths = "favoritePaths"
@@ -487,6 +488,11 @@ package final class Prefs: PreviewTextSettings {
     package var verifyCopies: Bool {
         get { defaults.bool(forKey: Key.verifyCopies) }
         set { defaults.set(newValue, forKey: Key.verifyCopies) }
+    }
+
+    package var confirmCustomActions: Bool {
+        get { defaults.object(forKey: Key.confirmCustomActions) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.confirmCustomActions) }
     }
 
     /// Git status badges, the branch in the path bar and the project inspector's Git card. On unless turned off.

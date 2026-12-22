@@ -52,7 +52,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs.addTabViewItem(pane(.appearance, "paintbrush", AppearanceSettings(themes: themeChoices, preferences: preferences)))
         tabs.addTabViewItem(pane(.tags, "tag", TagSettings(editing: TagEditing(management: tagManagement))))
         tabs.addTabViewItem(pane(.shortcuts, "keyboard", ShortcutSettings()))
-        tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions).settingAnchor(.customActions)))
+        tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions, preferences: preferences)))
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
         // Settings joins Strata’s full-screen Space instead of taking focus back to its old desktop.
@@ -151,7 +151,7 @@ private struct SettingsPaneView<Content: View>: View {
 }
 
 /// A switch can have other writers, such as a browser menu in another window.
-private struct PrefToggle: View {
+struct PrefToggle: View {
     let title: String.LocalizationValue
     let caption: String.LocalizationValue?
     let get: () -> Bool

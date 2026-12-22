@@ -23,6 +23,7 @@ nonisolated enum SettingID: String, CaseIterable, Sendable {
     case newFileExtension, updates, verifyCopies, gitIntegration, dimIgnoredFiles, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
     case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts, customActions
+    case confirmCustomActions
     case folderView, folderGrouping, folderSort, iconSize, itemInfo, folderInfo, listColumns, nameExtensions, fitColumnWidths
 
     var requiresFolder: Bool { [.folderView, .folderGrouping, .folderSort, .iconSize].contains(self) }
@@ -77,6 +78,7 @@ enum SettingsCatalog {
         entry(.sidebarDiskSpace, .appearance, "Show free space beside disks", "sidebar available free capacity drives volumes"),
         entry(.separateDevices, .appearance, "Devices in their own section", "sidebar devices disks drives volumes locations section separate"),
         entry(.customActions, .actions, "Custom Actions", "custom actions context menu scripts tools shortcuts extensions"),
+        entry(.confirmCustomActions, .actions, "Ask before running custom actions", "custom actions confirmation prompt review run"),
         entry(.shortcuts, .shortcuts, "Shortcuts", "keyboard shortcuts key bindings hotkeys"),
         entry(.folderView, .viewOptions, "View", "folder view mode icons gallery columns use as defaults reset"),
         entry(.folderGrouping, .viewOptions, "Group By", "list icons columns folder groups file type kind filename extension suffix"),

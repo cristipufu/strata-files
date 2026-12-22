@@ -752,6 +752,27 @@
   },
   {
     "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "guard !request.origin.requiresConfirmation, let browser",
+    "replace": "guard let browser",
+    "rule": "Custom action confirmation disappears from a command already offered with an ellipsis",
+    "tests": "CustomActionSessionTests/skippingConfirmationRunsOnlyTheChosenItemsOnce"
+  },
+  {
+    "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "review.approved(by: decision)",
+    "replace": "review.approved(by: review)",
+    "rule": "Custom action confirmation setting lets a replacement inherit the original file’s approval",
+    "tests": "CustomActionSessionTests/skippingConfirmationStillRejectsAReplacementBeforeLaunch"
+  },
+  {
+    "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "if let decision, approved != nil || work.canSkipConfirmation {",
+    "replace": "if let decision {",
+    "rule": "Custom action confirmation is ignored when enabled during the final check",
+    "tests": "CustomActionSessionTests/enablingConfirmationDuringTheFinalCheckRequiresReview"
+  },
+  {
+    "file": "Strata/Browser/CustomActionSession.swift",
     "find": "response == .alertFirstButtonReturn, work.browser != nil",
     "replace": "work.browser != nil",
     "rule": "Custom action launches after the user chose Cancel",
