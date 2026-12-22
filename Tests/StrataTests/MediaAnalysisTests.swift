@@ -3,6 +3,7 @@ import AppKit
 import AVKit
 import Testing
 import StrataMediaProtocol
+import StrataMediaSource
 import StrataPreviews
 import os
 @testable import Strata
@@ -26,6 +27,29 @@ import os
         #expect(frames.frames.count == MediaFrames.frameLimit)
         #expect(frames.frames.allSatisfy { $0.width == 64 && $0.height == 48 && $0.rgba.count == 64 * 48 * 4 })
         #expect(try Data(contentsOf: tree.url("video.mov")) == movie)
+    }
+
+    @Test func aLocalAssetCannotOpenExternalMediaOrExceedItsReadAllowance() async throws {
+        let tree = try TestTree("video.mov")
+        let movie = try #require(Data(base64Encoded: MediaFixtures.movie, options: .ignoreUnknownCharacters))
+        let url = tree.url("video.mov")
+        try movie.write(to: url)
+        let source = try FileReadSource(url)
+        let results = try await source.read(allowingMaterialization: false) { file in
+            var details: [MediaInfo] = []
+            for limit: Int64 in [0, 1 << 20] {
+                let info = try await PinnedMediaResource.read(descriptor: file.fileDescriptor, length: source.size,
+                                                             type: "com.apple.quicktime-movie", byteLimit: limit) { asset in
+                    #expect(!asset.url.isFileURL && asset.referenceRestrictions == .forbidAll)
+                    return await MediaInfo.readAsset(asset)
+                }
+                details.append(info)
+            }
+            return details
+        }
+        #expect(results.first == MediaInfo())
+        #expect(results.last?.dimensions == "64 × 48")
+        #expect(try Data(contentsOf: url) == movie)
     }
 
     @Test func malformedWorkerFramesAreRejectedBeforePixelAllocation() throws {

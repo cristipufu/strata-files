@@ -16,7 +16,8 @@ import StrataArchives
                                unmount: VolumeEjector.unmountAndEject, ejectPatience: VolumeEjector.waitBeforeGivingUp,
                                ejectFailed: { ejectFailures.present($0, in: $1) },
                                workspaceNotifications: NSWorkspace.shared.notificationCenter, homeFolder: Places.home,
-                               cloudFolders: CloudFolders.discover, tags: .shared, cloud: .shared, index: .shared,
+                               cloudFolders: CloudFolders.discover, cloudProgress: ProgressFeed.system,
+                               tags: .shared, cloud: .shared, index: .shared,
                                contentRoots: SemanticIndex.standardRoots, showSetting: SettingsWindowController.present,
                                showSettingsPage: SettingsWindowController.presentPage, shortcuts: .shared, actionTargets: .system, actionRunner: .system)
         services.loadCustomActions()
@@ -36,7 +37,7 @@ import StrataArchives
     /// Build an independent environment as a unit. Its queue, History, providers and preferences agree from birth;
     /// callers supply external services explicitly so a fixture never silently borrows a native connection or clipboard.
     static func isolated(preferences: Prefs, storage: SecureStorage.Context, credentials: RemoteKeychain,
-                         connector: RemoteConnector, clipboard: Clipboard,
+                         connector: RemoteConnector, clipboard: Clipboard, mounter: ServerMounter = .unavailable,
                          containers: ContainerFiles? = nil, containerStore: ContainerStore = ContainerStore(),
                          windows: BrowserWindows = .headless, directories: DirectoryReader? = nil, volumeSpace: VolumeCapacityCache? = nil,
                          mediaReader: @escaping MediaInfoLoader.Reader = MediaInfoLoader.read,
@@ -49,13 +50,14 @@ import StrataArchives
                          ejectFailed: @escaping VolumeEjector.Report = { _, _ in },
                          workspaceNotifications: NotificationCenter = NotificationCenter(), homeFolder: URL = Places.home,
                          cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
+                         cloudProgress: @escaping ProgressFeed.Subscribe = ProgressFeed.inactive,
                          git: GitStatusStore? = nil,
                          makeIndex: (@MainActor (CopyProviders) -> FileIndex)? = nil,
                          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
                          showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
                          actionTargets: ActionTargets = .unavailable, actionRunner: ActionRunner = .unavailable) -> BrowserServices {
         let remote = RemoteServices(preferences: preferences, credentials: credentials,
-                                    copyRoot: storage.caches.appending(path: "Servers"), connector: connector)
+                                    copyRoot: storage.caches.appending(path: "Servers"), connector: connector, mounter: mounter)
         let containers = containers ?? ContainerFiles(copies: ContainerCopyStore(root: storage.caches.appending(path: "Containers")))
         let copies = CopyProviders(servers: remote.files, containers: containers)
         let history = OperationLog(storage: storage, copies: copies)
@@ -66,7 +68,8 @@ import StrataArchives
                           remote: remote, containers: containers, containerStore: containerStore, clipboard: clipboard,
                           directories: directories, volumeSpace: volumeSpace, mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
                           folderSizes: folderSizes, readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience,
-                          ejectFailed: ejectFailed, workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders,
+                          ejectFailed: ejectFailed, workspaceNotifications: workspaceNotifications, homeFolder: homeFolder,
+                          cloudFolders: cloudFolders, cloudProgress: cloudProgress,
                           git: git, index: index, showSetting: showSetting, showSettingsPage: showSettingsPage,
                           actionTargets: actionTargets, actionRunner: actionRunner)
     }
@@ -89,6 +92,7 @@ import StrataArchives
                            workspaceNotifications: NotificationCenter = NotificationCenter(), homeFolder: URL = Places.home,
                            thumbnails: FileThumbnails? = nil, itemInfo: ItemInfoLoader? = nil,
                            cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
+                           cloudProgress: @escaping ProgressFeed.Subscribe = ProgressFeed.inactive,
                            openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                            tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil,
                            index: FileIndex? = nil, contentRoots: [URL] = [],
@@ -101,7 +105,8 @@ import StrataArchives
                         mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis, folderSizes: folderSizes,
                         readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
                         workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, thumbnails: thumbnails, itemInfo: itemInfo,
-                        cloudFolders: cloudFolders, openContainer: openContainer, tags: tags, cloud: cloud, git: git,
+                        cloudFolders: cloudFolders, cloudProgress: cloudProgress, openContainer: openContainer,
+                        tags: tags, cloud: cloud, git: git,
                         index: index, contentRoots: contentRoots, showSetting: showSetting, showSettingsPage: showSettingsPage,
                         shortcuts: ShortcutStore(preferences: transfers.preferences.defaults),
                         actionTargets: actionTargets, actionRunner: actionRunner)
@@ -155,6 +160,7 @@ import StrataArchives
     let windowTabbingIdentifier: NSWindow.TabbingIdentifier
     let tags: TagStore
     let cloud: CloudStore
+    let cloudTransfers: CloudTransfers
     let git: GitStatusStore
     private var gitIntegrationObserver: NSObjectProtocol?
     let index: FileIndex
@@ -163,7 +169,7 @@ import StrataArchives
     private let contentPass = SemanticIndexing()
     private var contentRefreshes: [UUID: Task<Void, Never>] = [:]
     private var contentStarted = false
-    var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git) }
+    var statuses: FileStatuses { FileStatuses(tags: tags, cloud: cloud, git: git, preferences: preferences) }
 
     private init(transfers: TransferQueue, visits: Frecency, directories: DirectoryReader? = nil, windows: BrowserWindows,
                  windowTabbingIdentifier: NSWindow.TabbingIdentifier = UUID().uuidString, volumeSpace: VolumeCapacityCache? = nil,
@@ -178,6 +184,7 @@ import StrataArchives
                  ejectFailed: @escaping VolumeEjector.Report, workspaceNotifications: NotificationCenter, homeFolder: URL,
                  thumbnails: FileThumbnails? = nil, itemInfo: ItemInfoLoader? = nil,
                  cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
+                 cloudProgress: @escaping ProgressFeed.Subscribe,
                  openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                  tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil, index: FileIndex? = nil,
                  contentRoots: [URL] = [], showSetting: @escaping @MainActor (SettingID) -> Void,
@@ -212,6 +219,7 @@ import StrataArchives
         self.copies = transfers.copies
         self.clipboard = clipboard
         self.cloudFolders = cloudFolders
+        cloudTransfers = CloudTransfers(drive: CloudFolders.iCloudDrive(in: homeFolder), subscribe: cloudProgress)
         self.openContainer = openContainer ?? { id in
             guard let engine = containerStore.engine, let container = containerStore.container(id: id) else { throw ContainerAPIError.notFound }
             return try await containers.open(container, on: engine)
@@ -226,14 +234,15 @@ import StrataArchives
         }
         let tags = tags ?? TagStore(preferences: transfers.preferences, copies: transfers.copies)
         self.tags = tags
-        self.thumbnails = thumbnails ?? FileThumbnails(copies: self.copies, containerStore: containerStore, tags: tags)
-        self.itemInfo = itemInfo ?? ItemInfoLoader(copies: self.copies, containerStore: containerStore, mediaReader: mediaReader)
+        let cloud = cloud ?? CloudStore()
+        self.cloud = cloud
+        self.thumbnails = thumbnails ?? FileThumbnails(copies: self.copies, cloud: cloud, containerStore: containerStore, tags: tags)
+        self.itemInfo = itemInfo ?? ItemInfoLoader(copies: self.copies, cloud: cloud, containerStore: containerStore, mediaReader: mediaReader)
         self.volumeSpace = volumeSpace ?? VolumeCapacityCache(reader: VolumeSpaceReader(), workspace: workspaceNotifications)
         self.windows = windows
         self.windowTabbingIdentifier = windowTabbingIdentifier
         // An environment of its own reads its own: unstarted indexes in its History's storage, and stores no other window
         // shares.
-        self.cloud = cloud ?? CloudStore()
         let gitWanted = transfers.preferences.gitIntegration && GitRunner.isAvailable
         let git = git ?? GitStatusStore(isEnabled: gitWanted)
         git.isEnabled = gitWanted
@@ -252,9 +261,19 @@ import StrataArchives
         for name in [Notification.Name.indexSwitched, .indexExclusionsChanged] {
             preferences.notifications.addObserver(self, selector: #selector(contentSettingsChanged), name: name, object: preferences)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudFilesChanged(_:)), name: .cloudStatusChanged, object: cloud)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityIndexChanged(_:)), name: .indexDidChange, object: self.index)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityDeletionFinished(_:)), name: FileCommands.deletionDidFinishNotification, object: files)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityOperationChanged(_:)), name: .operationLogChanged, object: transfers.history)
+    }
+
+    /// One owner invalidates the shared caches, including items currently scrolled out of every pane.
+    @objc private func cloudFilesChanged(_ notification: Notification) {
+        guard let changes = CloudStore.Changes(notification) else { return }
+        for path in changes.availability where cloud.awaitsDownload(path) {
+            itemInfo.invalidate(path: path)
+            thumbnails.invalidate(path: path)
+        }
     }
 
     private func configureContentScope() {

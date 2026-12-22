@@ -16,6 +16,7 @@ import Foundation
     private(set) var revision = 0
     private(set) var request: Request?
     private(set) var notice: Notice?
+    var onNoticeChange: (() -> Void)?
     private(set) var task: Task<Void, Never>?
     private let cancelDocumentOpen: () -> Void
 
@@ -32,6 +33,7 @@ import Foundation
         // A previous document can still be opening in the browser after its path read has finished.
         cancelDocumentOpen()
         let previous = task
+        let changesNotice = self.notice != nil || notice != nil
         let request = Request(requiresVisibleTab: requiresVisibleTab)
         revision += 1
         self.request = request
@@ -46,11 +48,13 @@ import Foundation
             self.request = nil
             self.notice = nil
             task = nil
+            defer { if notice != nil { onNoticeChange?() } }
             guard !Task.isCancelled else { return }
             receive(result)
         }
         task = work
         previous?.cancel()
+        if changesNotice { onNoticeChange?() }
         return work
     }
 
@@ -69,10 +73,12 @@ import Foundation
 
     func cancel() {
         cancelDocumentOpen()
+        let changesNotice = notice != nil
         request = nil
         notice = nil
         let work = task
         task = nil
         work?.cancel()
+        if changesNotice { onNoticeChange?() }
     }
 }

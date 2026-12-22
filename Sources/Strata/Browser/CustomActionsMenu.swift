@@ -193,10 +193,7 @@ extension BrowserViewController {
     }
 
     fileprivate func actionAvailableLocally(_ url: URL) -> Bool {
-        switch services.cloud.status(for: url) {
-        case .cloudOnly, .providerOnly, .downloading: false
-        default: true
-        }
+        services.cloud.status(for: url)?.isPendingDownload != true
     }
 
     func customActionsItem(_ selection: SelectionTarget, entries: [FileEntry], background: Bool) -> NSMenuItem? {

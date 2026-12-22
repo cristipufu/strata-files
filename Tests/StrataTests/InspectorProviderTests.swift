@@ -119,7 +119,7 @@ struct InspectorProviderTests {
         let environment = try Environment(tree, folder: "environment", extraProviders: [Provider(root: tree.url("copy"), state: state)])
         let (started, signal) = AsyncStream<Void>.makeStream()
         let (held, release) = AsyncStream<Void>.makeStream()
-        let request = InspectorMediaDetails(copies: environment.services.copies, read: { _, _ in
+        let request = InspectorMediaDetails(copies: environment.services.copies, cloud: environment.services.cloud, read: { _, _ in
             signal.yield(())
             for await _ in held {}
             return MediaDetails(photo: .init(camera: "fixture"))
@@ -434,6 +434,7 @@ struct InspectorProviderTests {
         let firstWork = try #require(scheduled.last)
         scheduled.removeAll()
         firstWork.perform()
+        await inspector.previewAvailability.task?.value
         #expect(inspector.preview.previewItem == nil && inspector.preview.isHidden)
 
         // Re-fetching and calling show again on the same item schedules and shows Quick Look.
@@ -443,6 +444,7 @@ struct InspectorProviderTests {
         let secondWork = try #require(scheduled.last)
         scheduled.removeAll()
         secondWork.perform()
+        await inspector.previewAvailability.task?.value
         #expect(inspector.preview.previewItem?.previewItemURL == photo && !inspector.preview.isHidden)
 
         // Placeholder document hides Summary and skips RichPreview until fetched.
@@ -458,6 +460,7 @@ struct InspectorProviderTests {
         let notesWork = try #require(scheduled.last)
         scheduled.removeAll()
         notesWork.perform()
+        await inspector.previewAvailability.task?.value
         #expect(inspector.richPreview != nil)
 
         // RichPreview fallback to Quick Look is refused if the file becomes a placeholder before fallback completes.
@@ -467,6 +470,7 @@ struct InspectorProviderTests {
         let work = try #require(scheduled.last)
         scheduled.removeAll()
         work.perform()
+        await inspector.previewAvailability.task?.value
         let rich = try #require(inspector.richPreview as? PreviewView)
         state.set(broken, missing: true)
         for _ in 0..<200 where rich.isLoading {

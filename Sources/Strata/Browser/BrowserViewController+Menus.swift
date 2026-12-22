@@ -46,7 +46,10 @@ extension BrowserViewController {
 
     func makeContextMenu(applications: FileApplications = FileApplications(), background: Bool = false) -> NSMenu {
         let calculation = contextSizeCalculation
-        var facts = contextMenuFacts
+        let selected = selectedEntries
+        let downloads = cloudTargets(.download, in: selected)
+        let removals = cloudTargets(.removeDownload, in: selected)
+        var facts = contextMenuFacts(selected, canDownload: !downloads.isEmpty, canRemoveDownload: !removals.isEmpty)
         let grouping = PaneCommandAvailability.answer(for: StrataCommand.newFolderWithSelection.action, represented: nil, in: self)
         if grouping.isEnabled { facts.groupSelectionTitle = grouping.title }
         facts.offersDownloadLink = PaneCommandAvailability.answer(for: StrataCommand.copyDownloadLink.action, represented: nil, in: self).isEnabled
@@ -65,6 +68,8 @@ extension BrowserViewController {
             menu.items.first { $0.action == command.action }?.representedObject = selection
         }
         menu.items.first { $0.action == #selector(newFolderInside(_:)) }?.representedObject = selection
+        menu.items.first { $0.action == #selector(downloadNow(_:)) }?.representedObject = CloudMenuSelection(origin: selection, targets: downloads)
+        menu.items.first { $0.action == #selector(removeDownload(_:)) }?.representedObject = CloudMenuSelection(origin: selection, targets: removals)
         menu.items.first { $0.action == StrataCommand.calculateSize.action }?.representedObject = calculation
         if let owner = viewIfLoaded?.window?.windowController as? BrowserWindowController,
            let pair = SelectedFilePair(panes: owner.panes), owner.panes.contains(where: { $0.browser === self }) {
@@ -80,8 +85,7 @@ extension BrowserViewController {
         return menu
     }
 
-    private var contextMenuFacts: BrowserContextMenu.Facts {
-        let selected = selectedEntries
+    private func contextMenuFacts(_ selected: [FileEntry], canDownload: Bool, canRemoveDownload: Bool) -> BrowserContextMenu.Facts {
         let containerCopies = services.copies.containerCopies
         let canTag = canTagSelection
         let folderIsStack = targetDirectory.map(containerCopies.isStack) == true
@@ -105,15 +109,16 @@ extension BrowserViewController {
             hasArchives: !selectedArchives.isEmpty,
             hasApps: !selectedApps.isEmpty,
             containers: selectedContainers,
-            canDownload: !downloadableCloudURLs.isEmpty,
-            canRemoveDownload: selectedCloudStatuses.contains(.downloaded),
+            canDownload: canDownload,
+            canRemoveDownload: canRemoveDownload,
             folderIsStack: folderIsStack,
             folderIsEngine: targetDirectory.map(containerCopies.engineFolder) != nil,
             folderIsArchiveCopy: targetDirectory.map(ArchiveCache.contains) == true,
             selectionIsStacks: selectionIsStacks,
             hasStackProjects: offersStacks && !stackProjectDirectories().isEmpty,
             appliedTags: { [weak self] in self?.appliedStandardTags(selected.map(\.url)) ?? [:] },
-            favoriteTags: services.tags.catalog.favorites)
+            favoriteTags: services.tags.catalog.favorites,
+            isInRepository: directory.flatMap(services.git.repository(containing:)) != nil)
     }
 
     /// Checkmarks for the tags every item has (not worked out for huge selections: each item would be read).
@@ -317,6 +322,9 @@ extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
             case .gallery, .treemap:
                 return false
             }
+        case #selector(toggleDimIgnoredFiles(_:)):
+            item.state = preferences.dimsIgnoredFiles ? .on : .off
+            return true
         case #selector(toggleFoldersFirst(_:)):
             item.state = preferences.foldersFirst ? .on : .off
             return true

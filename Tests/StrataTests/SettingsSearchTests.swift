@@ -17,6 +17,7 @@ import Testing
         let rows = controller.settingItems(), ranker = PaletteRanker()
         ranker.source = rows
         let queries: [(String, SettingID)] = [("zebra", .alternatingRows), ("settings zebra", .alternatingRows),
+            ("gitignore", .dimIgnoredFiles),
             ("custom actions", .customActions), ("context menu", .customActions), ("scripts", .customActions),
             ("verify copies", .verifyCopies), ("filename extensions", .nameExtensions), ("font size", .textSize), ("auto fit width", .fitColumnWidths),
             ("full disk access", .fullDiskAccess), ("settings terminal", .terminalApp), ("icon size", .iconSize),
@@ -89,6 +90,26 @@ import Testing
         #expect(browser.folderPresentation == before)
         window.close()
         #expect(controller.settingsFocus.request == nil && browser.folderOptions == nil)
+    }
+
+    @Test func theOpenDimmingSwitchFollowsItsOwnBrowserAndWritesBackOnTheFirstClick() async throws {
+        let environment = try IndependentEnvironment(), other = try IndependentEnvironment()
+        let settings = environment.settingsWindow()
+        let window = try #require(settings.window)
+        let browser = BrowserViewController(services: environment.services)
+        defer { window.close(); browser.stopBackgroundWork() }
+        settings.reveal(.dimIgnoredFiles, present: false)
+        let marker = try await anchor(.dimIgnoredFiles, in: window, focus: settings.settingsFocus)
+        try #require(try toggle(at: marker, in: window).state == .on)
+        browser.toggleDimIgnoredFiles(nil)
+        let refreshed = try await anchor(.dimIgnoredFiles, in: window, focus: settings.settingsFocus)
+        let control = try toggle(at: refreshed, in: window)
+        #expect(!environment.preferences.dimsIgnoredFiles && other.preferences.dimsIgnoredFiles)
+        #expect(control.state == .off)
+        control.performClick(nil)
+        #expect(environment.preferences.dimsIgnoredFiles && !window.isVisible)
+        let item = StrataCommand.toggleDimIgnoredFiles.menuItem()
+        #expect(browser.validateMenuItem(item) && item.state == .on)
     }
 
     @Test func quickLookSwitchWritesTheSettingsWindowsOwnPreference() async throws {
@@ -205,23 +226,21 @@ import Testing
             window.contentView?.layoutSubtreeIfNeeded()
             if let view = focus.anchor(for: id), view.window === window, view.bounds.height > 0 {
                 await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
-                if let scroll = view.enclosingScrollView, let document = scroll.documentView {
-                    let rect = document.convert(view.bounds, from: view), visible = scroll.documentVisibleRect.insetBy(dx: -1, dy: -1)
-                    if rect.minY >= visible.minY && rect.maxY <= visible.maxY { return view }
-                }
+                if view.window === window, fullyVisible(view) { return view }
             }
             try await Task.sleep(for: .milliseconds(10))
         }
         return try #require(focus.anchor(for: id), "No native anchor for \(id.rawValue)")
     }
 
+    private func fullyVisible(_ anchor: NSView) -> Bool {
+        let visible = anchor.visibleRect.insetBy(dx: -1, dy: -1)
+        return !anchor.bounds.isEmpty && visible.intersects(anchor.bounds)
+            && visible.minY <= anchor.bounds.minY && visible.maxY >= anchor.bounds.maxY
+    }
+
     private func expectVisible(_ anchor: NSView, id: SettingID) throws {
-        let scroll = try #require(anchor.enclosingScrollView, "No scroll view for \(id.rawValue)")
-        let document = try #require(scroll.documentView)
-        let rect = document.convert(anchor.bounds, from: anchor)
-        let visible = scroll.documentVisibleRect.insetBy(dx: -1, dy: -1)
-        #expect(visible.intersects(rect), "\(id.rawValue): \(rect), visible: \(visible)")
-        #expect(rect.height <= visible.height + 1, "\(id.rawValue): anchor exceeds the viewport")
-        #expect(rect.minY >= visible.minY && rect.maxY <= visible.maxY, "\(id.rawValue): control is only partly visible")
+        _ = try #require(anchor.enclosingScrollView, "No scroll view for \(id.rawValue)")
+        #expect(fullyVisible(anchor), "\(id.rawValue) bounds \(anchor.bounds), visible through all ancestors \(anchor.visibleRect)")
     }
 }

@@ -290,17 +290,22 @@ struct TagColumnTests {
         browser.setMode(.list, remember: false)
         let entries = try ["a", "z"].map { try #require(FileEntry(url: tree.url($0))) }
         browser.showResults(entries, total: entries.count)
-        browser.ordering.choose(.init(key: .tags, ascending: true))
-        browser.resorting.cancel()
-        let changes: [(Notification.Name, AnyObject)] = [(.tagsLoaded, other.services.tags), (.tagsChanged, other.services.tags),
-                                                         (.cloudStatusChanged, other.services.cloud)]
-        for (name, store) in changes { NotificationCenter.default.post(name: name, object: store, userInfo: ["urls": [tree.url("a")]]) }
-        #expect(!browser.resorting.isScheduled)
-        for (name, store) in [(Notification.Name.tagsLoaded, environment.services.tags as AnyObject),
-                              (.tagsChanged, environment.services.tags), (.cloudStatusChanged, environment.services.cloud)] {
-            NotificationCenter.default.post(name: name, object: store, userInfo: ["urls": [tree.url("a")]])
-            #expect(browser.resorting.isScheduled, "\(name.rawValue)")
+        let center = NotificationCenter.default
+        for key in [SortKey.tags, .cloud, .name] {
+            browser.ordering.choose(.init(key: key, ascending: true))
             browser.resorting.cancel()
+            let changes: [(Notification.Name, AnyObject, AnyObject, SortKey)] = [
+                (.tagsLoaded, other.services.tags, environment.services.tags, .tags),
+                (.tagsChanged, other.services.tags, environment.services.tags, .tags),
+                (.cloudStatusChanged, other.services.cloud, environment.services.cloud, .cloud),
+            ]
+            for (name, foreign, own, affected) in changes {
+                center.post(name: name, object: foreign, userInfo: ["urls": [tree.url("a")]])
+                #expect(!browser.resorting.isScheduled)
+                center.post(name: name, object: own, userInfo: ["urls": [tree.url("a")]])
+                #expect(browser.resorting.isScheduled == (key == affected), "\(name.rawValue) while sorting by \(key.rawValue)")
+                browser.resorting.cancel()
+            }
         }
         #expect(tree.snapshot() == ["a", "z"])
         withExtendedLifetime((environment, other, state, otherState)) {}

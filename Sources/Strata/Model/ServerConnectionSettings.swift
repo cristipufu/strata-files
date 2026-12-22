@@ -24,6 +24,7 @@ package final class ServerConnectionSettings {
 
     package func remember(_ url: URL) {
         let shown = ServerConnection.displayString(url)
+        guard !shown.isEmpty else { return }
         var list = recents.filter { $0.caseInsensitiveCompare(shown) != .orderedSame }
         list.insert(shown, at: 0)
         preferences.defaults.set(Array(list.prefix(recentLimit)), forKey: recentsKey)

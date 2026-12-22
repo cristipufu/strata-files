@@ -5,6 +5,7 @@ extension Notification.Name {
     package static let cloudRootCrumbsChanged = Notification.Name("StrataCloudRootCrumbsChanged")
     package static let gitDiffWrappingChanged = Notification.Name("StrataGitDiffWrappingChanged")
     package static let gitIntegrationChanged = Notification.Name("StrataGitIntegrationChanged")
+    package static let dimsIgnoredFilesChanged = Notification.Name("StrataDimsIgnoredFilesChanged")
     package static let fitColumnWidthsChanged = Notification.Name("StrataFitColumnWidthsChanged")
     package static let listNamesChanged = Notification.Name("StrataListNamesChanged")
     package static let prefsChanged = Notification.Name("StrataPrefsChanged")
@@ -94,6 +95,7 @@ package final class Prefs: PreviewTextSettings {
         static let previewColumnWidths = "previewColumnWidths"
         static let verifyCopies = "verifyCopies"
         static let gitIntegration = "gitIntegration"
+        static let dimsIgnoredFiles = "dimIgnoredFiles"
         static let favoritePaths = "favoritePaths"
         static let reopenWindows = "reopenWindows"
         static let openArchivesAsFolders = "openArchivesAsFolders"
@@ -494,6 +496,15 @@ package final class Prefs: PreviewTextSettings {
             guard gitIntegration != newValue else { return }
             defaults.set(newValue, forKey: Key.gitIntegration)
             notifications.post(name: .gitIntegrationChanged, object: self)
+        }
+    }
+
+    package var dimsIgnoredFiles: Bool {
+        get { bool(forKey: Key.dimsIgnoredFiles, default: true) }
+        set {
+            guard dimsIgnoredFiles != newValue else { return }
+            defaults.set(newValue, forKey: Key.dimsIgnoredFiles)
+            notifications.post(name: .dimsIgnoredFilesChanged, object: self)
         }
     }
 

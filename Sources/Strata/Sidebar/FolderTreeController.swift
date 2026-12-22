@@ -4,12 +4,14 @@ import AppKit
 /// ahead at once its parent opens, so the disclosure triangle is right before you click it.
 final class FolderNode {
     /// The Trash, Containers and servers sit at the top level next to the disks: places, not folders to expand.
-    enum Kind { case folder, trash, containers, server }
+    enum Kind { case folder, trash, containers, server, share }
 
     let url: URL
     private(set) var title: String
     var symbol: String
     let kind: Kind
+    let share: SavedShare?
+    let folder: SidebarFolder?
     private(set) var isEjectable: Bool
     /// nil until read (or when reading failed: it's tried again on the next expand).
     var children: [FolderNode]?
@@ -25,11 +27,14 @@ final class FolderNode {
     /// What to do once the subfolders being read arrive (expanding, revealing a folder inside).
     var waiters: [(FolderNode) -> Void] = []
 
-    init(url: URL, title: String, symbol: String = "folder", kind: Kind = .folder, isEjectable: Bool = false) {
+    init(url: URL, title: String, symbol: String = "folder", kind: Kind = .folder, isEjectable: Bool = false,
+         share: SavedShare? = nil, parent: SidebarFolder? = nil) {
         self.url = url
         self.title = title
         self.symbol = symbol
         self.kind = kind
+        self.share = share
+        folder = kind == .folder || kind == .trash ? SidebarFolder(url, share: share, parent: parent) : nil
         self.isEjectable = isEjectable
         if kind != .folder { children = [] }
     }
@@ -51,9 +56,8 @@ final class FolderNode {
 /// Reading happens off the main thread. Rebuilding the tree (Show Hidden Files, coming back from Places) starts a new
 /// generation; reads from an older one are dropped when they finish.
 final class FolderTreeController: NSViewController {
-    let fileDrops = PendingFileDrops()
+    let fileDrops: SidebarFileDrops
     let preferences: Prefs
-    private let transfers: TransferQueue
     private let remote: RemoteServices
     private let copies: CopyProviders
     private let containerStore: ContainerStore
@@ -76,7 +80,7 @@ final class FolderTreeController: NSViewController {
         self.copies = copies
         self.containerStore = containerStore
         self.clipboard = clipboard
-        self.transfers = transfers
+        fileDrops = SidebarFileDrops(transfers: transfers, places: places, shares: remote.shares)
         self.preferences = preferences
         showedHidden = preferences.showHidden
         super.init(nibName: nil, bundle: nil)
@@ -92,7 +96,9 @@ final class FolderTreeController: NSViewController {
     /// Whether these items may go to the Trash (the sidebar's own check).
     var canTrash: (([URL]) -> Bool)?
     var onEject: ((URL) -> Void)?
+    var addConnectionItems: ((SavedConnection, NSMenu) -> Void)?
     var isEjecting: ((URL) -> Bool)?
+    var cloudProgress: ((URL) -> SidebarCellView.CloudProgress?)?
     private var trashVerdict: (drag: Int, operation: NSDragOperation)?
 
     private let outline = SidebarOutlineView()
@@ -171,6 +177,7 @@ final class FolderTreeController: NSViewController {
         // Disks are listed as last read: a mount is read in the background, and shows when that read ends.
         NotificationCenter.default.addObserver(self, selector: #selector(volumesChanged), name: .placesChecked, object: places)
         remote.notifications.addObserver(self, selector: #selector(volumesChanged), name: .remoteServersChanged, object: remote.servers)
+        remote.notifications.addObserver(self, selector: #selector(volumesChanged), name: .networkSharesChanged, object: remote.shares)
         for name in [Notification.Name.trashChanged, .operationLogChanged, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged), name: name, object: nil)
         }
@@ -179,38 +186,41 @@ final class FolderTreeController: NSViewController {
 
     // MARK: - Contents
 
-    private struct RootKey: Hashable {
-        let kind: FolderNode.Kind
-        let path: FilePathKey
+    private enum RootKey: Hashable {
+        case path(FolderNode.Kind, FilePathKey)
+        case share(UUID)
 
-        init(_ url: URL, _ kind: FolderNode.Kind) {
-            self.kind = kind
-            path = url.fileViewKey
+        init(_ url: URL, _ kind: FolderNode.Kind, _ share: SavedShare?) {
+            if kind == .share, let share { self = .share(share.id) }
+            else { self = .path(kind, url.fileViewKey) }
         }
     }
 
     /// A folder can also be a mounted volume or a cloud account. The first row owns its presentation and
     /// ejection policy. AppKit needs each outline item to occur only once, also when reusing expanded nodes.
     func currentRoots(hasContainers: Bool? = nil, changed: (FolderNode) -> Void = { _ in }) -> [FolderNode] {
-        let previous = Dictionary(roots.map { (RootKey($0.url, $0.kind), $0) }, uniquingKeysWith: { first, _ in first })
+        let previous = Dictionary(roots.map { (RootKey($0.url, $0.kind, $0.share), $0) }, uniquingKeysWith: { first, _ in first })
         var included = Set<RootKey>()
         var fresh: [FolderNode] = []
 
-        func append(_ url: URL, kind: FolderNode.Kind, title: String, symbol: String, isEjectable: Bool = false) {
-            let key = RootKey(url, kind)
+        func append(_ url: URL, kind: FolderNode.Kind, title: String, symbol: String, isEjectable: Bool = false,
+                    share: SavedShare? = nil) {
+            let key = RootKey(url, kind, share)
             guard included.insert(key).inserted else { return }
-            if let old = previous[key], kind != .server || (old.title == title && old.symbol == symbol) {
+            if let old = previous[key], old.share == share, kind != .server || (old.title == title && old.symbol == symbol) {
                 if old.updatePresentation(title: title, symbol: symbol, isEjectable: isEjectable) { changed(old) }
                 fresh.append(old)
             } else {
-                fresh.append(FolderNode(url: url, title: title, symbol: symbol, kind: kind, isEjectable: isEjectable))
+                fresh.append(FolderNode(url: url, title: title, symbol: symbol, kind: kind, isEjectable: isEjectable, share: share))
             }
         }
 
         append(home, kind: .folder, title: places.name(home), symbol: "house")
+        let locations = ShareLocations(shares: remote.shares.all, snapshot: places.snapshot)
         for volume in places.snapshot.volumes {
-            append(volume.url.lexicallyStandardized, kind: .folder, title: volume.title,
-                   symbol: volume.symbol, isEjectable: volume.isEjectable)
+            let share = locations.share(on: volume)
+            append(volume.url.lexicallyStandardized, kind: .folder, title: share?.name ?? volume.title,
+                   symbol: volume.symbol, isEjectable: volume.isEjectable, share: share)
         }
         for folder in cloudFolders {
             append(folder.url, kind: .folder, title: folder.title, symbol: "icloud")
@@ -218,6 +228,9 @@ final class FolderTreeController: NSViewController {
         for server in remote.servers.all {
             let symbol = server.kind.isObjectStorage ? "externaldrive.connected.to.line.below" : "server.rack"
             append(remote.copies.top(of: server.id), kind: .server, title: server.name, symbol: symbol)
+        }
+        for share in locations.shares where locations.volume(for: share) == nil {
+            append(share.address.url, kind: .share, title: share.name, symbol: "network", share: share)
         }
         if hasContainers ?? (containerStore.engine != nil) {
             append(copies.containerCopies.root, kind: .containers,
@@ -241,10 +254,14 @@ final class FolderTreeController: NSViewController {
     /// A disk mounted or ejected, an engine started or stopped: those rows come and go, the rest stays as it is.
     @objc private func volumesChanged() {
         guard isActive, !roots.isEmpty else { return }
+        withoutNavigating { updateRoots() }
+    }
+
+    private func updateRoots() {
         var changed: [FolderNode] = []
         let fresh = currentRoots { changed.append($0) }
         let removed = IndexSet(roots.indices.filter { index in !fresh.contains { $0 === roots[index] } })
-        for index in removed { unwatch(below: roots[index].url) }
+        for index in removed where roots[index].kind == .folder { unwatch(below: roots[index].url) }
         let remaining = roots.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
         let keptInFresh = fresh.filter { item in remaining.contains { $0 === item } }
         let orderPreserved = remaining.count == keptInFresh.count
@@ -317,7 +334,7 @@ final class FolderTreeController: NSViewController {
         // A mount or cloud account can disappear and return at the same path without a full rebuild.
         guard owns(node, generation: generation) else { return }
         // Unreadable (no access, gone): nothing inside to show, and no triangle to click again and again.
-        node.children = folders?.map { FolderNode(url: $0.url, title: $0.title) } ?? []
+        node.children = folders?.map { FolderNode(url: $0.url, title: $0.title, parent: node.folder) } ?? []
         node.hasSubfolders = folders.map { !$0.isEmpty } ?? false
         outline.reloadItem(node, reloadChildren: true)
         for waiter in waiters {
@@ -456,13 +473,13 @@ final class FolderTreeController: NSViewController {
         let expanded = old.filter { outline.isItemExpanded($0) }
         let currentKeys = Set(folders.map(\.url.fileViewKey))
         for gone in old where !currentKeys.contains(gone.url.fileViewKey) { unwatch(below: gone.url) }
-        node.children = folders.map { kept[$0.url.fileViewKey] ?? FolderNode(url: $0.url, title: $0.title) }
+        node.children = folders.map { kept[$0.url.fileViewKey] ?? FolderNode(url: $0.url, title: $0.title, parent: node.folder) }
         node.lookedAhead = false
-        suppressSelection = true
-        outline.reloadItem(node, reloadChildren: true)
-        for child in expanded where node.children?.contains(where: { $0 === child }) == true { outline.expandItem(child) }
-        if let current, let selected = self.node(for: current) { select(selected, scroll: false) }
-        suppressSelection = false
+        withoutNavigating {
+            outline.reloadItem(node, reloadChildren: true)
+            for child in expanded where node.children?.contains(where: { $0 === child }) == true { outline.expandItem(child) }
+            if let current, let selected = self.node(for: current) { select(selected, scroll: false) }
+        }
         lookAhead(node)
     }
 
@@ -522,19 +539,24 @@ final class FolderTreeController: NSViewController {
         }
     }
 
+    private func withoutNavigating(_ update: () -> Void) {
+        let wasSuppressed = suppressSelection
+        suppressSelection = true
+        defer { suppressSelection = wasSuppressed }
+        update()
+    }
+
     private func select(_ node: FolderNode, scroll: Bool = true) {
         let row = outline.row(forItem: node)
         guard row >= 0 else { return }
-        suppressSelection = true
-        outline.selectRowIndexes([row], byExtendingSelection: false)
-        if scroll { outline.scrollRowToVisible(row) }
-        suppressSelection = false
+        withoutNavigating {
+            outline.selectRowIndexes([row], byExtendingSelection: false)
+            if scroll { outline.scrollRowToVisible(row) }
+        }
     }
 
     private func deselect() {
-        suppressSelection = true
-        outline.deselectAll(nil)
-        suppressSelection = false
+        withoutNavigating { outline.deselectAll(nil) }
     }
 
     /// The loaded node for `url`, if it's in the tree.
@@ -602,15 +624,32 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
             cell.identifier = id
             return cell
         }()
-        cell.configure(title: node.title, symbol: node.symbol, help: Format.tildePath(node.url), ejection: ejection(for: node))
+        let help = node.share?.address.string ?? Format.tildePath(node.url)
+        let connected = node.share != nil && node.kind == .folder
+        cell.configure(title: node.title, symbol: node.symbol, tint: connected ? .systemGreen : nil, help: help,
+                       ejection: ejection(for: node), progress: cloudProgress?(node.url))
         return cell
     }
 
+    private func currentFolder(_ folder: SidebarFolder?) -> URL? {
+        folder?.current(in: places, shares: remote.shares)
+    }
+
     private func ejection(for node: FolderNode) -> SidebarCellView.Ejection? {
-        guard node.isEjectable, let onEject else { return nil }
-        let url = node.url
-        return SidebarCellView.Ejection(isUnderway: { [weak self] in self?.isEjecting?(url) == true },
-                                        perform: { onEject(url) })
+        guard node.isEjectable, let folder = node.folder, onEject != nil else { return nil }
+        return SidebarCellView.Ejection(isUnderway: { [weak self] in self?.isEjecting?(folder.url) == true },
+                                       perform: { [weak self] in
+            guard let self, let url = currentFolder(folder) else { return }
+            onEject?(url)
+        })
+    }
+
+    func cloudProgressChanged() {
+        for node in roots {
+            let row = outline.row(forItem: node)
+            guard row >= 0 else { continue }
+            (outline.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView)?.showCloudProgress(cloudProgress?(node.url))
+        }
     }
 
     func ejectionsChanged() {
@@ -619,18 +658,24 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !suppressSelection, let node = outline.item(atRow: outline.selectedRow) as? FolderNode else { return }
-        current = node.url
+        current = node.kind == .share ? nil : node.url
+        if let share = node.share {
+            onSelect?(.share(share))
+            return
+        }
         switch node.kind {
         case .folder, .trash: onSelect?(.folder(node.url))
         case .containers: onSelect?(.containers)
         case .server: onSelect?(.server(node.url.lastPathComponent))
+        case .share: break
         }
     }
 
     // Dragging a folder out of the tree hands it on like dragging it from the list (a server's as a promise).
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
-        guard let node = item as? FolderNode, node.kind == .folder, !roots.contains(where: { $0 === node }) else { return nil }
-        return ContainerDragItem.writer(for: node.url, copies: copies)
+        guard let node = item as? FolderNode, node.kind == .folder, !roots.contains(where: { $0 === node }),
+              let url = currentFolder(node.folder) else { return nil }
+        return ContainerDragItem.writer(for: url, copies: copies)
     }
 
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
@@ -638,7 +683,7 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
         let urls = FileDrop.urls(info, copies: copies)
         guard let node = item as? FolderNode, index == NSOutlineViewDropOnItemIndex,
               !urls.isEmpty || FileDrop.promises(info, copies: copies),
-              node.kind != .containers, node.kind != .server else {
+              currentFolder(node.folder) != nil else {
             springLoader.hover(nil, drag: info.draggingSequenceNumber)
             return []
         }
@@ -664,25 +709,14 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
         springLoader.cancel()
-        guard let node = item as? FolderNode, node.kind != .containers, node.kind != .server else { return false }
+        guard let node = item as? FolderNode, let folder = node.folder else { return false }
         let urls = FileDrop.urls(info, copies: copies)
         if node.kind == .trash {
             guard !urls.isEmpty, canTrash?(urls) == true else { return false }
             onTrash?(urls)
             return true
         }
-        guard !urls.isEmpty else {
-            return FileDrop.dropPromised(info, into: node.url, copies: copies) { [weak self] files in
-                guard let self else { return }
-                transfers.enqueue(files, to: node.url, mode: .copy, undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
-            }
-        }
-        fileDrops.accept(urls, into: node.url, info: info, copies: copies) { [weak self] drop in
-            guard let self else { return }
-            transfers.enqueue(drop.sources, to: drop.target, mode: drop.mode,
-                              undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
-        }
-        return true
+        return fileDrops.accept(urls, into: folder, info: info, in: view)
     }
 }
 
@@ -695,11 +729,18 @@ extension FolderTreeController: NSMenuDelegate, NSMenuItemValidation {
     }
 
     func addItems(for node: FolderNode, to menu: NSMenu) {
-        guard node.kind != .containers, node.kind != .server else { return }
+        if let share = node.share {
+            addConnectionItems?(.share(share), menu)
+            if node.kind == .folder, !menu.items.isEmpty { menu.addItem(.separator()) }
+        }
+        if node.kind == .server, let server = remote.servers.server(id: node.url.lastPathComponent) {
+            addConnectionItems?(.server(server), menu)
+        }
+        guard let folder = node.folder else { return }
         func add(_ title: String, _ action: Selector) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
-            item.representedObject = node.url
+            item.representedObject = folder
             menu.addItem(item)
         }
         add(String(localized: "Open in New Tab"), #selector(openInNewTab(_:)))
@@ -710,7 +751,7 @@ extension FolderTreeController: NSMenuDelegate, NSMenuItemValidation {
         }
         add(String(localized: "Copy Path"), #selector(copyPath(_:)))
         let isFavorite = Places.favorites(preferences: preferences, checks: places).contains { $0.url.lexicallyStandardized.fileViewKey == node.url.fileViewKey }
-        if !isFavorite {
+        if node.share == nil, !isFavorite {
             menu.addItem(.separator())
             add(String(localized: "Add to Favorites"), #selector(addFavorite(_:)))
         }
@@ -721,28 +762,29 @@ extension FolderTreeController: NSMenuDelegate, NSMenuItemValidation {
     }
 
     @objc private func ejectNode(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         onEject?(url)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        guard item.action == #selector(ejectNode(_:)), let url = item.representedObject as? URL else { return true }
-        return isEjecting?(url) != true
+        guard let folder = item.representedObject as? SidebarFolder else { return true }
+        guard let url = currentFolder(folder) else { return false }
+        return item.action != #selector(ejectNode(_:)) || isEjecting?(url) != true
     }
 
     @objc private func openInNewTab(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         onOpenInNewTab?(url)
     }
 
     @objc private func copyPath(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL,
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder),
               let path = copies.clipboardPath(url) else { return Sounds.beep() }
         clipboard.copyText(path)
     }
 
     @objc private func addFavorite(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = currentFolder(sender.representedObject as? SidebarFolder) else { return }
         let preferences = preferences, places = places
         Task { await Places.addFavorites([url], preferences: preferences, checks: places) }
     }

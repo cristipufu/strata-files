@@ -6,6 +6,10 @@ nonisolated package final class FileReadSource: Sendable {
     /// `url`'s file opened for reading, away from the main thread (nil when it can't be).
     @concurrent package static func opening(_ url: URL) async -> FileReadSource? { try? FileReadSource(url) }
 
+    @concurrent package static func local(_ url: URL) async throws -> FileReadSource {
+        try await onDisk(allowingMaterialization: false) { try FileReadSource(url, resolveParent: false) }
+    }
+
     package let chosen: ChosenFile
     private let stamp: Stamp
     private struct Stamp: Equatable, Sendable {

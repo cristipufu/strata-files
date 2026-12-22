@@ -168,6 +168,7 @@ extension BrowserViewController {
         folderOptions?.detach(self)
         cancelPendingActions()
         NotificationCenter.default.removeObserver(self, name: ServerCommands.FolderChange.notification, object: services.transfers)
+        NotificationCenter.default.removeObserver(self, name: .cloudStatusChanged, object: services.cloud)
         closeAccountBrowser(restorePresentation: false)
         requestedDiskUsage = false
         treemapController?.onCalculateSizes = nil
@@ -220,7 +221,7 @@ extension BrowserViewController {
 
     /// View ▸ Sort By: the same orders as the list's column headers, for every view. Tags follow `sortMenuKeys`.
     static let sortMenuKeys: [(key: NSUserInterfaceItemIdentifier, ascending: Bool)] = [
-        (.name, true), (.kind, true), (.modified, false), (.created, false), (.size, false), (.tags, true),
+        (.name, true), (.kind, true), (.modified, false), (.created, false), (.size, false), (.tags, true), (.cloud, true),
     ]
 
     @objc func sortBy(_ sender: NSMenuItem) {
@@ -342,16 +343,12 @@ extension BrowserViewController {
         preferences.showHidden.toggle()
     }
 
-    @objc func toggleFoldersFirst(_ sender: Any?) {
-        preferences.foldersFirst.toggle()
+    @objc func toggleDimIgnoredFiles(_ sender: Any?) {
+        preferences.dimsIgnoredFiles.toggle()
     }
 
-    @objc func reloadFolder(_ sender: Any?) {
-        if serverKind != nil, effectiveMode == .columns, columnController?.reloadActiveChild(invalidateCopy: true) == true { return }
-        for node in nodes where node.entry.isDirectory { FolderSizer.invalidate(node.url) }
-        if let repository = watching.git?.repository { services.git.refresh(repository, force: true) }
-        // Invalidation and the following read belong to the same request, cancelled together on navigation.
-        refresh(invalidateCopy: true)
+    @objc func toggleFoldersFirst(_ sender: Any?) {
+        preferences.foldersFirst.toggle()
     }
 
     @objc func prefsChanged() {
@@ -480,6 +477,8 @@ extension BrowserViewController {
         reloadVisibleCells(reconfigure: false)
     }
 
+    @objc func dimsIgnoredFilesChanged() { reloadVisibleCells(reconfigure: false) }
+
     /// Git was turned on or off: badges and dimming are drawn again, and the shown folder's repository is looked for.
     @objc func gitIntegrationChanged() {
         reloadVisibleCells(reconfigure: false)
@@ -495,10 +494,25 @@ extension BrowserViewController {
         services.cloud.load(paths: nodes.map(\.entry.locationKey), in: directory)
     }
 
-    /// Tags changed (here or in another window) or were read: redraw what's shown.
     @objc func tagsChanged() {
         reloadVisibleCells()
         if ordering.choice?.key == .tags { scheduleResort() }
+    }
+
+    @objc func cloudStatusChanged(_ notification: Notification) {
+        var sortChanged = ordering.choice?.key == .cloud
+        if let changes = CloudStore.Changes(notification) {
+            let mediaSort = ordering.choice?.key.isMedia == true
+            for path in changes.availability {
+                guard let entry = listing.node(forKey: FilePathKey(path))?.entry else { continue }
+                if services.cloud.awaitsDownload(path) {
+                    mediaInfo.invalidate(entry)
+                    if mediaSort { sortChanged = true }
+                } else if mediaSort { mediaInfo.request(entry) }
+            }
+        }
+        reloadVisibleCells()
+        if sortChanged { scheduleResort() }
     }
 
     /// Items' own icons arrived (an app's, a package's, a special folder's): rows drawn with their kind's draw them.
@@ -528,7 +542,7 @@ extension BrowserViewController {
     func reloadVisibleCells(reconfigure: Bool = true) {
         presentations.decorationsChanged(showing: effectiveMode)
         switch effectiveMode {
-        case .list: clipboardChanged()
+        case .list: refreshVisibleListRows()
         case .grid: gridController?.refreshVisibleItems(reconfigure: reconfigure)
         case .columns: columnController?.refreshVisibleRows()
         case .gallery: galleryController?.refreshVisibleItems(reconfigure: reconfigure)
@@ -538,7 +552,7 @@ extension BrowserViewController {
 
     @objc func clipboardChanged() { refreshVisibleListRows() }
 
-    private func refreshVisibleListRows() {
+    func refreshVisibleListRows() {
         let visible = outlineView.rows(in: outlineView.visibleRect)
         guard visible.length > 0 else { return }
         let rows = IndexSet(integersIn: visible.location..<NSMaxRange(visible))

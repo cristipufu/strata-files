@@ -402,9 +402,10 @@ struct BrowserPreferencesTests {
                                               preferences: second.preferences, remote: second.services.remote,
                                               copies: second.services.copies, containerStore: second.services.containerStore,
                                               clipboard: second.services.clipboard, watchBudget: .shared)
-        let item = NSMenuItem()
-        item.representedObject = tree.url("another")
-        folderTree.perform(NSSelectorFromString("addFavorite:"), with: item)
+        let menu = NSMenu()
+        folderTree.addItems(for: FolderNode(url: tree.url("another"), title: "another"), to: menu)
+        let item = try #require(menu.items.first { $0.action == NSSelectorFromString("addFavorite:") })
+        menu.performActionForItem(at: menu.index(of: item))
         #expect(try await added(second.preferences, [tree.url("another").standardizedFileURL.path]))
         #expect(first.preferences.favoritePaths?.count == 2)
 

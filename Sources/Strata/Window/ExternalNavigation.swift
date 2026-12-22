@@ -92,9 +92,7 @@ struct ExternalNavigation {
             }
         }
         let opening = origin?.pane?.opening ?? session.firstOpening
-        let work = opening.open(requiresVisibleTab: true, operation: read, receive: receive)
-        if let owner = origin?.owner, owner.pane === origin?.pane { owner.refreshOpeningNotice() }
-        return work
+        return opening.open(requiresVisibleTab: true, operation: read, receive: receive)
     }
 
     func show(_ plan: Plan, session: WindowSession,

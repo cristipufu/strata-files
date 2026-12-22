@@ -102,6 +102,26 @@ struct BrowserContextMenuTests {
                          isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)
     }
 
+    @Test func dimmingIgnoredFilesIsACheckedPreferenceOnlyInARepository() throws {
+        let command = StrataCommand.toggleDimIgnoredFiles
+        var background = facts([])
+        #expect(!actions(background).contains(command.action))
+        background.isInRepository = true
+        let environment = try IndependentEnvironment()
+        let browser = BrowserViewController(services: environment.services)
+        defer { browser.stopBackgroundWork(); withExtendedLifetime(environment) {} }
+        let menu = BrowserContextMenu(facts: background, target: browser, openWithItem: { _ in NSMenuItem() }) { _ in }.make()
+        let commands = menu.items.filter { $0.action == command.action }
+        try #require(commands.count == 1)
+        let item = try #require(commands.first)
+        for enabled in [true, false, true] {
+            environment.preferences.dimsIgnoredFiles = enabled
+            menu.update()
+            #expect(item.title == command.menuItem().title)
+            #expect(item.state == (enabled ? .on : .off))
+        }
+    }
+
     private func package(_ name: String) -> FileEntry {
         FileEntry(url: URL(fileURLWithPath: "/strata-menu-fixture/\(name)"), name: name, isDirectory: true, isPackage: true, isHidden: false,
                   isSymlink: false, isVolume: false, size: nil, modified: nil, created: nil, added: nil, kind: "", contentType: nil)

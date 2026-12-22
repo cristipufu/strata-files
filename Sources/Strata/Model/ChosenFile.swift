@@ -12,6 +12,22 @@ nonisolated package final class ChosenFile: Sendable {
     private let parentPath: String
     private let parent: OpenDirectory
 
+    /// Capture a whole selection without holding one descriptor per item. Once the parent has been
+    /// closed, both original birth times must match exactly, even on a volume with mutable creation dates.
+    package struct Snapshot: Sendable {
+        fileprivate let url: URL
+        fileprivate let item: FileIdentity
+        fileprivate let parent: FileIdentity
+
+        package func reopen() throws -> ChosenFile {
+            let current = try ChosenFile(url, resolveParent: false)
+            guard current.identity == item, current.parent.original == parent else { throw FileIdentity.Mismatch() }
+            return current
+        }
+    }
+
+    package var snapshot: Snapshot { Snapshot(url: url, item: identity, parent: parent.original) }
+
     /// The same, opened away from the main thread.
     @concurrent package static func choose(_ url: URL) async throws -> ChosenFile { try ChosenFile(url) }
 

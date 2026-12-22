@@ -11,7 +11,14 @@ nonisolated package enum ImageFileMetadata {
 
     @concurrent package static func read(_ url: URL, contentType: UTType?,
                                          byteLimit: Int = ImageFileMetadata.byteLimit) async -> STImageMetadata? {
-        guard let snapshot = try? await FileSnapshot.read(url, limit: byteLimit), !Task.isCancelled else { return nil }
+        try? await readLocal(url, contentType: contentType, byteLimit: byteLimit, matching: { _ in true })
+    }
+
+    /// An unavailable source is retryable. An image without dimensions is a completed read.
+    @concurrent static func readLocal(_ url: URL, contentType: UTType?, byteLimit: Int = ImageFileMetadata.byteLimit,
+                                      matching: @escaping @Sendable (FileIdentity) -> Bool) async throws -> STImageMetadata? {
+        guard let snapshot = try await FileSnapshot.read(url, limit: byteLimit, matching: matching) else { return nil }
+        try Task.checkCancellation()
         return try? STImageReader.metadata(from: snapshot.bytes, typeHint: contentType?.identifier)
     }
 }

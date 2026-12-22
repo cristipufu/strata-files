@@ -5,11 +5,13 @@ final class SidebarViewController: NSViewController {
     private var trashSymbol = "trash"
     private var trashReads = 0
     let services: BrowserServices
-    let fileDrops = PendingFileDrops()
+    let fileDrops: SidebarFileDrops
     var preferences: Prefs { services.preferences }
 
     init(services: BrowserServices) {
         self.services = services
+        fileDrops = SidebarFileDrops(transfers: services.transfers, places: services.places, shares: services.remote.shares)
+        shareLocations = ShareLocations(shares: [], snapshot: services.places.snapshot)
         tree = FolderTreeController(places: services.places, home: services.homeFolder, workspace: services.workspaceNotifications,
                                     transfers: services.transfers, preferences: services.preferences,
                                     remote: services.remote, copies: services.copies,
@@ -31,10 +33,15 @@ final class SidebarViewController: NSViewController {
     private lazy var diskSpace = SidebarDiskSpace(cache: services.volumeSpace) { [weak self] url in
         self?.updateDiskCell(at: url)
     }
-    private var stoppedDiskSpace = false
+    private var stopped = false
+    private(set) var cloudPopover: NSPopover?
+    var visibleFolders: () -> [URL] = { [] }
+    private var showingSidebar = false
+    private var cloudActivity: CloudTransfers.Observation?
     private let placesScroll = NSScrollView()
     /// Folders mode (preferences.sidebarShowsTree): the tree instead of the sections.
     private let tree: FolderTreeController
+    private var shareLocations: ShareLocations
     /// Opens the location a drag rests on, in the current pane.
     private lazy var springLoader = SpringLoader(view: outline, frame: { [weak self] folder in
         guard let self, let row = hoveredRow(for: folder) else { return nil }
@@ -130,6 +137,8 @@ final class SidebarViewController: NSViewController {
         tree.canTrash = { [copies = services.copies] urls in Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) }
         tree.onOpenInNewTab = { [weak self] url in self?.onOpenInNewTab?(url) }
         tree.onEject = { [weak self] url in self?.eject(url) }
+        tree.cloudProgress = { [weak self] url in self?.cloudProgress(at: url) }
+        tree.addConnectionItems = { [weak self] connection, menu in self?.addConnectionItems(connection, to: menu) }
         tree.isEjecting = { [ejector = services.volumeEjector] url in ejector.isEjecting(url) }
         addChild(tree)
     }
@@ -151,6 +160,7 @@ final class SidebarViewController: NSViewController {
         preferences.notifications.addObserver(self, selector: #selector(volumesChanged), name: .savedSearchesChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(volumesChanged), name: .workspacesChanged, object: nil)
         services.remote.notifications.addObserver(self, selector: #selector(volumesChanged), name: .remoteServersChanged, object: services.remote.servers)
+        services.remote.notifications.addObserver(self, selector: #selector(volumesChanged), name: .networkSharesChanged, object: services.remote.shares)
         services.remote.notifications.addObserver(self, selector: #selector(volumesChanged), name: .remoteSessionsChanged, object: services.remote.status)
         // A tag used for the first time joins the Tags section.
         NotificationCenter.default.addObserver(self, selector: #selector(volumesChanged), name: .tagsChanged, object: services.tags)
@@ -174,6 +184,7 @@ final class SidebarViewController: NSViewController {
     @objc private func sidebarLayoutChanged(_ notification: Notification) { reload() }
 
     func reload() {
+        shareLocations = ShareLocations(shares: services.remote.shares.all, snapshot: services.places.snapshot)
         let recents = SidebarItem(title: String(localized: "Recents", comment: "Sidebar item: recently used files"), target: .recents,
                                  symbol: "clock", hideKey: SidebarItem.recentsKey)
         let favorites = [recents] + Places.favorites(preferences: preferences, checks: services.places).map { SidebarItem($0) }
@@ -244,7 +255,12 @@ final class SidebarViewController: NSViewController {
 
     /// Mounted disks belong to exactly one section. Cloud folders, Containers and the Trash stay in Locations.
     private func locationSections(besides pinned: Set<FilePathKey>) -> [SidebarSection] {
-        let disks = services.places.snapshot.volumes.map { SidebarItem($0, kind: .disk) }
+        let serversHidden = preferences.hiddenSidebarSections.contains(SidebarSection.serversID)
+        let disks = services.places.snapshot.volumes.compactMap { volume -> SidebarItem? in
+            let share = shareLocations.share(on: volume)
+            guard serversHidden || share == nil else { return nil }
+            return SidebarItem(volume, kind: .disk, share: share)
+        }
         let separate = preferences.sidebarSeparatesDevices
         let devices = SidebarSection(id: SidebarSection.devicesID, title: String(localized: "Devices", comment: "Sidebar section title: disks"),
                                     items: separate ? disks : [], isEnabled: separate)
@@ -264,7 +280,7 @@ final class SidebarViewController: NSViewController {
         return [devices, locations]
     }
 
-    /// Servers you've connected to: an SFTP server or a bucket each, green while connected.
+    /// Saved connections stay here while offline. A mounted share keeps its folder and eject actions.
     private func serversSection() -> SidebarSection {
         let servers = services.remote.servers.all.map { server -> SidebarItem in
             let item = SidebarItem(title: server.name, target: .server(server.id),
@@ -273,8 +289,9 @@ final class SidebarViewController: NSViewController {
             if services.remote.status.connected.contains(server.id) { item.tint = .systemGreen }
             return item
         }
-        return SidebarSection(id: "servers", title: String(localized: "Servers", comment: "Sidebar section title: SFTP servers and S3 buckets"),
-                              items: servers)
+        let shares = shareLocations.shares.map { SidebarItem(share: $0, volume: shareLocations.volume(for: $0)) }
+        return SidebarSection(id: SidebarSection.serversID, title: String(localized: "Servers", comment: "Sidebar section title: saved connections"),
+                              items: servers + shares)
     }
 
     /// The owner's visible tags, in catalog order. Each searches Spotlight; All Tags opens their settings.
@@ -324,11 +341,15 @@ final class SidebarViewController: NSViewController {
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        showingSidebar = true
+        updateCloudActivity()
         refreshDiskSpace()
     }
 
     override func viewDidDisappear() {
         super.viewDidDisappear()
+        showingSidebar = false
+        updateCloudActivity()
         diskSpace.display([])
     }
 
@@ -340,12 +361,15 @@ final class SidebarViewController: NSViewController {
     func stopBackgroundWork() {
         fileDrops.cancel()
         tree.fileDrops.cancel()
-        stoppedDiskSpace = true
+        stopped = true
+        cloudRead?.cancel()
+        cloudRead = nil
+        updateCloudActivity()
         diskSpace.display([])
     }
 
     private var visibleDiskRows: [(Int, URL)] {
-        guard !stoppedDiskSpace, isViewLoaded, !preferences.sidebarShowsTree, !outline.isHiddenOrHasHiddenAncestor,
+        guard !stopped, isViewLoaded, !preferences.sidebarShowsTree, !outline.isHiddenOrHasHiddenAncestor,
               let window = outline.window, window.isVisible, window.occlusionState.contains(.visible) else { return [] }
         let range = outline.rows(in: outline.visibleRect)
         guard range.length > 0 else { return [] }
@@ -386,6 +410,10 @@ final class SidebarViewController: NSViewController {
 
     @objc private func prefsChanged() { showMode() }
 
+    /// An unsuccessful connection leaves the pane where it was. Restore its row so another
+    /// click on the same connection produces a selection change in either sidebar mode.
+    func restoreLocation() { highlight(current) }
+
     /// Selects the row for `target` (or nothing) without navigating.
     func highlight(_ target: SidebarTarget?) {
         current = target
@@ -418,6 +446,7 @@ final class SidebarViewController: NSViewController {
     }
 
     @objc func refreshCloudFolders() {
+        guard !stopped else { return }
         cloudRead?.cancel()
         let read = services.cloudFolders
         cloudRead = Task { [weak self] in
@@ -425,6 +454,7 @@ final class SidebarViewController: NSViewController {
             guard !Task.isCancelled, let self, cloudFolders != folders else { return }
             cloudFolders = folders
             tree.cloudFolders = folders
+            updateCloudActivity()
             reload()
         }
     }
@@ -438,6 +468,54 @@ final class SidebarViewController: NSViewController {
     @objc private func ejectionsChanged() {
         SidebarCellView.refreshEjectButtons(of: sections.flatMap(\.items).filter(\.isEjectable), in: outline)
         tree.ejectionsChanged()
+    }
+
+    func updateCloudActivity() {
+        let transfers = services.cloudTransfers
+        guard showingSidebar, !stopped, cloudFolders.contains(where: { $0.url.fileViewKey == transfers.drive.fileViewKey }) else {
+            guard cloudActivity != nil else { return }
+            NotificationCenter.default.removeObserver(self, name: CloudTransfers.changed, object: transfers)
+            cloudActivity = nil
+            cloudPopover?.close()
+            cloudPopover = nil
+            cloudTransfersChanged()
+            return
+        }
+        if cloudActivity == nil {
+            cloudActivity = transfers.observe()
+            NotificationCenter.default.addObserver(self, selector: #selector(cloudTransfersChanged),
+                                                   name: CloudTransfers.changed, object: transfers)
+            cloudTransfersChanged()
+        }
+        cloudActivity?.display(visibleFolders())
+    }
+
+    func cloudProgress(at url: URL?) -> SidebarCellView.CloudProgress? {
+        guard cloudActivity != nil, url?.fileViewKey == services.cloudTransfers.drive.fileViewKey else { return nil }
+        let snapshot = services.cloudTransfers.snapshot
+        guard snapshot.isActive else { return nil }
+        return SidebarCellView.CloudProgress(fraction: snapshot.amount?.fraction, help: CloudTransfersList.summary(snapshot),
+                                             showFiles: { [weak self] button in self?.showCloudTransfers(from: button) })
+    }
+
+    @objc private func cloudTransfersChanged() {
+        if !services.cloudTransfers.snapshot.isActive { cloudPopover?.close() }
+        for item in sections.flatMap(\.items) where item.url?.fileViewKey == services.cloudTransfers.drive.fileViewKey {
+            let row = outline.row(forItem: item)
+            guard row >= 0 else { continue }
+            (outline.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView)?.showCloudProgress(cloudProgress(at: item.url))
+        }
+        tree.cloudProgressChanged()
+    }
+
+    private func showCloudTransfers(from button: NSView) {
+        guard button.window != nil, cloudActivity != nil, services.cloudTransfers.snapshot.isActive else { return }
+        cloudPopover?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = CloudTransfersList(transfers: services.cloudTransfers)
+        cloudPopover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxX)
     }
 
     @objc private func favoritesChanged() {
@@ -464,6 +542,8 @@ final class SidebarViewController: NSViewController {
         case (.containers, .containers?): true
         case (.workspace(let x), .workspace(let y)?): x == y
         case (.server(let x), .server(let y)?): x == y
+        case (.share(let x), .share(let y)?): x.id == y.id
+        case (.share(let share), .folder(let url)?): shareLocations.volume(for: share)?.url.fileViewKey == url.fileViewKey
         // Anywhere in that server's files.
         case (.server(let id), .folder(let url)?): services.remote.copies.server(containing: url)?.server.id == id
         // Anywhere in the containers or their files.
@@ -554,15 +634,22 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             cell.identifier = id
             return cell
         }()
-        cell.configure(title: item.title, symbol: item.symbol, tint: item.tint, help: item.help, ejection: ejection(for: item))
-        if let url = item.diskURL { cell.showFreeSpace(diskSpace.value(for: url)) }
+        cell.configure(title: item.title, symbol: item.symbol, tint: item.tint, help: item.help, ejection: ejection(for: item),
+                       space: item.diskURL.flatMap { diskSpace.value(for: $0) }, progress: cloudProgress(at: item.url))
         return cell
     }
 
+    func currentFolder(_ folder: SidebarFolder?) -> URL? {
+        folder?.current(in: services.places, shares: services.remote.shares)
+    }
+
     private func ejection(for item: SidebarItem) -> SidebarCellView.Ejection? {
-        guard item.isEjectable, let url = item.url else { return nil }
-        return SidebarCellView.Ejection(isUnderway: { [ejector = services.volumeEjector] in ejector.isEjecting(url) },
-                                        perform: { [weak self] in self?.eject(url) })
+        guard item.isEjectable, let folder = item.folder else { return nil }
+        return SidebarCellView.Ejection(isUnderway: { [ejector = services.volumeEjector] in ejector.isEjecting(folder.url) },
+                                       perform: { [weak self] in
+            guard let self, let url = currentFolder(folder) else { return }
+            eject(url)
+        })
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
@@ -630,7 +717,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         let isReorder = info.draggingPasteboard.string(forType: .sidebarFavorite) != nil
         let copies = services.copies
         let urls = isReorder ? [] : FileDrop.urls(info, copies: copies)
-        let resting = index == NSOutlineViewDropOnItemIndex ? (item as? SidebarItem)?.url : nil
+        let resting = index == NSOutlineViewDropOnItemIndex ? currentFolder((item as? SidebarItem)?.folder) : nil
         springLoader.hover(resting.flatMap { folder in
             // A favorite can be a package (an app): springing would open its insides. Dropping on the Trash trashes.
             urls.isEmpty || FileDrop.isInside(urls, folder, during: info) || DragFacts.of(info).isPackage(folder)
@@ -652,7 +739,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             let folders = urls.filter { !ReadOnlyCopies.contains($0, copies: copies) && (facts.isPlainFolder($0) || $0.hasDirectoryPath) }
             return folders.isEmpty ? [] : .link
         }
-        guard let target = (item as? SidebarItem)?.url, index == NSOutlineViewDropOnItemIndex else { return [] }
+        guard let target = resting else { return [] }
         if Trash.isTrash(target) {
             if let verdict = trashVerdict, verdict.drag == info.draggingSequenceNumber { return verdict.operation }
             let operation: NSDragOperation = Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) ? .delete : []
@@ -681,26 +768,14 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             }
             return true
         }
-        guard let target = (item as? SidebarItem)?.url else { return false }
+        guard let folder = (item as? SidebarItem)?.folder else { return false }
         let urls = FileDrop.urls(info, copies: copies)
-        if Trash.isTrash(target) {
+        if Trash.isTrash(folder.url) {
             guard Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) else { return false }
             moveToTrash(urls)
             return true
         }
-        guard !urls.isEmpty else {
-            return FileDrop.dropPromised(info, into: target, copies: copies) { [weak self] files in
-                guard let self else { return }
-                services.transfers.enqueue(files, to: target, mode: .copy,
-                                           undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
-            }
-        }
-        fileDrops.accept(urls, into: target, info: info, copies: copies) { [weak self] drop in
-            guard let self else { return }
-            services.transfers.enqueue(drop.sources, to: drop.target, mode: drop.mode,
-                                       undo: view.window?.undoManager, conflicts: .sheet(for: view.window))
-        }
-        return true
+        return fileDrops.accept(urls, into: folder, info: info, in: view)
     }
 
     private func sectionOrder(for drag: NSDraggingInfo, at gap: Int) -> [String]? {
@@ -774,6 +849,12 @@ final class SidebarCellView: NSTableCellView {
         let perform: () -> Void
     }
 
+    struct CloudProgress {
+        let fraction: Double?
+        let help: String
+        let showFiles: (NSView) -> Void
+    }
+
     static func refreshEjectButtons(of items: [Any], in outline: NSOutlineView) {
         for item in items {
             let row = outline.row(forItem: item)
@@ -785,13 +866,17 @@ final class SidebarCellView: NSTableCellView {
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private let capacity = NSTextField(labelWithString: "")
+    private let usageBar = DiskUsageBar()
+    /// Raised while the usage bar is under the name.
+    private lazy var titleCenter = label.centerYAnchor.constraint(equalTo: centerYAnchor)
     private var rowHelp: String?
     private let titleToCapacity: NSLayoutConstraint
     private let ejectButton = NSButton()
     private let iconWidth: NSLayoutConstraint
     private let ejectButtonSize: NSLayoutConstraint
-    private let capacityBeforeEjectButton: NSLayoutConstraint
+    private let capacityBeforeAccessory: NSLayoutConstraint
     private var ejection: Ejection?
+    let cloudButton = CloudProgressButton()
 
     /// Explicit colors: the source-list style recolors the semantic label color with the accent on selection.
     /// Fully opaque with Increase Contrast.
@@ -802,8 +887,10 @@ final class SidebarCellView: NSTableCellView {
         iconWidth = icon.widthAnchor.constraint(equalToConstant: 0)
         ejectButtonSize = ejectButton.widthAnchor.constraint(equalToConstant: 0)
         titleToCapacity = label.trailingAnchor.constraint(equalTo: capacity.leadingAnchor)
-        capacityBeforeEjectButton = capacity.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
+        capacityBeforeAccessory = capacity.trailingAnchor.constraint(equalTo: ejectButton.leadingAnchor, constant: -4)
         super.init(frame: frame)
+        usageBar.translatesAutoresizingMaskIntoConstraints = false
+        usageBar.isHidden = true
         icon.translatesAutoresizingMaskIntoConstraints = false
         label.translatesAutoresizingMaskIntoConstraints = false
         label.lineBreakMode = .byTruncatingTail
@@ -816,23 +903,31 @@ final class SidebarCellView: NSTableCellView {
         addSubview(icon)
         addSubview(label)
         addSubview(capacity)
+        addSubview(usageBar)
         addSubview(ejectButton)
+        cloudButton.translatesAutoresizingMaskIntoConstraints = false
+        cloudButton.isHidden = true
+        addSubview(cloudButton)
         let capacityAtEdge = capacity.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
         capacityAtEdge.priority = .defaultHigh
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             iconWidth,
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
             titleToCapacity, capacityAtEdge,
             capacity.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleCenter,
+            usageBar.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+            usageBar.trailingAnchor.constraint(equalTo: capacity.trailingAnchor),
+            usageBar.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 1),
+            usageBar.heightAnchor.constraint(equalToConstant: DiskUsageBar.height),
             // Inside the selection's rounded highlight, as in Finder.
             ejectButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(SidebarRowView.selectionInset + 4)),
             ejectButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             ejectButtonSize,
             ejectButton.heightAnchor.constraint(equalTo: ejectButton.widthAnchor),
-        ])
+        ] + cloudButton.fillingConstraints(in: ejectButton))
         applySize()
     }
 
@@ -854,14 +949,16 @@ final class SidebarCellView: NSTableCellView {
 
     private var tint: NSColor?
 
-    func configure(title: String, symbol: String, tint: NSColor? = nil, help: String? = nil, ejection: Ejection? = nil) {
+    func configure(title: String, symbol: String, tint: NSColor? = nil, help: String? = nil, ejection: Ejection? = nil,
+                   space: VolumeSpace? = nil, progress: CloudProgress? = nil) {
         label.stringValue = title
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         self.tint = tint
         rowHelp = help
         self.ejection = ejection
-        showFreeSpace(nil)
         showEjectButton(named: title)
+        showFreeSpace(space)
+        showCloudProgress(progress)
         applySize()
         applyColors()
     }
@@ -870,11 +967,43 @@ final class SidebarCellView: NSTableCellView {
         capacity.stringValue = space.map { Format.bytes($0.free) } ?? ""
         capacity.isHidden = space == nil
         titleToCapacity.constant = space == nil ? 0 : -5
-        // All capacity figures share one trailing edge. Plain rows can use the full width for their names.
-        capacityBeforeEjectButton.isActive = ejection != nil || space != nil
-        let detail = space.map { String(localized: "\(Format.bytes($0.free)) free", comment: "Physically free space on the disk") }
-        toolTip = detail ?? rowHelp
+        if space != nil, !cloudButton.isHidden { showCloudProgress(nil) }
+        layoutAccessory()
+        showUsage(space?.usage?.fraction)
+        toolTip = space.map(capacityHelp) ?? rowHelp
         setAccessibilityHelp(toolTip)
+    }
+
+    private func capacityHelp(_ space: VolumeSpace) -> String {
+        let free = String(localized: "\(Format.bytes(space.free)) free", comment: "Physically free space on the disk")
+        var lines = [rowHelp, free].compactMap { $0 }
+        if let usage = space.usage {
+            let percent = usage.fraction.formatted(.percent.precision(.fractionLength(0...1)))
+            lines.append("\(usage.summary) (\(percent))")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Align all disk figures, including those on rows without an eject button.
+    private func layoutAccessory() {
+        capacityBeforeAccessory.isActive = ejection != nil || !capacity.isHidden || !cloudButton.isHidden
+    }
+
+    private func showUsage(_ fraction: Double?) {
+        usageBar.isHidden = fraction == nil
+        usageBar.fraction = fraction ?? 0
+        titleCenter.constant = fraction == nil ? 0 : -(DiskUsageBar.height + 1) / 2
+    }
+
+    /// In the eject button's place: iCloud Drive is never ejected.
+    func showCloudProgress(_ progress: CloudProgress?) {
+        let progress = ejection == nil && capacity.isHidden ? progress : nil
+        cloudButton.isHidden = progress == nil
+        cloudButton.fraction = progress?.fraction
+        cloudButton.toolTip = progress?.help
+        cloudButton.setAccessibilityLabel(progress?.help)
+        cloudButton.onClick = progress?.showFiles
+        layoutAccessory()
     }
 
     private func refreshEjectButton() {
@@ -920,6 +1049,7 @@ final class SidebarCellView: NSTableCellView {
         iconWidth.constant = metrics.symbolWidth
         ejectButton.symbolConfiguration = .init(pointSize: metrics.textSize, weight: .regular)
         ejectButtonSize.constant = metrics.buttonSize
+        cloudButton.diameter = metrics.textSize + 3
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
@@ -931,6 +1061,8 @@ final class SidebarCellView: NSTableCellView {
         capacity.textColor = Self.iconInk
         icon.contentTintColor = tint ?? Self.iconInk
         ejectButton.contentTintColor = Self.iconInk
+        usageBar.needsDisplay = true
+        cloudButton.needsDisplay = true
     }
 }
 
@@ -945,7 +1077,7 @@ extension SidebarViewController {
     /// selection back.
     private func openWorkspaceRow(_ item: SidebarItem) {
         guard case .workspace(let name) = item.target, let workspace = services.workspaces.named(name) else { return }
-        highlight(current)
+        restoreLocation()
         services.workspaces.open(workspace, from: view.window)
     }
 

@@ -464,12 +464,13 @@ struct RemoteSessionOwnershipTests {
         let opening = window.openServer(server)
         await revealGate.waitForHeldStatus()
         let backend = try await sessions.backend(for: server.id)
-        let cancel = try #require(views(window.split.noticeBar.view, of: NSButton.self).first)
+        let notice = try #require(window.pane.notices.bar)
+        let cancel = try #require(views(notice.view, of: NSButton.self).first)
         #expect(cancel.sendAction(cancel.action, to: cancel.target))
         await revealGate.releaseStatus()
         await opening.value
         #expect(window.location == originalLocation)
-        #expect(window.split.noticeBar.isHidden && window.window?.attachedSheet == nil)
+        #expect(window.pane.notices.bar == nil && window.window?.attachedSheet == nil)
         #expect(backend.isAlive)
         #expect(try await sessions.backend(for: server.id) === backend)
         await sessions.disconnect(server.id)
@@ -595,20 +596,22 @@ struct RemoteSessionOwnershipTests {
         window.toggleDualPane(at: tree.url("other"))
         let opening = window.openServer(server)
         await gate.waitForHeldStatus()
-        #expect(!window.split.noticeBar.isHidden)
+        let notice = try #require(original.notices.bar)
         window.focusOtherPane(nil)
-        #expect(window.split.noticeBar.isHidden)
-        window.focusOtherPane(nil)
-        #expect(window.pane === original && !window.split.noticeBar.isHidden)
+        let focused = window.pane
+        #expect(focused !== original && focused.notices.bar == nil)
+        #expect(original.notices.bar === notice && notice.view.window === window.window)
         window.containerCopyProblem(Notification(name: .containerCopyProblem,
-            userInfo: ["folder": original.location, "message": "Old listing failure"]))
-        let cancel = try #require(views(window.split.noticeBar.view, of: NSButton.self).first)
+            userInfo: ["folder": original.location, "message": "Old listing failure",
+                       "copyRoot": environment.services.remote.copies.root.path]))
+        let cancel = try #require(views(notice.view, of: NSButton.self).first)
         #expect(cancel.title == String(localized: "Cancel"))
         #expect(cancel.sendAction(cancel.action, to: cancel.target))
-        #expect(opening.isCancelled && window.split.noticeBar.isHidden)
+        #expect(opening.isCancelled && original.notices.bar == nil && original.notices.problem == nil)
         await gate.releaseStatus()
         await opening.value
-        #expect(window.location == tree.url("local").standardizedFileURL)
+        #expect(window.pane === focused && window.location == tree.url("other").standardizedFileURL)
+        #expect(original.location == tree.url("local").standardizedFileURL)
         #expect(tree.snapshot() == before)
     }
 
@@ -628,7 +631,7 @@ struct RemoteSessionOwnershipTests {
         window.browser(window.browser, columnLocationChanged: original)
         #expect(!opening.isCancelled)
         window.browser(window.browser, columnLocationChanged: tree.url("local/child"))
-        #expect(opening.isCancelled && window.split.noticeBar.isHidden)
+        #expect(opening.isCancelled && window.pane.notices.bar == nil)
         await gate.releaseStatus()
         await opening.value
         #expect(window.location == original)

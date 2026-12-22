@@ -176,6 +176,7 @@ import os
         let inspector = InspectorViewController(services: first.services, previewScheduler: { $0.perform() })
         inspector.view.frame = NSRect(x: 0, y: 0, width: 400, height: 700)
         inspector.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
+        await inspector.previewAvailability.task?.value
         let rich = try #require(inspector.richPreview as? CodePreviewView)
         await rich.loadingTask?.value
         let preview = try text(in: file)
