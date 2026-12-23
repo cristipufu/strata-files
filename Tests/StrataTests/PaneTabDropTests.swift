@@ -3,6 +3,7 @@ import Testing
 @testable import Strata
 @testable import StrataFiles
 @testable import StrataModel
+@testable import StrataQueue
 
 struct PaneTabDropDecisionTests {
     @Test func theDecisionFollowsTheTabsAndTheGap() {
@@ -23,11 +24,13 @@ struct PaneTabDropDecisionTests {
         let environment: IndependentEnvironment
         let controller: BrowserWindowController
 
-        init() throws {
-            tree = try TestTree(["a/", "b/", "b/one.txt", "c/", "a/sub/"])
+        let clock = TestClock()
+
+        init(secondPane: String? = "b") throws {
+            tree = try TestTree(["a/", "b/", "b/one.txt", "b/two.txt", "b/one more.txt", "c/", "a/sub/"])
             environment = try IndependentEnvironment()
             _ = NSApplication.shared
-            controller = BrowserWindowController(location: tree.url("a"), secondPane: tree.url("b"),
+            controller = BrowserWindowController(location: tree.url("a"), secondPane: secondPane.map(tree.url),
                                                  services: environment.services)
             controller.split.splitView.autosaveName = nil
             controller.window?.setFrameAutosaveName("")
@@ -38,6 +41,27 @@ struct PaneTabDropDecisionTests {
         }
 
         func strip(_ side: Int) -> PaneTabStrip { controller.sides[side].container.strip }
+
+        func prepareFileDrag() async throws {
+            await loaded()
+            for tab in controller.allPanes {
+                try #require(tab.browser.isLoaded)
+                tab.browser.setMode(.list, remember: false)
+            }
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+            controller.window?.contentView?.superview?.layoutSubtreeIfNeeded()
+            for side in controller.sides {
+                side.container.strip.dragTime = { [clock] in clock.now().timeIntervalSince1970 }
+                side.container.strip.springDelay = { 0.5 }
+            }
+        }
+
+        func point(_ drag: FileDrag, at tab: Pane) throws {
+            let side = try #require(controller.side(of: tab))
+            let strip = strip(side)
+            let frame = try #require(strip.tabFrame(ObjectIdentifier(tab)))
+            drag.draggingLocation = strip.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
+        }
 
         func drag(carrying token: String?) -> FileDrag {
             let drag = FileDrag([])
@@ -91,7 +115,7 @@ struct PaneTabDropDecisionTests {
         #expect(controller.sides[0].tabs.map(ObjectIdentifier.init) == [ObjectIdentifier(other)])
     }
 
-    @Test func theStripWritesOnlyTheWindowsTokenAndAcceptsOnlyATabDrag() async throws {
+    @Test func aTabDragWritesOnlyTheWindowsTokenAndFilesOutsideTabsAreRefused() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
         let controller = fixture.controller
@@ -104,10 +128,12 @@ struct PaneTabDropDecisionTests {
         #expect(controller.dropTab(token: token, onSide: 0, at: 0))
 
         let files = FileDrag(fixture.tree.url("a"))
+        defer { files.draggingPasteboard.releaseGlobally() }
+        files.draggingLocation = strip.convert(NSPoint(x: -1, y: 1), to: nil)
         #expect(strip.draggingEntered(files) == [])
         #expect(!strip.performDragOperation(files))
         #expect(strip.draggingEntered(fixture.drag(carrying: token)) == .move)
-        #expect(strip.registeredDraggedTypes == [.paneTab])
+        #expect(Set(strip.registeredDraggedTypes) == Set([.paneTab] + FileDrop.types))
     }
 
     @Test func aTokenThatDoesNotBelongToTheWindowChangesNothing() async throws {
@@ -173,5 +199,239 @@ struct PaneTabDropDecisionTests {
         #expect(!controller.dropTab(token: token, onSide: 1, at: 0))
         #expect(answer != nil && browser.renameConfirmationPending)
         #expect(fixture.order() == before)
+    }
+
+    // MARK: - Dragging files onto a tab
+
+    @Test(arguments: [false, true])
+    func aDirectDropUsesTheBackgroundFolderAndTheKeysAtRelease(copy: Bool) async throws {
+        let fixture = try Fixture(secondPane: nil)
+        defer { fixture.close() }
+        let controller = fixture.controller, tree = fixture.tree, strip = fixture.strip(0)
+        let target = controller.pane
+        let source = try #require(controller.openPaneTab(at: tree.url("b")))
+        try await fixture.prepareFileDrag()
+        let before = tree.snapshot()
+        let selected = ["b/one.txt", "b/two.txt"]
+        let drag = FileDrag(selected.map(tree.url), offering: [.move, .copy])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try fixture.point(drag, at: target)
+        let undo = try #require(controller.window?.undoManager)
+        undo.groupsByEvent = false
+        let queue = controller.services.transfers
+        defer { tree.removeFromTrash(history: queue.history) }
+        #expect(strip.draggingEntered(drag) == .move)
+        #expect(queue.jobs.isEmpty)
+        if copy { drag.dragModifiers = .option }
+        undo.beginUndoGrouping()
+        do {
+            defer { undo.endUndoGrouping() }
+            try #require(strip.performDragOperation(drag))
+            drag.dragModifiers = []
+            await target.browser.fileDrops.settled()
+            let job = try #require(queue.jobs.first as? TransferJob)
+            await job.finished()
+            try #require(job.state == .finished && job.failures.isEmpty)
+        }
+        #expect(controller.pane === source)
+        #expect(queue.jobs.count == 1 && queue.history.entries.count == 1)
+        let remaining = before.filter { copy || !selected.contains($0) }
+        #expect(tree.snapshot() == (remaining + ["a/one.txt", "a/two.txt"]).sorted())
+        #expect(tree.text("a/one.txt") == "b/one.txt" && tree.text("a/two.txt") == "b/two.txt")
+        try #require(undo.canUndo)
+        undo.undo()
+        await FileOps.undoWork?.value
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func hoveringShowsTheTabAndTheSameDragCanLandInItsSubfolder() async throws {
+        let fixture = try Fixture(secondPane: nil)
+        defer { fixture.close() }
+        let controller = fixture.controller, tree = fixture.tree, strip = fixture.strip(0)
+        let target = controller.pane
+        let source = try #require(controller.openPaneTab(at: tree.url("b")))
+        try await fixture.prepareFileDrag()
+        let before = tree.snapshot()
+        let selected = ["b/one.txt", "b/two.txt"]
+        source.browser.select(selected.map(tree.url))
+        let drag = FileDrag(source.browser.selectedURLs, offering: [.move, .copy])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try fixture.point(drag, at: target)
+        #expect(strip.wantsPeriodicDraggingUpdates())
+        #expect(strip.draggingEntered(drag) == .move)
+        fixture.clock.advance(by: 0.25)
+        #expect(strip.draggingUpdated(drag) == .move)
+        #expect(controller.pane === source)
+        fixture.clock.advance(by: 0.25)
+        #expect(strip.draggingUpdated(drag) == .move)
+        try #require(controller.pane === target)
+        strip.draggingExited(drag)
+        let queue = controller.services.transfers
+        #expect(queue.jobs.isEmpty && tree.snapshot() == before)
+        let browser = target.browser
+        let sub = try #require(browser.allRows.first { $0.url.lastPathComponent == "sub" })
+        try #require(browser.outlineView(browser.outlineView, acceptDrop: drag, item: sub, childIndex: NSOutlineViewDropOnItemIndex))
+        await browser.fileDrops.settled()
+        let job = try #require(queue.jobs.first as? TransferJob)
+        await job.finished()
+        #expect(tree.snapshot() == (before.filter { !selected.contains($0) } + ["a/sub/one.txt", "a/sub/two.txt"]).sorted())
+        let entry = try #require(queue.history.entries.first)
+        try await queue.history.undo(entry, undoManager: nil)
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func theDelayRestartsOnAnotherTabAndEndsOnExitOrCancellation() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, tree = fixture.tree, strip = fixture.strip(0)
+        let first = controller.pane
+        let next = try #require(controller.openPaneTab(at: tree.url("a")))
+        let shown = try #require(controller.openPaneTab(at: tree.url("c")))
+        try await fixture.prepareFileDrag()
+        let before = tree.snapshot()
+        let drag = FileDrag(tree.url("b/one.txt"))
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try fixture.point(drag, at: first)
+        #expect(strip.draggingEntered(drag) == .copy)
+        fixture.clock.advance(by: 0.375)
+        try fixture.point(drag, at: next)
+        #expect(strip.draggingUpdated(drag) == .copy)
+        fixture.clock.advance(by: 0.25)
+        #expect(strip.draggingUpdated(drag) == .copy)
+        #expect(controller.pane === shown)
+        strip.draggingExited(drag)
+        fixture.clock.advance(by: 1)
+        #expect(!strip.performDragOperation(drag))
+        #expect(strip.draggingEntered(drag) == .copy)
+        #expect(controller.pane === shown)
+        fixture.clock.advance(by: 0.5)
+        #expect(strip.draggingUpdated(drag) == .copy)
+        #expect(controller.pane === next)
+        strip.draggingEnded(drag)
+        #expect(!strip.performDragOperation(drag))
+        #expect(controller.services.transfers.jobs.isEmpty && tree.snapshot() == before)
+    }
+
+    @Test func aDropOnTheOtherStripUsesItsDisplayedColumnEvenWithSpringLoadingOff() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, tree = fixture.tree, strip = fixture.strip(0)
+        let target = controller.pane
+        let shown = try #require(controller.openPaneTab(at: tree.url("c")))
+        try await fixture.prepareFileDrag()
+        let before = tree.snapshot()
+        try #require(controller.focusTab(target))
+        target.browser.setMode(.columns, remember: false)
+        target.browser.columns.select([tree.url("a/sub")], scroll: false)
+        try #require(target.displayedFolder?.fileViewKey == tree.url("a/sub").fileViewKey)
+        try #require(controller.focusTab(shown))
+        let right = controller.sides[1].pane
+        try #require(controller.focusTab(right))
+        strip.springDelay = { nil }
+        let drag = FileDrag([tree.url("b/one.txt")], offering: [.move, .copy])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try fixture.point(drag, at: target)
+        #expect(strip.draggingEntered(drag) == .move)
+        fixture.clock.advance(by: 10)
+        #expect(strip.draggingUpdated(drag) == .move)
+        try #require(strip.performDragOperation(drag))
+        await target.browser.fileDrops.settled()
+        let queue = controller.services.transfers
+        let job = try #require(queue.jobs.first as? TransferJob)
+        await job.finished()
+        #expect(controller.pane === right && controller.sides[0].pane === shown)
+        #expect(tree.snapshot() == (before.filter { $0 != "b/one.txt" } + ["a/sub/one.txt"]).sorted())
+        let entry = try #require(queue.history.entries.first)
+        try await queue.history.undo(entry, undoManager: nil)
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func aPromisedFileCanLandOnTheTabAfterItComesForward() async throws {
+        let fixture = try Fixture(secondPane: nil)
+        defer { fixture.close() }
+        let controller = fixture.controller, tree = fixture.tree, strip = fixture.strip(0)
+        let target = controller.pane
+        _ = try #require(controller.openPaneTab(at: tree.url("b")))
+        try await fixture.prepareFileDrag()
+        let before = tree.snapshot()
+        let drag = FileDrag(promising: ["attachment.txt": "promised"])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try fixture.point(drag, at: target)
+        #expect(strip.draggingEntered(drag) == .copy)
+        await controller.services.copies.promisedDrops.prepare(for: drag.draggingSequenceNumber).value
+        fixture.clock.advance(by: 0.5)
+        #expect(strip.draggingUpdated(drag) == .copy)
+        try #require(controller.pane === target)
+        try #require(strip.performDragOperation(drag))
+        let queue = controller.services.transfers
+        defer { tree.removeFromTrash(history: queue.history) }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while queue.jobs.isEmpty && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let job = try #require(queue.jobs.first as? TransferJob)
+        await job.finished()
+        #expect(tree.text("a/attachment.txt") == "promised")
+        #expect(tree.snapshot() == (before + ["a/attachment.txt"]).sorted())
+        let entry = try #require(queue.history.entries.first)
+        try await queue.history.undo(entry, undoManager: nil)
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func aTabDropNeverFallsBackToAnotherFolder() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, tree = fixture.tree, strip = fixture.strip(0)
+        let target = controller.pane
+        let shown = try #require(controller.openPaneTab(at: tree.url("c")))
+        try await fixture.prepareFileDrag()
+        let before = tree.snapshot()
+        let drag = FileDrag(tree.url("b/one.txt"))
+        let parent = FileDrag([tree.url("a")], offering: [.move, .copy])
+        defer {
+            drag.draggingPasteboard.releaseGlobally()
+            parent.draggingPasteboard.releaseGlobally()
+        }
+        try fixture.point(parent, at: target)
+        #expect(strip.draggingEntered(parent).isEmpty)
+        #expect(!strip.performDragOperation(parent))
+        try fixture.point(drag, at: target)
+        #expect(strip.draggingEntered(drag) == .copy)
+        try fixture.point(drag, at: shown)
+        #expect(!strip.performDragOperation(drag))
+        let plus = strip.newButtonFrame
+        drag.draggingLocation = strip.convert(NSPoint(x: plus.midX, y: plus.midY), to: nil)
+        #expect(strip.draggingEntered(drag).isEmpty)
+        #expect(!strip.performDragOperation(drag))
+        try fixture.point(drag, at: target)
+        #expect(strip.draggingEntered(drag) == .copy)
+        controller.go(.folder(tree.url("a/sub")), in: target)
+        await fixture.loaded()
+        #expect(!strip.performDragOperation(drag))
+        target.deferred = .recents
+        #expect(strip.draggingEntered(drag).isEmpty)
+        #expect(!strip.performDragOperation(drag))
+        target.deferred = nil
+        controller.go(.recents, in: target)
+        #expect(strip.draggingEntered(drag).isEmpty)
+        #expect(!strip.performDragOperation(drag))
+        for tab in controller.allPanes { await tab.browser.fileDrops.settled() }
+        #expect(controller.services.transfers.jobs.isEmpty && tree.snapshot() == before)
+    }
+
+    @Test func closingTheTargetCancelsAnUndecidedDrop() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, tree = fixture.tree, strip = fixture.strip(0)
+        let target = controller.pane
+        _ = try #require(controller.openPaneTab(at: tree.url("c")))
+        try await fixture.prepareFileDrag()
+        let before = tree.snapshot()
+        let drag = FileDrag([tree.url("b/one.txt")], offering: [.move, .copy])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try fixture.point(drag, at: target)
+        #expect(strip.draggingEntered(drag) == .move)
+        try #require(strip.performDragOperation(drag))
+        try #require(controller.closeTab(target))
+        await target.browser.fileDrops.settled()
+        #expect(controller.services.transfers.jobs.isEmpty && tree.snapshot() == before)
     }
 }

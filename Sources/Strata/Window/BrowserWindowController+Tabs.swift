@@ -188,6 +188,11 @@ extension BrowserWindowController {
             guard let self, let target = tab(withID: id) else { return nil }
             return dragToken(for: target)
         }
+        strip.fileDrop = { [weak self, weak container] id, info in
+            guard let self, canChangeTabs, let side = sides.first(where: { $0.container === container }),
+                  let tab = side.tabs.first(where: { ObjectIdentifier($0) == id }) else { return nil }
+            return PaneTabFileDrop(info, on: tab)
+        }
         strip.onDrop = { [weak self, weak container] token, position in
             guard let self, let side = sides.firstIndex(where: { $0.container === container }) else { return false }
             return dropTab(token: token, onSide: side, at: position)

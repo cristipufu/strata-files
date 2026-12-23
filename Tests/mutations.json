@@ -1540,6 +1540,55 @@
     "tests": "TransferJobTests/twoItemsWithTheSameName"
   },
   {
+    "file": "Strata/Window/BrowserWindowController+TabDrag.swift",
+    "find": "let folder = tab.displayedFolder",
+    "replace": "let folder = browser.targetDirectory",
+    "rule": "Pane tab file drops: a selected folder open in Columns is skipped",
+    "tests": "PaneTabDropTests/aDropOnTheOtherStripUses"
+  },
+  {
+    "file": "Strata/Browser/LocalFileCommands.swift",
+    "find": "context.undoManager ?? window?.undoManager",
+    "replace": "context.undoManager",
+    "rule": "Pane tab file drops: a background tab loses native Undo",
+    "tests": "PaneTabDropTests/aDirectDropUses"
+  },
+  {
+    "file": "Strata/Window/PaneTabStrip.swift",
+    "find": "if id != shown { onSelect?(id) }",
+    "replace": "if id == shown { onSelect?(id) }",
+    "rule": "Pane tab file drops: a stationary drag never brings the tab forward",
+    "tests": "PaneTabDropTests/hoveringShowsTheTab"
+  },
+  {
+    "file": "Strata/Window/PaneTabStrip.swift",
+    "find": "tab == id && drag == info.draggingSequenceNumber",
+    "replace": "drag == info.draggingSequenceNumber",
+    "rule": "Pane tab file drops: another tab showing the same folder inherits the delay",
+    "tests": "PaneTabDropTests/theDelayRestarts"
+  },
+  {
+    "file": "Strata/Window/PaneTabStrip.swift",
+    "find": "folder.fileViewKey == target.fileViewKey",
+    "replace": "true",
+    "rule": "Pane tab file drops: navigation redirects the drop to a different folder",
+    "tests": "PaneTabDropTests/aTabDropNeverFallsBack"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+TabDrag.swift",
+    "find": "browser.acceptFileDrop(urls, into: folder, info: info)",
+    "replace": "browser.acceptFileDrop(Array(urls.prefix(1)), into: folder, info: info)",
+    "rule": "Pane tab file drops: only the first selected file arrives",
+    "tests": "PaneTabDropTests/aDirectDropUses"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+TabDrag.swift",
+    "find": "guard !urls.isEmpty || FileDrop.promises(info, copies: copies)",
+    "replace": "guard !urls.isEmpty",
+    "rule": "Pane tab file drops: a promised file cannot be dropped after hovering",
+    "tests": "PaneTabDropTests/aPromisedFileCanLand"
+  },
+  {
     "file": "Strata/Views/FileDrop.swift",
     "find": "        if destination == .insideSelection { return [] }\n",
     "replace": "",
@@ -1698,7 +1747,7 @@
     "find": "        fileDrops.cancel()\n",
     "replace": "",
     "rule": "Drop ownership: a pane can start a move after closing",
-    "tests": "TransferContextTests/closingAPaneDiscards"
+    "tests": "TransferContextTests/closingAPaneDiscards|PaneTabDropTests/closingTheTargetCancels"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",

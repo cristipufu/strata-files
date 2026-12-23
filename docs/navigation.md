@@ -24,3 +24,8 @@ for one of those rows.
 
 Headless tests send synthetic clicks to List, Columns and Disk Usage. They call the Icons and Gallery hooks directly
 because a real mouse-down on those views enters AppKit's tracking loop.
+
+With “Tabs in each pane” on, drop files directly on a tab to send them to the folder it shows. In Columns this
+includes a folder already open to the right of the selection. To pick a subfolder, hold the drag over the tab until
+it comes forward, then continue into its file list. The delay follows the spring-loading setting in macOS Pointer
+Control. Turning spring loading off still allows direct drops. Dragging a tab itself still moves the tab.
