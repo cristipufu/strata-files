@@ -53,6 +53,12 @@ package nonisolated protocol ObjectStorageBackend: RemoteBackend {
     func downloadLink(for path: String, expires: Int) async throws -> URL
 }
 
+/// A server that puts a complete copy in place, replacing a file only when told it may.
+nonisolated protocol RemotePublisher: RemoteBackend {
+    func publish(_ source: URL, to path: String, modified: Date?, mayReplace: Bool, stop: StopFlag,
+                 progress: @escaping @Sendable (Int64) -> Void) async throws
+}
+
 package nonisolated enum RemoteItemKind: Sendable, Equatable { case file, folder, link, other }
 
 nonisolated extension RemoteBackend {

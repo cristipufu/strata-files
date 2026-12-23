@@ -569,8 +569,8 @@ package actor RemoteFiles {
         defer { try? FileManager.default.removeItem(at: empty) }
         if let object = backend as? any ObjectStorageBackend {
             try await object.uploadObject(empty, path: newPath, journal: nil, mayReplace: false, stop: StopFlag(), progress: { _ in })
-        } else if let ftp = backend as? FTPBackend {
-            try await ftp.publish(empty, to: newPath, mayReplace: false, stop: StopFlag(), progress: { _ in })
+        } else if let publisher = backend as? any RemotePublisher {
+            try await publisher.publish(empty, to: newPath, modified: nil, mayReplace: false, stop: StopFlag(), progress: { _ in })
         } else {
             let stem = TransferEngine.fitting(name, maxBytes: 255 - 17)
             let temp = RemotePath.join(path, ".\(stem).strata-\(UUID().uuidString.prefix(8))")
@@ -625,7 +625,7 @@ package actor RemoteFiles {
         if let expected {
             guard removals.allSatisfy({ expected[$0.1.server.id] == $0.1.server }) else { throw CancellationError() }
         }
-        guard removals.allSatisfy({ $0.1.server.kind != .ftp || $0.1.path != "/" }) else { throw POSIXError(.EPERM) }
+        guard removals.allSatisfy({ ![.ftp, .webdav].contains($0.1.server.kind) || $0.1.path != "/" }) else { throw POSIXError(.EPERM) }
         for (_, target) in removals where target.server.browsesBuckets {
             _ = try ObjectAccountPath(target.path, provider: target.server.kind, requiresObject: true)
         }
@@ -775,8 +775,8 @@ package actor RemoteFiles {
             let before = sent.value
             let modified = (try? source.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let report: @Sendable (Int64) -> Void = { done in progress(before.saturatingAdd(done)) }
-            if let ftp = backend as? FTPBackend {
-                try await ftp.publish(source, to: path, mayReplace: mayReplace, stop: stop, progress: report)
+            if let publisher = backend as? any RemotePublisher {
+                try await publisher.publish(source, to: path, modified: modified, mayReplace: mayReplace, stop: stop, progress: report)
             } else if let destination = backend as? any ObjectStorageBackend {
                 try await destination.uploadObject(source, path: path, journal: journal, mayReplace: mayReplace, stop: stop, progress: report)
             } else {

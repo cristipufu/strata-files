@@ -6,15 +6,12 @@ import Synchronization
 /// A mounted share answers every `stat`, extended attribute and Finder-info read with its own request, one after
 /// another, so a folder of a few hundred files costs thousands of round trips. Here a folder is one `PROPFIND`
 /// (`Depth: 1`) asking only for what a listing shows, and requests share a small pool of kept-alive connections.
-///
-/// For now Strata Files only reads from a WebDAV server: browsing, previews, opening and copying to this Mac. Every
-/// change is refused before anything is sent.
 nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
     /// The most a listing answer is read to (a folder of ~100,000 items).
     static let maxListing = 64 << 20
 
     private let base: URLComponents
-    private let session: URLSession
+    let session: URLSession
     private let authorization: String?
     private let closed = StopFlag()
 
@@ -58,9 +55,11 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
     deinit { session.invalidateAndCancel() }
 
     var isAlive: Bool { !closed.isSet }
+    /// Ends what's under way. The session itself goes with this object: a request made in one already invalidated
+    /// raises an exception, and a change's next step can be about to make one.
     func close() {
         closed.set()
-        session.invalidateAndCancel()
+        session.getAllTasks { $0.forEach { $0.cancel() } }
     }
 
     func home() async throws -> String { "/" }
@@ -82,7 +81,7 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
         return joined.isEmpty ? basePath : basePath + "/" + joined
     }
 
-    private static func components(_ path: String) throws -> [String] {
+    static func components(_ path: String) throws -> [String] {
         guard path.hasPrefix("/"), RemoteServer.isValidPath(path) else { throw POSIXError(.EINVAL) }
         let parts = path.split(separator: "/").map(String.init)
         guard parts.allSatisfy(ContainerCopies.isSafeName) else { throw POSIXError(.EINVAL) }
@@ -105,7 +104,7 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
         name.addingPercentEncoding(withAllowedCharacters: unreserved) ?? name
     }
 
-    private func request(_ method: String, _ url: URL) -> URLRequest {
+    func request(_ method: String, _ url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = method
         // Sent up front, so a request doesn't first come back 401 just to learn the server wants a password.
@@ -129,7 +128,7 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
         return try await body(for: request, maximum: Self.maxListing)
     }
 
-    private func body(for request: URLRequest, maximum: Int) async throws -> (Data, HTTPURLResponse) {
+    func body(for request: URLRequest, maximum: Int) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw WebDAVError.badResponse }
         guard data.count <= maximum else { throw WebDAVError.badResponse }
@@ -147,12 +146,19 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
 
     func kind(of path: String) async throws -> RemoteItemKind? {
         if path == "/" { return .folder }
+        return try await item(path).map { $0.isCollection ? .folder : .file }
+    }
+
+    /// What's at `path` now, or nil. An answer about something else is no proof that the name is free.
+    func item(_ path: String) async throws -> WebDAVListing.Item? {
         let (data, response) = try await propfind(path, depth: 0, folder: false)
         if response.statusCode == 404 { return nil }
         try Self.check(response)
         let items = try WebDAVListing.parse(data, relativeTo: base.url)
-        guard let item = items.first else { return nil }
-        return item.isCollection ? .folder : .file
+        guard !items.isEmpty else { return nil }
+        let asked = try serverPath(path)
+        guard let item = items.first(where: { $0.path == asked }) else { throw WebDAVError.badResponse }
+        return item
     }
 
     @concurrent func download(_ path: String, to destination: URL, limit: Int64, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
@@ -207,9 +213,7 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
         let (data, response) = try await propfind(path, depth: 0, folder: false)
         try Self.check(response)
         guard let item = try WebDAVListing.parse(data, relativeTo: base.url).first, !item.isCollection else { throw POSIXError(.EISDIR) }
-        // A weak tag (W/"…") can't hold byte ranges to one version.
-        let etag = item.etag.flatMap { $0.hasPrefix("W/") || $0.isEmpty ? nil : $0 }
-        return RemoteStreamInfo(size: ListedEntry.saneSize(item.size), etag: etag)
+        return RemoteStreamInfo(size: ListedEntry.saneSize(item.size), etag: item.strongTag)
     }
 
     /// As MediaChips reads a NAS file: `Range: bytes=start-end`, uncompressed, `If-Match` the version first seen.
@@ -243,29 +247,22 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
         return (start, end, size)
     }
 
-    static func check(_ response: HTTPURLResponse) throws {
-        switch response.statusCode {
+    static func check(_ response: HTTPURLResponse) throws { try check(status: response.statusCode) }
+
+    static func check(status: Int) throws {
+        switch status {
         case 200..<300: return
         case 401: throw WebDAVError.login
         case 403: throw WebDAVError.forbidden
         case 404, 410: throw POSIXError(.ENOENT)
-        default: throw WebDAVError.status(response.statusCode)
+        case 412: throw WebDAVError.changed
+        default: throw WebDAVError.status(status)
         }
     }
-
-    // MARK: - Changes: refused, before anything is sent
-
-    func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
-        throw WebDAVError.readOnly
-    }
-
-    func makeFolder(_ path: String) async throws { throw WebDAVError.readOnly }
-    func rename(_ path: String, to newPath: String) async throws { throw WebDAVError.readOnly }
-    func remove(_ path: String, progress: RemoteChangeProgress) async throws { throw WebDAVError.readOnly }
 }
 
 package nonisolated enum WebDAVError: Error, LocalizedError, Equatable {
-    case login, forbidden, badResponse, readOnly
+    case login, forbidden, badResponse, changed
     case status(Int)
 
     package var errorDescription: String? {
@@ -273,7 +270,7 @@ package nonisolated enum WebDAVError: Error, LocalizedError, Equatable {
         case .login: String(localized: "The server didn’t accept the name or password.")
         case .forbidden: String(localized: "The server doesn’t allow that (permission denied).")
         case .badResponse, .status: String(localized: "The WebDAV server answered \(code).", comment: "An HTTP status code")
-        case .readOnly: String(localized: "Strata Files only reads from WebDAV servers for now. To change files there, connect to it as a Network Share.")
+        case .changed: String(localized: "It changed on the server while it was being read. Reload the folder and try again.")
         }
     }
 
@@ -334,6 +331,9 @@ package nonisolated enum WebDAVListing {
         package var size: Int64 = 0
         package var modified: Date?
         package var etag: String?
+
+        /// A weak tag (W/"…") can't hold a request to one version.
+        var strongTag: String? { etag.flatMap { $0.hasPrefix("W/") || $0.isEmpty ? nil : $0 } }
     }
 
     /// The items directly inside `folder` (a decoded server path), never `folder` itself. Names that can't be a file's
@@ -353,6 +353,19 @@ package nonisolated enum WebDAVListing {
     }
 
     package static func parse(_ data: Data, relativeTo base: URL?) throws -> [Item] {
+        let reader = try read(data, relativeTo: base)
+        guard !reader.foreign else { throw WebDAVError.badResponse }
+        return reader.items
+    }
+
+    /// The first status in an answer to a change that isn't a success. 424 only says that another item's failure
+    /// stopped this one, so it counts only when nothing else is given.
+    static func failure(_ data: Data) throws -> Int? {
+        let failures = try read(data, relativeTo: nil).failures
+        return failures.first { $0 != 424 } ?? failures.first
+    }
+
+    private static func read(_ data: Data, relativeTo base: URL?) throws -> MultiStatusReader {
         // As MediaChips does: a listing never needs a document type or entities, so one that has them isn't read.
         if let head = String(data: data.prefix(4096), encoding: .utf8)?.uppercased(), head.contains("<!DOCTYPE") || head.contains("<!ENTITY") {
             throw WebDAVError.badResponse
@@ -362,8 +375,8 @@ package nonisolated enum WebDAVListing {
         parser.shouldProcessNamespaces = true
         parser.shouldResolveExternalEntities = false
         parser.delegate = reader
-        guard parser.parse(), reader.sawMultiStatus, !reader.foreign else { throw WebDAVError.badResponse }
-        return reader.items
+        guard parser.parse(), reader.sawMultiStatus else { throw WebDAVError.badResponse }
+        return reader
     }
 
     static func normalized(_ path: String) -> String {
@@ -393,6 +406,8 @@ package nonisolated enum WebDAVListing {
         let base: URL?
         var items: [Item] = []
         var sawMultiStatus = false
+        /// The statuses of items the server didn't succeed with.
+        var failures: [Int] = []
         /// An item on another server, or with a user, query or fragment in its address: the answer isn't trusted.
         var foreign = false
         private var text = ""
@@ -441,8 +456,10 @@ package nonisolated enum WebDAVListing {
             case "getlastmodified": pending.modified = WebDAVListing.date(value)
             case "getetag": pending.etag = value
             case "status":
-                let ok = value.split(separator: " ").dropFirst().first.map { $0.hasPrefix("2") } ?? false
+                let code = value.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
+                let ok = (200..<300).contains(code)
                 if inPropstat { propstatOK = ok } else { responseStatusOK = ok }
+                if !ok, !inPropstat { failures.append(code) }
             case "propstat":
                 inPropstat = false
                 if propstatOK {

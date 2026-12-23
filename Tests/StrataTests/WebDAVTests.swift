@@ -150,22 +150,6 @@ nonisolated final class WebDAVStub: URLProtocol, @unchecked Sendable {
         await #expect(throws: CancellationError.self) { _ = try await backend.list("/") }
     }
 
-    /// Read-only for now: every change is refused before a single request goes to the server.
-    @Test func changesAreRefusedBeforeAnythingIsSent() async throws {
-        WebDAVStub.requests.withLock { $0 = [] }
-        WebDAVStub.answer.withLock { $0 = { _ in (201, [:], Data()) } }
-        let backend = try backend(try server())
-        let tree = try TestTree("local.txt")
-        await #expect(throws: WebDAVError.readOnly) {
-            try await backend.upload(tree.url("local.txt"), to: "/Movies/new.txt", modified: nil, progress: { _ in }, stop: StopFlag())
-        }
-        await #expect(throws: WebDAVError.readOnly) { try await backend.makeFolder("/Movies/new") }
-        await #expect(throws: WebDAVError.readOnly) { try await backend.rename("/Movies/a", to: "/Movies/b") }
-        await #expect(throws: WebDAVError.readOnly) { try await backend.remove("/Movies") }
-        #expect(WebDAVStub.requests.withLock { $0.isEmpty })
-        #expect(tree.snapshot() == ["local.txt"])
-    }
-
     @Test func rangeReadsAskForExactlyTheBytesAndTheVersionFirstSeen() async throws {
         WebDAVStub.requests.withLock { $0 = [] }
         WebDAVStub.answer.withLock { $0 = { request in
@@ -255,6 +239,43 @@ nonisolated final class WebDAVStub: URLProtocol, @unchecked Sendable {
         let movie = AVURLAsset(url: try await streams.url(for: backend, path: "/Movies/test.mp4", name: "test.mp4"))
         let (duration, tracks) = try await movie.load(.duration, .tracks)
         #expect(abs(duration.seconds - 20) < 0.5 && tracks.contains { $0.mediaType == .video })
+        backend.close()
+    }
+
+    /// Works in a folder of its own on the server at `STRATA_WEBDAV_TEST_URL` and removes it.
+    @Test(.enabled(if: live != nil)) func aRealServerTakesChanges() async throws {
+        let (address, password) = try #require(Self.live)
+        let backend = try WebDAVBackend(server: .webdavProfile(address: address, name: "Live", editing: nil), password: password)
+        let tree = try TestTree("local.bin", "empty")
+        let bytes = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try bytes.write(to: tree.url("local.bin"))
+        try Data().write(to: tree.url("empty"))
+        let work = "/strata-test-\(UUID().uuidString)"
+        func send(_ name: String, to path: String, mayReplace: Bool = false) async throws {
+            try await backend.publish(tree.url(name), to: path, modified: Date(), mayReplace: mayReplace, stop: StopFlag(), progress: { _ in })
+        }
+        func names(_ path: String) async throws -> [String] { try await backend.list(path).map(\.name).sorted() }
+
+        try await backend.makeFolder(work)
+        await #expect(throws: (any Error).self) { try await backend.makeFolder(work) }
+        try await send("empty", to: work + "/é #1 100%.bin")
+        await #expect(throws: (any Error).self) { try await send("local.bin", to: work + "/é #1 100%.bin") }
+        try await send("local.bin", to: work + "/é #1 100%.bin", mayReplace: true)
+        #expect(try await names(work) == ["é #1 100%.bin"])
+        try await backend.download(work + "/é #1 100%.bin", to: tree.url("back.bin"), limit: 3_000_000, progress: { _ in }, stop: StopFlag())
+        #expect(try Data(contentsOf: tree.url("back.bin")) == bytes)
+
+        try await backend.makeFolder(work + "/folder")
+        try await backend.makeFolder(work + "/taken")
+        try await backend.rename(work + "/é #1 100%.bin", to: work + "/folder/moved.bin")
+        await #expect(throws: (any Error).self) { try await backend.rename(work + "/folder", to: work + "/taken") }
+        try await backend.rename(work + "/folder", to: work + "/renamed")
+        #expect(try await names(work) == ["renamed", "taken"])
+        #expect(try await names(work + "/renamed") == ["moved.bin"])
+        try await backend.remove(work + "/renamed/moved.bin")
+        #expect(try await names(work + "/renamed").isEmpty)
+        try await backend.remove(work)
+        #expect(try await backend.kind(of: work) == nil)
         backend.close()
     }
 }

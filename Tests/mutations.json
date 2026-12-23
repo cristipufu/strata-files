@@ -14951,7 +14951,7 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "guard removals.allSatisfy({ $0.1.server.kind != .ftp || $0.1.path != \"/\" }) else { throw POSIXError(.EPERM) }",
+    "find": "guard removals.allSatisfy({ ![.ftp, .webdav].contains($0.1.server.kind) || $0.1.path != \"/\" }) else { throw POSIXError(.EPERM) }",
     "replace": "// Skip the read-only batch preflight.",
     "rule": "FTPS ownership checks an entire removal before changing anything",
     "tests": "FTPTests/mixedDeletionRefusesServerRootBeforeChangingAnEarlierItem"
@@ -15181,24 +15181,129 @@
     "tests": "PromisedDropTests/aFileThatLandedOutsideTheDragsFolderIsNeverTaken"
   },
   {
-    "file": "Strata/Remote/WebDAVBackend.swift",
-    "find": "func rename(_ path: String, to newPath: String) async throws { throw WebDAVError.readOnly }",
-    "replace": "func rename(_ path: String, to newPath: String) async throws {  }",
-    "rule": "WebDAV read-only rename reaches the server instead of being refused",
-    "tests": "WebDAVTests/changesAreRefusedBeforeAnythingIsSent"
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "guard try !components(path).isEmpty else { throw POSIXError(.EPERM) }",
+    "replace": "_ = try components(path)",
+    "rule": "WebDAV changes: the share's top folder is never changed",
+    "tests": "WebDAVPublishingTests/refusalsComeBeforeAnyChange"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "guard try await item(path) == nil else { throw RemoteError.exists(RemotePath.name(path)) }\n        try await change(\"MKCOL\"",
+    "replace": "try await change(\"MKCOL\"",
+    "rule": "WebDAV changes: a new folder never claims one that's there",
+    "tests": "WebDAVPublishingTests/refusalsComeBeforeAnyChange"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "guard try !Self.components(newPath).starts(with: Self.components(path)) else { throw POSIXError(.EINVAL) }",
+    "replace": "",
+    "rule": "WebDAV changes: a folder never moves into itself",
+    "tests": "WebDAVPublishingTests/refusalsComeBeforeAnyChange"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "\"Overwrite\": \"F\"",
+    "replace": "\"Overwrite\": \"T\"",
+    "rule": "WebDAV changes: a move never overwrites what took its destination",
+    "tests": "WebDAVPublishingTests/whatTakesTheNameMeanwhileIsNeverReplaced"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "(mayReplace && original?.isCollection == false)",
+    "replace": "original?.isCollection == false",
+    "rule": "WebDAV changes: a file is replaced only when that was chosen",
+    "tests": "WebDAVPublishingTests/refusalsComeBeforeAnyChange"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "(mayReplace && original?.isCollection == false)",
+    "replace": "mayReplace",
+    "rule": "WebDAV changes: an upload never replaces a folder",
+    "tests": "WebDAVPublishingTests/refusalsComeBeforeAnyChange"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "!landed.isCollection, landed.size == source.fingerprint.size else",
+    "replace": "!landed.isCollection else",
+    "rule": "WebDAV changes: an incomplete upload never takes the name",
+    "tests": "WebDAVPublishingTests/anIncompleteUploadNeverReachesTheName"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "guard !stop.isSet else { throw CancellationError() }\n            // Once",
+    "replace": "// Once",
+    "rule": "WebDAV changes: a stopped upload never takes the name",
+    "tests": "WebDAVPublishingTests/stoppingAnUploadKeepsTheOldFileAndRemovesThePart"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "try? await change(\"DELETE\", url(staged, folder: false))",
+    "replace": "",
+    "rule": "WebDAV changes: a failed upload leaves no part behind",
+    "tests": "WebDAVPublishingTests/anIncompleteUploadNeverReachesTheName"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "guard let claimed = try await item(backup), claimed.isSameFile(as: original) else { throw WebDAVError.changed }",
+    "replace": "",
+    "rule": "WebDAV changes: a file edited during the upload is kept",
+    "tests": "WebDAVPublishingTests/aFileChangedDuringTheUploadIsKept"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "            try await restore(backup, to: path, staged: staged, after: error)\n",
+    "replace": "",
+    "rule": "WebDAV changes: a failed replacement puts the old file back",
+    "tests": "WebDAVPublishingTests/aFailedReplacementPutsTheOldFileBack"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "        } catch let recovery as SFTPEditRecovery {\n            throw recovery\n",
+    "replace": "",
+    "rule": "WebDAV changes: both files stay when the old one can't go back",
+    "tests": "WebDAVPublishingTests/whenTheOldFileCannotGoBackBothFilesStayAndAreNamed"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "try? await change(\"DELETE\", url(backup, folder: false))",
+    "replace": "",
+    "rule": "WebDAV changes: a replacement leaves no old copy behind",
+    "tests": "WebDAVPublishingTests/aReplacementHappensOnlyWhenAskedAndLeavesNothingBehind"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "version.map { [\"If-Match\": $0] } ?? [:]",
+    "replace": "[:]",
+    "rule": "WebDAV changes: a deletion is held to the file that was seen",
+    "tests": "WebDAVPublishingTests/deletingAFileNeverTakesWhatReplacedIt"
+  },
+  {
+    "file": "Strata/Remote/WebDAVPublishing.swift",
+    "find": "if response.statusCode == 207, let failure = try WebDAVListing.failure(data) { try Self.check(status: failure) }",
+    "replace": "",
+    "rule": "WebDAV changes: a partial failure is never reported as done",
+    "tests": "WebDAVPublishingTests/aPartialFailureIsNotReportedAsDone"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "![.ftp, .webdav].contains($0.1.server.kind)",
+    "replace": "$0.1.server.kind != .ftp",
+    "rule": "WebDAV changes: a deletion naming a server's top changes nothing",
+    "tests": "WebDAVPublishingTests/aDeletionThatNamesTheTopChangesNothing"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "mayReplace: mayReplace, stop: stop, progress: report)\n            } else if",
+    "replace": "mayReplace: true, stop: stop, progress: report)\n            } else if",
+    "rule": "WebDAV changes: a chosen replacement is passed on by the upload",
+    "tests": "WebDAVPublishingTests/theCommandsCreateMoveReplaceAndDeleteOnlyWhatIsChosen"
   },
   {
     "file": "Strata/Remote/WebDAVBackend.swift",
-    "find": "func makeFolder(_ path: String) async throws { throw WebDAVError.readOnly }",
-    "replace": "func makeFolder(_ path: String) async throws {  }",
-    "rule": "WebDAV read-only makeFolder reaches the server instead of being refused",
-    "tests": "WebDAVTests/changesAreRefusedBeforeAnythingIsSent"
-  },
-  {
-    "file": "Strata/Remote/WebDAVBackend.swift",
-    "find": "func remove(_ path: String, progress: RemoteChangeProgress) async throws { throw WebDAVError.readOnly }",
-    "replace": "func remove(_ path: String, progress: RemoteChangeProgress) async throws {  }",
-    "rule": "WebDAV read-only remove reaches the server instead of being refused",
-    "tests": "WebDAVTests/changesAreRefusedBeforeAnythingIsSent"
+    "find": "let allowed = [\"GET\", \"PROPFIND\"].contains(method) && request.httpMethod == method && isSameServer(request.url)",
+    "replace": "let allowed = isSameServer(request.url)",
+    "rule": "WebDAV changes: a change never follows a redirect to another item",
+    "tests": "WebDAVPublishingTests/aChangeNeverFollowsARedirect"
   }
 ]

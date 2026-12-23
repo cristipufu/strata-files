@@ -1,6 +1,6 @@
 import Foundation
 
-nonisolated extension FTPBackend {
+nonisolated extension FTPBackend: RemotePublisher {
     func checkedItem(_ path: String) async throws -> ListedEntry? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.first == "", parts.count >= 2, RemoteServer.isValidPath(path),
@@ -68,7 +68,7 @@ nonisolated extension FTPBackend {
         try await publish(source, to: path, mayReplace: false, stop: stop, progress: progress)
     }
 
-    func publish(_ url: URL, to path: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+    func publish(_ url: URL, to path: String, modified: Date? = nil, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
         try await publish(FTPUploadInput(UploadSource(url)), to: path, mayReplace: mayReplace, stop: stop, progress: progress)
     }
 

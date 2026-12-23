@@ -328,7 +328,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
             if editing == nil { address.stringValue = "" }
             clearRecents.isHidden = true
         case .webdav:
-            hint.stringValue = String(localized: "A WebDAV address, like https://user@server/dav/. Strata Files lists folders itself, much faster than mounting the share, and streams videos; for now it only reads from the server.")
+            hint.stringValue = String(localized: "A WebDAV address, like https://user@server/dav/. Strata Files lists folders itself, much faster than mounting the share, and streams videos.")
             address.placeholderString = "https://user@server/dav/"
             address.addItems(withObjectValues: connections.savedServers.filter { $0.kind == .webdav }.map(\.address))
             if editing == nil { address.stringValue = "" }

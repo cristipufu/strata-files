@@ -32,14 +32,12 @@ struct FolderNotice: Equatable {
                                 button: reload, action: .reload)
         }
         if let (server, _) = servers.server(containing: url) {
-            if server.kind == .webdav {
-                return FolderNotice(symbol: "server.rack",
-                                    text: String(localized: "On “\(server.name)” (WebDAV), read from the server as you browse. Strata Files only reads from it for now; videos play as they stream.",
-                                                 comment: "Notice over a WebDAV server's files; placeholder: the server's name"),
-                                    button: String(localized: "Disconnect", comment: "Button: end the connection to the server"),
-                                    action: .disconnect(server))
+            let kind = switch server.kind {
+            case .s3, .azure, .googleStorage: String(localized: "bucket", comment: "Notice: the kind of server (an S3 bucket)")
+            case .ftp: "FTP"
+            case .webdav: "WebDAV"
+            case .sftp: "SFTP"
             }
-            let kind = server.kind.isObjectStorage ? String(localized: "bucket", comment: "Notice: the kind of server (an S3 bucket)") : (server.kind == .ftp ? "FTP" : "SFTP")
             return FolderNotice(symbol: server.kind.isObjectStorage ? "externaldrive.connected.to.line.below" : "server.rack",
                                 text: String(localized: "On “\(server.name)” (\(kind)), read from the server as you browse. Changes are made on the server.",
                                              comment: "Notice over a server's files; placeholders: the server's name, then SFTP or “bucket”"),
