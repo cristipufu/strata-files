@@ -322,14 +322,29 @@ package enum Trash {
 
     /// A volume can deny listing its Trash and even fail access(W_OK) while allowing a rename.
     /// Open for traversal only and let the exclusive move decide. Never create a Trash on a share.
-    nonisolated static func move(_ item: ChosenFile, on root: URL) throws -> URL? {
+    @concurrent static func move(_ item: ChosenFile, on root: URL, deniedRoots: inout Set<FilePathKey>,
+                                 pause: @Sendable () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) })
+        async throws -> URL? {
         let folder = root.appending(path: ".Trashes/\(uid)", directoryHint: .isDirectory)
-        let destination = open(folder.path, O_SEARCH | O_NOFOLLOW_ANY | O_CLOEXEC)
+        func openTrash() -> Int32 { open(folder.path, O_SEARCH | O_NOFOLLOW_ANY | O_CLOEXEC) }
+        // A failed native move can briefly deny traversal on gocryptfs. Retry only the open.
+        // A persistent denial costs one wait per volume in this selection.
+        let key = FilePathKey(root)
+        let retry = !deniedRoots.contains(key)
+        var destination = openTrash()
+        if destination < 0, errno == EACCES, retry {
+            try await pause()
+            try Task.checkCancellation()
+            destination = openTrash()
+        }
         guard destination >= 0 else {
-            if [ENOENT, EACCES, EPERM, ENOTDIR, ELOOP, ENOTSUP].contains(errno) { return nil }
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            let code = errno
+            if code == EACCES { deniedRoots.insert(key) }
+            if [ENOENT, EACCES, EPERM, ENOTDIR, ELOOP, ENOTSUP].contains(code) { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
         defer { close(destination) }
+        deniedRoots.remove(key)
         var trash = stat()
         guard fstat(destination, &trash) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         guard trash.st_uid == getuid(), trash.st_dev == item.identity.device,

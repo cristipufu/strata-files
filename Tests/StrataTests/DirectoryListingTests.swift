@@ -48,6 +48,27 @@ struct DirectoryListingTests {
 
     private static let files = (0..<600).map { "file-\($0)" }
 
+    @Test func aRepeatedListingRowIsAcceptedOnceOnlyWhileItStillNamesTheSameFile() throws {
+        let tree = try TestTree("a", "ab", "a.txt")
+        let chosen = try #require(FileEntry(url: tree.url("a")))
+        func repeated(_ entry: FileEntry) throws -> [FileEntry] {
+            let read = DirectoryEnumeration(tree.root, showHidden: true, applications: .standard) { url in
+                switch url.lastPathComponent {
+                case "a": chosen
+                case "ab": entry
+                default: FileEntry(url: url)
+                }
+            }
+            return try read.next().entries
+        }
+        let rows = try repeated(chosen)
+        #expect(rows.map(\.name).sorted() == ["a", "a.txt"])
+        #expect(throws: CocoaError.self) { try repeated(chosen.with(kind: "Changed")) }
+        try FileManager.default.moveItem(at: tree.url("a"), to: tree.url("saved"))
+        try tree.add(["a"])
+        #expect(throws: CocoaError.self) { try repeated(chosen) }
+    }
+
     @Test func aCancelledEnumerationStopsBeforeItsNextItem() async throws {
         let tree = try TestTree(Self.files)
         let root = tree.root, whole = Visits()

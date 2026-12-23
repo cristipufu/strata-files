@@ -527,6 +527,7 @@ package enum FileOps {
         var identities: [FileIdentity?] = []
         var noTrash = NoTrash(urls: [])
         var mounts: [FilePathKey: URL] = [:]
+        var deniedRoots: Set<FilePathKey> = []
         guard let urls = trashable(urls, copies: copies) else { return ([], [], HoldsADisk()) }
         // statfs asks only about the parent. Share its answer among siblings for this command.
         var parents: [FilePathKey: RemovalVolume] = [:]
@@ -551,7 +552,8 @@ package enum FileOps {
             } catch where Trash.unavailable(error) {
                 guard let original, let item = try? original.reopen() else { return (moved, identities, error) }
                 do {
-                    if let root = mounts[FilePathKey(url)], let result = try Trash.move(item, on: root) {
+                    if let root = mounts[FilePathKey(url)],
+                       let result = try await Trash.move(item, on: root, deniedRoots: &deniedRoots) {
                         moved.append((from: url, to: result))
                         identities.append(item.identity)
                         continue

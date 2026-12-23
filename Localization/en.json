@@ -2287,8 +2287,8 @@
     "✓ Full Disk Access is on. You’re all set.": "✓ Full Disk Access is on. You’re all set."
   },
   "notes": {
-    " copy": "Added to a duplicate’s name like Finder: “Report copy.pdf”. Keep the leading space. · ActionDraft.swift:23, FileOps.swift:583, PreviewExportDestination.swift:86",
-    " copy %@": "Added to a later duplicate’s name like Finder: “Report copy 2.pdf”. Keep the leading space. · FileOps.swift:586, PreviewExportDestination.swift:87",
+    " copy": "Added to a duplicate’s name like Finder: “Report copy.pdf”. Keep the leading space. · ActionDraft.swift:23, FileOps.swift:585, PreviewExportDestination.swift:86",
+    " copy %@": "Added to a later duplicate’s name like Finder: “Report copy 2.pdf”. Keep the leading space. · FileOps.swift:588, PreviewExportDestination.swift:87",
     "%@ (%lld bytes)": "InspectorViewController.swift:510",
     "%@ (%lld folders not measured)": "InspectorViewController.swift:421",
     "%@ (calculating…)": "Inspector: a total size still being worked out · InspectorViewController.swift:420",
@@ -2751,7 +2751,7 @@
     "Couldn’t open this folder": "BrowserViewController.swift:834",
     "Couldn’t read or save actions. Reload them and try again.": "ActionError.swift:16",
     "Couldn’t read this change.": "GitChangesSidebar.swift:146, GitPatchView.swift:147",
-    "Couldn’t undo “%@”": "FileOps.swift:636",
+    "Couldn’t undo “%@”": "FileOps.swift:638",
     "Cover": "Book preview: the cover page. · BookArchive.swift:191",
     "Covers": "Settings ▸ Search & Index: which folders the index includes · SettingsWindowController.swift:321",
     "Create": "Button: make the new folder · NewFolderInside.swift:85",

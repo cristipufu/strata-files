@@ -11404,6 +11404,27 @@
   },
   {
     "file": "Strata/Model/Trash.swift",
+    "find": "if destination < 0, errno == EACCES, retry {",
+    "replace": "if false {",
+    "rule": "Volume Trash retry: a brief denial skips a usable Trash",
+    "tests": "TrashFallbackTests/aBriefDenialRetriesOnlyTheTrashOpenAndPreservesCollisions"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
+    "find": "let retry = !deniedRoots.contains(key)",
+    "replace": "let retry = true",
+    "rule": "Volume Trash retry: each sibling waits for an inaccessible Trash",
+    "tests": "TrashFallbackTests/aPersistentDenialWaitsOnlyOnceForSiblings"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
+    "find": "return try item.withParent { parent, name, info in",
+    "replace": "let item = try ChosenFile(item.url)\n        return try item.withParent { parent, name, info in",
+    "rule": "Volume Trash retry: a replacement moves after waiting",
+    "tests": "TrashFallbackTests/aReplacementDuringTheRetryNeverMoves"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
     "find": "try ExclusiveRename.move(name, in: parent, to: target, in: destination, expected: item.identity)",
     "replace": "throw POSIXError(.EACCES)",
     "rule": "Volume Trash fallback: a writable Trash is skipped after native failure",
@@ -15295,6 +15316,13 @@
     "replace": "        read()",
     "rule": "A change an expanded folder's watcher reports while it's read is lost",
     "tests": "FolderChangeReadsTests/anExpandedFoldersChangesDuringItsReadShareOneReadAfterIt"
+  },
+  {
+    "file": "Strata/Model/DirectoryEnumeration.swift",
+    "find": "entry.matchesForReading(current)",
+    "replace": "current.inode != 0",
+    "rule": "Repeated listing rows hide a replacement at the same path",
+    "tests": "DirectoryListingTests/aRepeatedListingRowIsAcceptedOnceOnlyWhileItStillNamesTheSameFile"
   },
   {
     "file": "Strata/Model/DirectoryEnumeration.swift",

@@ -49,6 +49,54 @@ import Testing
         #expect(tree.text("a.txt") == "a.txt" && tree.text("other/a.txt") == "other/a.txt")
     }
 
+    @Test func aBriefDenialRetriesOnlyTheTrashOpenAndPreservesCollisions() async throws {
+        let tree = try TestTree(bin + "/a.txt", "a.txt", "ab.txt")
+        let path = tree.url(".Trashes").path, item = try ChosenFile(tree.url("a.txt"))
+        var denied: Set<FilePathKey> = []
+        try #require(chmod(path, 0o600) == 0)
+        defer { chmod(path, 0o700) }
+        let moved = try await Trash.move(item, on: tree.root, deniedRoots: &denied) {
+            try #require(chmod(path, 0o700) == 0)
+        }
+        #expect(moved?.path == tree.url(bin + "/a 2.txt").path && denied.isEmpty)
+        #expect(tree.text(bin + "/a.txt") == bin + "/a.txt" && tree.text("ab.txt") == "ab.txt")
+        #expect(FileIdentity.read(tree.url(bin + "/a 2.txt").path) == item.identity)
+    }
+
+    @Test func aPersistentDenialWaitsOnlyOnceForSiblings() async throws {
+        let tree = try TestTree(bin + "/", "a", "ab")
+        let path = tree.url(".Trashes").path, before = tree.snapshot()
+        var denied: Set<FilePathKey> = []
+        try #require(chmod(path, 0o600) == 0)
+        defer { chmod(path, 0o700) }
+        let first = try await Trash.move(ChosenFile(tree.url("a")), on: tree.root, deniedRoots: &denied) {}
+        let second = try await Trash.move(ChosenFile(tree.url("ab")), on: tree.root, deniedRoots: &denied) {
+            Issue.record("A persistent denial should not delay every item")
+        }
+        try #require(chmod(path, 0o700) == 0)
+        #expect(first == nil && second == nil && tree.snapshot() == before)
+    }
+
+    @Test func aReplacementDuringTheRetryNeverMoves() async throws {
+        let tree = try TestTree(bin + "/", "chosen", "replacement", "sibling")
+        let path = tree.url(".Trashes").path, chosen = tree.url("chosen")
+        let saved = tree.url("saved"), replacement = tree.url("replacement")
+        var denied: Set<FilePathKey> = []
+        try #require(chmod(path, 0o600) == 0)
+        defer { chmod(path, 0o700) }
+        do {
+            _ = try await Trash.move(ChosenFile(chosen), on: tree.root, deniedRoots: &denied) {
+                try FileManager.default.moveItem(at: chosen, to: saved)
+                try FileManager.default.moveItem(at: replacement, to: chosen)
+                try #require(chmod(path, 0o700) == 0)
+            }
+            Issue.record("A replacement must not move")
+        } catch let error as POSIXError {
+            #expect(error.code == .ESTALE)
+        }
+        #expect(tree.text("chosen") == "replacement" && tree.text("saved") == "chosen" && tree.text("sibling") == "sibling")
+    }
+
     @Test func aLinkedTrashNeverReceivesTheSelection() async throws {
         let tree = try TestTree("outside/\(getuid())/keep", ".Trashes -> outside", "chosen", "sibling")
         let environment = try IndependentEnvironment()
