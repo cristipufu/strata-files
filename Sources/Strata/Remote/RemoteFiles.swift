@@ -79,11 +79,12 @@ package actor RemoteFiles {
         try? await update(folder)
     }
 
-    private func update(_ folder: URL) async throws {
+    /// `spelled` is the server's path when the copy can't tell it.
+    private func update(_ folder: URL, spelled: String? = nil) async throws {
         try Task.checkCancellation()
         guard let (server, top) = copies.server(containing: folder), !closing.contains(server.id) else { throw CancellationError() }
         let real = folder.resolvingSymlinksInPath().lexicallyStandardized
-        guard let path = RemoteCopies.remotePath(of: real, top: top) else { throw CocoaError(.fileReadNoPermission) }
+        guard let path = spelled ?? RemoteCopies.serverPath(of: real, top: top) else { throw CocoaError(.fileReadNoPermission) }
         let key = real.path
         while !closing.contains(server.id),
               let request = listings.request(for: key, now: now(), canReuse: { Self.isCachedFolder(real) }, start: {
@@ -145,10 +146,16 @@ package actor RemoteFiles {
     /// SFTP can open a known path even when none of its parents can be listed. Let the server answer for that
     /// folder and share its listing with the browser. Only a missing folder warrants falling back to the root.
     package func reveal(_ url: URL) async throws -> Bool {
-        guard let (server, top) = copies.server(containing: url), let path = RemoteCopies.remotePath(of: url, top: top) else { return false }
+        guard let (server, top) = copies.server(containing: url), let path = RemoteCopies.serverPath(of: url, top: top) else { return false }
         if server.kind == .sftp {
             do { try await update(url) }
-            catch SFTPError.status(SFTPError.noSuchFile, _) where path != "/" { return false }
+            catch SFTPError.status(SFTPError.noSuchFile, _) where path != "/" {
+                // The URL decomposed these accents, and no listing says yet how the server spells them: try them composed.
+                let composed = path.precomposedStringWithCanonicalMapping
+                guard !composed.utf8.elementsEqual(path.utf8) else { return false }
+                do { try await update(url, spelled: composed) }
+                catch SFTPError.status(SFTPError.noSuchFile, _) { return false }
+            }
             try ensureCurrent(server, top: top)
             return true
         }
@@ -270,7 +277,7 @@ package actor RemoteFiles {
             return false
         }
         guard let (server, top) = copies.server(containing: url), !closing.contains(server.id), copies.isPlaceholder(url),
-              let path = RemoteCopies.remotePath(of: url, top: top) else { return false }
+              let path = RemoteCopies.serverPath(of: url, top: top) else { return false }
         let mode = modes[key] ?? 0o644
         let copies = copies
         let request = fetches.request(key) {
@@ -362,7 +369,7 @@ package actor RemoteFiles {
 
     /// The server's path for `url` and its server's ID; throws outside a server's copy.
     private func target(_ url: URL) throws -> Target {
-        guard let (server, top) = copies.server(containing: url), let path = RemoteCopies.remotePath(of: url, top: top),
+        guard let (server, top) = copies.server(containing: url), let path = RemoteCopies.serverPath(of: url, top: top),
               !closing.contains(server.id) else { throw RemoteError.unknownServer }
         return (server, top, path)
     }
@@ -730,7 +737,9 @@ package actor RemoteFiles {
                 try ensureCurrent(server, top: top)
                 let name = source.lastPathComponent
                 guard ContainerCopies.isSafeName(name) else { continue }
-                try await send(source, to: RemotePath.join(path, name), server: server, top: top, backend: backend, stop: stop, journal: journal, mayReplace: replacing.contains(name), sent: sent, progress: progress)
+                // What has this name in the copy may spell its accents another way: that one is replaced.
+                let destination = RemotePath.join(path, DirectoryEntryName.stored(name, at: folder.appending(path: name).path))
+                try await send(source, to: destination, server: server, top: top, backend: backend, stop: stop, journal: journal, mayReplace: replacing.contains(name), sent: sent, progress: progress)
                 placed.append(folder.appending(path: name))
             }
         } catch {
@@ -882,7 +891,7 @@ extension RemoteFiles {
         try Task.checkCancellation()
         let real = await RealPath.of(folder).lexicallyStandardized
         if real == copies.root.lexicallyStandardized { return }
-        guard let (server, top) = copies.server(containing: real), let path = RemoteCopies.remotePath(of: real, top: top),
+        guard let (server, top) = copies.server(containing: real), let path = RemoteCopies.serverPath(of: real, top: top),
               !closing.contains(server.id) else { throw CancellationError() }
         if server.browsesBuckets, path == "/" { throw ObjectAccountPath.protected }
         let chosen = try await ChosenFile.choose(real)

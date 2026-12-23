@@ -15794,5 +15794,33 @@
     "replace": "",
     "rule": "Cloud batches never reinterpret a foreign file URL as a local selection",
     "tests": "CloudFoldersTests/remoteURLsCannot"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "let path = RemoteCopies.serverPath(of: url, top: top),\n              !closing.contains(server.id) else { throw RemoteError.unknownServer }",
+    "replace": "let path = RemoteCopies.remotePath(of: url, top: top),\n              !closing.contains(server.id) else { throw RemoteError.unknownServer }",
+    "rule": "Server accents: a change names an item as its URL spells it, not as the server does",
+    "tests": "RemoteFilesTests/accentedNames|RemoteFilesTests/ofTwoNames"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "RemotePath.join(path, DirectoryEntryName.stored(name, at: folder.appending(path: name).path))",
+    "replace": "RemotePath.join(path, name)",
+    "rule": "Server accents: an upload lands beside the item it should replace",
+    "tests": "RemoteFilesTests/accentedNames"
+  },
+  {
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "if !stored.utf8.elementsEqual(name.utf8) { renameat(fd, stored, fd, name) }",
+    "replace": "_ = stored",
+    "rule": "Server accents: the copy keeps the spelling of an item that's gone",
+    "tests": "RemoteFilesTests/ofTwoNames"
+  },
+  {
+    "file": "Strata/Support/DirectoryEntryName.swift",
+    "find": "guard let found, found == name else { return name }",
+    "replace": "guard let found else { return name }",
+    "rule": "Server accents: an upload replaces an item whose name differs in case",
+    "tests": "RemoteFilesTests/uploadingANameThat"
   }
 ]
