@@ -108,7 +108,7 @@ enum Deletion {
             }
             let choices = candidates.compactMap { url -> Request? in
                 guard let original = denied[FilePathKey(url)] else { return Request(url) }
-                guard let item = try? original.reopen() else { refused.append(url); return nil }
+                guard let item = try? original.reopen(), Trash.canDelete(item) else { refused.append(url); return nil }
                 return Request(item)
             }
             return Plan(candidates: choices.map(\.url), refused: refused, choices: choices, readOnlyRefusal: readOnlyRefusal)

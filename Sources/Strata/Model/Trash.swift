@@ -312,15 +312,51 @@ package enum Trash {
 
     // MARK: - Private
 
-    /// A local macFUSE mount can advertise a Trash that macOS won't let us write to.
-    /// A permission error on the source alone must never offer permanent deletion.
-    nonisolated static func accessDenied(on root: URL, for item: ChosenFile) -> Bool {
-        let trashes = root.appending(path: ".Trashes", directoryHint: .isDirectory)
-        let mine = trashes.appending(path: uid, directoryHint: .isDirectory)
-        guard isRealFolder(trashes), isRealFolder(mine),
-              FileIdentity.read(mine.path)?.device == item.identity.device,
-              access(mine.path, W_OK | X_OK) != 0, errno == EPERM || errno == EACCES,
-              FileManager.default.isDeletableFile(atPath: item.url.path) else { return false }
+    nonisolated static func unavailable(_ error: Error) -> Bool {
+        if let cocoa = error as? CocoaError {
+            return [.fileWriteNoPermission, .fileReadNoPermission, .featureUnsupported].contains(cocoa.code)
+        }
+        guard let posix = error as? POSIXError else { return false }
+        return [.EPERM, .EACCES, .ENOTSUP, .EOPNOTSUPP].contains(posix.code)
+    }
+
+    /// A volume can deny listing its Trash and even fail access(W_OK) while allowing a rename.
+    /// Open for traversal only and let the exclusive move decide. Never create a Trash on a share.
+    nonisolated static func move(_ item: ChosenFile, on root: URL) throws -> URL? {
+        let folder = root.appending(path: ".Trashes/\(uid)", directoryHint: .isDirectory)
+        let destination = open(folder.path, O_SEARCH | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard destination >= 0 else {
+            if [ENOENT, EACCES, EPERM, ENOTDIR, ELOOP, ENOTSUP].contains(errno) { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        defer { close(destination) }
+        var trash = stat()
+        guard fstat(destination, &trash) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard trash.st_uid == getuid(), trash.st_dev == item.identity.device,
+              trash.st_mode & (S_IWGRP | S_IWOTH) == 0 else { return nil }
+        return try item.withParent { parent, name, info in
+            // The Trash's Finder records are never an available item name.
+            let start = name.lowercased() == ".ds_store" ? 2 : 1
+            let keepExtension = info.st_mode & S_IFMT != S_IFDIR
+            for number in start...101 {
+                // Avoid a long series of round trips on shares with many collisions.
+                let suffix = number > 100 ? UUID().uuidString : String(number)
+                let target = number == 1 ? name : FileOps.name(name, adding: " " + suffix, keepingExtension: keepExtension)
+                do {
+                    try ExclusiveRename.move(name, in: parent, to: target, in: destination, expected: item.identity)
+                    return folder.appending(path: target, directoryHint: .notDirectory)
+                } catch let error as POSIXError where error.code == .EEXIST || error.code == .ENOTEMPTY {
+                    continue
+                } catch where unavailable(error) {
+                    return nil
+                }
+            }
+            throw POSIXError(.EEXIST)
+        }
+    }
+
+    package nonisolated static func canDelete(_ item: ChosenFile) -> Bool {
+        guard FileManager.default.isDeletableFile(atPath: item.url.path) else { return false }
         return (try? item.withParent { parent, _, info in
             info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND) == 0
                 && faccessat(parent, ".", W_OK | X_OK, 0) == 0

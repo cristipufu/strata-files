@@ -396,7 +396,7 @@ package enum FileOps {
     /// Moves `urls` to the Trash off the main thread (a big selection or a slow disk would freeze the window), then
     /// records and registers undo like `trash`. Items on disks without a Trash come back in `NoTrash`.
     package static func trashInBackground(_ urls: [URL], undo: UndoManager?, copies: CopyProviders, history: OperationLog,
-                                         volume: @escaping RemovalVolume.Reader = RemovalVolume.read,
+                                         volume: RemovalVolume.Reader? = nil,
                                          move: @escaping @Sendable (URL) throws -> URL? = moveToTrash) async throws {
         let (moved, identities, failure) = await trashItems(urls, copies: copies, volume: volume, move: move)
         let landed = LandedFiles()
@@ -520,7 +520,7 @@ package enum FileOps {
     }
 
     @concurrent
-    private static func trashItems(_ urls: [URL], copies: CopyProviders, volume: RemovalVolume.Reader,
+    private static func trashItems(_ urls: [URL], copies: CopyProviders, volume: RemovalVolume.Reader?,
                                    move: @Sendable (URL) throws -> URL?) async
         -> (moved: [Move], identities: [FileIdentity?], failure: Error?) {
         var moved: [Move] = []
@@ -528,25 +528,39 @@ package enum FileOps {
         var noTrash = NoTrash(urls: [])
         var mounts: [FilePathKey: URL] = [:]
         guard let urls = trashable(urls, copies: copies) else { return ([], [], HoldsADisk()) }
-        if let refusal = RemovalVolume.refusal(in: urls, read: volume, macFUSE: { mounts[FilePathKey($0)] = $1 }) {
+        // statfs asks only about the parent. Share its answer among siblings for this command.
+        var parents: [FilePathKey: RemovalVolume] = [:]
+        func readVolume(_ item: URL) -> RemovalVolume {
+            if let volume { return volume(item) }
+            let key = FilePathKey(item.deletingLastPathComponent().path)
+            if let known = parents[key] { return known }
+            let result = RemovalVolume.read(item)
+            parents[key] = result
+            return result
+        }
+        if let refusal = RemovalVolume.refusal(in: urls, read: readVolume, mounted: { mounts[FilePathKey($0)] = $1 }) {
             return ([], [], refusal)
         }
         for url in urls {
-            let root = mounts[FilePathKey(url)]
-            let original = root == nil ? nil : try? ChosenFile(url, resolveParent: false)
+            let original = ChosenFile.Snapshot.capture(url)
             do {
                 if let result = try move(url) {
                     moved.append((from: url, to: result))
                     identities.append(FileIdentity.read(result.path))
                 }
-            } catch let error as CocoaError where error.code == .featureUnsupported {
-                noTrash.urls.append(url)
-            } catch let error as CocoaError where error.code == .fileWriteNoPermission {
-                guard let root, let original, Trash.accessDenied(on: root, for: original) else {
+            } catch where Trash.unavailable(error) {
+                guard let original, let item = try? original.reopen() else { return (moved, identities, error) }
+                do {
+                    if let root = mounts[FilePathKey(url)], let result = try Trash.move(item, on: root) {
+                        moved.append((from: url, to: result))
+                        identities.append(item.identity)
+                        continue
+                    }
+                } catch {
                     return (moved, identities, error)
                 }
                 noTrash.urls.append(url)
-                noTrash.denied[FilePathKey(url)] = original.snapshot
+                noTrash.denied[FilePathKey(url)] = original
             } catch {
                 return (moved, identities, error)
             }

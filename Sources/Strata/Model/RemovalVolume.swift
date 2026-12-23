@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated package enum RemovalVolume: Sendable, Equatable {
-    case writable, localMacFUSE(URL), readOnly, protectedSystem
+    case writable, mounted(URL), readOnly, protectedSystem
 
     package typealias Reader = @Sendable (URL) -> RemovalVolume
 
@@ -12,19 +12,18 @@ nonisolated package enum RemovalVolume: Sendable, Equatable {
         if volume.f_flags & UInt32(MNT_RDONLY) != 0 {
             return volume.f_flags & UInt32(MNT_ROOTFS) != 0 ? .protectedSystem : .readOnly
         }
-        guard volume.f_flags & UInt32(MNT_LOCAL) != 0,
-              withUnsafeBytes(of: volume.f_fstypename, { $0.prefix { $0 != 0 }.elementsEqual("macfuse".utf8) })
-        else { return .writable }
         let path = withUnsafeBytes(of: volume.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        return .localMacFUSE(URL(filePath: path, directoryHint: .isDirectory))
+        // The startup disk uses the home Trash. Other mounts, including shares, may have a per-user Trash.
+        guard path != "/", path != "/System/Volumes/Data", path.hasPrefix("/") else { return .writable }
+        return .mounted(URL(filePath: path, directoryHint: .isDirectory))
     }
 
-    package static func refusal(in items: [URL], read: Reader, macFUSE: (URL, URL) -> Void = { _, _ in }) -> Refusal? {
+    package static func refusal(in items: [URL], read: (URL) -> RemovalVolume, mounted: (URL, URL) -> Void = { _, _ in }) -> Refusal? {
         for item in items {
             let volume = read(item)
             switch volume {
             case .writable: break
-            case .localMacFUSE(let root): macFUSE(item, root)
+            case .mounted(let root): mounted(item, root)
             case .readOnly, .protectedSystem: return Refusal(item: item, volume: volume)
             }
         }

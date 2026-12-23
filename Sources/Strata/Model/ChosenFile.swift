@@ -19,6 +19,13 @@ nonisolated package final class ChosenFile: Sendable {
         fileprivate let item: FileIdentity
         fileprivate let parent: FileIdentity
 
+        /// Keep the native Trash fast path free of directory walks. Only a fallback opens and verifies both names.
+        package static func capture(_ url: URL) -> Self? {
+            guard let parent = FileIdentity.read(url.deletingLastPathComponent().path),
+                  let item = FileIdentity.read(url.path) else { return nil }
+            return Self(url: url, item: item, parent: parent)
+        }
+
         package func reopen() throws -> ChosenFile {
             let current = try ChosenFile(url, resolveParent: false)
             guard current.identity == item, current.parent.original == parent else { throw FileIdentity.Mismatch() }

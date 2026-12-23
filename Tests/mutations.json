@@ -11399,40 +11399,75 @@
     "file": "Strata/Model/FileOps.swift",
     "find": "try FileManager.default.trashItem(at: url, resultingItemURL: &result)\n        return result as URL?",
     "replace": "throw CocoaError(.fileWriteNoPermission)",
-    "rule": "macFUSE Trash fallback: a working Trash never gets the chosen items",
+    "rule": "Volume Trash fallback: a working Trash never gets the chosen items",
     "tests": "TrashUndoTests/onlyTheSelectionGoesAndUndoPutsItBack"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
+    "find": "try ExclusiveRename.move(name, in: parent, to: target, in: destination, expected: item.identity)",
+    "replace": "throw POSIXError(.EACCES)",
+    "rule": "Volume Trash fallback: a writable Trash is skipped after native failure",
+    "tests": "TrashFallbackTests/nativeFailureMovesToTheVolumesTrashWithoutReplacingAnythingAndUndoRestoresTheSelection"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
+    "find": "where error.code == .EEXIST || error.code == .ENOTEMPTY {\n                    continue",
+    "replace": "where error.code == .EEXIST || error.code == .ENOTEMPTY {\n                    throw error",
+    "rule": "Volume Trash fallback: a collision prevents moving the new item under another name",
+    "tests": "TrashFallbackTests/nativeFailureMovesToTheVolumesTrashWithoutReplacingAnythingAndUndoRestoresTheSelection"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
+    "find": "open(folder.path, O_SEARCH | O_NOFOLLOW_ANY | O_CLOEXEC)",
+    "replace": "open(folder.path, O_SEARCH | O_CLOEXEC)",
+    "rule": "Volume Trash fallback: a linked Trash redirects the move",
+    "tests": "TrashFallbackTests/aLinkedTrashNeverReceivesTheSelection"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "let item = try? original.reopen()",
+    "replace": "let item = try? ChosenFile(url)",
+    "rule": "Volume Trash fallback: a replacement inherits the native attempt",
+    "tests": "TrashFallbackTests/aReplacementDuringTheNativeAttemptNeverMovesOrGetsOffered"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "identities.append(item.identity)",
+    "replace": "identities.append(nil)",
+    "rule": "Volume Trash fallback: History loses a manual move in a mixed selection",
+    "tests": "TrashFallbackTests/mixedVolumesKeepNativeAndManualMovesTogetherAndOfferOnlyRemovableFailures"
   },
   {
     "file": "Strata/Browser/Deletion.swift",
     "find": "alert.buttons[1].keyEquivalent = \"\\r\"",
     "replace": "alert.buttons[1].keyEquivalent = \"\"",
-    "rule": "macFUSE Trash fallback: Cancel loses its default shortcut",
+    "rule": "Volume Trash fallback: Cancel loses its default shortcut",
     "tests": "TrashFallbackTests/deniedTrashRequiresExplicitApprovalAndKeepsTheWholeSelection"
   },
   {
-    "file": "Strata/Model/Trash.swift",
-    "find": "access(mine.path, W_OK | X_OK) != 0, errno == EPERM || errno == EACCES,",
-    "replace": "",
-    "rule": "macFUSE Trash fallback: a source permission error offers permanent deletion even with a writable Trash",
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "original.reopen(), Trash.canDelete(item)",
+    "replace": "original.reopen()",
+    "rule": "Volume Trash fallback: a locked item is offered for deletion",
     "tests": "TrashFallbackTests/sourcePermissionsAndUnrelatedErrorsNeverOfferDeletion"
   },
   {
     "file": "Strata/Browser/Deletion.swift",
     "find": "guard let item = try? original.reopen()",
     "replace": "guard let item = try? ChosenFile(url)",
-    "rule": "macFUSE Trash fallback: a new parent inherits a failed move before the question",
+    "rule": "Volume Trash fallback: a new parent inherits a failed move before the question",
     "tests": "TrashFallbackTests/aReplacementCannotInheritTheFailedMoveBeforeOrAfterThePrompt"
   },
   {
     "file": "Strata/Model/FileOps.swift",
     "find": "noTrash.urls.append(url)\n                noTrash.denied",
     "replace": "noTrash.urls.append(contentsOf: urls)\n                noTrash.denied",
-    "rule": "macFUSE Trash fallback: the prompt includes items already in the Trash",
+    "rule": "Volume Trash fallback: the prompt includes items already in the Trash",
     "tests": "TrashFallbackTests/onlyFailedItemsAreOfferedAndOnlySuccessfulMovesAreUndoable"
   },
   {
     "file": "Strata/Model/FileOps.swift",
-    "find": "if let refusal = RemovalVolume.refusal(in: urls, read: volume, macFUSE: { mounts[FilePathKey($0)] = $1 }) {\n            return ([], [], refusal)\n        }",
+    "find": "if let refusal = RemovalVolume.refusal(in: urls, read: readVolume, mounted: { mounts[FilePathKey($0)] = $1 }) {\n            return ([], [], refusal)\n        }",
     "replace": "// Skip the read-only batch preflight.",
     "rule": "Read-only removal Trash moves writable items before discovering a protected item",
     "tests": "RemovalVolumeTests/aReadOnlyItemRefusesTheWholeTrashSelectionBeforeAnythingMoves"
