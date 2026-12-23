@@ -27,6 +27,9 @@ import Testing
             if descendants(view, as: NSSwitch.self).count == 2 { break }
         }
         let switches = descendants(view, as: NSSwitch.self)
+        controller.reveal(.confirmCustomActions, present: false)
+        #expect(controller.settingsFocus.request?.entry.id == .confirmCustomActions)
+        #expect(tabs.selectedTabViewItemIndex == tabs.tabViewItems.firstIndex(of: tab))
         let marker = try #require(controller.settingsFocus.anchor(for: .confirmCustomActions))
         let confirmation = try #require(switches.first { marker.bounds.intersects(marker.convert($0.bounds, from: $0)) })
         let toggle = try #require(switches.first { $0 !== confirmation })

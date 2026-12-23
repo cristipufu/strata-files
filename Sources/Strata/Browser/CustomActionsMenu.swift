@@ -9,7 +9,6 @@ import StrataActions
     let inputs: ActionSelection
     let revision: UUID
     let requiresConfirmation: Bool
-
     func matches(_ browser: BrowserViewController) -> Bool {
         guard selection.matches(browser), decision.isCurrent() else { return false }
         let current: [URL]
@@ -153,9 +152,8 @@ import StrataActions
         if actions.isEmpty {
             menu.addItem(withTitle: ActionError.selection.localizedDescription, action: nil, keyEquivalent: "").isEnabled = false
         }
-        let suffix = origin.requiresConfirmation ? "…" : ""
         for action in actions {
-            let item = menu.addItem(withTitle: action.name + suffix, action: #selector(BrowserViewController.runCustomAction(_:)), keyEquivalent: "")
+            let item = menu.addItem(withTitle: origin.title(for: action), action: #selector(BrowserViewController.runCustomAction(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName: action.icon, accessibilityDescription: nil)
             item.target = browser
             item.representedObject = CustomActionRequest(origin: origin, id: action.id)
@@ -197,8 +195,7 @@ extension BrowserViewController {
               let inputs = ActionSelection(entries: entries, backgroundFolder: folder, copies: services.copies) else { return nil }
         let actions = catalog.actions.filter(inputs.matches)
         guard !actions.isEmpty else { return nil }
-        let origin = ActionOrigin(selection: selection, decision: currentSelectionDecision(), inputs: inputs,
-                                  revision: revision, requiresConfirmation: services.preferences.confirmCustomActions)
+        let origin = ActionOrigin(selection: selection, decision: currentSelectionDecision(), inputs: inputs, revision: revision)
         guard origin.matches(self) else { return nil }
         return CustomActionsMenu(origin: origin, actions: actions).item
     }
@@ -217,5 +214,16 @@ extension BrowserViewController {
     @objc func manageCustomActions(_ item: NSMenuItem) {
         guard item.target === self else { return }
         services.showSetting(.customActions)
+    }
+}
+
+extension ActionOrigin {
+    init(selection: BrowserViewController.SelectionTarget, decision: PaneSelectionDecision, inputs: ActionSelection, revision: UUID) {
+        self.init(selection: selection, decision: decision, inputs: inputs, revision: revision,
+                  requiresConfirmation: selection.browser?.services.preferences.confirmCustomActions ?? true)
+    }
+
+    func title(for action: CustomAction) -> String {
+        requiresConfirmation ? action.name + "…" : action.name
     }
 }

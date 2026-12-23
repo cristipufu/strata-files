@@ -16,7 +16,6 @@ struct ActionSettings: View {
     }
 
     @ObservedObject var store: CustomActionStore
-    let preferences: Prefs
     @State private var selection: UUID?
     @State private var editing: Editing?
     @State private var removing: Removal?
@@ -24,7 +23,7 @@ struct ActionSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "Custom Actions")).font(.headline).settingAnchor(.customActions)
+            Text(String(localized: "Custom Actions")).font(.headline)
             Text(String(localized: "Add scripts, tools, and shortcuts to the context menu for matching files and folders."))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let catalog = store.catalog {
@@ -37,12 +36,6 @@ struct ActionSettings: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 128)
             }
-            PrefToggle(title: "Ask before running custom actions", caption: nil,
-                       get: { preferences.confirmCustomActions }, set: { preferences.confirmCustomActions = $0 })
-                .toggleStyle(.switch)
-                .settingAnchor(.confirmCustomActions)
-            Text(String(localized: "Strata Files can’t undo changes made by custom actions."))
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
         .disabled(store.busy)
