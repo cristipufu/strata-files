@@ -723,6 +723,13 @@
     "tests": "CustomActionCommandTests/keepingACommandAndAnUnfinishedCheckCannotKeepItsWindowOrPaneAlive"
   },
   {
+    "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "        task = Task { [weak self] in\n",
+    "replace": "        task = Task { [weak self, browser = work.browser] in\n            defer { withExtendedLifetime(browser) {} }\n",
+    "rule": "Custom action command holds the browser across a suspended tool check",
+    "tests": "CustomActionCommandTests/keepingACommandAndAnUnfinishedCheckCannotKeepItsWindowOrPaneAlive"
+  },
+  {
     "file": "Strata/Window/BrowserWindowController+CustomActions.swift",
     "find": "window?.toolbar?.items.contains(where: { $0 === item }) == true",
     "replace": "true",

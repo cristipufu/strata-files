@@ -320,10 +320,12 @@ import Testing
         environment.preferences.confirmCustomActions = false
         let recording = try #require(owner?.recording)
         weak var controller: BrowserWindowController?
+        weak var pane: Pane?
         weak var browser: BrowserViewController?
         let choice = try autoreleasepool {
             let current = try #require(owner)
             controller = current.controller
+            pane = current.controller.pane
             browser = current.browser
             let toolbar = try #require(current.controller.window?.toolbar)
             toolbar.itemIdentifiers = [.customActions, .init(action.commandID)]
@@ -332,22 +334,25 @@ import Testing
             current.controller.window?.makeFirstResponder(current.browser.focusView)
             dropdown.menuNeedsUpdate(dropdown.menu)
             let item = try #require(dropdown.menu.items.first)
+            #expect(item.target === current.browser)
             current.browser.runCustomAction(item)
             return item
         }
         let work = try #require(owner?.browser.actionSession.task)
         await gate.waitUntilStarted()
         autoreleasepool {
-            owner?.controller.windowWillClose(Notification(name: NSWindow.willCloseNotification))
-            owner?.controller.window?.contentViewController = nil
+            owner?.close()
             owner = nil
         }
         #expect(work.isCancelled)
+        // Let AppKit finish closing the window while the tool inspection is still suspended.
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         #expect(controller == nil)
+        #expect(pane == nil)
         #expect(browser == nil)
+        #expect(choice.target == nil)
         gate.finish(.success(ActionFixtures.tool))
         await work.value
-        #expect(choice.target == nil)
         #expect(await recording.calls.isEmpty)
         #expect(environment.services.transfers.jobs.isEmpty)
         #expect(tree.snapshot() == ["a", "ab", "other/", "other/a"])
