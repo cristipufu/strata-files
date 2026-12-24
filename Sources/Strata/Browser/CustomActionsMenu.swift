@@ -220,16 +220,21 @@ extension BrowserViewController {
         return services.customActions.available
     }
 
-    func canRunAction(_ id: UUID) -> Bool {
-        guard let action = localActionCatalog?.actions.first(where: { $0.id == id }), action.enabled else { return false }
+    private var actionEntries: [FileEntry]? {
+        let count = activeView?.selectedItemCount ?? outlineView.numberOfSelectedRows
+        guard (1...CustomAction.maximumItems).contains(count) else { return nil }
         let entries = selectedEntries
-        guard let inputs = ActionSelection(entries: entries, backgroundFolder: nil, copies: services.copies) else { return false }
+        return entries.count == count ? entries : nil
+    }
+
+    func canRunAction(_ id: UUID) -> Bool {
+        guard let entries = actionEntries, let action = localActionCatalog?.actions.first(where: { $0.id == id }),
+              action.enabled, let inputs = ActionSelection(entries: entries, backgroundFolder: nil, copies: services.copies) else { return false }
         return inputs.matches(action) && entries.allSatisfy { actionAvailableLocally($0.url) }
     }
 
     func selectedActionOrigin() -> ActionOrigin? {
-        let entries = selectedEntries
-        guard !entries.isEmpty, entries.count <= CustomAction.maximumItems else { return nil }
+        guard let entries = actionEntries else { return nil }
         return actionOrigin(SelectionTarget(browser: self, urls: entries.map(\.url)), entries: entries, background: false)
     }
 

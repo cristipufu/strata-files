@@ -51,8 +51,8 @@ struct StrataCommand {
         return (symbol ?? fallback).flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
     }
 
-    var shortcut: String? {
-        let display = ShortcutStore.shared.display(for: id, fallback: .init(key: key, modifiers: modifiers.rawValue))
+    func shortcut(in shortcuts: ShortcutStore) -> String? {
+        let display = shortcuts.display(for: id, fallback: .init(key: key, modifiers: modifiers.rawValue))
         return display.isEmpty ? nil : display
     }
 
@@ -190,7 +190,7 @@ extension CustomAction {
     var commandID: String { Self.commandPrefix + id.uuidString }
 
     static func commandID(_ raw: String) -> UUID? {
-        guard raw.hasPrefix(commandPrefix), let id = UUID(uuidString: String(raw.dropFirst(commandPrefix.count))),
+        guard raw.hasPrefix(commandPrefix), let id = UUID(actionIdentifier: raw.dropFirst(commandPrefix.count)),
               raw == commandPrefix + id.uuidString else { return nil }
         return id
     }

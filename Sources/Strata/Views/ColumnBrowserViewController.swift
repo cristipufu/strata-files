@@ -193,6 +193,8 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         }
     }
 
+    var selectedItemCount: Int { activePane?.tableView.numberOfSelectedRows ?? 0 }
+
     var selectedEntries: [FileEntry] { activePane?.selectedEntries ?? [] }
 
     /// Selects children of the first column, or of an already-open deeper column; a single unopened deeper URL is

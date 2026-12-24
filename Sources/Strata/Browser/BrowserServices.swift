@@ -19,7 +19,7 @@ import StrataArchives
                                cloudFolders: CloudFolders.discover, cloudProgress: ProgressFeed.system,
                                tags: .shared, cloud: .shared, index: .shared,
                                contentRoots: SemanticIndex.standardRoots, showSetting: SettingsWindowController.present,
-                               showSettingsPage: SettingsWindowController.presentPage, shortcuts: .shared, actionTargets: .system, actionRunner: .system)
+                               showSettingsPage: SettingsWindowController.presentPage, actionTargets: .system, actionRunner: .system)
         services.loadCustomActions()
         return services
     }
@@ -108,7 +108,6 @@ import StrataArchives
                         cloudFolders: cloudFolders, cloudProgress: cloudProgress, openContainer: openContainer,
                         tags: tags, cloud: cloud, git: git,
                         index: index, contentRoots: contentRoots, showSetting: showSetting, showSettingsPage: showSettingsPage,
-                        shortcuts: ShortcutStore(preferences: transfers.preferences.defaults),
                         actionTargets: actionTargets, actionRunner: actionRunner)
     }
 
@@ -188,14 +187,12 @@ import StrataArchives
                  openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                  tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil, index: FileIndex? = nil,
                  contentRoots: [URL] = [], showSetting: @escaping @MainActor (SettingID) -> Void,
-                 showSettingsPage: @escaping @MainActor (SettingsPage) -> Void, shortcuts: ShortcutStore,
+                 showSettingsPage: @escaping @MainActor (SettingsPage) -> Void,
                  actionTargets: ActionTargets, actionRunner: ActionRunner) {
         customActions = CustomActionStore(storage: transfers.history.storage, targets: actionTargets)
-        self.shortcuts = shortcuts
-        shortcuts.observe(customActions)
+        shortcuts = ShortcutStore(preferences: transfers.preferences, actions: customActions)
         actionLayouts = customActions.$catalog.sink { [preferences = transfers.preferences] catalog in
-            guard let catalog, catalog.revision != nil else { return }
-            BrowserToolbar.pruneActions(in: preferences, keeping: Set(catalog.actions.map(\.id)))
+            BrowserToolbar.pruneActions(in: preferences, using: catalog)
         }
         self.actionRunner = actionRunner
         self.preferences = transfers.preferences

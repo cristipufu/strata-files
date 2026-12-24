@@ -157,19 +157,24 @@ import Testing
 
     @Test func tooManySelectedPathsExplainTheLimitWithoutOfferingAnySubset() async throws {
         let tree = try TestTree("keep")
-        let owner = try await ActionBrowser(tree.root)
+        let action = ActionFixtures.action()
+        let owner = try await ActionBrowser(tree.root, actions: [action])
         defer { owner.close() }
         let browser = owner.browser
         let hits = (0...CustomAction.maximumItems).map { ActionFixtures.entry(tree.url("hit-\($0)"), listed: false) }
         browser.showResults(hits, total: hits.count)
         browser.select(hits.map(\.url))
         try #require(browser.selectedURLs.count == CustomAction.maximumItems + 1)
+        #expect(!browser.canRunAction(action.id) && browser.selectedActionOrigin() == nil)
         let menu = browser.contextMenu()
         let child = try #require(menu.items.compactMap(\.submenu).first {
             $0.items.first?.title == ActionError.tooMany.localizedDescription
         })
         #expect(child.items.first?.isEnabled == false)
         #expect(!child.items.contains { $0.representedObject is CustomActionRequest })
+        browser.select(hits.dropLast().map(\.url))
+        #expect(browser.canRunAction(action.id))
+        #expect(browser.selectedActionOrigin()?.inputs.paths.count == CustomAction.maximumItems)
         #expect(await owner.recording.calls.isEmpty)
         #expect(tree.snapshot() == ["keep"])
     }

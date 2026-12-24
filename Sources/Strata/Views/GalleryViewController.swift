@@ -278,6 +278,8 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         reportSelection()
     }
 
+    var selectedItemCount: Int { strip.selectionIndexPaths.count }
+
     var selectedEntries: [FileEntry] {
         strip.selectionIndexPaths.compactMap(entryIndex).sorted().map { entries[$0] }
     }

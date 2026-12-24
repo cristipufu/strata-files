@@ -22,9 +22,12 @@ extension BrowserWindowController {
         startAction(id)
     }
 
+    func ownsActionButton(_ item: NSToolbarItem) -> Bool {
+        window?.toolbar?.items.contains(where: { $0 === item }) == true
+    }
+
     @objc func performActionButton(_ item: NSToolbarItem) {
-        guard window?.toolbar?.items.contains(where: { $0 === item }) == true,
-              let id = CustomAction.commandID(item.itemIdentifier.rawValue) else { return }
+        guard ownsActionButton(item), let id = CustomAction.commandID(item.itemIdentifier.rawValue) else { return }
         startAction(id)
     }
 

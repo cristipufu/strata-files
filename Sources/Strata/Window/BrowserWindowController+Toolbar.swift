@@ -37,7 +37,7 @@ extension BrowserWindowController: NSToolbarDelegate, NSToolbarItemValidation {
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         if let id = CustomAction.commandID(item.itemIdentifier.rawValue) {
-            return actionBrowser?.canRunAction(id) == true
+            return ownsActionButton(item) && actionBrowser?.canRunAction(id) == true
         }
         if let command = BrowserToolbar.command(item.itemIdentifier) {
             if command.id == StrataCommand.toggleHiddenFiles.id { showHiddenFilesState(in: item) }

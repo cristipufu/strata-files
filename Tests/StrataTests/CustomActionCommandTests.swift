@@ -17,6 +17,66 @@ import Testing
         return try #require(menu.items.flatMap { $0.submenu?.items ?? [] }.first { $0.identifier == .customActionsMenu }?.submenu)
     }
 
+    @Test func theFileMenuCannotSilentlySkipAnOfferedConfirmation() async throws {
+        let tree = try TestTree("a", "ab", "other/a")
+        let action = ActionFixtures.action()
+        let owner = try await ActionBrowser(tree.root, actions: [action])
+        defer { owner.close() }
+        let controller = owner.controller, shortcuts = controller.services.shortcuts
+        let browser = owner.browser, menu = try install(shortcuts)
+        let chosen = tree.url("a")
+        browser.select([chosen])
+        try #require(controller.window?.makeFirstResponder(browser.focusView) == true)
+        shortcuts.set(keys, for: action.commandID)
+        let offered = try #require(menu.items.first)
+        try #require(controller.validateMenuItem(offered))
+        #expect(offered.title == action.name + "…")
+        owner.environment.preferences.confirmCustomActions = false
+        let direct = try #require(menu.items.first)
+        let context = try owner.item()
+        #expect(direct.title == action.name && direct.title == context.title)
+        #expect(direct.keyEquivalent == keys.key && direct.keyEquivalentModifierMask == keys.flags)
+        #expect(!controller.validateMenuItem(offered))
+        controller.performCustomAction(offered)
+        await owner.settle()
+        #expect(owner.sheets.alerts.isEmpty && owner.environment.services.transfers.jobs.isEmpty)
+        #expect(await owner.recording.calls.isEmpty)
+
+        controller.performCustomAction(direct)
+        await owner.settle()
+        #expect(await owner.recording.calls.map(\.arguments) == [[chosen.path]])
+        owner.environment.preferences.confirmCustomActions = true
+        #expect(!controller.validateMenuItem(direct))
+        let restored = try #require(menu.items.first)
+        #expect(restored.title == offered.title && restored.keyEquivalent == keys.key)
+        controller.performCustomAction(restored)
+        await owner.settle()
+        #expect(owner.sheets.alerts.first?.buttons.count == 2)
+        owner.sheets.replies.first?(.alertSecondButtonReturn)
+        #expect(await owner.recording.calls.count == 1)
+        #expect(tree.snapshot() == ["a", "ab", "other/", "other/a"])
+    }
+
+    @Test func anIndependentPaletteShowsOnlyItsOwnShortcuts() async throws {
+        let tree = try TestTree("a")
+        let left = try await ActionBrowser(tree.root), right = try await ActionBrowser(tree.root)
+        defer { left.close(); right.close() }
+        let command = StrataCommand.duplicate
+        for owner in [left, right] {
+            _ = try install(owner.controller.services.shortcuts)
+            owner.browser.select([tree.url("a")])
+        }
+        let shortcuts = left.controller.services.shortcuts
+        shortcuts.set(keys, for: command.id)
+        #expect(left.controller.paletteCommand(command)?.shortcut == keys.display)
+        #expect(right.controller.paletteCommand(command)?.shortcut == "⌘D")
+        shortcuts.set(.cleared, for: command.id)
+        let cleared = try #require(left.controller.paletteCommand(command))
+        #expect(cleared.shortcut == nil)
+        #expect(right.controller.paletteCommand(command)?.shortcut == "⌘D")
+        #expect(tree.snapshot() == ["a"])
+    }
+
     @Test func shortcutsFollowIDsThroughEditsConflictsAndRemoval() async throws {
         let environment = try IndependentEnvironment()
         let store = environment.services.customActions, shortcuts = environment.services.shortcuts
@@ -100,8 +160,7 @@ import Testing
         let services = environment.services, preferences = environment.preferences, storage = environment.storage
         let first = ActionFixtures.action(), second = ActionFixtures.action("Convert", enabled: false)
         let catalog = try await ActionRepository(storage: storage).save([first, second], replacing: nil)
-        let saved = ShortcutStore(preferences: preferences.defaults)
-        saved.overrides = [first.commandID: keys, StrataCommand.duplicate.id: .cleared]
+        services.shortcuts.overrides = [first.commandID: keys, StrataCommand.duplicate.id: .cleared]
         let menu = try install(services.shortcuts)
         let ids: [NSToolbarItem.Identifier] = [.init(first.commandID), .space, .customActions, .init(second.commandID), .back]
         preferences.toolbarItems = ids.map(\.rawValue)
@@ -121,6 +180,7 @@ import Testing
         try intact.write(to: file)
         await services.customActions.reload()
         #expect(menu.items.first?.keyEquivalent == keys.key)
+        #expect(!menu.items.contains { $0.identifier?.rawValue == second.commandID })
         #expect(services.shortcuts.combo(for: StrataCommand.duplicate.id) == .cleared)
         #expect(toolbar.itemIdentifiers == ids && button.label == first.name && button.toolTip?.contains(keys.display) == true)
         #expect(!owner.validateToolbarItem(toolbar.items[3]))
@@ -143,6 +203,22 @@ import Testing
         #expect(toolbar.itemIdentifiers == kept && reopened.window?.toolbar?.itemIdentifiers == kept)
         #expect(preferences.toolbarItems == kept.map(\.rawValue))
         #expect(tree.snapshot() == ["a.txt"])
+    }
+
+    @Test func aNewWindowDropsOnlyUnknownActionButtonsAfterTheCatalogLoads() async throws {
+        let tree = try TestTree("keep")
+        let environment = try IndependentEnvironment(), services = environment.services
+        let live = ActionFixtures.action()
+        await services.customActions.reload()
+        try await services.customActions.save([live], replacing: .empty)
+        let stale = ActionFixtures.action("Removed")
+        let kept: [NSToolbarItem.Identifier] = [.back, .space, .init(live.commandID), .space, .customActions]
+        services.preferences.toolbarItems = [stale.commandID] + kept.map(\.rawValue)
+        let owner = BrowserWindowController(location: tree.root, services: services)
+        defer { owner.close() }
+        #expect(owner.window?.toolbar?.itemIdentifiers == kept)
+        #expect(services.preferences.toolbarItems == kept.map(\.rawValue))
+        #expect(tree.snapshot() == ["keep"])
     }
 
     @Test func savedSymbolsAndToolbarIdentifiersAreBoundedAndBackwardCompatible() throws {
@@ -230,6 +306,49 @@ import Testing
         #expect(tree.snapshot() == before)
     }
 
+    @Test func keepingACommandAndAnUnfinishedCheckCannotKeepItsWindowOrPaneAlive() async throws {
+        let tree = try TestTree("a", "ab", "other/a")
+        let gate = PreviewReadGate<CustomAction.Tool>()
+        let targets = ActionTargets(inspect: { _ in try await gate.read() }, shortcuts: { [] })
+        let action = ActionFixtures.action()
+        var owner: ActionBrowser? = try await ActionBrowser(tree.root, actions: [action], targets: targets)
+        let environment = try #require(owner?.environment)
+        environment.preferences.confirmCustomActions = false
+        let recording = try #require(owner?.recording)
+        weak var controller: BrowserWindowController?
+        weak var browser: BrowserViewController?
+        let choice = try autoreleasepool {
+            let current = try #require(owner)
+            controller = current.controller
+            browser = current.browser
+            let toolbar = try #require(current.controller.window?.toolbar)
+            toolbar.itemIdentifiers = [.customActions, .init(action.commandID)]
+            let dropdown = try #require(toolbar.items.first as? ActionMenuToolbarItem)
+            current.browser.select([tree.url("a")])
+            current.controller.window?.makeFirstResponder(current.browser.focusView)
+            dropdown.menuNeedsUpdate(dropdown.menu)
+            let item = try #require(dropdown.menu.items.first)
+            current.browser.runCustomAction(item)
+            return item
+        }
+        let work = try #require(owner?.browser.actionSession.task)
+        await gate.waitUntilStarted()
+        autoreleasepool {
+            owner?.controller.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+            owner?.controller.window?.contentViewController = nil
+            owner = nil
+        }
+        #expect(work.isCancelled)
+        #expect(controller == nil)
+        #expect(browser == nil)
+        gate.finish(.success(ActionFixtures.tool))
+        await work.value
+        #expect(choice.target == nil)
+        #expect(await recording.calls.isEmpty)
+        #expect(environment.services.transfers.jobs.isEmpty)
+        #expect(tree.snapshot() == ["a", "ab", "other/", "other/a"])
+    }
+
     @Test func toolbarMenuMatchesContextAndCannotFollowAnotherPaneOrTab() async throws {
         let tree = try TestTree("left/a.txt", "right/a.txt")
         let actions = [ActionFixtures.action("First"), ActionFixtures.action("Disabled", enabled: false),
@@ -315,6 +434,7 @@ import Testing
         controller.performActionButton(button)
         #expect(browser.actionSession.task == nil)
         key = controller.window
+        #expect(!controller.validateToolbarItem(removed) && !controller.validateToolbarItem(preview))
         controller.performActionButton(removed)
         controller.performActionButton(preview)
         #expect(browser.actionSession.task == nil)

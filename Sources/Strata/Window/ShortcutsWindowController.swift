@@ -4,7 +4,6 @@ import StrataActions
 
 /// ⌘/ and the sidebar's footer button: every shortcut, grouped and searchable.
 final class ShortcutsWindowController: NSWindowController, NSSearchFieldDelegate {
-    static let shared = ShortcutsWindowController(store: ShortcutStore.shared)
     private let store: ShortcutStore
 
     private struct Shortcut {

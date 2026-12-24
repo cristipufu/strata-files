@@ -3,7 +3,7 @@ import StrataFiles
 
 extension UUID {
     /// Foundation accepts a valid UUID followed by a null byte and more text. Bind only the complete identifier.
-    nonisolated init?(actionIdentifier text: some StringProtocol) {
+    package nonisolated init?(actionIdentifier text: some StringProtocol) {
         guard text.utf8.count == 36 else { return nil }
         self.init(uuidString: String(text))
     }

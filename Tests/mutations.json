@@ -660,18 +660,67 @@
     "tests": "CustomActionRunnerTests/malformedLaunchValuesAreRejectedBeforeDispatchOrCStringConversion"
   },
   {
+    "file": "Strata/App/ShortcutStore.swift",
+    "find": "let requiresConfirmation = preferences.confirmCustomActions",
+    "replace": "let requiresConfirmation = true",
+    "rule": "Custom action command promises a review when choosing it will run directly",
+    "tests": "CustomActionCommandTests/theFileMenuCannotSilentlySkipAnOfferedConfirmation"
+  },
+  {
+    "file": "Strata/Settings/ShortcutSettings.swift",
+    "find": "store.revision == revision, store.systemConflict(for: combo) == nil,",
+    "replace": "store.systemConflict(for: combo) == nil,",
+    "rule": "Custom action command gives a changed action an earlier shortcut decision",
+    "tests": "ShortcutSettingsTests/lateConsentCannotDisplaceANewerAssignmentOrAReplacedCommand"
+  },
+  {
+    "file": "Strata/Settings/ShortcutSettings.swift",
+    "find": "store.revision == revision, store.systemConflict(for: combo) == nil,",
+    "replace": "store.revision == revision,",
+    "rule": "Custom action command takes keys reserved while a shortcut decision was open",
+    "tests": "ShortcutSettingsTests/aSystemCommandAddedDuringAnAlertKeepsItsKeys"
+  },
+  {
+    "file": "Strata/Browser/CustomActionsMenu.swift",
+    "find": "guard (1...CustomAction.maximumItems).contains(count) else { return nil }",
+    "replace": "guard (1..<CustomAction.maximumItems).contains(count) else { return nil }",
+    "rule": "Custom action command refuses the last allowed selection size",
+    "tests": "CustomActionMenuTests/tooManySelectedPathsExplainTheLimitWithoutOfferingAnySubset"
+  },
+  {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": "        Self.pruneActions(in: preferences, using: services.customActions.catalog)\n",
+    "replace": "",
+    "rule": "Custom action command restores a removed button when a window opens after the catalog loads",
+    "tests": "CustomActionCommandTests/aNewWindowDropsOnlyUnknownActionButtonsAfterTheCatalogLoads"
+  },
+  {
+    "file": "Strata/Toolbar/BrowserToolbar.swift",
+    "find": "toolbar.removeItem(identifier: item.itemIdentifier)",
+    "replace": "continue",
+    "rule": "Custom action command leaves a removed button on open toolbars",
+    "tests": "CustomActionCommandTests/restorationWaitsForAnAuthenticatedCatalogAndUpdatesAllWindows"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
+    "find": "private(set) weak var browser: BrowserViewController?",
+    "replace": "private(set) var browser: BrowserViewController?",
+    "rule": "Custom action command keeps its closed pane alive during verification",
+    "tests": "CustomActionCommandTests/keepingACommandAndAnUnfinishedCheckCannotKeepItsWindowOrPaneAlive"
+  },
+  {
     "file": "Strata/Window/BrowserWindowController+CustomActions.swift",
-    "find": "guard window?.toolbar?.items.contains(where: { $0 === item }) == true,",
-    "replace": "guard true,",
+    "find": "window?.toolbar?.items.contains(where: { $0 === item }) == true",
+    "replace": "true",
     "rule": "Custom action command accepts a removed toolbar button or a palette preview",
     "tests": "CustomActionCommandTests/staleCommandsForeignButtonsAndEditingCannotStartAReview"
   },
   {
     "file": "Strata/App/ShortcutStore.swift",
-    "find": "items[id] === item else { return nil }",
-    "replace": "items[id] != nil else { return nil }",
+    "find": "guard let actionMenu, item.menu === actionMenu, let id = item.identifier?.rawValue,\n              items[id] === item else { return nil }",
+    "replace": "guard let id = item.identifier?.rawValue, items[id] != nil else { return nil }",
     "rule": "Custom action command accepts the old File menu item after an edit",
-    "tests": "CustomActionCommandTests/staleCommandsForeignButtonsAndEditingCannotStartAReview"
+    "tests": "CustomActionCommandTests/staleCommandsForeignButtonsAndEditingCannotStartAReview|CustomActionCommandTests/theFileMenuCannotSilentlySkipAnOfferedConfirmation"
   },
   {
     "file": "Strata/Browser/CustomActionsMenu.swift",

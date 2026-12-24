@@ -41,8 +41,13 @@ final class BrowserToolbar {
         return allowed + (layout(services.preferences.toolbarItems) ?? []).filter { CustomAction.commandID($0.rawValue) != nil }
     }
 
-    static func pruneActions(in preferences: Prefs, keeping ids: Set<UUID>) {
-        guard let stored = preferences.toolbarItems else { return }
+    private static let maximumStandardItems = 64
+    private static let maximumItems = maximumStandardItems + CustomAction.maximumActions
+
+    static func pruneActions(in preferences: Prefs, using catalog: ActionCatalog?) {
+        guard let catalog, catalog.revision != nil, let stored = preferences.toolbarItems,
+              stored.count <= maximumItems else { return }
+        let ids = Set(catalog.actions.map(\.id))
         let kept = stored.filter { raw in
             guard let id = CustomAction.commandID(raw) else { return true }
             return ids.contains(id)
@@ -94,9 +99,9 @@ final class BrowserToolbar {
 
     /// Ignore obsolete identifiers and duplicate controls, retaining repeated spacers and an intentionally empty bar.
     static func layout(_ stored: [String]?) -> [NSToolbarItem.Identifier]? {
-        guard let stored, stored.count <= 64 + CustomAction.maximumActions else { return nil }
+        guard let stored, stored.count <= maximumItems else { return nil }
         let actions = Set(stored.compactMap(CustomAction.commandID))
-        guard actions.count <= CustomAction.maximumActions, stored.count - actions.count <= 64 else { return nil }
+        guard actions.count <= CustomAction.maximumActions, stored.count - actions.count <= maximumStandardItems else { return nil }
         let supported = Set(allowed)
         var seen: Set<NSToolbarItem.Identifier> = []
         let ids: [NSToolbarItem.Identifier] = stored.map { NSToolbarItem.Identifier(rawValue: $0) }.filter {
@@ -142,6 +147,7 @@ final class BrowserToolbar {
 
     init(_ toolbar: NSToolbar, services: BrowserServices, window: NSWindow) {
         let preferences = services.preferences
+        Self.pruneActions(in: preferences, using: services.customActions.catalog)
         Self.moveTransfersBeforeSearchOnce(in: preferences)
         toolbar.allowsUserCustomization = true
         // Native autosaving writes UserDefaults.standard, outside an injected environment.
@@ -165,19 +171,24 @@ final class BrowserToolbar {
             },
         ]
         let shortcuts = services.shortcuts
-        changes = shortcuts.changes.sink { [weak self, weak toolbar, weak shortcuts] catalog in
-            guard let self, let toolbar, let shortcuts else { return }
-            // Each open window may have a different layout. Only prune the saved layout once.
-            removingActions = true
-            defer { removingActions = false }
-            for item in toolbar.items.reversed() {
-                guard let id = CustomAction.commandID(item.itemIdentifier.rawValue) else { continue }
-                let action = catalog?.actions.first { $0.id == id }
-                if action == nil, catalog?.revision != nil {
-                    toolbar.removeItem(identifier: item.itemIdentifier)
-                } else {
-                    Self.configure(item, action: action, shortcuts: shortcuts)
-                }
+        let keys = shortcuts.changes.filter { $0 == .shortcuts }.prepend(.shortcuts)
+        changes = services.customActions.$catalog.combineLatest(keys).sink { [weak self, weak toolbar, weak shortcuts] catalog, _ in
+            guard let toolbar, let shortcuts else { return }
+            self?.refreshActions(in: toolbar, catalog: catalog, shortcuts: shortcuts)
+        }
+    }
+
+    private func refreshActions(in toolbar: NSToolbar, catalog: ActionCatalog?, shortcuts: ShortcutStore) {
+        // Open windows can have different layouts. Removing a stale button must not save this window's layout.
+        removingActions = true
+        defer { removingActions = false }
+        for item in toolbar.items.reversed() {
+            guard let id = CustomAction.commandID(item.itemIdentifier.rawValue) else { continue }
+            let action = catalog?.actions.first { $0.id == id }
+            if action == nil, catalog?.revision != nil {
+                toolbar.removeItem(identifier: item.itemIdentifier)
+            } else {
+                Self.configure(item, action: action, shortcuts: shortcuts)
             }
         }
     }

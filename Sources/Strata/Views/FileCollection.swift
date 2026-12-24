@@ -158,6 +158,8 @@ struct FileCollectionMetadata {
 /// What the browser needs from whichever presentation is active.
 protocol FileCollectionController: NSViewController {
     var fileDelegate: FileCollectionViewDelegate? { get set }
+    /// Commands with a selection limit can refuse before collecting and sorting every selected row.
+    var selectedItemCount: Int { get }
     var selectedEntries: [FileEntry] { get }
     func apply(_ content: FileCollectionContent, metadata: FileCollectionMetadata, animated: Bool)
     /// Columns contain nested scroll views that need the host's safe-area inset; other views handle it themselves.

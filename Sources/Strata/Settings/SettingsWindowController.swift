@@ -50,7 +50,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs.addTabViewItem(pane(.terminal, "terminal", TerminalSettings()))
         tabs.addTabViewItem(pane(.appearance, "paintbrush", AppearanceSettings(themes: themeChoices, preferences: preferences)))
         tabs.addTabViewItem(pane(.tags, "tag", TagSettings(editing: TagEditing(management: tagManagement))))
-        tabs.addTabViewItem(pane(.shortcuts, "keyboard", ShortcutSettings(store: shortcuts)))
+        let shortcutSettings = ShortcutSettings(store: shortcuts, window: { [weak tabs] in tabs?.viewIfLoaded?.window })
+        tabs.addTabViewItem(pane(.shortcuts, "keyboard", shortcutSettings))
         tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions, preferences: preferences)))
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]

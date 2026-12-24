@@ -139,6 +139,8 @@ final class TreemapViewController: NSViewController, FileCollectionController {
     // MARK: - Selection
 
     /// The selected tiles' entries: every item comes from one (`setEntries`).
+    var selectedItemCount: Int { treemapView.selectedKeys.count }
+
     var selectedEntries: [FileEntry] {
         treemapView.selectedKeys.sorted().compactMap { key in indexByKey[key] == nil ? nil : entries[key] }
     }

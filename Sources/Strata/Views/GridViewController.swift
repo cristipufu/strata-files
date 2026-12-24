@@ -186,6 +186,8 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         collectionView.selectionIndexPaths.compactMap(entryIndex).sorted()
     }
 
+    var selectedItemCount: Int { collectionView.selectionIndexPaths.count }
+
     var selectedEntries: [FileEntry] {
         selectedIndexes.compactMap { entries.indices.contains($0) ? entries[$0] : nil }
     }
