@@ -46,7 +46,12 @@ package nonisolated struct CopyListings: Sendable {
     /// Reload applies to this folder and descendants, including a listing already in flight.
     package mutating func invalidate(under path: String) {
         expire(under: path)
-        for key in running.keys where Self.contains(key, under: path) { running[key]?.invalidated = true }
+        // All waiters will join the replacement. Keep the old task until it drains, but stop
+        // it from publishing its contents or a late failure while they wait.
+        for key in running.keys where Self.contains(key, under: path) {
+            running[key]?.invalidated = true
+            running[key]?.request.task.cancel()
+        }
     }
 
     /// A complete archive was fetched: cached folder listings no longer describe what was just read.

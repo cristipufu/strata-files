@@ -1002,6 +1002,32 @@ struct ServerSpellingTests {
         await sessions.disconnect(server.id)
     }
 
+    @Test(arguments: [true, false])
+    func anInvalidatedReadCannotReplaceTheLastGoodListingOrReportItsError(fails: Bool) async throws {
+        let waiting = HeldListingBackend(next: [])
+        let unavailable = ExactNameBackend([:], denied: ["/"])
+        let files = RemoteFiles(copies: copies, backends: { _ in
+            if await waiting.calls == 0 { return waiting }
+            return unavailable
+        })
+        let previous = try copies.prepare(identity).appending(path: "previous")
+        try Data("kept".utf8).write(to: previous)
+        let problems = CopyListingProblems(root: copies.root)
+        let request = Task { await files.refresh(top) }
+        await waiting.waitUntilStarted()
+        await files.invalidate(top)
+        if fails {
+            await waiting.failFirst(CocoaError(.fileReadUnknown))
+        } else {
+            await waiting.finishFirst([.file("late")])
+        }
+        await request.value
+        #expect(unavailable.reads == ["/"])
+        #expect(problems.count == 1)
+        #expect(TestTree.listing(of: top) == ["previous"])
+        #expect(try String(contentsOf: previous, encoding: .utf8) == "kept")
+    }
+
     @Test func aReplacedFolderLosesItsChildrenAndTheOldListingCannotBringThemBack() async throws {
         let backend = ExactNameBackend(["/": [.folder(composed), .file("other")], "/" + composed: [.file("old")]])
         let waiting = HeldListingBackend(next: [])
@@ -1332,12 +1358,8 @@ struct ServerSpellingTests {
         let backend = ExactNameBackend(["/" + composed: [.file("a")]])
         let files = RemoteFiles(copies: copies, backends: { _ in backend })
         let folder = RemoteCopies.url(forRemotePath: "/" + composed, top: top)
-        let failures = Mutex(0), root = copies.root.path
-        let token = NotificationCenter.default.addObserver(forName: .containerCopyProblem, object: nil, queue: nil) { notice in
-            if (notice.userInfo?["copyRoot"] as? String) == root { failures.withLock { $0 += 1 } }
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
+        let problems = CopyListingProblems(root: copies.root)
         #expect(try await files.reveal(folder))
-        #expect(failures.withLock { $0 } == 0)
+        #expect(problems.count == 0)
     }
 }

@@ -191,17 +191,20 @@ extension ContainerFiles {
 
     @MainActor
     package static func announce(_ urls: [URL]) {
+        guard !Task.isCancelled else { return }
         NotificationCenter.default.post(name: .containerFilesFetched, object: urls)
     }
 
     @MainActor
     package static func report(_ error: Error, folder: URL, source: ContainerSource, copyRoot: String) {
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
         NotificationCenter.default.post(name: .containerCopyProblem, object: nil,
                                         userInfo: ["folder": folder, "message": message(for: error, source: source), "copyRoot": copyRoot])
     }
 
     @MainActor
     package static func reportEngine(_ error: Error, folder: URL, engine: ContainerEngine, copyRoot: String) {
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
         let message: String = switch error as? ContainerAPIError {
         case .transport(.connect)?: String(localized: "\(engine.name) isn’t running.", comment: "Container files: the engine (Docker Desktop, OrbStack…) can’t be reached")
         case .transport(.timeout)?: String(localized: "\(engine.name) didn’t answer in time.", comment: "Container files: the engine took too long")

@@ -3802,6 +3802,27 @@
   },
   {
     "file": "Strata/Connections/CopyListings.swift",
+    "find": "            running[key]?.request.task.cancel()\n",
+    "replace": "",
+    "rule": "Copy listing coordination publishes the invalidated server or container response",
+    "tests": "ServerSpellingTests/anInvalidatedReadCannotReplaceTheLastGoodListingOrReportItsError|CopyListingsTests/containerListingsUseTheSharedInvalidationRulesBeforeReportingFreshness"
+  },
+  {
+    "file": "Strata/Containers/ContainerFiles.swift",
+    "find": "        listings.invalidate(under: path)\n",
+    "replace": "",
+    "rule": "Copy listing coordination reports an error for a discarded container",
+    "tests": "CopyListingsTests/discardingAContainerCopyDrainsItsListingBeforeRemovingIt"
+  },
+  {
+    "file": "Strata/Containers/ContainerFiles.swift",
+    "find": "let result = try await readListing(source, path)\n            guard !Task.isCancelled, !closing.contains(topKey) else { return nil }",
+    "replace": "let result = try await readListing(source, path)\n            guard !closing.contains(topKey) else { return nil }",
+    "rule": "Copy listing coordination installs stale container placeholders before reading again",
+    "tests": "CopyListingsTests/containerListingsUseTheSharedInvalidationRulesBeforeReportingFreshness"
+  },
+  {
+    "file": "Strata/Connections/CopyListings.swift",
     "find": "FilePathKey(path).contains(FilePathKey(key))",
     "replace": "key.hasPrefix(path)",
     "rule": "Copy listing coordination invalidates neighboring names as descendants",
