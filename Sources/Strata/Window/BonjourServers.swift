@@ -1,4 +1,5 @@
 import AppKit
+import SystemConfiguration
 
 struct NearbyServer: Hashable {
     enum Service: String, CaseIterable {
@@ -42,6 +43,8 @@ struct NearbyServer: Hashable {
 }
 
 @MainActor protocol NearbyBrowsing: AnyObject, Sendable {
+    /// The name this Mac advertises its own services under.
+    var thisComputer: String? { get }
     func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void)
     /// Finishes with `CancellationError` when stopped or replaced by another resolution.
     func resolve(_ server: NearbyServer, completion: @escaping (Result<NearbyServer.Endpoint, Error>) -> Void)
@@ -60,6 +63,7 @@ extension NearbyBrowsing {
 
 /// Finds nothing, for windows that own their services.
 @MainActor final class NoNearbyServers: NearbyBrowsing {
+    let thisComputer: String? = nil
     func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void) {}
     func resolve(_ server: NearbyServer, completion: @escaping (Result<NearbyServer.Endpoint, Error>) -> Void) {
         completion(.failure(POSIXError(.ENOENT)))
@@ -69,6 +73,7 @@ extension NearbyBrowsing {
 
 /// DNS-SD publishes names. Only the service the user picks gets resolved, and only the connection form can log in.
 @MainActor final class BonjourServers: NSObject, NearbyBrowsing, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
+    var thisComputer: String? { SCDynamicStoreCopyComputerName(nil, nil) as String? }
     private var browsers: [NetServiceBrowser] = []
     private var servers: Set<NearbyServer> = []
     private var update: (([NearbyServer]) -> Void)?

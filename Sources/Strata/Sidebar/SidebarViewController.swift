@@ -45,6 +45,7 @@ final class SidebarViewController: NSViewController {
     private var cloudActivity: CloudTransfers.Observation?
     private lazy var networkBrowser = services.nearbyServers()
     private var isBrowsingNetwork = false
+    private var networkSearchFailed = false
     private var nearbyServers: [NearbyServer] = []
     private let placesScroll = NSScrollView()
     /// Folders mode (preferences.sidebarShowsTree): the tree instead of the sections.
@@ -122,8 +123,8 @@ final class SidebarViewController: NSViewController {
         outline.target = self
         outline.action = #selector(rowClicked)
         outline.onReturn = { [weak self] in
-            guard let self, let item = outline.item(atRow: outline.selectedRow) as? SidebarItem, case .workspace = item.target else { return false }
-            openWorkspaceRow(item)
+            guard let self, let item = outline.item(atRow: outline.selectedRow) as? SidebarItem, item.opensOnlyWhenAsked else { return false }
+            openAskedRow(item)
             return true
         }
         outline.registerForDraggedTypes(FileDrop.types + [.sidebarFavorite, .sidebarSection])
@@ -163,6 +164,7 @@ final class SidebarViewController: NSViewController {
         let center = services.workspaceNotifications
         NotificationCenter.default.addObserver(self, selector: #selector(refreshDiskSpace), name: NSApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshCloudFolders), name: NSApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationBecameActive), name: NSApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(volumesChanged), name: NSWorkspace.didMountNotification, object: nil)
         center.addObserver(self, selector: #selector(volumesChanged), name: NSWorkspace.didUnmountNotification, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(volumesChanged), name: .savedSearchesChanged, object: nil)
@@ -320,15 +322,29 @@ final class SidebarViewController: NSViewController {
         guard wanted != isBrowsingNetwork else { return }
         isBrowsingNetwork = wanted
         if wanted {
-            // Connect to Server says why nothing can be found; here the section stays away, as when there are no servers.
-            networkBrowser.start(update: { [weak self] in self?.showNearbyServers($0) }, failed: { _ in })
+            searchNetwork()
         } else {
             networkBrowser.stop()
             showNearbyServers([])
         }
     }
 
-    private func showNearbyServers(_ found: [NearbyServer]) {
+    /// Connect to Server says why nothing can be found; here the section stays away, as when there are no servers.
+    private func searchNetwork() {
+        networkSearchFailed = false
+        networkBrowser.start(update: { [weak self] in self?.showNearbyServers($0) }, failed: { [weak self] _ in self?.networkSearchFailed = true })
+    }
+
+    /// A failed search doesn't recover by itself, even once you've allowed Local Network access in System Settings.
+    @objc func applicationBecameActive(_ notification: Notification) {
+        guard isBrowsingNetwork, networkSearchFailed else { return }
+        showNearbyServers([])
+        searchNetwork()
+    }
+
+    private func showNearbyServers(_ advertised: [NearbyServer]) {
+        let thisComputer = networkBrowser.thisComputer
+        let found = advertised.filter { $0.name != thisComputer }
         guard nearbyServers != found else { return }
         nearbyServers = found
         if !stopped { reload() }
@@ -653,8 +669,8 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         preferences.notifications.post(name: .sidebarSectionsCollapsed, object: self)
     }
 
-    /// A workspace opens a window when clicked (`rowClicked`), or with Return once it's selected with the keyboard;
-    /// selecting it with the arrow keys alone opens nothing.
+    /// A workspace opens a window, and a found server connects, when clicked (`rowClicked`), or with Return once it's
+    /// selected with the keyboard; selecting it with the arrow keys alone opens nothing.
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
         item is SidebarItem
     }
@@ -709,7 +725,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !suppressSelection, let item = outline.item(atRow: outline.selectedRow) as? SidebarItem else { return }
-        if case .workspace = item.target { return }
+        if item.opensOnlyWhenAsked { return }
         if let section = sections.first(where: { $0.items.contains { $0 === item } }) {
             chosenRow = (item.selectionGroup(in: section), item.target)
         }
@@ -1121,19 +1137,24 @@ final class SidebarCellView: NSTableCellView {
     }
 }
 
-/// Clicks on a workspace row, the Trash's symbol and what's dropped on it, and adding favorites.
+/// Clicks on a workspace or found server, the Trash's symbol and what's dropped on it, and adding favorites.
 extension SidebarViewController {
     @objc private func rowClicked() {
-        guard let item = outline.item(atRow: outline.clickedRow) as? SidebarItem, case .workspace = item.target else { return }
-        openWorkspaceRow(item)
+        guard let item = outline.item(atRow: outline.clickedRow) as? SidebarItem, item.opensOnlyWhenAsked else { return }
+        openAskedRow(item)
     }
 
-    /// Opens the workspace in `item` (click, Return, VoiceOver's press); the row for where this window is gets the
-    /// selection back.
-    private func openWorkspaceRow(_ item: SidebarItem) {
-        guard case .workspace(let name) = item.target, let workspace = services.workspaces.named(name) else { return }
-        restoreLocation()
-        services.workspaces.open(workspace, from: view.window)
+    /// Opens the workspace or found server in `item` (click, Return, VoiceOver's press); the row for where this window
+    /// is gets the selection back.
+    private func openAskedRow(_ item: SidebarItem) {
+        if case .workspace(let name) = item.target {
+            guard let workspace = services.workspaces.named(name) else { return }
+            restoreLocation()
+            services.workspaces.open(workspace, from: view.window)
+        } else {
+            restoreLocation()
+            onSelect?(item.target)
+        }
     }
 
     @objc private func trashMayHaveChanged() {

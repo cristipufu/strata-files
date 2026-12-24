@@ -21,6 +21,7 @@ import Testing
     }
 
     private final class Browser: NearbyBrowsing {
+        let thisComputer: String? = nil
         var starts = 0, stops = 0
         var send: (([NearbyServer]) -> Void)?
         func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void) { starts += 1; send = update }

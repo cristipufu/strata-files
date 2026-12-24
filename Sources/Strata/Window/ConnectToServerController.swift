@@ -49,6 +49,7 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private let cancelButton = NSButton(title: String(localized: "Cancel"), target: nil, action: nil)
     private let mounts: ServerMountSession
     private let connections: RemoteConnections
+    private let nearbyServers: @MainActor () -> NearbyBrowsing
     /// The Host names in ~/.ssh/config, once read.
     private var hosts: [String] = []
     private(set) var readingHosts: Task<Void, Never>?
@@ -56,8 +57,10 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
     private(set) var connecting: Task<Void, Never>?
 
     init(editing profile: SavedConnection? = nil, settings: ServerConnectionSettings, shares: NetworkShareStore, mounts: ServerMountSession,
-         connections: RemoteConnections, sshHosts: @escaping @Sendable () async -> [String] = ConnectToServerController.sshConfigHosts) {
+         connections: RemoteConnections, nearbyServers: @escaping @MainActor () -> NearbyBrowsing = NoNearbyServers.init,
+         sshHosts: @escaping @Sendable () async -> [String] = ConnectToServerController.sshConfigHosts) {
         self.connections = connections
+        self.nearbyServers = nearbyServers
         self.shares = shares
         self.mounts = mounts
         self.settings = settings
@@ -256,17 +259,24 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
 
     @objc private func browseNearby() {
         guard editing == nil, !mounts.isConnecting, connecting == nil, view.window?.attachedSheet == nil else { return }
-        let controller = NearbyServersController(browsing: BonjourServers()) { [weak self] endpoint in
+        presentAsSheet(nearbyPicker())
+    }
+
+    func nearbyPicker() -> NearbyServersController {
+        NearbyServersController(browsing: nearbyServers()) { [weak self] endpoint in
             guard let self, viewIfLoaded?.window != nil else { return }
-            fill(with: endpoint)
+            pick(endpoint)
         }
-        presentAsSheet(controller)
+    }
+
+    func pick(_ endpoint: NearbyServer.Endpoint) {
+        settings.kind = endpoint.kind
+        fill(with: endpoint)
     }
 
     func fill(with endpoint: NearbyServer.Endpoint) {
         loadViewIfNeeded()
         kind = endpoint.kind
-        settings.kind = kind
         kindPicker.selectedSegment = kind.rawValue
         showKind()
         address.stringValue = endpoint.address

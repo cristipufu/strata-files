@@ -107,6 +107,14 @@ final class SidebarItem {
         folder = nil
     }
 
+    /// Moving through the sidebar with the arrow keys must not open a window or connect to a server you didn't choose.
+    var opensOnlyWhenAsked: Bool {
+        switch target {
+        case .workspace, .nearby: true
+        default: false
+        }
+    }
+
     static let recentsKey = "recents"
     static let containersKey = "containers"
     static let largeFilesKey = "largeFiles"

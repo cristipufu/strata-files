@@ -88,6 +88,36 @@ import Testing
         #expect(fixture.sidebar.layout.hiddenSections.map(\.id) == ["network"])
     }
 
+    @Test func thisMacIsLeftOut() throws {
+        let fixture = try Fixture()
+        fixture.network.thisComputer = "Studio"
+        fixture.sidebar.viewDidAppear()
+        fixture.network.find([Self.attic, Self.studio, Self.studioLogin, NearbyServer(name: "Studio 2", type: .smb, domain: "local.")])
+        #expect(fixture.titles == ["Attic", "Studio 2"])
+        fixture.network.find([Self.studio])
+        #expect(!fixture.sidebar.sections.contains { $0.id == "network" })
+    }
+
+    @Test func aSearchThatFailedStartsAgainWhenYouComeBackToTheApp() throws {
+        let fixture = try Fixture()
+        let comeBack = Notification(name: NSApplication.didBecomeActiveNotification)
+        fixture.sidebar.viewDidAppear()
+        fixture.network.find([Self.studio])
+        fixture.sidebar.applicationBecameActive(comeBack)
+        #expect(fixture.network.starts == 1 && fixture.titles == ["Studio"])
+        fixture.network.fail(POSIXError(.EPERM))
+        #expect(fixture.network.starts == 1)
+        fixture.sidebar.applicationBecameActive(comeBack)
+        #expect(fixture.network.starts == 2 && fixture.rows.isEmpty)
+        fixture.network.find([Self.attic])
+        fixture.sidebar.applicationBecameActive(comeBack)
+        #expect(fixture.network.starts == 2 && fixture.titles == ["Attic"])
+        fixture.network.fail(POSIXError(.EPERM))
+        fixture.sidebar.viewDidDisappear()
+        fixture.sidebar.applicationBecameActive(comeBack)
+        #expect(fixture.network.starts == 2 && !fixture.network.isBrowsing)
+    }
+
     @Test func aSavedSectionOrderGetsTheNetworkRightBelowServers() {
         let ids = ["favorites", "locations", "servers", "network", "tags"]
         let sections = ids.map { SidebarSection(id: $0, title: $0, items: [SidebarItem(title: $0, target: .recents, symbol: "clock")]) }

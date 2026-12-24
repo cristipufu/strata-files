@@ -38,7 +38,7 @@ extension BrowserWindowController {
         let revision = origin.browser.navigationRevision
         let controller = ConnectToServerController(editing: connection, settings: services.connectionSettings,
                                                    shares: services.remote.shares, mounts: ServerMountSession(mounter: services.remote.mounter),
-                                                   connections: services.remote.connections)
+                                                   connections: services.remote.connections, nearbyServers: services.nearbyServers)
         controller.onConnected = { [weak self, weak origin] mounted in
             guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, allPanes.contains(where: { $0 === origin }) else { return }
             go(.folder(mounted.lexicallyStandardized), in: origin)
@@ -79,6 +79,7 @@ extension BrowserWindowController {
     @discardableResult
     func openNearby(_ server: NearbyServer, in origin: Pane? = nil) -> Task<Void, Never> {
         let browser = services.nearbyServers(), mounter = services.remote.mounter
+        let canPresent = (origin ?? pane).browser.currentPresentation()
         return connect(to: server.name, in: origin, operation: { () async throws -> NearbyArrival in
             let endpoint = try await browser.endpoint(of: server)
             guard endpoint.kind == .share else { return .needsLogin(endpoint) }
@@ -90,17 +91,17 @@ extension BrowserWindowController {
             guard let self else { return }
             switch arrival {
             case .mounted(let folder): go(.folder(folder.lexicallyStandardized), in: origin)
-            case .needsLogin(let endpoint): logIn(to: endpoint, in: origin)
+            case .needsLogin(let endpoint):
+                if let saved = savedServer(at: endpoint) {
+                    openServer(saved, in: origin)
+                } else if canPresent() {
+                    askForLogin(to: endpoint, in: origin)
+                }
             }
         })
     }
 
-    private func logIn(to endpoint: NearbyServer.Endpoint, in origin: Pane) {
-        if let saved = savedServer(at: endpoint) {
-            openServer(saved, in: origin)
-            return
-        }
-        if pane === origin { split.sidebar.restoreLocation() }
+    private func askForLogin(to endpoint: NearbyServer.Endpoint, in origin: Pane) {
         guard let window, window.attachedSheet == nil, let contentViewController else { return }
         let controller = serverController(in: origin)
         controller.fill(with: endpoint)
