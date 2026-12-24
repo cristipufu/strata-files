@@ -11,6 +11,8 @@ nonisolated package struct IndexConfig: Sendable {
     package var excluded: Set<String> { didSet { exclusions = IndexExcludedFolders(excluded) } }
     private var exclusions: IndexExcludedFolders
     package var noise: Set<String>
+    /// Folders inside a noise or hidden one that search covers all the same.
+    package var searchable: Set<String> = []
     package var file: URL
     /// Whose key seals `file`.
     package var storage: SecureStorage.Context
@@ -27,6 +29,11 @@ nonisolated package struct IndexConfig: Sendable {
     /// Whether the index leaves `path` out: an excluded folder, or anything inside one.
     package func leavesOut(_ path: String) -> Bool {
         exclusions.covers(path)
+    }
+
+    /// Whether search covers the folder at `path` whatever holds it. One left out has nothing to find.
+    package func isSearchable(_ path: String) -> Bool {
+        searchable.contains(path) && !leavesOut(path)
     }
 }
 
@@ -360,7 +367,8 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         startWatching(config, replay: .monitoring)
         let fresh = IndexStore()
         fresh.write { $0.reserve(entries: IndexStore.estimatedEntries(under: config.roots)) }
-        let scanner = IndexScanner(store: fresh, excluded: config.excluded, noiseFolders: config.noise, reads: reads) { [weak self] in
+        let scanner = IndexScanner(store: fresh, excluded: config.excluded, noiseFolders: config.noise,
+                                   searchableFolders: config.searchable, reads: reads) { [weak self] in
             self?.pastQuitDeadline == true
         }
         let roots = fresh.write { fresh in config.roots.map { (fresh.addRoot(path: $0, mtime: 0), $0) }.filter { $0.0 >= 0 } }
@@ -447,6 +455,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
             rebuild()
             return
         }
+        if makeFoldersSearchable(config, in: store) { markChanged() }
         // A folder no longer excluded is read again: not one still excluded under another spelling, or inside a
         // folder that took its place in the list.
         let allowed = old.filter { !config.leavesOut($0) }.sorted()
@@ -473,6 +482,20 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         }
         if !interrupted { savedExcluded = config.excluded }
         markChanged(scheduleSave: !interrupted)
+    }
+
+    /// Corrects what an index saved by an earlier version, which left these folders out of search, says of them.
+    /// Whether one had to be. Nothing is read, so no cloud provider is asked and a folder that is only in the cloud
+    /// again keeps what was read of it.
+    private func makeFoldersSearchable(_ config: IndexConfig, in store: IndexStore) -> Bool {
+        var corrected = false
+        for path in config.searchable.sorted() where config.isSearchable(path) {
+            guard let id = store.read({ store in store.lookup(path).flatMap { store.isHiddenOrNoise($0) ? $0 : nil } })
+            else { continue }
+            store.write { $0.makeSearchable(id) }
+            corrected = true
+        }
+        return corrected
     }
 
     /// Empties every excluded folder that holds entries, and says whether one did. All of them are looked at, not

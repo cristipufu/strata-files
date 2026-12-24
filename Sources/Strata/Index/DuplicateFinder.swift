@@ -41,8 +41,18 @@ nonisolated package enum DuplicateFinder {
     }
 
     /// Hashes candidates and returns real duplicate groups, largest savings first. `progress` gets (done, total).
-    package static func find(_ candidates: [[(path: String, size: Int64)]], progress: @Sendable (Int, Int) -> Void,
+    /// A file that is only in the cloud is left out: comparing it would download it.
+    package static func find(_ candidates: [[(path: String, size: Int64)]],
+                     isDataless: @Sendable (String) -> Bool = { DatalessFile.isDataless($0) },
+                     progress: @Sendable (Int, Int) -> Void,
                      isCancelled: @Sendable () -> Bool) -> [DuplicateGroup] {
+        DatalessFile.withoutMaterializing {
+            groups(among: candidates, isDataless: isDataless, progress: progress, isCancelled: isCancelled)
+        }
+    }
+
+    private static func groups(among candidates: [[(path: String, size: Int64)]], isDataless: @Sendable (String) -> Bool,
+                               progress: @Sendable (Int, Int) -> Void, isCancelled: @Sendable () -> Bool) -> [DuplicateGroup] {
         var groups: [DuplicateGroup] = []
         let total = candidates.count
         for (index, group) in candidates.enumerated() {
@@ -56,7 +66,8 @@ nonisolated package enum DuplicateFinder {
             for file in group {
                 if isCancelled() { return [] }
                 var info = stat()
-                guard lstat(file.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size == size else { continue }
+                guard lstat(file.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size == size,
+                      !isDataless(file.path) else { continue }
                 if inodes.insert([UInt64(bitPattern: Int64(info.st_dev)), info.st_ino]).inserted { distinct.append(file) }
             }
             guard distinct.count > 1 else { continue }
