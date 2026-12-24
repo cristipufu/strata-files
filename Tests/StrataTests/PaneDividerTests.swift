@@ -124,6 +124,25 @@ struct PaneDividerTests {
         #expect(widths(panes) == [500, 500])
     }
 
+    @Test(arguments: [0, 1]) func swappingThePanesLeavesTheDividerWhereItIs(moving: Int) async throws {
+        let (window, panes) = try await twoPanes(width: 1001)
+        defer { window.contentViewController = nil }
+        panes.splitView.setPosition(400, ofDividerAt: 0)
+        let hosts = panes.splitViewItems.map(\.viewController)
+        for order in [[1, 0], [0, 1]] {
+            panes.moveAcross(hosts[moving])
+            #expect(panes.splitView.arrangedSubviews.elementsEqual(order.map { hosts[$0].view }) { $1.isDescendant(of: $0) })
+            #expect(widths(panes) == [400, 600])
+            let edges = panes.splitView.arrangedSubviews.map(\.frame.minX)
+            #expect(edges == [0, 401], "The first pane is drawn on the left.")
+        }
+        panes.splitView.setPosition(100, ofDividerAt: 0)
+        #expect(widths(panes) == [300, 700], "Each pane keeps its minimum width.")
+        panes.remove(hosts[1])
+        panes.moveAcross(hosts[0])
+        #expect(panes.splitViewItems.map(\.viewController).elementsEqual([hosts[0]]) { $0 === $1 })
+    }
+
     private func twoPanes(width: CGFloat) async throws -> (NSWindow, PaneContainerViewController) {
         func pane() -> PaneHostViewController { PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services)) }
         let panes = PaneContainerViewController(first: pane())
