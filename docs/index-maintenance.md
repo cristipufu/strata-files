@@ -96,6 +96,16 @@ in both indexes. Report elapsed time, process disk writes and CPU for both build
 
 The [index write benchmark](../benchmarks/index-writes/README.md) runs that same mixed workload for 960 checkpoints, then profiles creates, saves, moves and deletes individually. It records separate writer and indexer process counters, database and journal writes, and the fields changed by a selected checkpoint. The optimized CI and release workflows require the longer workload to stay within the same per-checkpoint budgets.
 
+## Saving the content index
+
+Content search keeps its own index of passages. While documents are read, finished ones are saved every 30 seconds.
+Such a save writes only the documents added, changed or removed since the last one, in a small file beside the index.
+The whole index is written again once these changes hold as many documents and passages as it does, or after 1,000
+saves of them, and they are then removed. A rebuild therefore writes a few times the size of the index instead of all of it
+at every save. Every whole index has an identity its changes name, so changes left from an earlier one are never applied.
+Changes that can't be read end the replay there: the next pass reads those documents again and the next save writes
+a whole index.
+
 ## Excluded folders
 
 The index leaves out its own state and copies, the folders macOS guards until you open them, and the folders you

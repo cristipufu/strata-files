@@ -12858,15 +12858,15 @@
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "        if !chunks.isEmpty { indexedFileCount += 1 }\n        unsavedChanges += 1",
-    "replace": "        unsavedChanges += 1",
+    "find": "        if !chunks.isEmpty { indexedFileCount += 1 }\n        unsavedPaths.insert(path)",
+    "replace": "        unsavedPaths.insert(path)",
     "rule": "Semantic progress: new searchable documents increment their count",
     "tests": "SemanticProgressTests"
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "            if !chunks.isEmpty { indexedFileCount += 1 }",
-    "replace": "            // Forget the loaded searchable document.",
+    "find": "        files[path] = IndexedFile(size: file.size, modified: file.modified, title: file.title, chunks: chunks)\n        if !chunks.isEmpty { indexedFileCount += 1 }",
+    "replace": "        files[path] = IndexedFile(size: file.size, modified: file.modified, title: file.title, chunks: chunks)",
     "rule": "Semantic progress: loaded duplicate records count each searchable path once",
     "tests": "SemanticProgressTests"
   },
@@ -12901,13 +12901,13 @@
   {
     "file": "Strata/AI/SemanticIndex.swift",
     "find": "if now() - lastSave >= Self.checkpointInterval { await save() }",
-    "replace": "if unsavedChanges >= 100 || now() - lastSave >= Self.checkpointInterval { await save() }",
+    "replace": "if unsavedPaths.count >= 100 || now() - lastSave >= Self.checkpointInterval { await save() }",
     "rule": "Semantic checkpoint: document counts cannot cause checkpoints before their interval",
     "tests": "SemanticProgressTests/checkpointsWaitForTheirIntervalAndCompletionAlwaysSaves"
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "            unsavedChanges += changes",
+    "find": "            unsavedPaths.formUnion(paths)",
     "replace": "            // Forget the failed snapshot.",
     "rule": "Semantic checkpoint: failed snapshots remain pending for the next save",
     "tests": "SemanticProgressTests/aFailedSaveRetainsItsChangesForTheNextAttempt"
@@ -12918,6 +12918,62 @@
     "replace": "            throw error",
     "rule": "Semantic checkpoint: cancellation checkpoints the documents already finished",
     "tests": "SemanticProgressTests/cancellingAnUpdateSavesFinishedDocumentsBeforeTheCheckpointInterval"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "changes < Self.maxChanges && changesSize + more < size",
+    "replace": "false",
+    "rule": "Semantic checkpoint: a checkpoint writes only what changed, not the whole index",
+    "tests": "SemanticChangesTests/aLongRebuildSavesEachCheckpointWithoutRewritingTheIndexEachTime"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "changes < Self.maxChanges && changesSize + more < size",
+    "replace": "changes < Self.maxChanges",
+    "rule": "Semantic checkpoint: changes as large as the index are folded into it",
+    "tests": "SemanticChangesTests/changesAsLargeAsTheIndexAreFoldedIntoIt"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "changes < Self.maxChanges && changesSize + more < size",
+    "replace": "changesSize + more < size",
+    "rule": "Semantic checkpoint: the files of small saves never pile up",
+    "tests": "SemanticChangesTests/manySmallSavesAreFoldedBeforeTheirFilesPileUp"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": ", changes.index == saved.id else {",
+    "replace": " else {",
+    "rule": "Semantic checkpoint: changes left from an earlier index are never applied",
+    "tests": "SemanticChangesTests/changesOfAnEarlierIndexAreNeverApplied"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "            changes.removed.forEach(remove)\n",
+    "replace": "",
+    "rule": "Semantic checkpoint: a document removed since the index was saved stays removed",
+    "tests": "SemanticChangesTests/aSmallChangeIsSavedBesideTheIndexAndReadBackWithIt"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "                saved.changes = SavedIndex.maxChanges\n",
+    "replace": "",
+    "rule": "Semantic checkpoint: damaged changes are replaced by a whole index",
+    "tests": "SemanticChangesTests/changesThatCannotBeReadKeepWhatWasSavedBeforeThem"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "for number in 0..<SavedIndex.maxChanges { unlink",
+    "replace": "for number in 0...SavedIndex.maxChanges { unlink",
+    "rule": "Resetting the content index removes a file that isn't one of its changes",
+    "tests": "CacheRemovalTests/resetting"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "        try? FileManager.default.removeItem(at: storeURL)\n        removeChanges()",
+    "replace": "        try? FileManager.default.removeItem(at: storeURL)",
+    "rule": "Resetting the content index leaves its changes behind",
+    "tests": "CacheRemovalTests/resetting"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",

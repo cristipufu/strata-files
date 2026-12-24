@@ -151,13 +151,15 @@ struct CacheRemovalTests {
     // MARK: - Strata's own files
 
     @Test func resettingTheContentIndexRemovesOnlyItsStore() async throws {
-        let tree = try TestTree("store/", "store/notes.txt", "store/index.sealed -> ../outside/keep.txt", "outside/", "outside/keep.txt")
+        let kept = ["store/changes.sealed", "store/index-changes-0.sealed.notes", "store/index-changes-1000.sealed", "store/notes.txt"]
+        let tree = try TestTree(["store/", "store/index.sealed -> ../outside/keep.txt", "store/index-changes-0.sealed -> ../outside/keep.txt",
+                                 "store/index-changes-1.sealed", "store/index-changes-999.sealed", "outside/", "outside/keep.txt"] + kept)
         var configuration = SemanticIndex.Configuration(roots: [], storage: .shared)
         configuration.storeDirectory = tree.url("store")
         let index = SemanticIndex(configuration: configuration)
         await index.reset()
         // A link where the store would be goes as a link; what it pointed to, and anything beside it, stay.
-        #expect(tree.snapshot() == ["outside/", "outside/keep.txt", "store/", "store/notes.txt"])
+        #expect(tree.snapshot() == ["outside/", "outside/keep.txt", "store/"] + kept)
         #expect(tree.text("outside/keep.txt") == "outside/keep.txt")
     }
 

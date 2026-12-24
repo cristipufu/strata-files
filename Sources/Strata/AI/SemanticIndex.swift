@@ -99,7 +99,8 @@ package actor SemanticIndex {
     private var loading = false
     private let loadWaiters = Waiters()
     private var updating = false
-    private var unsavedChanges = 0
+    private var unsavedPaths: Set<String> = []
+    private var saved: SavedIndex?
     private static let checkpointInterval: Duration = .seconds(30)
     private let log = Logger(subsystem: "dev.strata.app", category: "content-index")
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -174,7 +175,7 @@ package actor SemanticIndex {
             await save()
             throw error
         }
-        if unsavedChanges > 0 {
+        if !unsavedPaths.isEmpty {
             progress?(SemanticIndexProgress(phase: .saving, processed: todo.count, total: todo.count, indexedFiles: indexedFileCount))
             await save()
         }
@@ -215,9 +216,11 @@ package actor SemanticIndex {
         sentenceRows.removeAll()
         rowCount = 0
         freeRows = []
-        unsavedChanges = 0
+        unsavedPaths = []
+        saved = nil
         loaded = true
         try? FileManager.default.removeItem(at: storeURL)
+        removeChanges()
     }
 
     private func throttle() async throws {
@@ -244,7 +247,7 @@ package actor SemanticIndex {
         }
         files[path] = IndexedFile(size: record.stamp.size, modified: record.stamp.modified, title: record.title, chunks: chunks)
         if !chunks.isEmpty { indexedFileCount += 1 }
-        unsavedChanges += 1
+        unsavedPaths.insert(path)
     }
 
     private func remove(_ path: String) {
@@ -255,7 +258,7 @@ package actor SemanticIndex {
             sentenceRows.set(chunk.row, nil)
             freeRows.append(chunk.row)
         }
-        unsavedChanges += 1
+        unsavedPaths.insert(path)
     }
 
     private func allocateRow() -> Int {
@@ -675,74 +678,126 @@ package actor SemanticIndex {
         }
         // Earlier builds kept passages in a plain property list: start over rather than keep that copy around.
         SecureStorage.removeLegacy(configuration.storeDirectory.appending(path: "index.plist"))
-        guard let stored = await Self.read(storeURL, storage: configuration.storage),
+        guard let stored: StoredIndex = await Self.read(storeURL, storage: configuration.storage),
               stored.version == StoredIndex.currentVersion,
               stored.revision == Embedder.revision, stored.sentences == configuration.sentenceEmbeddings else { return }
-        for file in stored.files {
-            guard !file.path.isEmpty else { continue }
-            let context = file.title ?? URL(fileURLWithPath: file.path).deletingPathExtension().lastPathComponent
-            let contextLength = context.utf16.count
-            guard file.size >= 0, file.modified.isFinite,
-                  file.chunks.allSatisfy({ $0.isValid(contextLength: contextLength) }) else { continue }
-            let path = PathSpelling.short(file.path)
-            if files[path] != nil { remove(path) }
-            var chunks: [IndexedFile.Chunk] = []
-            for chunk in file.chunks {
-                let row = allocateRow()
-                wordRows.set(row, chunk.word.halves())
-                sentenceRows.set(row, chunk.sentence.halves())
-                chunks.append(IndexedFile.Chunk(text: chunk.text, start: chunk.start, pages: PageMark.unpack(chunk.pages),
-                                                terms: chunk.terms.unpacked(), counts: [UInt8](chunk.counts), length: chunk.length,
-                                                row: row))
+        stored.files.forEach(restore)
+        if let id = stored.id {
+            var saved = SavedIndex(id: id, size: size(of: files.keys))
+            await loadChanges(since: &saved)
+            self.saved = saved
+        }
+        unsavedPaths = []
+    }
+
+    private func loadChanges(since saved: inout SavedIndex) async {
+        while saved.changes < SavedIndex.maxChanges {
+            let url = changesURL(saved.changes)
+            guard FileManager.default.fileExists(atPath: url.path) else { return }
+            guard let changes: StoredChanges = await Self.read(url, storage: configuration.storage), changes.index == saved.id else {
+                // Damaged, or left from an earlier index: the next save writes a whole one and removes these.
+                saved.changes = SavedIndex.maxChanges
+                return
             }
-            files[path] = IndexedFile(size: file.size, modified: file.modified, title: file.title, chunks: chunks)
-            if !chunks.isEmpty { indexedFileCount += 1 }
+            changes.removed.forEach(remove)
+            changes.files.forEach(restore)
+            saved.add(size: changes.removed.count + size(of: changes.files.map(\.path)))
         }
     }
 
-    /// Writes the index if anything changed.
-    package func save() async {
-        guard unsavedChanges > 0 else { return }
-        var stored = StoredIndex(sentences: configuration.sentenceEmbeddings, files: [])
-        stored.files.reserveCapacity(files.count)
-        for (path, file) in files {
-            let chunks = file.chunks.map { chunk in
-                StoredIndex.Chunk(text: chunk.text, start: chunk.start, pages: PageMark.pack(chunk.pages), terms: .packed(chunk.terms),
-                                  counts: Data(chunk.counts), length: chunk.length, word: wordRows.data(chunk.row),
-                                  sentence: sentenceRows.data(chunk.row))
-            }
-            stored.files.append(.init(path: path, size: file.size, modified: file.modified, title: file.title, chunks: chunks))
+    private func restore(_ file: StoredIndex.File) {
+        guard !file.path.isEmpty else { return }
+        let context = file.title ?? URL(fileURLWithPath: file.path).deletingPathExtension().lastPathComponent
+        let contextLength = context.utf16.count
+        guard file.size >= 0, file.modified.isFinite,
+              file.chunks.allSatisfy({ $0.isValid(contextLength: contextLength) }) else { return }
+        let path = PathSpelling.short(file.path)
+        if files[path] != nil { remove(path) }
+        var chunks: [IndexedFile.Chunk] = []
+        for chunk in file.chunks {
+            let row = allocateRow()
+            wordRows.set(row, chunk.word.halves())
+            sentenceRows.set(row, chunk.sentence.halves())
+            chunks.append(IndexedFile.Chunk(text: chunk.text, start: chunk.start, pages: PageMark.unpack(chunk.pages),
+                                            terms: chunk.terms.unpacked(), counts: [UInt8](chunk.counts), length: chunk.length,
+                                            row: row))
         }
-        let changes = unsavedChanges
-        unsavedChanges = 0
+        files[path] = IndexedFile(size: file.size, modified: file.modified, title: file.title, chunks: chunks)
+        if !chunks.isEmpty { indexedFileCount += 1 }
+    }
+
+    /// Saves what changed beside the index, or the whole index once the changes are as large as it is. A long
+    /// rebuild then writes a few times the index's size in all instead of all of it at every save.
+    package func save() async {
+        guard !unsavedPaths.isEmpty else { return }
+        let paths = unsavedPaths
+        unsavedPaths = []
         do {
-            try await Self.write(stored, to: storeURL, storage: configuration.storage)
+            if let saved, saved.hasRoom(for: size(of: paths)) {
+                try await saveChanges(paths, to: saved)
+            } else {
+                try await saveWhole()
+            }
         } catch {
-            unsavedChanges += changes
+            unsavedPaths.formUnion(paths)
             log.error("Could not save content index: \(error.localizedDescription)")
         }
         // A slow or failed write also gets a full interval before the next automatic checkpoint.
         lastSave = now()
     }
 
-    @concurrent
-    private static func read(_ url: URL, storage: SecureStorage.Context) async -> StoredIndex? {
-        guard let data = storage.read(url) else { return nil }
-        return try? PropertyListDecoder().decode(StoredIndex.self, from: data)
+    private func saveChanges(_ paths: Set<String>, to index: SavedIndex) async throws {
+        var index = index
+        index.add(size: size(of: paths))
+        let changes = StoredChanges(index: index.id, removed: paths.filter { files[$0] == nil }, files: paths.compactMap(stored))
+        try await Self.write(changes, to: changesURL(index.changes - 1), storage: configuration.storage)
+        saved = index
+    }
+
+    private func saveWhole() async throws {
+        let index = SavedIndex(id: UUID(), size: size(of: files.keys))
+        let whole = StoredIndex(id: index.id, sentences: configuration.sentenceEmbeddings, files: files.keys.compactMap(stored))
+        try await Self.write(whole, to: storeURL, storage: configuration.storage)
+        removeChanges()
+        saved = index
+    }
+
+    private func stored(_ path: String) -> StoredIndex.File? {
+        guard let file = files[path] else { return nil }
+        let chunks = file.chunks.map { chunk in
+            StoredIndex.Chunk(text: chunk.text, start: chunk.start, pages: PageMark.pack(chunk.pages), terms: .packed(chunk.terms),
+                              counts: Data(chunk.counts), length: chunk.length, word: wordRows.data(chunk.row),
+                              sentence: sentenceRows.data(chunk.row))
+        }
+        return .init(path: path, size: file.size, modified: file.modified, title: file.title, chunks: chunks)
+    }
+
+    /// How much saving `paths` writes, counted in records: one for each path and one for each of its passages.
+    private func size(of paths: some Sequence<String>) -> Int {
+        paths.reduce(0) { $0 + 1 + (files[$1]?.chunks.count ?? 0) }
+    }
+
+    private func changesURL(_ number: Int) -> URL {
+        configuration.storeDirectory.appending(path: "index-changes-\(number).sealed")
+    }
+
+    private func removeChanges() {
+        for number in 0..<SavedIndex.maxChanges { unlink(changesURL(number).path) }
     }
 
     @concurrent
-    private static func write(_ index: StoredIndex, to url: URL, storage: SecureStorage.Context) async throws {
+    private static func read<Stored: Decodable & Sendable>(_ url: URL, storage: SecureStorage.Context) async -> Stored? {
+        guard let data = storage.read(url) else { return nil }
+        return try? PropertyListDecoder().decode(Stored.self, from: data)
+    }
+
+    @concurrent
+    private static func write(_ stored: some Encodable & Sendable, to url: URL, storage: SecureStorage.Context) async throws {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let data = try encoder.encode(index)
+        let data = try encoder.encode(stored)
         storage.makeFolder(url.deletingLastPathComponent())
         try storage.write(data, to: url)
-    }
-
-    /// Bytes used on disk.
-    package func storeSize() -> Int64 {
-        Int64((try? storeURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
     }
 }
 
@@ -872,8 +927,39 @@ private nonisolated struct StoredIndex: Codable, Sendable {
 
     var version = currentVersion
     var revision = Embedder.revision
+    /// Which index the changes beside it belong to; earlier versions of Strata saved none.
+    var id: UUID?
     var sentences: Bool
     var files: [File]
+}
+
+/// What changed since the index `index`, or since the changes saved before these.
+private nonisolated struct StoredChanges: Codable, Sendable {
+    var index: UUID
+    var removed: [String]
+    var files: [StoredIndex.File]
+}
+
+/// The whole index as last saved, and how much is saved beside it.
+private nonisolated struct SavedIndex {
+    /// Over eight hours of saves every 30 seconds, and still quick to read back at launch.
+    static let maxChanges = 1000
+    let id: UUID
+    let size: Int
+    var changes = 0
+    private var changesSize = 0
+
+    init(id: UUID, size: Int) {
+        self.id = id
+        self.size = size
+    }
+
+    func hasRoom(for more: Int) -> Bool { changes < Self.maxChanges && changesSize + more < size }
+
+    mutating func add(size: Int) {
+        changes += 1
+        changesSize += size
+    }
 }
 
 private nonisolated extension Data {
