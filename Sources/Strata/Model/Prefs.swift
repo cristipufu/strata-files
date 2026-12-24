@@ -129,6 +129,7 @@ package final class Prefs: PreviewTextSettings {
         static let sidebarSeparatesDevices = "sidebarSeparatesDevices"
         static let shelfInSidebar = "shelfInSidebar"
         static let showsSidebarShelf = "showsSidebarShelf"
+        static let sidebarShelfCollapsed = "sidebarShelfCollapsed"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
         static let tabsInPanes = "tabsInPanes"
@@ -245,6 +246,16 @@ package final class Prefs: PreviewTextSettings {
         set {
             guard showsSidebarShelf != newValue else { return }
             defaults.set(newValue, forKey: Key.showsSidebarShelf)
+            notifications.post(name: .shelfPlacementChanged, object: self)
+        }
+    }
+
+    /// Only the title of the sidebar's Shelf is shown, like a collapsed section's.
+    package var sidebarShelfCollapsed: Bool {
+        get { defaults.bool(forKey: Key.sidebarShelfCollapsed) }
+        set {
+            guard sidebarShelfCollapsed != newValue else { return }
+            defaults.set(newValue, forKey: Key.sidebarShelfCollapsed)
             notifications.post(name: .shelfPlacementChanged, object: self)
         }
     }

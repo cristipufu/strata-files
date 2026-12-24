@@ -6,7 +6,7 @@ final class ShelfWell: NSView, NSDraggingSource {
     enum Style {
         /// A big icon with the name and the actions under it.
         case large
-        /// For a sidebar, whose view places `actions` and `clearButton` around it.
+        /// For a sidebar, whose view places `actions` and `clearButton` around it, and hides them.
         case compact
     }
 
@@ -20,6 +20,7 @@ final class ShelfWell: NSView, NSDraggingSource {
     private(set) lazy var clearButton = Self.button(String(localized: "Clear Shelf"), symbol: "xmark.circle", target: self, action: #selector(clear))
     private let label = NSTextField(labelWithString: "")
     private let style: Style
+    private var showsNothing = true
     private var highlighted = false { didSet { needsDisplay = true } }
 
     /// `copies` serve drags while no browser window is in front.
@@ -57,7 +58,6 @@ final class ShelfWell: NSView, NSDraggingSource {
             layOut(iconSize: 44, topInset: 10)
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10).isActive = true
         }
-        actions.isHidden = true
         NotificationCenter.default.addObserver(self, selector: #selector(show), name: .shelfChanged, object: shelf)
         show()
     }
@@ -98,9 +98,9 @@ final class ShelfWell: NSView, NSDraggingSource {
 
     @objc private func show() {
         let items = shelf.items
-        let wasEmpty = actions.isHidden
-        actions.isHidden = items.isEmpty
-        clearButton.isHidden = items.isEmpty
+        let wasEmpty = showsNothing
+        showsNothing = items.isEmpty
+        if style == .large { actions.isHidden = items.isEmpty }
         if items.isEmpty {
             iconView.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: style == .large ? 34 : 24, weight: .light))

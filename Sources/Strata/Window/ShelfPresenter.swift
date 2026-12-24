@@ -41,7 +41,10 @@ final class ShelfPresenter {
 
     func move(toSidebar: Bool) {
         preferences.shelfInSidebar = toSidebar
-        if toSidebar { floating.hide() }
+        if toSidebar {
+            floating.hide()
+            preferences.sidebarShelfCollapsed = false
+        }
         show()
     }
 }

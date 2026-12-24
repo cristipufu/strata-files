@@ -102,6 +102,31 @@ struct ShelfPlacementTests {
         #expect(tree.snapshot() == ["a/", "one.txt", "two.txt"])
     }
 
+    @Test func theSidebarsShelfCollapsesToItsTitleInEveryWindowAndStaysSo() async throws {
+        let tree = try TestTree("a/", "one.txt", "two.txt"), environment = try IndependentEnvironment()
+        environment.preferences.shelfInSidebar = true
+        let first = controller(tree.url("a"), environment.services), second = controller(tree.url("a"), environment.services)
+        defer { close(first, second) }
+        let shelves = try [first, second].map { try #require(sidebarShelf($0)) }
+        environment.services.shelf.add([tree.url("one.txt")])
+        await environment.services.shelf.checking?.value
+        #expect(shelves.allSatisfy { !$0.well.isHidden && !$0.well.actions.isHidden && $0.count.isHidden })
+
+        shelves[0].collapseButton.performClick(nil)
+        #expect(shelves.allSatisfy { $0.well.isHidden && $0.well.actions.isHidden && $0.well.clearButton.isHidden })
+        // Files added meanwhile are counted, and leave it collapsed.
+        environment.services.shelf.add([tree.url("two.txt")])
+        await environment.services.shelf.checking?.value
+        #expect(shelves.allSatisfy { $0.well.isHidden && $0.well.actions.isHidden && !$0.count.isHidden && $0.count.stringValue == "2" })
+        let later = controller(tree.url("a"), environment.services)
+        defer { close(later) }
+        #expect(try #require(sidebarShelf(later)).well.isHidden)
+
+        shelves[1].collapseButton.performClick(nil)
+        #expect(shelves.allSatisfy { !$0.well.isHidden && !$0.well.actions.isHidden && $0.count.isHidden })
+        #expect(tree.snapshot() == ["a/", "one.txt", "two.txt"])
+    }
+
     @Test func theSidebarsShelfMovesItsFilesIntoItsOwnWindowsFolder() async throws {
         let tree = try TestTree("from/a.txt", "from/ab.txt", "left/", "right/stays.txt")
         let environment = try IndependentEnvironment(), services = environment.services
