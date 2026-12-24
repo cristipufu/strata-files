@@ -190,23 +190,26 @@ struct RemoteFilesTests {
     @Test func discardingACopyDrainsItsListingBeforeRemovingIt() async throws {
         defer { cleanUp() }
         let original = sandbox.snapshot()
+        let copies = self.copies
+        let top = try copies.prepare(remote)
         let item = ListedEntry(name: "late.txt", kind: .file, size: 10, mode: 0o600, modified: nil, linkTarget: "")
         let backend = HeldListingBackend(next: [item])
         defer { Task { await backend.finishFirst([]) } }
-        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let files = RemoteFiles(copies: copies, backends: { _ in backend }, removeCopy: { id in
+            #expect(backend.completions.value == 1)
+            copies.remove(id)
+        })
         let reading = Task { await files.refresh(folder) }
         await backend.waitUntilStarted()
         await files.invalidate(folder)
-        var removed = false
-        let removing = Task { await files.discard(remote.id); removed = true }
-        // The held response makes teardown a stable phase. No elapsed-time assumption or live server is involved.
-        while !(await files.closing.contains(remote.id)) && !removed { await Task.yield() }
-        #expect(!removed)
+        let removing = await Self.beginDiscard(files, id: remote.id)
+        #expect(await files.closing.contains(remote.id))
+        #expect(FileManager.default.fileExists(atPath: top.path))
         await backend.finishFirst([item])
         await reading.value
         await removing.value
         #expect(await backend.calls == 1)
-        #expect(!FileManager.default.fileExists(atPath: copies.top(of: remote.id).path))
+        #expect(!FileManager.default.fileExists(atPath: top.path))
         #expect(sandbox.snapshot() == original)
     }
 
@@ -294,7 +297,7 @@ struct RemoteFilesTests {
     }
 
     private static func beginDiscard(_ files: isolated RemoteFiles, id: String) -> Task<Void, Never> {
-        // Begin on this actor through the first suspension, so the held download guarantees overlapping discards.
+        // Begin on this actor through the first suspension, while the test still holds the read.
         Task.immediate {
             _ = files.closing
             await files.discard(id)
@@ -771,6 +774,7 @@ private nonisolated final class ExactNameBackend: RemoteRelaySource, RemoteRelay
 private actor HeldListingBackend: RemoteBackend {
     let next: [ListedEntry]
     private(set) var calls = 0
+    nonisolated let completions = Counter()
     private var first: CheckedContinuation<[ListedEntry], Error>?
     nonisolated let closes = Counter()
     private var started: CheckedContinuation<Void, Never>?
@@ -787,6 +791,7 @@ private actor HeldListingBackend: RemoteBackend {
     func failFirst(_ error: any Error) { first?.resume(throwing: error); first = nil }
     func list(_ path: String) async throws -> [ListedEntry] {
         calls += 1
+        defer { completions.add(1) }
         if calls > 1 { return next }
         return try await withCheckedThrowingContinuation { continuation in
             first = continuation
