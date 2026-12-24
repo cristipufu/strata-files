@@ -312,7 +312,7 @@
     "reason": "The inactive pane indicator and draggable split divider use native separator contrast; the active indicator uses ThemeStyle.accent."
   },
   {
-    "file": "Sources/Strata/Window/ShelfPanel.swift",
+    "file": "Sources/Strata/Window/ShelfWell.swift",
     "code": "(highlighted ? ThemeStyle.accent : NSColor.tertiaryLabelColor).setStroke()",
     "count": 1,
     "reason": "The outline uses themed drag emphasis or semantic tertiary ink to indicate the drop state."

@@ -26,12 +26,6 @@
   "reason": "The app's Workspaces menu: with no browser window in front, it lists and saves the app's own workspaces."
  },
  {
-  "file": "Sources/Strata/Browser/BrowserViewController+Actions.swift",
-  "instance": "ShelfPanel.shared",
-  "count": 1,
-  "reason": "Add to Shelf: the Shelf is the app's one panel, shared by every window."
- },
- {
   "file": "Sources/Strata/Browser/BrowserViewController+AppUpdates.swift",
   "instance": "Updates.shared",
   "count": 2,
@@ -84,12 +78,6 @@
   "instance": "RemoteStatus.shared",
   "count": 1,
   "reason": "Composes the app's own RemoteSessions.shared: it reports to the app's connection status."
- },
- {
-  "file": "Sources/Strata/Window/ShelfPanel.swift",
-  "instance": ".live",
-  "count": 3,
-  "reason": "The Shelf is the app's, not a window's: it uses the active window's copies (AGENTS.md), and with no window active, the app's, which production windows share."
  },
  {
   "file": "Sources/Strata/Archives/ArchiveReader.swift",

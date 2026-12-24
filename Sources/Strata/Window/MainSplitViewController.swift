@@ -8,6 +8,7 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
     let status: StatusBarController
     let inspectorItem: NSSplitViewItem
     private let contentItem: NSSplitViewItem
+    private let sidebarItem: NSSplitViewItem
 
     init(firstPane: NSViewController, services: BrowserServices) {
         status = StatusBarController(clipboard: services.clipboard)
@@ -15,16 +16,16 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
         panes = PaneContainerViewController(first: firstPane)
         inspector = InspectorViewController(services: services)
         inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
+        sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
         let content = NSViewController()
         contentItem = NSSplitViewItem(viewController: content)
         super.init(nibName: nil, bundle: nil)
 
         // The minimums (180 + 320 + 240) fit inside the window's minimum width (760), so the panes never make the
         // window resize itself: a collapsed inspector peeking out in a narrow window did, and crashed AppKit mid-peek.
-        let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
         sidebarItem.minimumThickness = 180
         sidebarItem.maximumThickness = 320
-        sidebarItem.addBottomAlignedAccessoryViewController(SidebarFooterController())
+        sidebarItem.addBottomAlignedAccessoryViewController(SidebarFooterController(services: services))
 
         // Keep the split view itself out of the shared footer. Closing a pane can leave its old divider in the
         // backing layer, which otherwise shows through the footer in Columns and Disk Usage.
@@ -52,6 +53,12 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    var isSidebarShown: Bool { !sidebarItem.isCollapsed }
+
+    func showSidebar() {
+        if !isSidebarShown { toggleSidebar(nil) }
+    }
 
     func showAccessory(_ accessory: PaneAccessory?) {
         guard contentItem.topAlignedAccessoryViewControllers.first !== accessory else { return }

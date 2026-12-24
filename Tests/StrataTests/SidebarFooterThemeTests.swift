@@ -13,7 +13,8 @@ extension ColorThemeTests {
     @Test func theKeyboardShortcutsFooterUsesTheSidebarBackground() throws {
         let saved = ThemeStyle.options, contrast = ThemeStyle.highContrast
         defer { ThemeStyle.apply(saved, windows: [], highContrast: contrast) }
-        let footer = SidebarFooterController()
+        let environment = try IndependentEnvironment()
+        let footer = SidebarFooterController(services: environment.services)
         footer.view.frame = NSRect(x: 0, y: 0, width: 240, height: 36)
         let fill = try #require(footer.view.subviews.compactMap { $0 as? ThemeSurfaceView }.first)
         let button = try #require(footer.view.subviews.compactMap { $0 as? NSButton }.first)

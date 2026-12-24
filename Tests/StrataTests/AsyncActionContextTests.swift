@@ -730,14 +730,14 @@ struct AsyncActionContextTests {
         #expect(FileDrop.sourceMask([.copy, .move], dragBoard, copies: first.copies) == .copy)
         #expect(FileDrop.sourceMask([.copy, .move], dragBoard, copies: second.copies) == [.copy, .move])
 
-        let well = ShelfWell(frame: NSRect(x: 0, y: 0, width: 200, height: 180))
+        let well = ShelfWell(shelf: Shelf(), copies: second.copies, style: .large)
         well.activeWindow = { windowB }
         #expect(!well.acceptDrop(dragBoard))
-        #expect(well.items.isEmpty)
+        #expect(well.shelf.items.isEmpty)
 
         well.activeWindow = { windowA }
         #expect(well.acceptDrop(dragBoard))
-        #expect(well.items.map(\.standardizedFileURL) == [placeholderA.standardizedFileURL])
+        #expect(well.shelf.items.map(\.standardizedFileURL) == [placeholderA.standardizedFileURL])
         #expect((well.pasteboardWriters().first as? ContainerDragItem)?.source.standardizedFileURL == placeholderA.standardizedFileURL)
         #expect(well.sourceMask(dragBoard) == .copy)
 

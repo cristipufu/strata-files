@@ -298,8 +298,21 @@ private final class Keycap: NSView {
     override var wantsUpdateLayer: Bool { true }
 }
 
-/// The sidebar's footer: a quiet button that opens the shortcuts list.
+/// The sidebar's footer: the Shelf, when it's kept there, above a quiet button that opens the shortcuts list.
 final class SidebarFooterController: NSSplitViewItemAccessoryViewController {
+    private static let buttonRowHeight: CGFloat = 36
+    private let services: BrowserServices
+    private var shelf: SidebarShelf?
+    private var buttonRowOnly = NSLayoutConstraint()
+
+    init(services: BrowserServices) {
+        self.services = services
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
     override func loadView() {
         let button = NSButton(title: String(localized: "Keyboard Shortcuts"), image: NSImage(systemSymbolName: "command", accessibilityDescription: nil) ?? NSImage(),
                               target: nil, action: #selector(AppDelegate.showShortcuts(_:)))
@@ -311,12 +324,37 @@ final class SidebarFooterController: NSSplitViewItemAccessoryViewController {
         button.toolTip = String(localized: "Every shortcut in Strata Files (⌘/)")
         button.translatesAutoresizingMaskIntoConstraints = false
         let container = ThemeAccessoryView(role: .sidebar)
+        buttonRowOnly = container.heightAnchor.constraint(equalToConstant: Self.buttonRowHeight)
         container.addSubview(button)
         NSLayoutConstraint.activate([
-            container.heightAnchor.constraint(equalToConstant: 36),
+            buttonRowOnly,
             button.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 14),
-            button.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            button.centerYAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.buttonRowHeight / 2),
         ])
         view = container
+        services.preferences.notifications.addObserver(self, selector: #selector(placeShelf), name: .shelfPlacementChanged, object: services.preferences)
+        placeShelf()
+    }
+
+    @objc private func placeShelf() {
+        let preferences = services.preferences
+        guard preferences.shelfInSidebar, preferences.showsSidebarShelf else {
+            shelf?.removeFromSuperview()
+            shelf = nil
+            buttonRowOnly.isActive = true
+            return
+        }
+        guard shelf == nil else { return }
+        let shelf = SidebarShelf(services: services)
+        shelf.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(shelf)
+        buttonRowOnly.isActive = false
+        NSLayoutConstraint.activate([
+            shelf.topAnchor.constraint(equalTo: view.topAnchor),
+            shelf.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            shelf.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            shelf.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -Self.buttonRowHeight),
+        ])
+        self.shelf = shelf
     }
 }

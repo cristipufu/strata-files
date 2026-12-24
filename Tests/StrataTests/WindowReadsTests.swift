@@ -73,7 +73,7 @@ import Testing
 
     @Test func theShelfDropsWhatsGoneOnceItsBeenRead() async throws {
         let tree = try TestTree("a.txt", "b.txt")
-        let shelf = ShelfWell(frame: .zero)
+        let shelf = Shelf()
         // One batch naming an item twice holds it once.
         shelf.add([tree.url("a.txt"), tree.url("b.txt"), tree.url("gone.txt"), tree.url("a.txt")])
         #expect(shelf.items.count == 3)

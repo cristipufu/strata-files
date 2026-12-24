@@ -1603,6 +1603,8 @@
     "Show Package Contents": "显示包内容",
     "Show Places in Sidebar": "在边栏中显示位置",
     "Show Previous Tab": "显示上一个标签页",
+    "Show Shelf in Floating Window": "在浮动窗口中显示暂存架",
+    "Show Shelf in Sidebar": "在边栏中显示暂存架",
     "Show Sidebar": "显示边栏",
     "Show this folder on your Mac": "在你的Mac上显示此文件夹",
     "Show two folders side by side (⌘\\). Tab switches sides; F5 copies and F6 moves to the other side.": "并排显示两个文件夹（⌘\\）。按Tab键可切换两侧；按F5拷贝、按F6移动到另一侧。",

@@ -21,6 +21,7 @@ extension Notification.Name {
     package static let sidebarSectionsCollapsed = Notification.Name("StrataSidebarSectionsCollapsed")
     package static let sidebarHiddenChanged = Notification.Name("StrataSidebarHiddenChanged")
     package static let sidebarDiskSpaceChanged = Notification.Name("StrataSidebarDiskSpaceChanged")
+    package static let shelfPlacementChanged = Notification.Name("StrataShelfPlacementChanged")
     package static let sidebarDevicesChanged = Notification.Name("StrataSidebarDevicesChanged")
     package static let sidebarSectionOrderChanged = Notification.Name("StrataSidebarSectionOrderChanged")
     /// The folders excluded from the file index changed (Settings ▸ Search & Index); posted by the preferences that changed.
@@ -126,6 +127,8 @@ package final class Prefs: PreviewTextSettings {
         static let hiddenSidebarItems = "hiddenSidebarItems"
         static let sidebarShowsDiskSpace = "sidebarShowsDiskSpace"
         static let sidebarSeparatesDevices = "sidebarSeparatesDevices"
+        static let shelfInSidebar = "shelfInSidebar"
+        static let showsSidebarShelf = "showsSidebarShelf"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
         static let tabsInPanes = "tabsInPanes"
@@ -223,6 +226,26 @@ package final class Prefs: PreviewTextSettings {
             guard sidebarSeparatesDevices != newValue else { return }
             defaults.set(newValue, forKey: Key.sidebarSeparatesDevices)
             notifications.post(name: .sidebarDevicesChanged, object: self)
+        }
+    }
+
+    /// The Shelf stays at the bottom of the sidebar instead of floating in a window of its own.
+    package var shelfInSidebar: Bool {
+        get { defaults.bool(forKey: Key.shelfInSidebar) }
+        set {
+            guard shelfInSidebar != newValue else { return }
+            defaults.set(newValue, forKey: Key.shelfInSidebar)
+            notifications.post(name: .shelfPlacementChanged, object: self)
+        }
+    }
+
+    /// Whether a Shelf kept in the sidebar is shown there; the Shelf command hides and shows it.
+    package var showsSidebarShelf: Bool {
+        get { bool(forKey: Key.showsSidebarShelf, default: true) }
+        set {
+            guard showsSidebarShelf != newValue else { return }
+            defaults.set(newValue, forKey: Key.showsSidebarShelf)
+            notifications.post(name: .shelfPlacementChanged, object: self)
         }
     }
 
