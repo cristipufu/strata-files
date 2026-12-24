@@ -79,13 +79,20 @@ struct RemoteServerTests {
         #expect(!RemoteServer.isValidBucket("ab"))
     }
 
-    @Test func s3AcceptsAnUnderscoreInTheAccessKeyID() {
-        #expect(s3Server(accessKeyID: "tid_exampleKey_123").validate() == nil)
+    @Test(arguments: ["tid_Ab19", "tid_exampleKey_123", "tid_" + String(repeating: "a", count: 124)])
+    func s3PreservesTheAccessKeyIDInDownloadLinks(_ key: String) throws {
+        let server = s3Server(accessKeyID: key)
+        #expect(server.validate() == nil)
+        let client = try S3Client(server: server, secret: "test-only")
+        defer { client.close() }
+        let link = try client.downloadLink(for: "report.txt", expires: 60, date: Date(timeIntervalSince1970: 0))
+        let fields = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(fields.first { $0.name == "X-Amz-Credential" }?.value == key + "/19700101/auto/s3/aws4_request")
     }
 
     /// The ID goes into the signed `Authorization` header, where "/", "," and "=" separate the fields.
     @Test(arguments: ["", "tid_abc", "tid_example/key", "tid_example,key", "tid_example=key", "tid_example key",
-                      "tid_example\nkey", "tid_exämple", String(repeating: "a", count: 129)])
+                      "tid_example\nkey", "tid_abc\u{0}def", "tid_exämple", "tid＿example", String(repeating: "a", count: 129)])
     func s3RefusesWhatIsNotAnAccessKeyID(_ key: String) {
         #expect(s3Server(accessKeyID: key).validate() == .accessKey)
     }
