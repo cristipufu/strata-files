@@ -157,19 +157,24 @@ import Testing
 
     @Test func tooManySelectedPathsExplainTheLimitWithoutOfferingAnySubset() async throws {
         let tree = try TestTree("keep")
-        let owner = try await ActionBrowser(tree.root)
+        let action = ActionFixtures.action()
+        let owner = try await ActionBrowser(tree.root, actions: [action])
         defer { owner.close() }
         let browser = owner.browser
         let hits = (0...CustomAction.maximumItems).map { ActionFixtures.entry(tree.url("hit-\($0)"), listed: false) }
         browser.showResults(hits, total: hits.count)
         browser.select(hits.map(\.url))
         try #require(browser.selectedURLs.count == CustomAction.maximumItems + 1)
+        #expect(!browser.canRunAction(action.id) && browser.selectedActionOrigin() == nil)
         let menu = browser.contextMenu()
         let child = try #require(menu.items.compactMap(\.submenu).first {
             $0.items.first?.title == ActionError.tooMany.localizedDescription
         })
         #expect(child.items.first?.isEnabled == false)
         #expect(!child.items.contains { $0.representedObject is CustomActionRequest })
+        browser.select(hits.dropLast().map(\.url))
+        #expect(browser.canRunAction(action.id))
+        #expect(browser.selectedActionOrigin()?.inputs.paths.count == CustomAction.maximumItems)
         #expect(await owner.recording.calls.isEmpty)
         #expect(tree.snapshot() == ["keep"])
     }
@@ -287,6 +292,29 @@ import Testing
         #expect(owner.sheets.alerts.isEmpty && browser.actionSession.task == nil)
         #expect(await owner.recording.calls.isEmpty)
         #expect(tree.snapshot() == ["chosen", "other"])
+    }
+
+    @Test func aResolvedSearchResultCannotPassItsReplacementToAnAction() async throws {
+        let tree = try TestTree("first/a", "first/ab", "second/a")
+        let owner = try await ActionBrowser(tree.root)
+        defer { owner.close() }
+        owner.environment.preferences.confirmCustomActions = false
+        let browser = owner.browser, chosen = tree.url("first/a")
+        browser.showResults([ActionFixtures.entry(chosen, listed: false)], total: 1)
+        browser.select([chosen])
+        let item = try #require(browser.contextMenu().items.first { $0.representedObject is CustomActionsMenu })
+        let submenu = try #require(item.submenu), delegate = try #require(item.representedObject as? CustomActionsMenu)
+        delegate.menuNeedsUpdate(submenu)
+        await delegate.loading?.value
+        let command = try #require(submenu.items.first { $0.representedObject is CustomActionRequest })
+        try FileManager.default.moveItem(at: chosen, to: tree.url("original"))
+        try tree.add(["first/a"])
+        let replaced = tree.snapshot()
+        browser.runCustomAction(command)
+        await owner.settle()
+        #expect(await owner.recording.calls.isEmpty)
+        #expect(owner.environment.services.transfers.jobs.isEmpty)
+        #expect(tree.snapshot() == replaced)
     }
 
     @Test func unlistedResultsWaitForTheSubmenuAndRejectLinksAndClosedLookups() async throws {

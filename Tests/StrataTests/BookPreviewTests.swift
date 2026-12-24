@@ -322,7 +322,7 @@ struct BookPreviewTests {
     @Test func coverFallbackIsSharedCachedAndFinishesWhenQuickLookHasNoThumbnail() async throws {
         let tree = try TestTree("book.epub", "outside/keep")
         let url = try epub(tree), entry = try #require(FileEntry(url: url))
-        let thumbnails = FileThumbnails(copies: .live, containerStore: .shared, generate: { _, completion in completion(nil, false) })
+        let thumbnails = FileThumbnails(copies: .live, cloud: CloudStore(), containerStore: .shared, generate: { _, completion in completion(nil, false) })
         #expect(thumbnails.canThumbnail(entry))
         let image: NSImage? = await withCheckedContinuation { continuation in
             var result: NSImage?
@@ -424,7 +424,7 @@ struct BookPreviewTests {
         try original.write(to: tree.url("replacement"))
         var callback: FileThumbnails.Completion?
         let (started, startSignal) = AsyncStream<Void>.makeStream()
-        let loader = FileThumbnails(copies: .live, containerStore: .shared, generate: { _, completion in
+        let loader = FileThumbnails(copies: .live, cloud: CloudStore(), containerStore: .shared, generate: { _, completion in
             callback = completion
             startSignal.yield()
         })

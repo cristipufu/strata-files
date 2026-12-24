@@ -92,6 +92,8 @@ class FileCollectionView: NSCollectionView {
         return result
     }
 
+    isolated deinit { windowObservers.forEach(NotificationCenter.default.removeObserver) }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         windowObservers.forEach(NotificationCenter.default.removeObserver)
@@ -117,7 +119,7 @@ final class SelectionReports {
     func soon() {
         guard pending == nil else { return }
         let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.report(force: false) }
+            MainActor.assumeIsolated { _ = self?.report(force: false) }
         }
         pending = work
         DispatchQueue.main.async(execute: work)
@@ -128,16 +130,21 @@ final class SelectionReports {
         report(force: false)
     }
 
-    func now() { report(force: true) }
+    @discardableResult
+    func now() -> [FileEntry] { report(force: true) }
 
-    private func report(force: Bool) {
+    @discardableResult
+    private func report(force: Bool) -> [FileEntry] {
         pending?.cancel()
         pending = nil
-        guard let view else { return }
-        let urls = view.selectedURLs
-        guard force || urls != last else { return }
-        last = urls
-        view.fileDelegate?.fileView(view, selectionDidChange: urls)
+        guard let view else { return [] }
+        let selection = view.selectedEntries
+        let urls = selection.map(\.url)
+        if force || urls != last {
+            last = urls
+            view.fileDelegate?.fileView(view, selectionDidChange: urls)
+        }
+        return selection
     }
 }
 
@@ -158,6 +165,16 @@ protocol FileItemCollection: FileCollectionController {
 extension FileItemCollection {
     func flushPendingSelection() { selectionReports.flush() }
 
+    /// Reporting the click can synchronously replace the selection, its folder or the delegate.
+    func contextMenuForSelection(background: Bool) -> NSMenu? {
+        guard let delegate = fileDelegate else { return nil }
+        let folder = directory?.fileViewKey
+        let selection = selectionReports.now()
+        guard fileDelegate === delegate, directory?.fileViewKey == folder,
+              selectedEntries == selection else { return nil }
+        return delegate.contextMenu(for: self, background: background)
+    }
+
     func entryIndex(at path: IndexPath) -> Int? {
         guard path.count == 2, path.section == 0, entries.indices.contains(path.item) else { return nil }
         return path.item
@@ -176,20 +193,17 @@ extension FileItemCollection {
         let carriesFiles = !urls.isEmpty || FileDrop.promises(info, copies: copies)
         let proposed = proposedIndexPath.pointee as IndexPath
         guard entryIndex(at: proposed) != nil || proposed == backgroundDropPath else { endDrop(); return [] }
-        let folder = dropFolder(at: proposed, operation: dropOperation.pointee).flatMap {
-            carriesFiles && !FileDrop.isInside(urls, $0, during: info) ? $0 : nil
+        let folder = dropFolder(at: proposed, operation: dropOperation.pointee)
+        let resting = folder.flatMap { target in
+            carriesFiles && !FileDrop.isInside(urls, target, during: info)
+                && fileDelegate?.fileView(self, canSpringLoad: target, during: info) == true ? target : nil
         }
-        let springs = folder.map { fileDelegate?.fileView(self, canSpringLoad: $0, during: info) == true } == true
-        springLoader.hover(springs ? folder : nil, drag: info.draggingSequenceNumber)
+        springLoader.hover(resting, drag: info.draggingSequenceNumber)
         guard carriesFiles else { return hideDropHighlight() }
         if let folder {
-            let operation = FileDrop.operation(urls, into: folder, info: info, copies: copies)
-            if !operation.isEmpty {
-                dropHighlight.isHidden = true
-                return operation
-            }
-            // Do not turn a refused promise into a drop on the background.
-            if urls.isEmpty { return hideDropHighlight() }
+            // A refusal belongs to this folder too. Falling through would move files to its parent.
+            dropHighlight.isHidden = true
+            return FileDrop.operation(urls, into: folder, info: info, copies: copies)
         }
         // Anywhere else drops into the folder being shown.
         guard directory != nil else { return hideDropHighlight() }

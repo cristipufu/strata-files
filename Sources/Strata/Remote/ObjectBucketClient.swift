@@ -1,5 +1,25 @@
 import Foundation
 
+/// Object stores compare the bytes in a key. A version listing uses a prefix query too, but
+/// versions of a neighboring key must never be offered for the inspected object.
+nonisolated enum ObjectListing {
+    case children, descendants, versions
+
+    func includes(_ key: String, prefix: String) -> Bool {
+        switch self {
+        case .children, .descendants: key.utf8.starts(with: prefix.utf8)
+        case .versions: key.utf8.elementsEqual(prefix.utf8)
+        }
+    }
+}
+
+nonisolated extension S3Item {
+    func relative(to prefix: String) -> Substring? {
+        guard ObjectListing.descendants.includes(key, prefix: prefix) else { return nil }
+        return Substring(key.utf8.dropFirst(prefix.utf8.count))
+    }
+}
+
 /// A bucket's object operations. The browser maps folders to prefixes and protects the bucket root once for all providers.
 nonisolated protocol ObjectBucketClient: AnyObject, Sendable {
     var isOpen: Bool { get }

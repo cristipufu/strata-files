@@ -23,7 +23,8 @@ package final class RemoteChangeJob: ListedJob {
         kind = change.kind
         allowsStop = change.allowsStop
         title = change.label + " · " + server.name
-        work = { try await change.perform(files, server, $0) }
+        let selected = files.copies.nameSnapshot
+        work = { try await change.perform(files, server, $0, selected) }
     }
 
     func start(on queue: TransferQueue) {

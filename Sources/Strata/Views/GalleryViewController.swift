@@ -24,7 +24,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { return nil }
 
     private(set) var entries: [FileEntry] = []
     private var details: FileCollectionDetails?
@@ -44,17 +44,20 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     private var lead: Int?
     private var anchor: Int?
     private(set) var previewWork: DispatchWorkItem?
+    let previewAvailability = PreviewAvailability()
     private var previewTicket: FileThumbnails.Ticket?
     /// What the big preview shows (its entry, so a change to the file shows too).
     private(set) var previewed: FileEntry?
 
     isolated deinit {
         previewWork?.cancel()
+        previewAvailability.cancel()
         thumbnails.cancel(previewTicket)
     }
 
     func stopBackgroundWork() {
         previewWork?.cancel()
+        previewAvailability.cancel()
         previewWork = nil
         thumbnails.cancel(previewTicket)
         previewTicket = nil
@@ -225,6 +228,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         super.viewDidDisappear()
         // A movie mustn't play on (or hold its file) once the gallery isn't shown.
         previewWork?.cancel()
+        previewAvailability.cancel()
         thumbnails.cancel(previewTicket)
         previewTicket = nil
         preview.clear()
@@ -274,8 +278,10 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         reportSelection()
     }
 
+    var selectedItemCount: Int { strip.selectionIndexPaths.count }
+
     var selectedEntries: [FileEntry] {
-        strip.selectionIndexPaths.map(\.item).sorted().compactMap { entries.indices.contains($0) ? entries[$0] : nil }
+        strip.selectionIndexPaths.compactMap(entryIndex).sorted().map { entries[$0] }
     }
 
     func select(_ urls: [URL], scroll: Bool = true) {
@@ -377,13 +383,14 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
             guard let self, self.previewed == entry, self.preview.isHidden else { return }
             self.iconView.image = image
         }
-        item.configure(entry, size: Self.thumbnailSize, scale: view.window?.backingScaleFactor ?? 2, thumbnails: thumbnails)
+        item.configure(entry, size: Self.thumbnailSize, scale: view.window?.backingScaleFactor ?? 2,
+                       thumbnails: thumbnails, cloud: statuses.cloud.status(for: entry.url))
         item.dimmed = isDimmed(entry)
         item.emphasized = strip.isEmphasized
     }
 
     private func isDimmed(_ entry: FileEntry) -> Bool {
-        entry.isHidden || clipboard.isCut(entry.url) || statuses.git.isIgnored(entry.url)
+        entry.isHidden || clipboard.isCut(entry.url) || statuses.dimsIgnored(entry.url)
     }
 
     // MARK: - Preview
@@ -399,6 +406,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         let staleThumbnail = canThumbnail && preview.isHidden && iconView.image === fallback
         guard force || entry != previewed || stalePlaceholder || staleThumbnail else { return }
         previewWork?.cancel()
+        previewAvailability.cancel()
         thumbnails.cancel(previewTicket)
         previewTicket = nil
         let sameItem = entry?.url == previewed?.url
@@ -427,13 +435,16 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
             }
         }
         // Folders and apps show their icon; an item only in the cloud isn't downloaded just to be looked at.
-        guard !entry.isFolder, canThumbnail, statuses.cloud.status(for: entry.url)?.isPlaceholder != true else { return }
+        guard !entry.isFolder, canThumbnail else { return }
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.previewed == entry, self.thumbnails.canThumbnail(entry) else { return }
-                guard self.preview.show(entry.url, size: entry.size, contentType: entry.contentType) else { return }
-                self.preview.isHidden = false
-                self.iconView.isHidden = true
+                self.previewAvailability.check(entry) { [weak self] local in
+                    guard local, let self, self.previewed == entry, self.thumbnails.canThumbnail(entry),
+                          self.preview.show(entry.url, size: entry.size, contentType: entry.contentType) else { return }
+                    self.preview.isHidden = false
+                    self.iconView.isHidden = true
+                }
             }
         }
         previewWork = work
@@ -476,7 +487,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     /// ←/→ (and Home/End) step through the folder; Shift extends the selection from the anchor.
     fileprivate func move(by step: Int, extend: Bool) {
         guard !entries.isEmpty else { return }
-        let current = lead ?? strip.selectionIndexPaths.map(\.item).max()
+        let current = lead ?? strip.selectionIndexPaths.compactMap(entryIndex).max()
         let next: Int = switch step {
         case Int.min: 0
         case Int.max: entries.count - 1
@@ -503,7 +514,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
 
     /// ⌘-double-click on a folder: it opens in a new tab, if tabs are kept in panes. `point` is in the strip's coordinates.
     func openFolderInNewTab(at point: NSPoint) -> Bool {
-        guard let index = strip.indexPathForItem(at: point)?.item, entries.indices.contains(index), entries[index].isFolder else { return false }
+        guard let path = strip.indexPathForItem(at: point), let index = entryIndex(at: path), entries[index].isFolder else { return false }
         return fileDelegate?.fileView(self, openInNewTab: entries[index].url) == true
     }
 
@@ -529,15 +540,15 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         if let index {
             let path = IndexPath(item: index, section: 0)
             guard entries.indices.contains(index), let cell = strip.item(at: path) as? GalleryThumbnailItem,
-                  cell.entry?.fileViewKey == entries[index].fileViewKey else { return nil }
+                  cell.entry == entries[index] else { return nil }
             if !strip.selectionIndexPaths.contains(path) {
                 strip.selectionIndexPaths = [path]
                 lead = index
                 anchor = index
             }
         }
-        reportSelection(confirming: true)
-        return fileDelegate?.contextMenu(for: self, background: background)
+        schedulePreview()
+        return contextMenuForSelection(background: background)
     }
 
     /// A click moves the item in front to the clicked one (not the last of the selection).
@@ -588,7 +599,7 @@ extension GalleryViewController: NSCollectionViewDataSource, NSCollectionViewDel
     }
 
     func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) {
-        lead = Self.lead(lead, keptIn: strip.selectionIndexPaths)
+        lead = Self.lead(lead, keptIn: strip.selectionIndexPaths, index: entryIndex)
         reportSelection()
     }
 
@@ -640,6 +651,7 @@ final class GalleryRootView: NSView {
 
     /// Clicks the preview or its controls don't handle reach this view too; only one that hit it is the background.
     override func mouseDown(with event: NSEvent) {
+        if handlesControlClick(event) { return }
         if event.clickCount == 2, let superview, hitTest(superview.convert(event.locationInWindow, from: nil)) === self,
            controller?.backgroundDoubleClicked() == true { return }
         super.mouseDown(with: event)
@@ -683,11 +695,12 @@ class GalleryStripView: FileCollectionView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if handlesControlClick(event) { return }
         let point = convert(event.locationInWindow, from: nil)
         if event.isCommandDoubleClick, controller?.openFolderInNewTab(at: point) == true { return }
         super.mouseDown(with: event)
-        if let index = indexPathForItem(at: point)?.item {
-            controller?.noteClick(at: index, extending: event.modifierFlags.contains(.shift))
+        if let controller, let path = indexPathForItem(at: point), let index = controller.entryIndex(at: path) {
+            controller.noteClick(at: index, extending: event.modifierFlags.contains(.shift))
         }
         if event.clickCount == 2 { controller?.doubleClicked(at: point) }
     }
@@ -704,10 +717,15 @@ class GalleryStripView: FileCollectionView {
         enclosingScrollView?.reflectScrolledClipView(clip)
     }
 
+    override func rightMouseDown(with event: NSEvent) { showFileContextMenu(for: event) }
+
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard focusForFileContextMenu() else { return nil }
-        let hit = indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item
-        return controller?.contextMenu(at: hit, background: hit == nil)
+        guard focusForFileContextMenu(), let controller else { return nil }
+        guard let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)) else {
+            return controller.contextMenu(at: nil, background: true)
+        }
+        guard let index = controller.entryIndex(at: path) else { return nil }
+        return controller.contextMenu(at: index, background: false)
     }
 }
 
@@ -717,6 +735,7 @@ final class GalleryThumbnailItem: NSCollectionViewItem {
 
     private(set) var entry: FileEntry?
     private let thumbnail = NSImageView()
+    private let cloudBadge = CloudBadge()
     private var thumbnails: FileThumbnails?
     private var ticket: FileThumbnails.Ticket?
     var onThumbnail: ((FileEntry, NSImage) -> Void)?
@@ -752,7 +771,14 @@ final class GalleryThumbnailItem: NSCollectionViewItem {
         thumbnail.unregisterDraggedTypes()
         thumbnail.setAccessibilityElement(false)
         root.addSubview(thumbnail)
+        cloudBadge.drawsBacking = true
+        cloudBadge.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(cloudBadge)
         NSLayoutConstraint.activate([
+            cloudBadge.topAnchor.constraint(equalTo: root.topAnchor, constant: 2),
+            cloudBadge.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 2),
+            cloudBadge.widthAnchor.constraint(equalToConstant: 19),
+            cloudBadge.heightAnchor.constraint(equalToConstant: 19),
             thumbnail.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 6),
             thumbnail.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -6),
             thumbnail.topAnchor.constraint(equalTo: root.topAnchor, constant: 6),
@@ -762,13 +788,15 @@ final class GalleryThumbnailItem: NSCollectionViewItem {
         imageView = thumbnail
     }
 
-    func configure(_ entry: FileEntry, size: CGFloat, scale: CGFloat, thumbnails: FileThumbnails) {
+    func configure(_ entry: FileEntry, size: CGFloat, scale: CGFloat, thumbnails: FileThumbnails, cloud: CloudStatus?) {
         self.thumbnails?.cancel(ticket)
         self.thumbnails = thumbnails
         ticket = nil
         self.entry = entry
-        view.setAccessibilityLabel(entry.displayName)
-        view.toolTip = entry.displayName
+        cloudBadge.status = cloud
+        let label = [entry.displayName, cloudBadge.shownLabel].compactMap { $0 }.joined(separator: ", ")
+        view.setAccessibilityLabel(label)
+        view.toolTip = label
         let canThumbnail = thumbnails.canThumbnail(entry)
         let cached = canThumbnail ? thumbnails.cached(entry, size: size, scale: scale) : nil
         thumbnail.image = cached?.image ?? thumbnails.icon(for: entry)
@@ -786,6 +814,9 @@ final class GalleryThumbnailItem: NSCollectionViewItem {
         thumbnails?.cancel(ticket)
         ticket = nil
         entry = nil
+        cloudBadge.status = nil
+        view.toolTip = nil
+        view.setAccessibilityLabel(nil)
         onThumbnail = nil
     }
 

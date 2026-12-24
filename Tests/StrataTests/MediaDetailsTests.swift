@@ -30,7 +30,7 @@ import os
         let c = try #require(FileEntry(url: tree.url("c.jpg")))
         let owner = RequestOwner(), gate = HeldMediaReads()
         var started = gate.started.makeAsyncIterator()
-        let request = InspectorMediaDetails(copies: environment.services.copies, read: { url, _ in
+        let request = InspectorMediaDetails(copies: environment.services.copies, cloud: environment.services.cloud, read: { url, _ in
             await withTaskCancellationHandler { await gate.read(url) } onCancel: {
                 if url == a.url { MainActor.assumeIsolated { owner.value?.show(b) } }
             }
@@ -144,7 +144,7 @@ import os
         let tree = try TestTree("a.jpg", "b.jpg")
         let gate = HeldMediaReads()
         var started = gate.started.makeAsyncIterator()
-        let request = InspectorMediaDetails(copies: environment.services.copies, read: { url, _ in await gate.read(url) })
+        let request = InspectorMediaDetails(copies: environment.services.copies, cloud: environment.services.cloud, read: { url, _ in await gate.read(url) })
         let a = try #require(FileEntry(url: tree.url("a.jpg"))), b = try #require(FileEntry(url: tree.url("b.jpg")))
         request.show(a)
         #expect(await started.next() == a.url)
@@ -171,7 +171,7 @@ import os
         let tree = try TestTree("a.jpg")
         let gate = HeldMediaReads()
         var started = gate.started.makeAsyncIterator()
-        var request: InspectorMediaDetails? = InspectorMediaDetails(copies: environment.services.copies,
+        var request: InspectorMediaDetails? = InspectorMediaDetails(copies: environment.services.copies, cloud: environment.services.cloud,
             read: { url, _ in await gate.read(url) })
         weak var released = request
         let entry = try #require(FileEntry(url: tree.url("a.jpg")))
@@ -190,7 +190,7 @@ import os
         let environment = try IndependentEnvironment()
         let tree = try TestTree("a.jpg")
         let reads = OSAllocatedUnfairLock(initialState: 0)
-        let request = InspectorMediaDetails(copies: environment.services.copies, read: { _, _ in
+        let request = InspectorMediaDetails(copies: environment.services.copies, cloud: environment.services.cloud, read: { _, _ in
             reads.withLock { $0 += 1 }; return MediaDetails()
         })
         let entry = try #require(FileEntry(url: tree.url("a.jpg")))

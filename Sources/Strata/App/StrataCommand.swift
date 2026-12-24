@@ -1,4 +1,5 @@
 import AppKit
+import StrataActions
 
 /// Native command definitions shared by menus, the toolbar and the palette. Identity follows the action and tag
 /// already used by Settings ▸ Shortcuts, so changing a title or language never changes the command or its shortcut.
@@ -50,8 +51,8 @@ struct StrataCommand {
         return (symbol ?? fallback).flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
     }
 
-    var shortcut: String? {
-        let display = ShortcutStore.shared.display(for: id, fallback: .init(key: key, modifiers: modifiers.rawValue))
+    func shortcut(in shortcuts: ShortcutStore) -> String? {
+        let display = shortcuts.display(for: id, fallback: .init(key: key, modifiers: modifiers.rawValue))
         return display.isEmpty ? nil : display
     }
 
@@ -107,6 +108,12 @@ struct StrataCommand {
     static func hiddenFilesTitle(showing: Bool) -> String {
         showing ? String(localized: "Hide Hidden Files") : String(localized: "Show Hidden Files")
     }
+    static let toggleDimIgnoredFiles = Self(dimIgnoredFilesTitle(dimming: false), #selector(BrowserViewController.toggleDimIgnoredFiles(_:)), .browser, symbol: "circle.lefthalf.filled")
+    /// Only the palette describes the next action. Both menus use the same checked title.
+    static func dimIgnoredFilesTitle(dimming: Bool) -> String {
+        dimming ? String(localized: "Don’t Dim Ignored Files", comment: "Files that Git ignores look like any other")
+            : String(localized: "Dim Ignored Files", comment: "Files that Git ignores look faded")
+    }
     static let toggleFoldersFirst = Self(String(localized: "Keep Folders on Top"), #selector(BrowserViewController.toggleFoldersFirst(_:)), .browser, symbol: "folder")
     static let toggleDualPane = Self(String(localized: "Dual Pane"), #selector(BrowserWindowController.toggleDualPane(_:)), .window, "\\", symbol: "rectangle.split.2x1")
     static let focusOtherPane = Self(String(localized: "Focus Other Pane"), #selector(BrowserWindowController.focusOtherPane(_:)), .window, "\\", [.command, .option], symbol: "arrow.left.arrow.right")
@@ -161,6 +168,11 @@ struct StrataCommand {
         return command
     }
 
+    static func customAction(_ action: CustomAction) -> Self {
+        Self(action.name, #selector(BrowserWindowController.performCustomAction(_:)), .window,
+             id: action.commandID, symbol: action.icon)
+    }
+
     static func container(_ action: ContainerAction) -> Self {
         var command = Self(ContainerControl.title(action), #selector(BrowserViewController.containerAction(_:)), .browser,
                            id: "containerAction:" + action.rawValue, symbol: ContainerControl.symbol(action))
@@ -170,5 +182,16 @@ struct StrataCommand {
 
     private static func function(_ key: Int) -> String {
         UnicodeScalar(key).map { String(Character($0)) } ?? ""
+    }
+}
+
+extension CustomAction {
+    private static let commandPrefix = "customAction."
+    var commandID: String { Self.commandPrefix + id.uuidString }
+
+    static func commandID(_ raw: String) -> UUID? {
+        guard raw.hasPrefix(commandPrefix), let id = UUID(actionIdentifier: raw.dropFirst(commandPrefix.count)),
+              raw == commandPrefix + id.uuidString else { return nil }
+        return id
     }
 }

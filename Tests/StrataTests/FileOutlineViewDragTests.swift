@@ -12,7 +12,7 @@ import Testing
         let copies = CopyProviders([], remoteCopies: RemoteCopyStore(root: tree.url("Servers"), server: { _ in nil }),
                                    containerCopies: ContainerCopyStore(root: tree.url("Containers")), clipboardRoot: tree.url("Clipboard"))
         let list = FileOutlineView(copies: copies)
-        let drag = FileDrag([URL(fileURLWithPath: "/strata-drag-fixture/a.txt")], offering: [.copy, .move], option: false)
+        let drag = FileDrag([URL(fileURLWithPath: "/strata-drag-fixture/a.txt")], offering: [.copy, .move])
         #expect(!list.isReceivingDrag)
         _ = list.draggingEntered(drag)
         #expect(list.isReceivingDrag)

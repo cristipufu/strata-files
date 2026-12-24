@@ -103,6 +103,13 @@ struct FTPTests {
         #expect(throws: CocoaError.self) { try FTPListing.entries(Data((longest + "x\r\n").utf8)) }
     }
 
+    @Test func aListingKeepsBothFTPSpellingsForExactLookups() throws {
+        let names = ["Café", "Cafe\u{301}", "\u{301}name"]
+        let lines = names.map { "type=file;size=1; " + $0 + "\r\n" }.joined()
+        let entries = try FTPListing.entries(Data(lines.utf8))
+        #expect(entries.map { Array($0.name.utf8) } == names.map { Array($0.utf8) })
+    }
+
     @Test func profilesAndListingsRejectAmbiguousInput() throws {
         for address in ["ftp://user@host", "ftpes://user:secret@host", "ftpes://host/a/../b", "ftpes://host?q=x", "ftpes://fixture:999999999999999999999999", "ftpes://fixture:65536"] {
             #expect(throws: (any Error).self) { try RemoteServer.ftpProfile(address: address, protection: .explicit, name: "", start: "", editing: nil) }

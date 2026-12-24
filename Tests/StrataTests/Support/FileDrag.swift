@@ -4,15 +4,15 @@ import UniformTypeIdentifiers
 @testable import Strata
 
 /// A drag of files a test makes, for the native drop delegates without posting a drag: a private pasteboard, the
-/// operations its source offers, and whether Option is held, so nothing depends on the keyboard of the Mac the tests
+/// operations its source offers, and its modifiers, so nothing depends on the keyboard of the Mac the tests
 /// run on. Each is a drag of its own (`DragFacts` keeps what one drag has read). No drag images. Promised files are
 /// the app dragging them (`init(promising:)`): written when received, as BetterZip does.
 final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     private static let drags = Mutex(0)
 
-    let draggingPasteboard = NSPasteboard(name: .init("StrataFileDrag.\(UUID().uuidString)"))
+    let draggingPasteboard = NSPasteboard.withUniqueName()
     let draggingSourceOperationMask: NSDragOperation
-    let optionHeld: Bool
+    var dragModifiers: NSEvent.ModifierFlags
     let draggingSequenceNumber: Int
     var draggingDestinationWindow: NSWindow? { nil }
     var draggingLocation: NSPoint = .zero
@@ -24,9 +24,9 @@ final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     var numberOfValidItemsForDrop = 1
     var springLoadingHighlight: NSSpringLoadingHighlight { .none }
 
-    init(_ urls: [URL], offering mask: NSDragOperation = .copy, option: Bool = false) {
+    init(_ urls: [URL], offering mask: NSDragOperation = .copy, modifiers: NSEvent.ModifierFlags = []) {
         draggingSourceOperationMask = mask
-        optionHeld = option
+        dragModifiers = modifiers
         draggingSequenceNumber = Self.drags.withLock { count in
             count += 1
             return 1_000_000 + count
@@ -38,6 +38,8 @@ final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     convenience init(_ url: URL) {
         self.init([url])
     }
+
+    isolated deinit { draggingPasteboard.releaseGlobally() }
 
     private var sources: [PromisedFileSource] = []
     var promised: [any PromisedFileReceiving] { sources }
@@ -97,7 +99,7 @@ final class PromisedFileSource: NSObject, NSFilePromiseProviderDelegate, Promise
 }
 
 private extension Result {
-    var failure: Failure? {
+    nonisolated var failure: Failure? {
         if case .failure(let error) = self { error } else { nil }
     }
 }

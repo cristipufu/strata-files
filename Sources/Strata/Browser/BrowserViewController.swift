@@ -5,6 +5,8 @@ protocol BrowserViewControllerDelegate: AnyObject {
     func browserShowInspector(_ browser: BrowserViewController)
     func browserSelectionDidChange(_ browser: BrowserViewController)
     func browserContentDidChange(_ browser: BrowserViewController)
+    func browserWillReload(_ browser: BrowserViewController)
+    func browserVisibleFoldersDidChange(_ browser: BrowserViewController)
     func browserStatusDidChange(_ browser: BrowserViewController)
     /// Column view moved deeper without changing the browser's folder.
     func browser(_ browser: BrowserViewController, columnLocationChanged url: URL)
@@ -24,6 +26,8 @@ protocol BrowserViewControllerDelegate: AnyObject {
 }
 
 extension BrowserViewControllerDelegate {
+    func browserWillReload(_ browser: BrowserViewController) {}
+    func browserVisibleFoldersDidChange(_ browser: BrowserViewController) {}
     func browser(_ browser: BrowserViewController, openInNewTab folder: URL) {}
 }
 
@@ -40,10 +44,19 @@ extension NSUserInterfaceItemIdentifier {
     static let size = Self("size")
     static let kind = Self("kind")
     static let tags = Self("tags")
+    static let cloud = Self("cloud")
     static let location = Self("location")
     static let nameCell = Self("NameCell")
     static let textCell = Self("TextCell")
+    static let cloudCell = Self("CloudCell")
     static let groupCell = Self("GroupCell")
+}
+
+/// A temporary browser can show a folder during a drag. Only the original pane can own its transfers.
+protocol BrowserDropPreview: AnyObject {
+    func receiver(for drag: Int, from browser: BrowserViewController) -> BrowserViewController?
+    func open(_ folder: URL, drag: Int, from browser: BrowserViewController)
+    func browserLeft(_ browser: BrowserViewController)
 }
 
 final class BrowserViewController: NSViewController {
@@ -54,12 +67,15 @@ final class BrowserViewController: NSViewController {
     let loading: BrowserLoading
     var directoryReads: DirectoryReadSession { loading.reads }
 
-    init(services: BrowserServices) {
+    init(services: BrowserServices, previewing drag: (any BrowserDropPreview)? = nil) {
         self.services = services
+        isDropPreview = drag != nil
+        tabFileDrag = drag
+        cloudCommands = CloudCommands(cloud: services.cloud, home: services.homeFolder)
         mode = BrowserViewMode(rawValue: services.preferences.viewMode) ?? .list
         iconSize = services.preferences.gridIconSize
         loading = BrowserLoading(reader: services.directories, volumeSpace: services.volumeSpace)
-        mediaInfo = MediaInfoLoader(copies: services.copies, reader: services.mediaReader)
+        mediaInfo = MediaInfoLoader(copies: services.copies, cloud: services.cloud, reader: services.mediaReader)
         outlineView = FileOutlineView(copies: services.copies)
         sizer = FolderSizer(reader: services.folderSizes)
         super.init(nibName: nil, bundle: nil)
@@ -79,32 +95,7 @@ final class BrowserViewController: NSViewController {
     var isLoadingFolder: Bool { directory != nil && !isShowingResults && !isLoaded }
     override func viewDidLayout() {
         super.viewDidLayout()
-        fitColumnsToWidth()
-    }
-
-    /// In a narrow list (a dual-pane side, a small window) Kind, then Date and Where, give up width down to their
-    /// minimums before the columns run off the edge; Name keeps the rest.
-    private func fitColumnsToWidth() {
-        let visible = outlineView.tableColumns.filter { !$0.isHidden }
-        let spacing = outlineView.intercellSpacing.width * CGFloat(visible.count + 1)
-        var excess = visible.reduce(0) { $0 + $1.width } + spacing - scrollView.contentView.bounds.width
-        guard excess > 1 else { return }
-        for id in [NSUserInterfaceItemIdentifier.kind, .tags, .location, .fileExtension, .dimensions, .width, .height, .duration, .added, .created, .modified, .name] {
-            guard excess > 0, let column = outlineView.tableColumn(withIdentifier: id), !column.isHidden else { continue }
-            let give = min(excess, column.width - column.minWidth)
-            guard give > 0 else { continue }
-            column.width -= give
-            excess -= give
-        }
-    }
-
-    /// Name gets whatever the other visible columns leave (it's the column that absorbs width changes).
-    func fitNameColumn() {
-        guard let name = outlineView.tableColumn(withIdentifier: .name) else { return }
-        let others = outlineView.tableColumns.filter { $0 !== name && !$0.isHidden }
-        let spacing = outlineView.intercellSpacing.width * CGFloat(others.count + 1)
-        let available = scrollView.contentView.bounds.width - others.reduce(0) { $0 + $1.width } - spacing
-        name.width = max(name.minWidth, available)
+        layoutListColumns()
     }
 
     var filter: String { listing.filter }
@@ -123,6 +114,7 @@ final class BrowserViewController: NSViewController {
     let sizer: FolderSizer
     let mediaInfo: MediaInfoLoader
 
+    let columnFit = ListColumnFit()
     let listing = BrowserListing()
     var nodes: [FileNode] { listing.nodes }
     var rows: [FileNode] { listing.rows }
@@ -138,10 +130,16 @@ final class BrowserViewController: NSViewController {
     private(set) var navigationRevision = 0
     private(set) var visibilityRevision = 0
     private(set) var selectionRevision = 0
+    let cloudCommands: CloudCommands
     let actionSession = CustomActionSession()
+    let fileDrops = PendingFileDrops()
+    let isDropPreview: Bool
+    weak var tabFileDrag: (any BrowserDropPreview)?
     weak var compressionSheet: CompressionController?
 
     func tabWillHide() {
+        tabFileDrag?.browserLeft(self)
+        columnFit.pause()
         visibilityRevision += 1
         cancelSelectionActions()
     }
@@ -185,7 +183,8 @@ final class BrowserViewController: NSViewController {
                         childFolderSizes: { [weak self] in self?.childFolderSizes($0) ?? [:] },
                         media: { [weak self] in self?.mediaInfo.cached($0) },
                         requestMedia: { [weak self] in self?.mediaInfo.request($0) },
-                        tags: { [tags = services.tags] in tags.cachedTags(for: $0).map(\.name) }))
+                        tags: { [tags = services.tags] in tags.cachedTags(for: $0).map(\.name) },
+                        cloud: { [cloud = services.cloud] in cloud.status(for: $0) }))
     let pending = BrowserPendingActions()
     var isApplyingListing = false {
         willSet {
@@ -250,9 +249,9 @@ final class BrowserViewController: NSViewController {
     var allRows: [FileNode] { nodes }
     func openEntries(_ entries: [FileEntry]) { open(entries) }
     func contextMenu() -> NSMenu { makeContextMenu() }
-    func moveOrCopy(_ urls: [URL], into target: URL, move: Bool) { transfer(urls, into: target, move: move) }
 
     isolated deinit {
+        stopObservingChanges()
         services.previews.invalidate(owner: self)
     }
 
@@ -292,6 +291,7 @@ final class BrowserViewController: NSViewController {
         preferences.notifications.addObserver(self, selector: #selector(prefsChanged), name: .prefsChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(alternatingRowsChanged), name: .alternatingRowsChanged, object: preferences)
         preferences.notifications.addObserver(self, selector: #selector(listNamesChanged), name: .listNamesChanged, object: preferences)
+        preferences.notifications.addObserver(self, selector: #selector(fitColumnWidthsChanged), name: .fitColumnWidthsChanged, object: preferences)
         preferences.notifications.addObserver(self, selector: #selector(appearanceChanged), name: .appearanceChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(listColumnsChanged), name: .listColumnsChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(viewOptionsChanged), name: .viewOptionsChanged, object: nil)
@@ -301,6 +301,7 @@ final class BrowserViewController: NSViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(capacityMountsChanged), name: VolumeCapacityCache.mountsChanged, object: services.volumeSpace)
         NotificationCenter.default.addObserver(self, selector: #selector(indexChanged), name: .indexDidChange, object: services.index)
         NotificationCenter.default.addObserver(self, selector: #selector(gitStatusChanged), name: .gitStatusDidChange, object: services.git)
+        preferences.notifications.addObserver(self, selector: #selector(dimsIgnoredFilesChanged), name: .dimsIgnoredFilesChanged, object: preferences)
         NotificationCenter.default.addObserver(self, selector: #selector(gitIntegrationChanged), name: .gitIntegrationDidChange, object: services.git)
         NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .tagsChanged, object: services.tags)
         NotificationCenter.default.addObserver(self, selector: #selector(containerFilesFetched(_:)), name: .containerFilesFetched, object: nil)
@@ -308,8 +309,7 @@ final class BrowserViewController: NSViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .tagsLoaded, object: services.tags)
         NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .tagCatalogChanged, object: services.tags.catalog)
         NotificationCenter.default.addObserver(self, selector: #selector(iconsLoaded(_:)), name: .iconsLoaded, object: nil)
-        // Cloud badges redraw the same way.
-        NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .cloudStatusChanged, object: services.cloud)
+        NotificationCenter.default.addObserver(self, selector: #selector(cloudStatusChanged(_:)), name: .cloudStatusChanged, object: services.cloud)
     }
 
     private func configureOutline() {
@@ -355,6 +355,7 @@ final class BrowserViewController: NSViewController {
         for column in ListColumn.allCases {
             addColumn(NSUserInterfaceItemIdentifier(column.rawValue), column.title, width: column.preferredWidth,
                       min: column.minWidth, ascending: column.ascending, alignment: column.alignment)
+            if let symbol = column.headerSymbol { showSymbol(symbol, titled: column.title, inHeaderOf: column) }
         }
         addColumn(.location, String(localized: "Where"), width: 220, min: 100, ascending: true)
         ov.tableColumn(withIdentifier: .location)?.isHidden = true
@@ -364,12 +365,25 @@ final class BrowserViewController: NSViewController {
         }
     }
 
+    private func showSymbol(_ name: String, titled title: String, inHeaderOf column: ListColumn) {
+        guard let column = outlineView.tableColumn(withIdentifier: .init(column.rawValue)),
+              let image = NSImage(systemSymbolName: name, accessibilityDescription: title)?
+                .withSymbolConfiguration(.init(pointSize: 11, weight: .regular)) else { return }
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        let header = NSMutableAttributedString(attachment: attachment)
+        let centered = NSMutableParagraphStyle()
+        centered.alignment = .center
+        header.addAttributes([.paragraphStyle: centered, .foregroundColor: NSColor.headerTextColor], range: NSRange(location: 0, length: header.length))
+        column.headerCell.attributedStringValue = header
+        column.headerToolTip = title
+    }
+
     /// Right-click the column titles to show or hide a column (Name always shows; Where comes with results).
     private func columnsMenu() -> NSMenu {
-        let ov = outlineView
         let columnsMenu = NSMenu()
         for id in Self.optionalColumns {
-            guard let column = ov.tableColumn(withIdentifier: id) else { continue }
+            guard let column = ListColumn(rawValue: id.rawValue) else { continue }
             let item = NSMenuItem(title: column.title, action: #selector(toggleListColumn(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = id.rawValue
@@ -412,7 +426,7 @@ final class BrowserViewController: NSViewController {
     /// Shows the columns you haven't hidden (and ticks them in the menu on the titles); Name takes up the difference
     /// (before the list is laid out, the window's first layout does that).
     private func applyColumnVisibility(fitName: Bool) {
-        let hidden = preferences.hiddenListColumns
+        let hidden = preferences.hiddenListColumns, showedCloud = showsCloudColumn
         for id in Self.optionalColumns {
             outlineView.tableColumn(withIdentifier: id)?.isHidden = hidden.contains(id.rawValue)
         }
@@ -420,7 +434,11 @@ final class BrowserViewController: NSViewController {
             item.state = (item.representedObject as? String).map { hidden.contains($0) ? .off : .on } ?? .off
         }
         if fitName { fitNameColumn() }
+        // The badges beside the names come and go with it.
+        if showedCloud != showsCloudColumn { refreshVisibleListRows() }
     }
+
+    var showsCloudColumn: Bool { outlineView.tableColumn(withIdentifier: .cloud)?.isHidden == false }
 
     private func addColumn(_ id: NSUserInterfaceItemIdentifier, _ title: String, width: CGFloat, min: CGFloat,
                            ascending: Bool, alignment: NSTextAlignment = .left) {
@@ -448,6 +466,7 @@ final class BrowserViewController: NSViewController {
         if restorePresentation, account == nil { restoreFolderPresentation(at: url, showing: false) }
         var watched: Task<Void, Never>?
         if isNewDirectory {
+            columnFit.reset()
             cancelPendingActions()
             clearFilter()
             resorting.cancel()
@@ -722,9 +741,10 @@ final class BrowserViewController: NSViewController {
         if complete, generation == appliedGeneration { refreshChangedFiles([]) }
     }
 
-    func loadChildren(of node: FileNode, selecting requested: [URL] = []) {
+    func loadChildren(of node: FileNode, selecting requested: [URL] = [], invalidateCopy: Bool = false) {
         let watched = watchExpandedFolder(node)
-        loading.loadChildren(of: node, showHidden: preferences.showHidden, applications: applicationFolders, after: watched) { [weak self, weak node] entries in
+        loading.loadChildren(of: node, showHidden: preferences.showHidden, applications: applicationFolders,
+                             invalidateCopy: invalidateCopy, after: watched) { [weak self, weak node] entries in
             guard let self, let node, self.node(for: node.url) === node else { return }
             if inlineRename.isEditing {
                 // The root listing is held until editing ends; applying it rereads the expanded folders.
@@ -845,6 +865,9 @@ final class BrowserViewController: NSViewController {
     func ordered(_ a: FileEntry, _ b: FileEntry) -> Bool { ordering.ordered(a, b) }
 
     func noteNavigationContextChanged() {
+        tabFileDrag?.browserLeft(self)
+        fileDrops.cancel()
+        cloudCommands.cancel()
         cancelSelectionActions()
         objectActions?.cancel()
         objectActions = nil
@@ -929,7 +952,7 @@ final class BrowserViewController: NSViewController {
     func resortAfterMetadata() {
         guard canResortDisplayedRows, filtering.typed.isEmpty else { return }
         if inlineRename.isEditing { return resorting.holdForEditing() }
-        if ordering.choice?.key == .tags { columnController?.resortLoadedColumns() }
+        if [.tags, .cloud].contains(ordering.choice?.key) { columnController?.resortLoadedColumns() }
         let selection = selectedURLs
         var sorted = nodes
         let changedParents = ordering.sort(&sorted)
@@ -1080,7 +1103,9 @@ final class BrowserViewController: NSViewController {
         if scroll, let first = indexes.first { outlineView.scrollRowToVisible(first) }
     }
 
-    var footer: BrowserFooter {
+    var footer: BrowserFooter { footer(searchSummary: "") }
+
+    func footer(searchSummary: String) -> BrowserFooter {
         if serverCommands.isCheckingDeletion {
             return BrowserFooter(details: String(localized: "Checking…"), showsProgress: true)
         }
@@ -1095,10 +1120,11 @@ final class BrowserViewController: NSViewController {
         if accountBrowser != nil, let directory, let (server, _) = services.remote.copies.server(containing: directory) {
             return BrowserFooter(details: server.name)
         }
+        if isShowingResults && !isLoaded { return BrowserFooter(details: searchSummary) }
         guard isLoaded, loadError == nil || loading.hasPartialListing else { return BrowserFooter() }
         var parts: [String]
         if isShowingResults {
-            parts = results.status(shown: filter.isEmpty ? nodes.count : rows.count)
+            parts = results.status(shown: filter.isEmpty ? nodes.count : rows.count, searchSummary: searchSummary)
         } else {
             parts = [filter.isEmpty
                 ? String(localized: "\(nodes.count) items", comment: "plural")
@@ -1117,18 +1143,21 @@ final class BrowserViewController: NSViewController {
                 : String(localized: "\(selected.count) selected", comment: "plural"))
         }
         var footer = BrowserFooter(details: parts.joined(separator: "  ·  "))
-        if let volumeSpace, !isShowingResults {
-            footer.capacity = String(localized: "\(Format.bytes(volumeSpace.free)) free", comment: "Status bar: physically free space on the folder’s disk")
-        }
+        footer.capacity = freeSpace ?? ""
         return footer
+    }
+
+    private var freeSpace: String? {
+        guard !isShowingResults else { return nil }
+        return volumeSpace.map {
+            String(localized: "\(Format.bytes($0.free)) free on disk", comment: "Status bar: physically free space on the folder’s disk")
+        }
     }
 
     var volumeSpaceDescription: String? {
         guard !isShowingResults, let space = volumeSpace else { return nil }
         var lines: [String] = []
-        if let total = space.total, total >= space.free {
-            lines.append(String(localized: "\(Format.bytes(total - space.free)) used of \(Format.bytes(total))", comment: "Drive storage: actual occupied space and capacity"))
-        }
+        if let usage = space.usage { lines.append(usage.summary) }
         lines.append(String(localized: "\(Format.bytes(space.free)) physically free", comment: "Drive storage: unallocated space"))
         if let available = loading.space.availableIncludingReclaimable {
             lines.append(String(localized: "\(Format.bytes(available)) available including reclaimable space", comment: "Drive storage: macOS availability includes purgeable files"))

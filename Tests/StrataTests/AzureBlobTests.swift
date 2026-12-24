@@ -36,6 +36,19 @@ extension S3Tests {
         #expect(!link.absoluteString.contains(secret))
     }
 
+    @Test func azureChecksListingAndVersionNamesByBytes() async throws {
+        let client = try azure()
+        FakeS3.answer = { _ in
+            let names = ["Café", "Cafe\u{301}", "Café/\u{301}file", "Cafe\u{301}/keep"]
+            let entries = names.enumerated().map { id, name in
+                "<Blob><Name>\(name)</Name><VersionId>\(id)</VersionId><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified><Content-Length>1</Content-Length></Properties></Blob>"
+            }.joined()
+            return (200, [:], Data("<EnumerationResults><Blobs>\(entries)</Blobs><NextMarker/></EnumerationResults>".utf8))
+        }
+        #expect(try await client.listAll("Café/").map(\.key) == ["Café/\u{301}file"])
+        #expect(try await client.revisions(for: "Café").map(\.id) == ["0"])
+    }
+
     @Test func azureRestoreKeepsTheOriginalWhenItChangesAndAddressesOneVersion() async throws {
         let client = try azure()
         let current = Mutex("original")

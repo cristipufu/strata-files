@@ -42,6 +42,49 @@ import Synchronization
         }
     }
 
+    @Test func shownChildrenInformTheFolderWithoutWalkingItOrRacingAParentRefresh() async throws {
+        let outer = URL(fileURLWithPath: "/cloud"), folder = outer.appending(path: "folder"), other = outer.appending(path: "other")
+        let missing = folder.appending(path: "a"), moving = folder.appending(path: "b"), gate = HeldCloudReads()
+        var started = gate.started.makeAsyncIterator()
+        let store = CloudStore(reader: { urls, _ in await gate.read(urls) })
+        let listed = try #require(store.load(paths: [folder.path, other.path], in: outer))
+        #expect(await started.next() == [folder.path, other.path])
+        let inside = try #require(store.load(paths: [missing.path], in: folder))
+        #expect(await started.next() == [missing.path])
+        try await gate.finish(1, statuses: [missing.path: .cloudOnly]); await inside.value
+        try await gate.finish(0, statuses: [folder.path: .folder, other.path: .downloaded]); await listed.value
+        #expect(store.status(for: folder) == .partlyDownloaded)
+
+        let more = try #require(store.append(paths: [moving.path], in: folder))
+        #expect(await started.next() == [moving.path])
+        try await gate.finish(2, statuses: [moving.path: .downloading]); await more.value
+        #expect(store.status(for: folder) == .downloading)
+        let parent = try #require(store.load(paths: [folder.path, other.path], in: outer))
+        #expect(await started.next() == [folder.path, other.path])
+        let current = try #require(store.load(paths: [missing.path, moving.path], in: folder))
+        #expect(await started.next() == [missing.path, moving.path])
+        try await gate.finish(4, statuses: [missing.path: .downloaded, moving.path: .downloaded]); await current.value
+        #expect(store.status(for: folder) == .folder)
+        try await gate.finish(3, statuses: [folder.path: .folder, other.path: .downloaded]); await parent.value
+        #expect(store.status(for: folder) == .folder && store.status(for: other) == .downloaded)
+        #expect(await gate.count == 5)
+    }
+
+    @Test func partialAndDisappearingChildFactsPropagateOnlyThroughKnownFolders() async throws {
+        let root = URL(fileURLWithPath: "/cloud"), branch = root.appending(path: "branch")
+        let folder = branch.appending(path: "folder"), file = folder.appending(path: "file")
+        let store = CloudStore { paths, _ in
+            (paths, Dictionary(uniqueKeysWithValues: paths.map { ($0, $0 == file.path ? CloudStatus.cloudOnly : .folder) }))
+        }
+        await store.load(paths: [branch.path], in: root)?.value
+        await store.load(paths: [folder.path], in: branch)?.value
+        await store.load(paths: [file.path], in: folder)?.value
+        #expect([folder, branch].map { store.status(for: $0) } == [.partlyDownloaded, .partlyDownloaded])
+        await store.load(paths: [], in: folder)?.value
+        #expect([folder, branch].map { store.status(for: $0) } == [.folder, .folder])
+        #expect(store.status(for: file) == nil)
+    }
+
     @Test func pendingReadsAreBoundedAndReleaseTheirStoreBeforeIOFinishes() async throws {
         let folder = URL(fileURLWithPath: "/cloud"), gate = HeldCloudReads()
         let a = folder.appending(path: "a"), b = folder.appending(path: "b"), c = folder.appending(path: "c")
@@ -52,7 +95,7 @@ import Synchronization
         let second = try #require(store?.append(paths: [b].map(\.path), in: folder))
         #expect(await started.next() == [b].map(\.path))
         let waiting = try #require(store?.append(paths: [c].map(\.path), in: folder))
-        weak var released = store
+        weak let released = store
         store = nil
         #expect(released == nil && first.isCancelled && second.isCancelled && waiting.isCancelled)
         try await gate.finish(0, statuses: [:]); try await gate.finish(1, statuses: [:])

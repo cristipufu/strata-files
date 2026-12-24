@@ -62,7 +62,7 @@ struct CopyFetchesTests {
         let gate = HeldRead()
         let file = fetches.request("/copy/a") { Task { try await gate.read() } }
         let tree = fetches.request("/copy/a", kind: .tree) { Task {} }
-        let child = fetches.request("/copy/a/child") { Task {} }
+        let child = fetches.request("/copy/a/\u{301}child") { Task {} }
         let neighbor = fetches.request("/copy/ab") { Task {} }
         let other = fetches.request("/elsewhere/a") { Task {} }
         await gate.waitUntilStarted()

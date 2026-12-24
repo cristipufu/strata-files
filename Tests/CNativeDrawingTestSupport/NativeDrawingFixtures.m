@@ -109,7 +109,11 @@ BOOL STBadgeFontSurvivesTextRelease(void) {
 BOOL STReadViewIsFlipped(NSView *view) { return view.isFlipped; }
 BOOL STReadViewIsOpaque(NSView *view) { return view.isOpaque; }
 NSRect STConvertViewRect(NSView *view, NSRect rect) { return [view convertRect:rect toView:nil]; }
-BOOL STDrawingProbeIsMainThread(void) { return NSThread.isMainThread; }
+void STProbeViewGeometry(NSView *view, void (^read)(NSView *)) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool { read(view); }
+    });
+}
 
 NSError *STDrawLegacyBadgeText(NSString *text, NSColor *color, NSRect tile) {
     @try {

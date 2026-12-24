@@ -9,7 +9,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     static let shared: SettingsWindowController = {
         let services = BrowserServices.shared
         return SettingsWindowController(preferences: services.preferences, userThemes: .shared,
-                                        tags: services.tags, actions: services.customActions)
+                                        tags: services.tags, actions: services.customActions, shortcuts: services.shortcuts)
     }()
     let tagManagement: TagManagement
     private let room: SettingsRoom
@@ -20,7 +20,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     /// `preferences` and `userThemes`: whose color themes Appearance offers, and whose themes folder is read again
     /// as Settings comes forward.
-    init(preferences: Prefs, userThemes: UserThemes, tags: TagStore, actions: CustomActionStore) {
+    init(preferences: Prefs, userThemes: UserThemes, tags: TagStore, actions: CustomActionStore, shortcuts: ShortcutStore) {
         let tagManagement = TagManagement(store: tags)
         self.tagManagement = tagManagement
         self.preferences = preferences
@@ -35,8 +35,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         settingsFocus = focus
         func pane(_ page: SettingsPage, _ symbol: String, _ view: some View) -> NSTabViewItem {
             let title = page.title
-            // Each pane reports its own height, so the window resizes to fit it (like System Settings panes) instead of
-            // leaving short panes floating; a longer pane scrolls (see `fitToScreen`). Its title names it.
+            // Each pane reports its own height. A pane taller than the screen scrolls (see `fitToScreen`).
             let host = NSHostingController(rootView: SettingsPaneView(room: room, focus: focus, page: page, content: view))
             host.sizingOptions = [.preferredContentSize]
             host.title = title
@@ -51,8 +50,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs.addTabViewItem(pane(.terminal, "terminal", TerminalSettings()))
         tabs.addTabViewItem(pane(.appearance, "paintbrush", AppearanceSettings(themes: themeChoices, preferences: preferences)))
         tabs.addTabViewItem(pane(.tags, "tag", TagSettings(editing: TagEditing(management: tagManagement))))
-        tabs.addTabViewItem(pane(.shortcuts, "keyboard", ShortcutSettings()))
-        tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions).settingAnchor(.customActions)))
+        let shortcutSettings = ShortcutSettings(store: shortcuts, window: { [weak tabs] in tabs?.viewIfLoaded?.window })
+        tabs.addTabViewItem(pane(.shortcuts, "keyboard", shortcutSettings))
+        tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions, preferences: preferences)))
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
         // Settings joins Strata’s full-screen Space instead of taking focus back to its old desktop.
@@ -150,15 +150,24 @@ private struct SettingsPaneView<Content: View>: View {
     }
 }
 
-/// Bridges a `Prefs` property into SwiftUI and refreshes when it changes.
-private struct PrefToggle: View {
+/// A switch can have other writers, such as a browser menu in another window.
+struct PrefToggle: View {
     let title: String.LocalizationValue
     let caption: String.LocalizationValue?
     let get: () -> Bool
     let set: (Bool) -> Void
+    var updates: NotificationCenter.Publisher?
     @State private var value = false
 
     var body: some View {
+        if let updates {
+            control.onReceive(updates) { _ in value = get() }
+        } else {
+            control
+        }
+    }
+
+    private var control: some View {
         Toggle(isOn: Binding(get: { value }, set: { value = $0; set($0) })) {
             Text(String(localized: title))
             if let caption { Text(String(localized: caption)) }
@@ -177,20 +186,28 @@ private struct GeneralSettings: View {
         _returnOpens = State(initialValue: preferences.returnOpens)
     }
 
+    private var browsingChanges: NotificationCenter.Publisher {
+        preferences.notifications.publisher(for: .prefsChanged)
+    }
+
     var body: some View {
         Form {
             LanguageSection().settingAnchor(.language)
             Section("Browsing") {
                 PrefToggle(title: "Show hidden files", caption: "Also ⇧⌘. in any window.",
-                           get: { preferences.showHidden }, set: { preferences.showHidden = $0 }).settingAnchor(.hiddenFiles)
+                           get: { preferences.showHidden }, set: { preferences.showHidden = $0 },
+                           updates: browsingChanges).settingAnchor(.hiddenFiles)
                 PrefToggle(title: "Keep folders on top", caption: nil,
-                           get: { preferences.foldersFirst }, set: { preferences.foldersFirst = $0 }).settingAnchor(.foldersFirst)
+                           get: { preferences.foldersFirst }, set: { preferences.foldersFirst = $0 },
+                           updates: browsingChanges).settingAnchor(.foldersFirst)
                 PrefToggle(title: "Address bar in each pane",
                            caption: "In Dual Pane, each side has its own path bar instead of just the folder name.",
-                           get: { preferences.dualPaneAddressBars }, set: { preferences.dualPaneAddressBars = $0 }).settingAnchor(.addressBars)
+                           get: { preferences.dualPaneAddressBars }, set: { preferences.dualPaneAddressBars = $0 },
+                           updates: browsingChanges).settingAnchor(.addressBars)
                 PrefToggle(title: "Open new tabs in each pane",
                            caption: "⌘T opens a tab in the pane that has focus instead of a window tab. Each pane keeps its own tabs.",
-                           get: { preferences.tabsInPanes }, set: { preferences.tabsInPanes = $0 }).settingAnchor(.tabsInPanes)
+                           get: { preferences.tabsInPanes }, set: { preferences.tabsInPanes = $0 },
+                           updates: browsingChanges).settingAnchor(.tabsInPanes)
                 PrefToggle(title: "Reopen windows from last time", caption: "Windows, tabs and panes come back when Strata Files starts.",
                            get: { preferences.reopenWindows }, set: { preferences.reopenWindows = $0 }).settingAnchor(.reopenWindows)
                 PrefToggle(title: "Open archives like folders",
@@ -218,12 +235,16 @@ private struct GeneralSettings: View {
             Section("Copying") {
                 PrefToggle(title: "Verify copies",
                            caption: "Reads every copied file back and compares it with the original. Slower, but catches failing disks and cables.",
-                           get: { Prefs.shared.verifyCopies }, set: { Prefs.shared.verifyCopies = $0 }).settingAnchor(.verifyCopies)
+                           get: { preferences.verifyCopies }, set: { preferences.verifyCopies = $0 }).settingAnchor(.verifyCopies)
             }
             Section("Git") {
                 PrefToggle(title: "Git integration",
                            caption: "Shows each file’s status, the branch in the path bar and the Git card in the inspector. Turned off, Strata Files never runs git, and project cleanup offers nothing, since it can’t tell what git tracks.",
-                           get: { preferences.gitIntegration }, set: { preferences.gitIntegration = $0 }).settingAnchor(.gitIntegration)
+                           get: { preferences.gitIntegration }, set: { preferences.gitIntegration = $0 },
+                           updates: preferences.notifications.publisher(for: .gitIntegrationChanged, object: preferences)).settingAnchor(.gitIntegration)
+                PrefToggle(title: "Dim ignored files", caption: "Files that Git ignores look faded.",
+                           get: { preferences.dimsIgnoredFiles }, set: { preferences.dimsIgnoredFiles = $0 },
+                           updates: preferences.notifications.publisher(for: .dimsIgnoredFilesChanged, object: preferences)).settingAnchor(.dimIgnoredFiles)
             }
             Section("Dock") {
                 PrefToggle(title: "Search box in the Dock",

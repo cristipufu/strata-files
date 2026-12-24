@@ -21,7 +21,7 @@ package final class TransferQueue {
     private var notifyScheduled = false
 
     package let preferences: Prefs
-    private let uploadTickets: UploadTickets
+    let uploadTickets: UploadTickets
     package let history: OperationLog
     package let copies: CopyProviders
 
@@ -123,15 +123,15 @@ package final class TransferQueue {
 
     /// Copying onto a server: starts right away, alongside copies on this Mac.
     package func add(_ job: RemoteUploadJob) {
-        list([job], starting: { job.start(using: uploadTickets) }) { $0.notifyNow() }
+        guard job.state == .queued else { return }
+        list([job], starting: { job.start(on: self) }) { $0.notifyNow() }
     }
 
     package func restoreUploads(files: RemoteFiles) async throws {
         let pending = try await uploadTickets.pending(pruning: copies.promisedDrops)
         for ticket in pending {
             guard !jobs.contains(where: { ($0 as? RemoteUploadJob)?.ticket?.id == ticket.id }) else { continue }
-            let job = RemoteUploadJob([ticket.source], into: ticket.folder, skipping: [], expected: ticket.server, files: files, copies: copies)
-            job.restore(ticket, tickets: uploadTickets)
+            let job = RemoteUploadJob(restoring: ticket, on: self, files: files)
             list([job], starting: {}) { $0.notifyNow() }
         }
     }

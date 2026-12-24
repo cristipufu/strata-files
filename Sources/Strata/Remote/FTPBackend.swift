@@ -30,17 +30,14 @@ nonisolated final class FTPBackend: RemoteBackend, RemoteRelaySource, RemoteRela
     func home() async throws -> String { "/" }
 
     private func url(_ path: String, listing: Bool) throws -> URL {
-        let relative = path.dropFirst()
-        let item = listing && relative.last == "/" ? relative.dropLast() : relative
-        let parts = item.isEmpty ? [] : item.split(separator: "/", omittingEmptySubsequences: false)
-        guard path.hasPrefix("/"), RemoteServer.isValidPath(path), parts.allSatisfy({ ContainerCopies.isSafeName(String($0)) }),
+        guard RemoteServer.isValidPath(path), let parts = RemotePath.checkedComponents(path, allowingTrailingSlash: listing),
               listing || !parts.isEmpty, let protection = server.ftpProtection else { throw POSIXError(.EINVAL) }
         var components = URLComponents()
         components.scheme = protection == .implicit ? "ftps" : "ftp"
         components.host = server.host.contains(":") ? "[\(server.host)]" : server.host
         components.port = server.port ?? protection.defaultPort
         let encodedParts = try parts.map { part in
-            guard let encoded = String(part).addingPercentEncoding(withAllowedCharacters: .init(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) else { throw POSIXError(.EINVAL) }
+            guard let encoded = part.addingPercentEncoding(withAllowedCharacters: .init(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) else { throw POSIXError(.EINVAL) }
             return encoded
         }
         components.percentEncodedPath = "/" + encodedParts.joined(separator: "/") + (listing && !parts.isEmpty ? "/" : "")

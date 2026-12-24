@@ -123,6 +123,18 @@ struct CacheRemovalTests {
         try fm.createSymbolicLink(at: engineFolder.appending(path: "web/etc/out"), withDestinationURL: tree.url("outside"))
         copies.remove(engineFolder.appending(path: "web/etc"))
         #expect(fm.fileExists(atPath: engineFolder.appending(path: "web/etc").path))
+        for parent in ["web", "shop/db"] {
+            let name = "\u{301}folder"
+            let child = engineFolder.appending(path: parent).appending(path: name)
+            try fm.createDirectory(at: child, withIntermediateDirectories: false)
+            try Data("keep".utf8).write(to: child.appending(path: "item"))
+            let before = cache.snapshot()
+            #expect(copies.copy(containing: child)?.top.lastPathComponent == child.deletingLastPathComponent().lastPathComponent)
+            #expect(!copies.isContainerTop(child))
+            copies.remove(child)
+            #expect(cache.snapshot() == before)
+            #expect(try Data(contentsOf: child.appending(path: "item")) == Data("keep".utf8))
+        }
         // Too deep, the cache itself, outside it: refused.
         for url in [engineFolder.appending(path: "web/etc/out"), copies.root, tree.url("outside")] {
             copies.remove(url)

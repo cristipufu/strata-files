@@ -77,14 +77,14 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
             if let user, !user.isEmpty { text += user + "@" }
             text += host.contains(":") ? "[\(host)]" : host
             if let port { text += ":\(port)" }
-            if let path, !path.isEmpty { text += path.hasPrefix("/") ? path : "/" + path }
+            if let path, !path.isEmpty { text += path.unicodeScalars.first == "/" ? path : "/" + path }
             return text
         case .webdav:
             var text = plainHTTP == true ? "http://" : "https://"
             if let user, !user.isEmpty { text += user + "@" }
             text += host.contains(":") ? "[\(host)]" : host
             if let port { text += ":\(port)" }
-            if let path, !path.isEmpty, path != "/" { text += path.hasPrefix("/") ? path : "/" + path }
+            if let path, !path.isEmpty, path != "/" { text += path.unicodeScalars.first == "/" ? path : "/" + path }
             return text
         case .googleStorage: return "gs://" + (bucket ?? "")
         case .azure:
@@ -137,6 +137,15 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         path.count <= 4096 && !path.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
     }
 
+    private static func isStartFolder(_ path: String) -> Bool {
+        let scalars = path.unicodeScalars
+        guard scalars.first == "/" else { return false }
+        return scalars.split(separator: "/").allSatisfy {
+            let name = String($0)
+            return name != "." && name != ".."
+        }
+    }
+
     /// Bucket names as S3 allows them (the strict, DNS-safe rules).
     package static func isValidBucket(_ bucket: String) -> Bool {
         guard (3...63).contains(bucket.count), let first = bucket.first, let last = bucket.last,
@@ -149,7 +158,8 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     }
 
     package static func isValidAccessKey(_ key: String) -> Bool {
-        (8...128).contains(key.count) && key.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) && $0.isASCII }
+        guard (8...128).contains(key.utf8.count) else { return false }
+        return key.unicodeScalars.allSatisfy { $0 == "_" || ($0.isASCII && CharacterSet.alphanumerics.contains($0)) }
     }
 
     /// Everything that has to be right before the server is saved or connected to.
@@ -158,12 +168,10 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         if let user, !Self.isValidUser(user) { return .user }
         if let port, !(1...65535).contains(port) { return .port }
         if let path, !Self.isValidPath(path) { return .path }
-        if kind == .webdav, let path, !path.hasPrefix("/") || path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) {
-            return .path
-        }
+        if kind == .webdav, let path, !Self.isStartFolder(path) { return .path }
         if kind == .ftp {
             guard ftpProtection != nil else { return .host }
-            if let path, !path.hasPrefix("/") || path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) { return .path }
+            if let path, !Self.isStartFolder(path) { return .path }
         }
         if kind.isObjectStorage {
             guard let bucket, bucket.isEmpty || kind.acceptsBucket(bucket) else { return .bucket }
@@ -188,9 +196,10 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         var rest = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if rest.lowercased().hasPrefix("sftp://") { rest = String(rest.dropFirst(7)) } else if rest.lowercased().hasPrefix("ssh://") { rest = String(rest.dropFirst(6)) }
         var path: String?
-        if let slash = rest.firstIndex(of: "/") {
-            path = String(rest[slash...]).removingPercentEncoding ?? String(rest[slash...])
-            rest = String(rest[..<slash])
+        if let slash = rest.unicodeScalars.firstIndex(of: "/") {
+            let folder = String(rest.unicodeScalars[slash...])
+            path = folder.removingPercentEncoding ?? folder
+            rest = String(rest.unicodeScalars[..<slash])
         }
         var user: String?
         if let at = rest.lastIndex(of: "@") {
@@ -221,7 +230,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
                                     editing: RemoteServer?, saved: [RemoteServer]) throws -> RemoteServer {
         var server = try sftp(from: address).get()
         if let folder = try typedFolder(startFolder) { server.path = folder }
-        if let path = server.path, path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) { throw Problem.path }
+        if let path = server.path, !isStartFolder(path) { throw Problem.path }
         try server.useTypedUser(user)
         return server.namedProfile(name, editing: editing, saved: saved)
     }
@@ -230,8 +239,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     static func typedFolder(_ text: String) throws -> String? {
         let folder = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !folder.isEmpty else { return nil }
-        guard folder.hasPrefix("/"), isValidPath(folder),
-              !folder.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { throw Problem.path }
+        guard isValidPath(folder), isStartFolder(folder) else { throw Problem.path }
         return folder
     }
 
@@ -246,7 +254,8 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = saved.filter {
             $0.kind == kind && $0.host.caseInsensitiveCompare(host) == .orderedSame && $0.user == user &&
-                $0.port == port && $0.path == path && $0.ftpProtection == ftpProtection && $0.plainHTTP == plainHTTP && (label.isEmpty || $0.name == label)
+                $0.port == port && $0.path.map(FilePathKey.init) == path.map(FilePathKey.init) &&
+                $0.ftpProtection == ftpProtection && $0.plainHTTP == plainHTTP && (label.isEmpty || $0.name == label)
         }
         let previous = editing ?? (matches.count == 1 ? matches.first : matches.first { $0.name == host })
         var profile = self
@@ -271,9 +280,9 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
                 return "/" + bucket + path
             }
             let from = fullPath(source, on: self), to = fullPath(destination, on: other)
-            return to == from || to.hasPrefix(from + "/")
+            return FilePathKey(from).contains(FilePathKey(to))
         }
-        return !reachesSomewhereElse(than: other) && (destination == source || destination.hasPrefix(source + "/"))
+        return !reachesSomewhereElse(than: other) && FilePathKey(source).contains(FilePathKey(destination))
     }
 
     // MARK: - SSH

@@ -7,7 +7,9 @@ package nonisolated struct RemoteBrowsing: Sendable {
     package let backend: @Sendable (String) async throws -> any RemoteBackend
     package let serverBackend: @Sendable (RemoteServer) async throws -> any RemoteBackend
     package let isCurrent: @Sendable (RemoteServer, URL) -> Bool
-    package let reveal: @Sendable (URL) async throws -> Bool
+    private let resolve: @Sendable (URL, String?) async throws -> Bool
+
+    package func reveal(_ url: URL) async throws -> Bool { try await resolve(url, nil) }
 
     @MainActor package static let live = RemoteBrowsing(sessions: .shared, files: .shared)
 
@@ -18,19 +20,19 @@ package nonisolated struct RemoteBrowsing: Sendable {
         self.backend = backend
         serverBackend = { try await backend($0.id) }
         isCurrent = { _, _ in true }
-        self.reveal = reveal
+        resolve = { url, _ in try await reveal(url) }
     }
 
     package init(prepare: @escaping @Sendable (RemoteServer) throws -> URL,
          backend: @escaping @Sendable (String) async throws -> any RemoteBackend,
          serverBackend: @escaping @Sendable (RemoteServer) async throws -> any RemoteBackend,
          isCurrent: @escaping @Sendable (RemoteServer, URL) -> Bool,
-         reveal: @escaping @Sendable (URL) async throws -> Bool) {
+         resolve: @escaping @Sendable (URL, String?) async throws -> Bool) {
         self.prepare = prepare
         self.backend = backend
         self.serverBackend = serverBackend
         self.isCurrent = isCurrent
-        self.reveal = reveal
+        self.resolve = resolve
     }
 
     package func connect(_ server: RemoteServer) async throws {
@@ -44,7 +46,7 @@ package nonisolated struct RemoteBrowsing: Sendable {
         try Task.checkCancellation()
         guard isCurrent(server, top) else { throw CancellationError() }
         let folder = RemoteCopies.url(forRemotePath: start, top: top)
-        let found = try await reveal(folder)
+        let found = try await resolve(folder, start)
         try Task.checkCancellation()
         guard isCurrent(server, top) else { throw CancellationError() }
         return found ? folder : top
@@ -67,6 +69,6 @@ extension RemoteBrowsing {
         self.init(prepare: { try copies.prepare($0) }, backend: { try await sessions.backend(for: $0) },
                   serverBackend: { try await sessions.backend(for: $0) },
                   isCurrent: { server, top in copies.server(containing: top)?.server == server },
-                  reveal: { try await files.reveal($0) })
+                  resolve: { try await files.reveal($0, startingPath: $1) })
     }
 }

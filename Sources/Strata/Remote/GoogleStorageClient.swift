@@ -49,7 +49,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     private func info(_ key: String) async throws -> ObjectInfo {
         let (body, _) = try await service.call("GET", path: objectPath(key))
         let object = try JSONDecoder().decode(ObjectInfo.self, from: body)
-        guard object.name == key else { throw S3Error.badResponse }
+        guard object.name.utf8.elementsEqual(key.utf8) else { throw S3Error.badResponse }
         return object
     }
 
@@ -74,17 +74,17 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
         catch S3Error.service(status: 404, code: _, message: _) { return nil }
     }
 
-    private func listing(_ prefix: String, folders: Bool, versions: Bool) async throws -> ([ObjectInfo], [String]) {
+    private func listing(_ prefix: String, scope: ObjectListing) async throws -> ([ObjectInfo], [String]) {
         var query = [("prefix",prefix)]
-        if folders { query.append(("delimiter","/")) }
-        if versions { query.append(("versions","true")) }
+        if scope == .children { query.append(("delimiter","/")) }
+        if scope == .versions { query.append(("versions","true")) }
         var objects: [ObjectInfo] = [], directories: [String] = [], next: String?, seen = Set<String>()
         repeat {
             let parameters = query + (next.map { [("pageToken",$0)] } ?? [])
             let (body, _) = try await service.call("GET", path: collection, query: parameters)
             let page = try JSONDecoder().decode(Page.self, from: body)
-            objects += (page.items ?? []).filter { versions ? $0.name == prefix : $0.name.hasPrefix(prefix) }
-            directories += (page.prefixes ?? []).filter { $0.hasPrefix(prefix) }
+            objects += (page.items ?? []).filter { scope.includes($0.name, prefix: prefix) }
+            if scope == .children { directories += (page.prefixes ?? []).filter { scope.includes($0, prefix: prefix) } }
             guard objects.count + directories.count <= 300_000 else { throw S3Error.tooLarge }
             next = page.nextPageToken
             if let next, next.isEmpty || !seen.insert(next).inserted || seen.count > S3Client.maxPages { throw S3Error.badResponse }
@@ -104,10 +104,10 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
     }
 
     func list(_ prefix: String) async throws -> [S3Item] {
-        let (objects, folders) = try await listing(prefix, folders: true, versions: false)
+        let (objects, folders) = try await listing(prefix, scope: .children)
         return try objects.map(item) + folders.map { S3Item(key: $0, size: 0, modified: nil, isFolder: true) }
     }
-    func listAll(_ prefix: String) async throws -> [S3Item] { try await listing(prefix, folders: false, versions: false).0.map(item) }
+    func listAll(_ prefix: String) async throws -> [S3Item] { try await listing(prefix, scope: .descendants).0.map(item) }
     func head(_ key: String) async throws -> S3Item? {
         do { return try await item(info(key)) }
         catch S3Error.service(status: 404, code: _, message: _) { return nil }
@@ -115,7 +115,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
 
     func revisions(for key: String) async throws -> [ObjectRevision] {
         let current = try await currentVersion(for: key)
-        return try await listing(key, folders: false, versions: true).0.map { entry in
+        return try await listing(key, scope: .versions).0.map { entry in
             guard let date = entry.updated.flatMap(Self.date), let size = Int64(entry.size), size >= 0 else { throw S3Error.badResponse }
             return ObjectRevision(object: location(key), id: entry.generation, modified: date, size: size, isLatest: entry.generation == current)
         }.sorted { $0.modified > $1.modified }
@@ -146,7 +146,7 @@ nonisolated final class GoogleStorageClient: StagedObjectWriter {
             let (body, _) = try await service.call("POST", path: path, query: query)
             let result = try JSONDecoder().decode(Rewrite.self, from: body)
             if result.done {
-                guard result.resource?.name == destination else { throw S3Error.badResponse }
+                guard result.resource?.name.utf8.elementsEqual(destination.utf8) == true else { throw S3Error.badResponse }
                 return
             }
             guard let marker = result.rewriteToken, !marker.isEmpty, seen.insert(marker).inserted, seen.count <= 100_000 else { throw S3Error.badResponse }

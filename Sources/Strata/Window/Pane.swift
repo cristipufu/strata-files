@@ -18,6 +18,8 @@ final class Pane {
     /// Going to a folder counts as a visit to it once it has been listed (where a link led, if it was one).
     var countsVisitOnLanding = false
     let opening: FolderOpenSession
+    let notices = PaneNotices()
+    private(set) var scopeBar: SearchScopeBar?
     /// The current folder, or the last one shown before a search or Recents.
     var location: URL
     var displayedFolder: URL? {
@@ -57,7 +59,9 @@ final class Pane {
     /// Somewhere new: what was under way for the old place stops.
     func navigate(to target: Destination) {
         opening.cancel()
+        notices.stop()
         guard target != destination else { return }
+        scopeBar?.unbind()
         destination = target
         navigationRevision += 1
         browser.cancelPendingActions()
@@ -66,6 +70,7 @@ final class Pane {
 
     /// The folder this visit's read found it to be: where a link or alias led.
     func settle(at folder: URL) {
+        notices.stop()
         destination = .folder(folder)
         location = folder
     }
@@ -76,11 +81,29 @@ final class Pane {
         missedIndexChanges = missed
     }
 
+    func tabWillHide() {
+        browser.tabWillHide()
+        opening.tabWillHide()
+        notices.tabWillHide()
+        scopeBar?.unbind()
+    }
+
+    func searchBar(at placement: PaneAccessory.Placement) -> SearchScopeBar {
+        if let scopeBar, scopeBar.placement == placement { return scopeBar }
+        scopeBar?.unbind()
+        let next = SearchScopeBar(placement: placement)
+        scopeBar = next
+        return next
+    }
+
     /// Stops what the pane is doing in the background (duplicate hashing, a folder scan): its window or the pane is
     /// closing.
     func stopBackgroundWork() {
         opening.cancel()
-        host.pathBar.cancelEditing()
+        notices.stop()
+        scopeBar?.unbind()
+        scopeBar = nil
+        host.pathBar.stopBackgroundWork()
         browser.stopBackgroundWork()
         folderEntryRead?.cancel()
         search.stop()
@@ -207,6 +230,9 @@ final class PaneHostViewController: NSViewController {
         hold(visible ? underHeader : underToolbar, over: visible ? underToolbar : underHeader)
     }
 
+    var headerControls: PaneHeaderControls { header.controls }
+    var showsHeader: Bool { !header.isHidden }
+
     /// Switches from one of two contradicting constraints to the other, letting go of the old one first: with both
     /// active for a moment, Auto Layout breaks one of the bar's own constraints to recover.
     private func hold(_ on: NSLayoutConstraint?, over off: NSLayoutConstraint?) {
@@ -217,6 +243,7 @@ final class PaneHostViewController: NSViewController {
 
 private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
     var onClick: (() -> Void)?
+    let controls = PaneHeaderControls()
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private let pathBar: PathBar
@@ -232,21 +259,22 @@ private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
         label.lineBreakMode = .byTruncatingMiddle
         // A long folder name truncates instead of holding the pane (and the window) wider; the header is laid out even
         // while hidden.
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.init(100), for: .horizontal)
         pathBar.isHidden = true
         underline.wantsLayer = true
         for view in [icon, label, pathBar, underline] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        controls.attach(to: self, centeredOn: pathBar.centerYAnchor)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -14),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: controls.leadingAnchor, constant: -14),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             pathBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            pathBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            pathBar.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -4),
             pathBar.topAnchor.constraint(equalTo: topAnchor),
             pathBar.bottomAnchor.constraint(equalTo: underline.topAnchor),
             underline.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -261,7 +289,6 @@ private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
 
     func configure(title: String, symbol: String, active: Bool, showsPathBar: Bool) {
         label.stringValue = title
-        setAccessibilityElement(!showsPathBar)
         setAccessibilityRole(.button)
         setAccessibilityLabel(active ? String(localized: "\(title), focused pane", comment: "Accessibility: the pane header; where the pane is")
                                      : String(localized: "\(title), pane", comment: "Accessibility: the pane header; where the pane is"))
@@ -303,6 +330,10 @@ private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
         } else {
             onClick?()
         }
+    }
+
+    override func isAccessibilityElement() -> Bool {
+        pathBar.isHidden && controls.accessory == nil
     }
 
     override func accessibilityPerformPress() -> Bool {

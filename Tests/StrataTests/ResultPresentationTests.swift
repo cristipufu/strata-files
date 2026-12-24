@@ -123,7 +123,7 @@ import UniformTypeIdentifiers
             kind: "Image", contentType: .png)
         let gate = PreviewReadGate<MediaInfo>()
         defer { gate.finish(.failure(CancellationError())) }
-        let info = ItemInfoLoader(copies: environment.services.copies, containerStore: environment.services.containerStore,
+        let info = ItemInfoLoader(copies: environment.services.copies, cloud: environment.services.cloud, containerStore: environment.services.containerStore,
             mediaReader: { _ in (try? await gate.read()) ?? MediaInfo() })
         let item = GridItem(), metrics = GridMetrics(iconSize: 64, typography: .standard)
         item.configure(entry, matches: [], metrics: metrics, showsInfo: true, dimmed: false, scale: 2,

@@ -18,6 +18,15 @@ extension Notification.Name {
         package var names: [FilePathKey: String] = [:]
         private(set) var mediaSymbols = Places.mediaSymbols
 
+        /// Both a second mount of the same share and conflicting records for one path are ambiguous.
+        package func mountedVolume(for address: ShareAddress) -> Place? {
+            let matches = volumes.filter { $0.remountAddress?.key == address.key }
+            guard matches.count == 1, let volume = matches.first, volume.url.isFileURL else { return nil }
+            let root = FilePathKey(volume.url)
+            guard !root.isRoot, !volumes.contains(where: { $0.remountAddress?.key != address.key && FilePathKey($0.url) == root }) else { return nil }
+            return volume
+        }
+
         mutating func recordFolder(_ key: FilePathKey, name: String, identity: (String) -> FileIdentity?) {
             folders.insert(key)
             names[key] = name

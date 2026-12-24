@@ -33,6 +33,37 @@ extension S3Tests {
         return try GoogleStorageClient(service: GoogleStorageService(credentials: identity, configuration: config), bucket: "backups")
     }
 
+    @Test func googleChecksListingAndVersionNamesByBytes() async throws {
+        let client = try google(googleIdentity())
+        FakeS3.answer = { request in
+            if request.url?.host == "oauth2.googleapis.com" { return (200, [:], Data(#"{"access_token":"fake","expires_in":3600}"#.utf8)) }
+            if request.url?.query?.contains("prefix=") == true {
+                let names = ["Café", "Cafe\u{301}", "Café/\u{301}file", "Cafe\u{301}/keep"]
+                let entries = names.enumerated().map { id, name in
+                    ["name": name, "generation": String(id), "updated": "2026-01-02T03:04:05Z", "size": "1"]
+                }
+                let body = ["items": entries, "prefixes": ["Café/\u{301}folder/", "Cafe\u{301}/other/"]] as [String: Any]
+                return (200, [:], (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
+            }
+            return (200, [:], Data(#"{"name":"Café","size":"42","generation":"4"}"#.utf8))
+        }
+        #expect(try await client.list("Café/").map(\.key) == ["Café/\u{301}file", "Café/\u{301}folder/"])
+        #expect(try await client.revisions(for: "Café").map(\.id) == ["0"])
+        await #expect(throws: S3Error.badResponse) { _ = try await client.metadata(for: "Cafe\u{301}") }
+    }
+
+    @Test func googleWillNotReleaseAMoveSourceForADifferentCopyDestination() async throws {
+        let client = try google(googleIdentity())
+        FakeS3.answer = { request in
+            if request.url?.host == "oauth2.googleapis.com" { return (200, [:], Data(#"{"access_token":"fake","expires_in":3600}"#.utf8)) }
+            if request.url?.path.contains("/rewriteTo/") == true {
+                return (200, [:], Data(#"{"done":true,"resource":{"name":"Cafe\u0301","size":"42","generation":"4"}}"#.utf8))
+            }
+            return (200, [:], Data(#"{"name":"source","size":"42","generation":"3"}"#.utf8))
+        }
+        await #expect(throws: S3Error.badResponse) { _ = try await client.copyForMove("source", to: "Café") }
+    }
+
     @Test func googleLinksAndRestoreStayOnTheSelectedGeneration() async throws {
         #expect(GoogleStorageCredentials.validBucket("team_assets"))
         #expect(GoogleStorageCredentials.validBucket(String(repeating: "a", count: 60) + ".example.org"))

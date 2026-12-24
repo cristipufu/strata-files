@@ -6,6 +6,102 @@ import Testing
 @testable import StrataFiles
 
 @MainActor struct CustomActionSessionTests {
+    @Test func skippingConfirmationRunsOnlyTheChosenItemsOnce() async throws {
+        let tree = try TestTree("a", "ab", "a.txt", "other/a")
+        let before = tree.snapshot()
+        let owner = try await ActionBrowser(tree.root)
+        defer { owner.close() }
+        let paths = [tree.url("a"), tree.url("ab")]
+        owner.browser.select(paths)
+        let original = try owner.item()
+        #expect(original.title == "Export…")
+        owner.environment.preferences.confirmCustomActions = false
+        // A command already offered with an ellipsis still asks.
+        owner.browser.runCustomAction(original)
+        await owner.settle()
+        try #require(owner.sheets.alerts.count == 1 && owner.sheets.alerts.first?.buttons.count == 2)
+        owner.sheets.replies.first?(.alertSecondButtonReturn)
+        #expect(await owner.recording.calls.isEmpty)
+
+        let direct = try owner.item()
+        #expect(direct.title == "Export")
+        owner.browser.runCustomAction(direct)
+        owner.browser.runCustomAction(direct)
+        await owner.settle()
+        #expect(owner.sheets.alerts.count == 1)
+        #expect(await owner.recording.calls.map(\.arguments) == [paths.map(\.path)])
+        #expect(owner.environment.services.transfers.jobs.count == 1)
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func aFileReplacedBeforeTheFirstCheckCannotRunWithoutReview() async throws {
+        let tree = try TestTree("a", "ab", "a.txt", "other/a")
+        let owner = try await ActionBrowser(tree.root)
+        defer { owner.close() }
+        owner.environment.preferences.confirmCustomActions = false
+        let chosen = tree.url("a")
+        owner.browser.select([chosen, tree.url("ab")])
+        try #require(owner.browser.selectedEntries.first(where: { $0.url == chosen })?.fileNumber != nil)
+        let item = try owner.item()
+        try FileManager.default.moveItem(at: chosen, to: tree.url("original"))
+        try tree.add(["a"])
+        let replaced = tree.snapshot()
+        owner.browser.runCustomAction(item)
+        await owner.settle()
+        #expect(owner.environment.services.transfers.jobs.isEmpty)
+        #expect(await owner.recording.calls.isEmpty)
+        #expect(tree.snapshot() == replaced)
+    }
+
+    @Test(arguments: [false, true])
+    func skippingConfirmationStillRejectsAReplacementBeforeLaunch(_ reenable: Bool) async throws {
+        let tree = try TestTree("folder/a", "folder/ab", "other/a")
+        let held = HeldProgress<Int, CustomAction.Tool>()
+        let targets = ActionTargets(inspect: { _ in await held.read { _ in } }, shortcuts: { [] })
+        let owner = try await ActionBrowser(tree.url("folder"), targets: targets)
+        defer { owner.close() }
+        owner.environment.preferences.confirmCustomActions = false
+        let task = try owner.request([tree.url("folder/a"), tree.url("folder/ab")])
+        await held.started(1)
+        await held.finish(0, with: ActionFixtures.tool)
+        await held.started(2)
+        // The files still match the listing, but a different directory now holds them.
+        try FileManager.default.moveItem(at: tree.url("folder"), to: tree.url("original"))
+        try tree.add(["folder/"])
+        for name in ["a", "ab"] {
+            try FileManager.default.moveItem(at: tree.url("original/" + name), to: tree.url("folder/" + name))
+        }
+        owner.environment.preferences.confirmCustomActions = reenable
+        let replaced = tree.snapshot()
+        await held.finish(1, with: ActionFixtures.tool)
+        await task.value
+        #expect(owner.sheets.alerts.count == 1 && owner.sheets.alerts.first?.buttons.count == 1)
+        #expect(owner.environment.services.transfers.jobs.isEmpty)
+        #expect(await owner.recording.calls.isEmpty)
+        #expect(tree.snapshot() == replaced)
+    }
+
+    @Test func enablingConfirmationDuringTheFinalCheckRequiresReview() async throws {
+        let tree = try TestTree("a")
+        let held = HeldProgress<Int, CustomAction.Tool>()
+        let targets = ActionTargets(inspect: { _ in await held.read { _ in } }, shortcuts: { [] })
+        let owner = try await ActionBrowser(tree.root, targets: targets)
+        defer { owner.close() }
+        owner.environment.preferences.confirmCustomActions = false
+        let task = try owner.request([tree.url("a")])
+        await held.started(1)
+        await held.finish(0, with: ActionFixtures.tool)
+        await held.started(2)
+        owner.environment.preferences.confirmCustomActions = true
+        await held.finish(1, with: ActionFixtures.tool)
+        await task.value
+        #expect(owner.sheets.alerts.first?.buttons.count == 2)
+        owner.sheets.replies.first?(.alertSecondButtonReturn)
+        #expect(owner.environment.services.transfers.jobs.isEmpty)
+        #expect(await owner.recording.calls.isEmpty)
+        #expect(tree.snapshot() == ["a"])
+    }
+
     @Test func theRealRunnerReceivesExactlyTheItemsInTheNativeReview() async throws {
         let names = ["a.txt", "a & b.txt", "a\nb.txt", "Cafe\u{301}.txt"]
         let tree = try TestTree(names + ["a.txt.bak", "ab.txt", "other/a.txt"])

@@ -164,7 +164,9 @@ package nonisolated struct CopyProviders: Sendable {
 package nonisolated struct ServerCopyProvider: CopyProvider {
     package let files: RemoteFiles
     package func contains(_ url: URL) -> Bool { files.copies.contains(url) }
-    package func containsListedItem(_ entry: FileEntry) -> Bool { files.copies.contains(path: entry.locationKey) }
+    package func containsListedItem(_ entry: FileEntry) -> Bool {
+        entry.url.isFileURL && files.copies.contains(path: entry.locationKey)
+    }
     package func isPlaceholder(_ url: URL) -> Bool { files.copies.isPlaceholder(url) }
     package func previewFolder(_ folder: URL) async throws { try await files.previewFolder(folder) }
     package func refresh(_ folder: URL) async { await files.refresh(folder) }
@@ -181,7 +183,9 @@ package nonisolated struct ServerCopyProvider: CopyProvider {
 private nonisolated struct ContainerCopyProvider: CopyProvider {
     let files: ContainerFiles
     func contains(_ url: URL) -> Bool { files.copies.contains(url) }
-    func containsListedItem(_ entry: FileEntry) -> Bool { files.copies.contains(path: entry.locationKey) }
+    func containsListedItem(_ entry: FileEntry) -> Bool {
+        entry.url.isFileURL && files.copies.contains(path: entry.locationKey)
+    }
     func isPlaceholder(_ url: URL) -> Bool { files.copies.isPlaceholder(url) }
     func previewFolder(_ folder: URL) async throws { try await files.previewFolder(folder) }
     func refresh(_ folder: URL) async { await files.refresh(folder) }

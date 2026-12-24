@@ -5,6 +5,8 @@ extension Notification.Name {
     package static let cloudRootCrumbsChanged = Notification.Name("StrataCloudRootCrumbsChanged")
     package static let gitDiffWrappingChanged = Notification.Name("StrataGitDiffWrappingChanged")
     package static let gitIntegrationChanged = Notification.Name("StrataGitIntegrationChanged")
+    package static let dimsIgnoredFilesChanged = Notification.Name("StrataDimsIgnoredFilesChanged")
+    package static let confirmCustomActionsChanged = Notification.Name("StrataConfirmCustomActionsChanged")
     package static let fitColumnWidthsChanged = Notification.Name("StrataFitColumnWidthsChanged")
     package static let listNamesChanged = Notification.Name("StrataListNamesChanged")
     package static let prefsChanged = Notification.Name("StrataPrefsChanged")
@@ -93,7 +95,9 @@ package final class Prefs: PreviewTextSettings {
         static let previewBrowserFraction = "previewBrowserFraction"
         static let previewColumnWidths = "previewColumnWidths"
         static let verifyCopies = "verifyCopies"
+        static let confirmCustomActions = "confirmCustomActions"
         static let gitIntegration = "gitIntegration"
+        static let dimsIgnoredFiles = "dimIgnoredFiles"
         static let favoritePaths = "favoritePaths"
         static let reopenWindows = "reopenWindows"
         static let openArchivesAsFolders = "openArchivesAsFolders"
@@ -487,6 +491,20 @@ package final class Prefs: PreviewTextSettings {
         set { defaults.set(newValue, forKey: Key.verifyCopies) }
     }
 
+    package var confirmCustomActions: Bool {
+        get {
+            // NSNumber zero also bridges to Bool. Only a stored Boolean can opt out of review.
+            guard let value = defaults.object(forKey: Key.confirmCustomActions) as? NSNumber,
+                  CFGetTypeID(value) == CFBooleanGetTypeID() else { return true }
+            return value.boolValue
+        }
+        set {
+            guard newValue != confirmCustomActions else { return }
+            defaults.set(newValue, forKey: Key.confirmCustomActions)
+            notifications.post(name: .confirmCustomActionsChanged, object: self)
+        }
+    }
+
     /// Git status badges, the branch in the path bar and the project inspector's Git card. On unless turned off.
     package var gitIntegration: Bool {
         get { defaults.object(forKey: Key.gitIntegration) as? Bool ?? true }
@@ -494,6 +512,15 @@ package final class Prefs: PreviewTextSettings {
             guard gitIntegration != newValue else { return }
             defaults.set(newValue, forKey: Key.gitIntegration)
             notifications.post(name: .gitIntegrationChanged, object: self)
+        }
+    }
+
+    package var dimsIgnoredFiles: Bool {
+        get { bool(forKey: Key.dimsIgnoredFiles, default: true) }
+        set {
+            guard dimsIgnoredFiles != newValue else { return }
+            defaults.set(newValue, forKey: Key.dimsIgnoredFiles)
+            notifications.post(name: .dimsIgnoredFilesChanged, object: self)
         }
     }
 

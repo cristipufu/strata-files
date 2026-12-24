@@ -1,13 +1,14 @@
 import Foundation
 
-/// Copying files from this Mac onto a server, in the Transfers list with progress and a Stop button. Items read from a
-/// another server stream directly to a staged destination. Container sources are prepared by their owning provider.
+/// Copies files onto a server. Other servers can stream to a staged destination, while container
+/// sources are prepared by their owning provider.
 package final class RemoteUploadJob {
     package let sources: [URL]
     package let folder: URL
     package let skipping: Set<String>
     private let replacing: Set<String>
-    private let sourceServers: [URL: RemoteServer]
+    private var selection: RemoteUploadSelection?
+    private weak var queue: TransferQueue?
     package let files: RemoteFiles
     package let copies: CopyProviders
     package let expectedServer: RemoteServer?
@@ -28,10 +29,8 @@ package final class RemoteUploadJob {
     private let finishWaiters = Waiters()
 
     package init(_ sources: [URL], into folder: URL, skipping: Set<String> = [], expected: RemoteServer? = nil,
-         replacing: Set<String> = [], files: RemoteFiles, copies: CopyProviders) {
-        sourceServers = sources.reduce(into: [:]) { result, url in
-            result[url] = files.copies.server(containing: url)?.server
-        }
+                 replacing: Set<String> = [], files: RemoteFiles, copies: CopyProviders, selected: RemoteUploadSelection) {
+        selection = selected
         self.replacing = replacing
         self.sources = sources
         self.folder = folder
@@ -42,13 +41,24 @@ package final class RemoteUploadJob {
         serverName = expectedServer?.name ?? ""
     }
 
-    package func start(using tickets: UploadTickets) {
-        self.tickets = tickets
+    func start(on queue: TransferQueue) {
+        guard state == .queued else { return }
+        self.queue = queue
+        tickets = queue.uploadTickets
         start()
     }
 
-    package func restore(_ ticket: UploadTicket, tickets: UploadTickets) {
-        self.tickets = tickets
+    init(restoring ticket: UploadTicket, on queue: TransferQueue, files: RemoteFiles) {
+        sources = [ticket.source]
+        folder = ticket.folder
+        skipping = []
+        replacing = ticket.replacements
+        expectedServer = ticket.server
+        serverName = ticket.server.name
+        self.files = files
+        copies = queue.copies
+        self.queue = queue
+        tickets = queue.uploadTickets
         self.ticket = ticket
         state = .paused
     }
@@ -59,39 +69,21 @@ package final class RemoteUploadJob {
         pauseRequested = false
         errorMessage = nil
         stop = StopFlag()
-        let sources = sources.filter { !skipping.contains($0.lastPathComponent) }
-        let files = files
-        let copies = copies
-        let expectedServer = expectedServer
-        task = Task {
-            var prepSource: URL?
+        task = Task { [queue] in
+            defer { withExtendedLifetime(queue) {} }
             do {
                 try Task.checkCancellation()
-                if let expectedServer, files.copies.server(containing: folder)?.server != expectedServer {
-                    throw CancellationError()
-                }
-                let elsewhere = sources.filter(copies.contains)
-                if let tickets, let server = expectedServer, server.kind.isObjectStorage, elsewhere.isEmpty, sources.count == 1 {
-                    if let ticket { try await tickets.validate(ticket) }
-                    else { ticket = try await tickets.create(source: sources[0], folder: folder, server: server, mayReplace: replacing.contains(sources[0].lastPathComponent)) }
-                    try Task.checkCancellation()
-                }
-                let otherProviders = elsewhere.filter { sourceServers[$0] == nil }
-                for url in otherProviders {
-                    prepSource = url
-                    try await copies.prepareForCopying([url])
-                }
-                guard try await !copies.containsPlaceholderOffMain(in: otherProviders) else { throw CocoaError(.fileReadUnknown) }
-                prepSource = nil
+                let plan = try await planUpload()
+                try await prepareTicket(for: plan)
+                try await Self.prepareProviders(for: plan, using: copies)
                 try Task.checkCancellation()
-                if sourceServers.isEmpty {
-                    totalBytes = await Self.size(of: sources)
+                if plan.usesRelay {
+                    placed = try await copyBetweenProviders(plan)
+                } else {
+                    totalBytes = await Self.size(of: plan.items)
                     try Task.checkCancellation()
                     let journal = ticket.flatMap { tickets?.journal(for: $0) }
-                    placed = try await files.upload(sources, into: folder, replacing: replacing, expected: expectedServer, stop: stop,
-                                                    journal: journal) { [sent] bytes in sent.set(bytes) }
-                } else {
-                    placed = try await copyBetweenProviders(sources)
+                    placed = try await files.upload(plan, stop: stop, journal: journal) { [sent] bytes in sent.set(bytes) }
                 }
                 if let ticket, let tickets {
                     try await tickets.remove(ticket)
@@ -99,56 +91,104 @@ package final class RemoteUploadJob {
                 }
                 state = .finished
             } catch {
-                if pauseRequested, !stop.isSet {
-                    state = .paused
-                } else if stop.isSet {
-                    await discardTicket()
-                    if errorMessage == nil { state = .cancelled }
-                } else {
-                    state = ticket == nil && (Task.isCancelled || error is CancellationError) ? .cancelled : .failed
-                }
-                if state == .failed && errorMessage == nil {
-                    errorMessage = prepSource.map { copies.message(for: error, about: $0) } ?? RemoteFiles.message(for: error)
-                }
+                await handleFailure(error)
             }
             finish()
         }
         onChange?(self)
     }
 
-    private func copyBetweenProviders(_ sources: [URL]) async throws -> [URL] {
+    private func planUpload() async throws -> RemoteFiles.Upload {
+        defer { selection = nil }
+        guard let expectedServer, files.copies.server(containing: folder)?.server == expectedServer else { throw CancellationError() }
+        let approved = try ticket?.approvedPath(under: files.copies.top(of: expectedServer.id))
+        return try await files.planUpload(sources, into: folder, skipping: skipping, replacing: replacing,
+                                          expected: expectedServer, selected: selection, resumingAt: approved)
+    }
+
+    private func prepareTicket(for plan: RemoteFiles.Upload) async throws {
+        if let ticket, let tickets {
+            guard let item = plan.single, !copies.contains(item.source), !item.isRemote else { throw S3Error.changed }
+            try await tickets.validate(ticket)
+        } else if let tickets, let server = expectedServer, server.kind.isObjectStorage,
+                  let item = plan.single, !copies.contains(item.source), !item.isRemote {
+            ticket = try await tickets.create(source: item.source, folder: folder, server: server,
+                                              destination: item.destination, mayReplace: item.mayReplace)
+        }
+        try Task.checkCancellation()
+    }
+
+    @concurrent private static func prepareProviders(for plan: RemoteFiles.Upload, using copies: CopyProviders) async throws {
+        var sources: [URL] = []
+        for item in plan.items {
+            try Task.checkCancellation()
+            if !item.isRemote && copies.contains(item.source) { sources.append(item.source) }
+        }
+        try await prepare(sources, using: copies)
+    }
+
+    @concurrent private static func prepare(_ sources: [URL], using copies: CopyProviders) async throws {
+        guard var current = sources.first else { return }
+        do {
+            for source in sources {
+                current = source
+                try Task.checkCancellation()
+                try await copies.prepareForCopying([source])
+            }
+            // Preparing a later source can turn an earlier one back into a placeholder.
+            for source in sources {
+                current = source
+                guard try !copies.containsPlaceholder(in: [source]) else { throw CocoaError(.fileReadUnknown) }
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw RemoteError.refused(copies.message(for: error, about: current))
+        }
+    }
+
+    private func handleFailure(_ error: Error) async {
+        if pauseRequested, !stop.isSet {
+            state = .paused
+        } else if stop.isSet {
+            await discardTicket()
+            if errorMessage == nil { state = .cancelled }
+        } else {
+            state = ticket == nil && (Task.isCancelled || error is CancellationError) ? .cancelled : .failed
+        }
+        if state == .failed && errorMessage == nil { errorMessage = RemoteFiles.message(for: error) }
+    }
+
+    private func copyBetweenProviders(_ plan: RemoteFiles.Upload) async throws -> [URL] {
+        try await files.validateUpload(plan)
         var completed: [URL] = []
         let aggregate = Counter()
-        for url in sources {
+        for part in plan.individually() {
             try Task.checkCancellation()
+            guard let item = part.single else { throw POSIXError(.EINVAL) }
             let before = aggregate.value
             let current = Counter()
             let report: @Sendable (Int64) -> Void = { [sent] bytes in
                 current.set(bytes)
                 sent.set(before.saturatingAdd(bytes))
             }
-            if let origin = sourceServers[url], let expectedServer,
-               let landed = try await files.relay(url, from: origin, into: folder, expected: expectedServer,
-                                                  mayReplace: replacing.contains(url.lastPathComponent), stop: stop, progress: report) {
+            if item.isRemote, let landed = try await files.relay(part, stop: stop, progress: report) {
                 completed.append(landed)
             } else {
-                if sourceServers[url] != nil {
-                    try await copies.prepareForCopying([url])
-                    guard try await !copies.containsPlaceholderOffMain(in: [url]) else { throw CocoaError(.fileReadUnknown) }
-                }
+                if item.isRemote { try await Self.prepare([item.source], using: copies) }
                 try Task.checkCancellation()
-                completed += try await files.upload([url], into: folder, replacing: replacing, expected: expectedServer, stop: stop, progress: report)
+                completed += try await files.upload(part, stop: stop, progress: report)
             }
             aggregate.add(current.value)
         }
         return completed
     }
 
-    /// Bytes in `urls` (folders with all they hold, links not followed), off the main thread.
-    private static func size(of urls: [URL]) async -> Int64 {
+    /// Bytes in the upload, including folder contents. Don't follow links.
+    private static func size(of items: [RemoteFiles.Upload.Item]) async -> Int64 {
         let worker = Task.detached(priority: .utility) {
             var total: Int64 = 0
-            var pending = urls.map(\.path)
+            var pending = items.map(\.source.path)
             while let path = pending.popLast() {
                 if Task.isCancelled { break }
                 var info = stat()
@@ -167,11 +207,13 @@ package final class RemoteUploadJob {
     }
 
     package func cancel() {
+        guard canCancel else { return }
         stop.set()
         task?.cancel()
         if task == nil, ticket != nil {
             state = .running
-            task = Task {
+            task = Task { [queue] in
+                defer { withExtendedLifetime(queue) {} }
                 await discardTicket()
                 if errorMessage == nil { state = .cancelled }
                 finish()
@@ -189,7 +231,8 @@ package final class RemoteUploadJob {
             try await Task {
                 let journal = tickets.journal(for: ticket)
                 if try await blocking({ try journal.retire(onlyIfUnstarted: true) }) { return }
-                try await files.discardUpload(ticket.source, into: folder, expected: ticket.server, journal: journal)
+                let approved = try ticket.approvedPath(under: files.copies.top(of: ticket.server.id))
+                try await files.discardUpload(ticket.source, into: folder, expected: ticket.server, destination: approved, journal: journal)
                 try await tickets.remove(ticket)
             }.value
             self.ticket = nil
@@ -207,9 +250,15 @@ package final class RemoteUploadJob {
 
     private func finish() {
         task = nil
-        onChange?(self)
-        if state != .paused { onFinish?(self) }
+        selection = nil
+        let changed = onChange, finished = state == .paused ? nil : onFinish
+        if ticket == nil {
+            onChange = nil
+            onFinish = nil
+        }
         finishWaiters.release()
+        changed?(self)
+        finished?(self)
     }
 }
 

@@ -11,22 +11,198 @@ import os
 @testable import StrataModel
 @testable import StrataSearch
 
-/// Drag and drop, as every view decides it: a move on the same disk, a copy with Option or out of a read-only copy, and
-/// nothing at all into the item itself, back where it is, or into a copy that can't change. Dropping on the sidebar's
-/// Trash trashes only what can be trashed.
+/// Every view shares the same drop rules. Command requests a move across disks, Option requests
+/// a copy and the source must offer the chosen operation.
 struct DropTests {
     private let every = NSDragOperation.every
+
+    @Test func endingADragReleasesItsPrivatePasteboardAndWriter() throws {
+        weak var board: NSPasteboard?
+        weak var writer: NSPasteboardItem?
+        try autoreleasepool {
+            let drag = FileDrag([])
+            let item = NSPasteboardItem()
+            item.setString("folder", forType: .string)
+            drag.draggingPasteboard.clearContents()
+            try #require(drag.draggingPasteboard.writeObjects([item]))
+            board = drag.draggingPasteboard
+            writer = item
+        }
+        #expect(board == nil)
+        #expect(writer == nil)
+    }
+
+    @Test func cancellingAReceiverReleasesOnlyItsOwnUndecidedDrops() async throws {
+        let tree = try TestTree("file", "target/")
+        let source = tree.url("file"), target = tree.url("target")
+        let request = FileDrop([source], into: target, mask: .move, modifiers: .command, copies: .live)
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let facts = DragFacts(sequence: 11) { paths in
+            if paths.contains(source.path) {
+                started.withLock { $0 = true }
+                release.wait()
+            }
+            return DragFacts.read(paths)
+        }
+
+        let cancelled = PendingFileDrops(), other = PendingFileDrops()
+        var closed: PendingFileDrops? = PendingFileDrops()
+        struct Capture {
+            final class Token {}
+            weak var token: Token?
+        }
+        var captures: [String: Capture] = [:]
+        func retained() -> Set<String> { Set(captures.compactMap { $0.value.token == nil ? nil : $0.key }) }
+        var delivered: [String] = []
+        func submit(_ name: String, to receiver: PendingFileDrops) -> Task<Void, Never> {
+            let token = Capture.Token()
+            captures[name] = Capture(token: token)
+            return receiver.accept(request, using: facts) { drop in
+                withExtendedLifetime(token) { delivered.append(name) }
+                #expect(drop.mode == .move && drop.sources == [source] && drop.target == target)
+            }
+        }
+
+        let first = submit("cancelled", to: cancelled)
+        let second = submit("closed", to: try #require(closed))
+        let active = submit("other", to: other)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !started.withLock({ $0 }) && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(started.withLock { $0 })
+        #expect(retained() == ["cancelled", "closed", "other"])
+        cancelled.cancel()
+        closed = nil
+        #expect(first.isCancelled && second.isCancelled && !active.isCancelled)
+        #expect(retained() == ["other"])
+
+        let newer = submit("newer", to: cancelled)
+        release.signal()
+        for task in [first, second, active, newer] { await task.value }
+        #expect(delivered.sorted() == ["newer", "other"])
+        #expect(retained().isEmpty)
+        #expect(tree.snapshot() == ["file", "target/"])
+    }
+
+    @Test func anUnansweredDiskNeverAuthorizesAMove() async {
+        let facts = DragFacts(sequence: 12) { _ in [:] }
+        let source = URL(filePath: "/source/item", directoryHint: .notDirectory)
+        let target = URL(filePath: "/target", directoryHint: .isDirectory)
+        let request = FileDrop([source], into: target, mask: every, modifiers: .command, copies: .live)
+        let receiver = PendingFileDrops()
+        let task = receiver.accept(request, using: facts) { _ in Issue.record("A missing disk answer authorized a transfer") }
+        await task.value
+    }
+
+    @Test func commandMovesAcrossVolumesOnlyWhenTheSourceAllowsIt() async throws {
+        let tree = try TestTree("file", "other/", "sibling")
+        let volume = try await ScratchVolume.make()
+        let source = tree.url("file"), target = volume.url("target")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+        try #require(TransferEngine.device(source) != TransferEngine.device(target))
+
+        func check(_ mask: NSDragOperation, _ modifiers: NSEvent.ModifierFlags, _ expected: NSDragOperation) async {
+            let drag = FileDrag([source], offering: mask, modifiers: modifiers)
+            let facts = DragFacts.of(drag)
+            _ = FileDrop.operation([source], into: target, info: drag, copies: .live)
+            await facts.settled()
+            let hover = FileDrop.operation([source], into: target, info: drag, copies: .live)
+            let drop = FileDrop([source], into: target, info: drag, copies: .live)
+            let context = "mask \(mask.rawValue), modifiers \(modifiers.rawValue)"
+            #expect(hover == expected, "\(context)")
+            #expect(await drop.decided(using: facts) == expected, "\(context)")
+        }
+
+        let both: NSDragOperation = [.copy, .move, .generic]
+        await check(both, [], .copy)
+        await check(.move, [], [])
+        await check(both, .command, .move)
+        await check(.move, .command, .move)
+        await check(.copy, .command, .copy)
+        await check(.generic, .command, .copy)
+        await check([], .command, [])
+        await check(both, .option, .copy)
+        await check(both, [.command, .option], .copy)
+        await check(.link, [.command, .option], [])
+        // A whole volume is never a move source. Exercise the decision alone.
+        let selection = [source, volume.root]
+        #expect(await FileDrop.dropped(selection, into: tree.url("other"), mask: .move, modifiers: .command, copies: .live) == [])
+        #expect(TestTree.listing(of: target).isEmpty)
+        await volume.eject()
+        #expect(tree.snapshot() == ["file", "other/", "sibling"])
+    }
+
+    @Test func commandNeverMovesABatchWithAnUnavailableSource() async throws {
+        let tree = try TestTree("file", "locked/a", "target/")
+        let parent = tree.url("locked").path
+        try #require(chmod(parent, 0o555) == 0)
+        defer { chmod(parent, 0o755) }
+        try #require(access(parent, W_OK) != 0)
+        let locked = tree.url("locked")
+        #expect(await FileDrop.dropped([tree.url("file")], into: locked, mask: every, modifiers: .command, copies: .live) == [])
+        #expect(await FileDrop.dropped([tree.url("file")], into: locked, mask: every, modifiers: .option, copies: .live) == [])
+        for last in ["locked/a", "missing"] {
+            let urls = [tree.url("file"), tree.url(last)]
+            let target = tree.url("target")
+            #expect(await FileDrop.dropped(urls, into: target, mask: every, modifiers: .command, copies: .live) == .copy)
+            #expect(await FileDrop.dropped(urls, into: target, mask: .move, modifiers: .command, copies: .live) == [])
+        }
+        #expect(tree.snapshot() == ["file", "locked/", "locked/a", "target/"])
+    }
+
+    @Test func movingBackThroughAFolderLinkStillDoesNothing() async throws {
+        let tree = try TestTree("folder/file", "link -> folder")
+        for (parent, target) in [("folder", "link"), ("link", "folder")] {
+            let urls = [tree.url("\(parent)/file")]
+            #expect(await FileDrop.dropped(urls, into: tree.url(target), mask: every, modifiers: .command, copies: .live) == [])
+            #expect(await FileDrop.dropped(urls, into: tree.url(target), mask: every, modifiers: .option, copies: .live) == .copy)
+        }
+        #expect(tree.snapshot() == ["folder/", "folder/file", "link -> folder"])
+    }
+
+    @Test func theDestinationFollowsAFolderLinkButMovingTheLinkUsesItsOwnDisk() async throws {
+        let volume = try await ScratchVolume.make()
+        let folder = volume.url("target")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let tree = try TestTree("shortcut -> \(folder.path)", "file", "local/")
+        let link = tree.url("shortcut")
+        let both: NSDragOperation = [.copy, .move]
+        #expect(await FileDrop.dropped([tree.url("file")], into: link, mask: both, modifiers: [], copies: .live) == .copy)
+        #expect(await FileDrop.dropped([tree.url("file")], into: link, mask: both, modifiers: .command, copies: .live) == .move)
+        #expect(await FileDrop.dropped([link], into: tree.url("local"), mask: both, modifiers: [], copies: .live) == .move)
+        #expect(TestTree.listing(of: folder).isEmpty)
+        #expect(tree.snapshot() == ["file", "local/", "shortcut -> \(folder.path)"])
+        await volume.eject()
+    }
+
+    @Test func aMixedVolumeDropNeverMovesByDefaultInEitherOrder() async {
+        let local = URL(filePath: "/source/file", directoryHint: .notDirectory)
+        let foreign = URL(filePath: "/mounted/file", directoryHint: .notDirectory)
+        let target = URL(filePath: "/destination", directoryHint: .isDirectory)
+        for urls in [[local, foreign], [foreign, local]] {
+            let facts = DragFacts(sequence: 10) { paths in
+                Dictionary(uniqueKeysWithValues: paths.map { path in
+                    (path, Self.item(path, device: path.hasPrefix("/mounted") ? 2 : 1, folder: !path.hasSuffix("/file")))
+                })
+            }
+            let automatic = FileDrop(urls, into: target, mask: [.copy, .move], modifiers: [], copies: .live)
+            let commanded = FileDrop(urls, into: target, mask: [.copy, .move], modifiers: .command, copies: .live)
+            #expect(await automatic.decided(using: facts) == .copy)
+            #expect(await commanded.decided(using: facts) == .move)
+        }
+    }
 
     @Test func aDropMovesOnTheSameDiskAndCopiesWithOption() async throws {
         let tree = try TestTree("a.txt", "to/")
         let urls = [tree.url("a.txt")]
-        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: every, option: false, copies: .live) == .move)
-        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: every, option: true, copies: .live) == .copy)
+        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: every, modifiers: [], copies: .live) == .move)
+        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: every, modifiers: .option, copies: .live) == .copy)
         // What the source allows decides too: a copy when it can't be moved, nothing when neither.
-        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: .copy, option: false, copies: .live) == .copy)
-        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: .move, option: true, copies: .live) == [])
-        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: .link, option: false, copies: .live) == [])
-        #expect(await FileDrop.dropped([], into: tree.url("to"), mask: every, option: false, copies: .live) == [])
+        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: .copy, modifiers: [], copies: .live) == .copy)
+        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: .move, modifiers: .option, copies: .live) == [])
+        #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: .link, modifiers: [], copies: .live) == [])
+        #expect(await FileDrop.dropped([], into: tree.url("to"), mask: every, modifiers: [], copies: .live) == [])
         #expect(tree.snapshot() == ["a.txt", "to/"])
     }
 
@@ -34,14 +210,14 @@ struct DropTests {
         let tree = try TestTree("dir/", "dir/sub/", "dir/f.txt", "other/")
         // However the target is spelled (/var is /private/var), and when it's one of several items.
         let spelled = URL(fileURLWithPath: tree.url("dir/sub").path.replacingOccurrences(of: "/private/var/", with: "/var/"))
-        for option in [false, true] {
-            #expect(await FileDrop.dropped([tree.url("dir")], into: tree.url("dir"), mask: every, option: option, copies: .live) == [])
-            #expect(await FileDrop.dropped([tree.url("dir")], into: tree.url("dir/sub"), mask: every, option: option, copies: .live) == [])
-            #expect(await FileDrop.dropped([tree.url("other"), tree.url("dir")], into: spelled, mask: every, option: option, copies: .live) == [])
+        for modifiers: NSEvent.ModifierFlags in [[], .option, .command] {
+            #expect(await FileDrop.dropped([tree.url("dir")], into: tree.url("dir"), mask: every, modifiers: modifiers, copies: .live) == [])
+            #expect(await FileDrop.dropped([tree.url("dir")], into: tree.url("dir/sub"), mask: every, modifiers: modifiers, copies: .live) == [])
+            #expect(await FileDrop.dropped([tree.url("other"), tree.url("dir")], into: spelled, mask: every, modifiers: modifiers, copies: .live) == [])
         }
         // Moved back into its own folder, nothing happens; Option there makes a copy beside it, as in Finder.
-        #expect(await FileDrop.dropped([tree.url("dir/f.txt")], into: tree.url("dir"), mask: every, option: false, copies: .live) == [])
-        #expect(await FileDrop.dropped([tree.url("dir/f.txt")], into: tree.url("dir"), mask: every, option: true, copies: .live) == .copy)
+        #expect(await FileDrop.dropped([tree.url("dir/f.txt")], into: tree.url("dir"), mask: every, modifiers: [], copies: .live) == [])
+        #expect(await FileDrop.dropped([tree.url("dir/f.txt")], into: tree.url("dir"), mask: every, modifiers: .option, copies: .live) == .copy)
         #expect(tree.snapshot() == ["dir/", "dir/f.txt", "dir/sub/", "other/"])
     }
 
@@ -52,13 +228,23 @@ struct DropTests {
         try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
         try Data("x".utf8).write(to: copy.appending(path: "x.txt"))
-        #expect(await FileDrop.dropped([tree.url("a.txt")], into: copy, mask: every, option: false, copies: .live) == [])
-        #expect(await FileDrop.dropped([copy.appending(path: "x.txt")], into: tree.url("to"), mask: every, option: false, copies: .live) == .copy)
+        let archived = [copy.appending(path: "x.txt")]
+        try tree.add(["via -> \(copy.path)"])
+        let link = tree.url("via")
+        for modifiers: NSEvent.ModifierFlags in [[], .command] {
+            #expect(await FileDrop.dropped([tree.url("a.txt")], into: copy, mask: every, modifiers: modifiers, copies: .live) == [])
+            #expect(await FileDrop.dropped(archived, into: tree.url("to"), mask: every, modifiers: modifiers, copies: .live) == .copy)
+            #expect(await FileDrop.dropped(archived, into: tree.url("to"), mask: .move, modifiers: modifiers, copies: .live) == [])
+            #expect(await FileDrop.dropped([tree.url("a.txt")], into: link, mask: every, modifiers: modifiers, copies: .live) == [])
+            #expect(await FileDrop.dropped([tree.url("via/x.txt")], into: tree.url("to"), mask: .move, modifiers: modifiers, copies: .live) == [])
+            #expect(await FileDrop.dropped([link], into: tree.url("to"), mask: .move, modifiers: modifiers, copies: .live) == .move)
+        }
         // Strata's Servers folder, or a server that's gone: nothing goes there.
-        #expect(await FileDrop.dropped([tree.url("a.txt")], into: RemoteCopyStore.shared.root, mask: every, option: false, copies: .live) == [])
+        #expect(await FileDrop.dropped([tree.url("a.txt")], into: RemoteCopyStore.shared.root, mask: every, modifiers: [], copies: .live) == [])
         let gone = RemoteCopyStore.shared.root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        #expect(await FileDrop.dropped([tree.url("a.txt")], into: gone, mask: every, option: false, copies: .live) == [])
-        #expect(tree.snapshot() == ["a.txt", "to/"])
+        #expect(await FileDrop.dropped([tree.url("a.txt")], into: gone, mask: every, modifiers: [], copies: .live) == [])
+        #expect(tree.snapshot() == ["a.txt", "to/", "via -> \(copy.path)"])
+        #expect(TestTree.listing(of: copy) == ["x.txt"])
     }
 
     @Test func theSidebarsTrashTakesOnlyWhatCanBeTrashed() throws {
@@ -110,6 +296,11 @@ struct DropTests {
         #expect(tree.snapshot() == ["plain/", "plain/Data/", "via -> /System/Volumes"])
     }
 
+    nonisolated private static func item(_ path: String, device: dev_t = 1, folder: Bool = true, package: Bool = false) -> DragFacts.Fact {
+        DragFacts.Fact(realPath: path, device: device, opens: folder, isPackage: package,
+                       isFolder: folder, isVolume: false, canChangeContents: folder)
+    }
+
     /// While a drag moves, its checks go by what the paths say until the disk's answers arrive, read away from the main
     /// thread once per drag for every path asked about, a batch per disk; then they go by those, and ask nothing more.
     @Test func aDragsChecksAreReadOnceAwayFromTheMainThread() async {
@@ -118,20 +309,20 @@ struct DropTests {
             asked.withLock { $0.append(paths.sorted()) }
             // The link leads into the dragged folder, and the share is on the same disk as the home folder.
             return Dictionary(uniqueKeysWithValues: paths.map { path in
-                (path, DragFacts.Fact(realPath: path == "/Volumes/Share/link" ? "/Volumes/Share/a" : path, device: 1,
-                                      opens: true, isPackage: false, isFolder: true))
+                (path, Self.item(path == "/Volumes/Share/link" ? "/Volumes/Share/a" : path))
             })
         }
         let dragged = [URL(fileURLWithPath: "/Volumes/Share/a")]
         let link = URL(fileURLWithPath: "/Volumes/Share/link"), home = URL(fileURLWithPath: "/Users/someone")
-        #expect(!facts.isInside(dragged, link))
-        #expect(FileDrop.operation(dragged, into: home, mask: [.copy, .move], option: false, copies: .live, disk: facts) == .copy)
+        let drop = FileDrop(dragged, into: home, mask: [.copy, .move], modifiers: [], copies: .live)
+        #expect(facts.destination(link, for: dragged) == .other)
+        #expect(drop.operation(using: facts) == .copy)
         #expect(!facts.opens(link))
         await facts.settled()
         let batches: Set = [["/Users/someone"], ["/Volumes/Share", "/Volumes/Share/a", "/Volumes/Share/link"]]
         #expect(Set(asked.withLock { $0 }) == batches)
-        #expect(facts.isInside(dragged, link))
-        #expect(FileDrop.operation(dragged, into: home, mask: [.copy, .move], option: false, copies: .live, disk: facts) == .move)
+        #expect(facts.destination(link, for: dragged) == .insideSelection)
+        #expect(drop.operation(using: facts) == .move)
         #expect(facts.opens(link))
         await facts.settled()
         #expect(asked.withLock { $0.count } == 2)
@@ -142,12 +333,13 @@ struct DropTests {
     @Test func aDropGoesByWhatTheDiskSaysNeverByThePaths() async {
         let facts = DragFacts(sequence: 8) { paths in
             Dictionary(uniqueKeysWithValues: paths.map { path in
-                (path, DragFacts.Fact(realPath: path, device: path.hasPrefix("/Volumes/Share/b") ? 2 : 1, opens: true, isPackage: false, isFolder: true))
+                (path, Self.item(path, device: path.hasPrefix("/Volumes/Share/b") ? 2 : 1))
             })
         }
         let dragged = [URL(fileURLWithPath: "/Volumes/Share/a/x.txt")], target = URL(fileURLWithPath: "/Volumes/Share/b")
-        #expect(FileDrop.operation(dragged, into: target, mask: [.copy, .move], option: false, copies: .live, disk: facts) == .move)
-        #expect(await FileDrop.decided(dragged, into: target, mask: [.copy, .move], option: false, copies: .live, facts: facts) == .copy)
+        let drop = FileDrop(dragged, into: target, mask: [.copy, .move], modifiers: [], copies: .live)
+        #expect(drop.operation(using: facts) == .move)
+        #expect(await drop.decided(using: facts) == .copy)
     }
 
     /// A share that doesn't answer holds up only the drops that ask it something: one between folders elsewhere is
@@ -156,12 +348,11 @@ struct DropTests {
         let answer = DispatchSemaphore(value: 0), answeredFirst = OSAllocatedUnfairLock(initialState: false)
         let facts = DragFacts(sequence: 9) { paths in
             if paths.contains(where: { $0.hasPrefix("/Volumes/Stuck") }) { answer.wait() }
-            return Dictionary(uniqueKeysWithValues: paths.map { ($0, DragFacts.Fact(realPath: $0, device: 1, opens: true, isPackage: false, isFolder: true)) })
+            return Dictionary(uniqueKeysWithValues: paths.map { ($0, Self.item($0)) })
         }
-        let stuck = Task {
-            await FileDrop.decided([URL(fileURLWithPath: "/Volumes/Stuck/a/x.txt")], into: URL(fileURLWithPath: "/Volumes/Stuck/b"),
-                                   mask: [.copy, .move], option: false, copies: .live, facts: facts)
-        }
+        let share = FileDrop([URL(fileURLWithPath: "/Volumes/Stuck/a/x.txt")], into: URL(fileURLWithPath: "/Volumes/Stuck/b"),
+                             mask: [.copy, .move], modifiers: [], copies: .live)
+        let stuck = Task { await share.decided(using: facts) }
         // A drop that waited for the share would wait for ever: the share answers after a while anyway, so that fails
         // rather than hangs.
         let fallback = Task {
@@ -170,8 +361,9 @@ struct DropTests {
             answer.signal()
         }
         let home = FileManager.default.homeDirectoryForCurrentUser
-        #expect(await FileDrop.decided([home.appending(path: "a.txt")], into: home.appending(path: "b", directoryHint: .isDirectory),
-                                       mask: [.copy, .move], option: false, copies: .live, facts: facts) == .move)
+        let local = FileDrop([home.appending(path: "a.txt")], into: home.appending(path: "b", directoryHint: .isDirectory),
+                             mask: [.copy, .move], modifiers: [], copies: .live)
+        #expect(await local.decided(using: facts) == .move)
         #expect(!answeredFirst.withLock { $0 })
         fallback.cancel()
         answer.signal()
@@ -183,8 +375,7 @@ struct DropTests {
     @Test func aDraggedFolderIsKnownForOneOnceRead() async {
         let facts = DragFacts(sequence: 10) { paths in
             Dictionary(uniqueKeysWithValues: paths.map { path in
-                (path, DragFacts.Fact(realPath: path, device: 1, opens: true, isPackage: path.hasSuffix(".app"),
-                                      isFolder: !path.hasSuffix(".txt")))
+                (path, Self.item(path, folder: !path.hasSuffix(".txt"), package: path.hasSuffix(".app")))
             })
         }
         let urls = ["/Users/someone/Folder", "/Applications/Some.app", "/Users/someone/a.txt"].map { URL(fileURLWithPath: $0) }

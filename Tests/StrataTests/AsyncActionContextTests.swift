@@ -164,6 +164,8 @@ struct AsyncActionContextTests {
                 clipboard: clipboard,
                 remoteBrowsing: browsing)
         }
+
+        isolated deinit { services.clipboard.pasteboard.releaseGlobally() }
     }
 
     private static func writeTarArchive(to url: URL) throws {
@@ -223,7 +225,7 @@ struct AsyncActionContextTests {
         #expect(window.pane === rightPane)
 
         // Now create a sheet on rightPane for `onServer`, switch focus to leftPane, and verify rightPane opens the server.
-        let serverSheet = window.serverController(editing: server)
+        let serverSheet = window.serverController(editing: .server(server))
         window.focusOtherPane(nil)
         #expect(window.pane === leftPane)
         serverSheet.onServer?(server)
@@ -264,8 +266,20 @@ struct AsyncActionContextTests {
         try #require(focused !== origin)
 
         for leaves in [false, true] {
-            let archive = tree.url(leaves ? "archives/leave.tar" : "archives/stay.tar")
+            let archive = tree.url(leaves ? "archives/leave.tar" : "archives/stay.tar").lexicallyStandardized
             try Self.writeTarArchive(to: archive)
+            let source = try Data(contentsOf: archive)
+            let copy = try #require(ArchiveCache.folder(for: archive))
+            defer { ArchiveCache.remove(copy.deletingLastPathComponent()) }
+            try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+            try ArchiveCache.finish(copy, from: archive)
+            window.go(.folder(copy), in: origin)
+            await origin.browser.directoryReads.task?.value
+            let notice = try #require(origin.notices.bar)
+            let stack = try #require(notice.view.subviews.compactMap { $0 as? NSStackView }.first)
+            let extract = try #require(stack.views.compactMap { $0 as? NSButton }.first)
+            #expect(extract.title == String(localized: "Extract All"))
+            #expect(window.pane === focused)
             if leaves {
                 env.transfers.onChange = {
                     guard env.transfers.jobs.contains(where: { ($0 as? ArchiveJob)?.sources == [archive] }) else { return }
@@ -273,14 +287,17 @@ struct AsyncActionContextTests {
                     window.go(.folder(tree.url("other")), in: origin)
                 }
             }
-            origin.browser.extractArchive(archive)
+            try #require(extract.sendAction(extract.action, to: extract.target))
             await origin.browser.fetches.action?.value
+            await focused.browser.fetches.action?.value
             let job = try #require(env.transfers.jobs.compactMap { $0 as? ArchiveJob }.first { $0.sources == [archive] })
             await job.finished()
             let result = try #require(job.result)
             await origin.browser.directoryReads.task?.value
             #expect(window.pane === focused)
             #expect(focused.location.lexicallyStandardized == tree.url("right").lexicallyStandardized)
+            #expect(try Data(contentsOf: archive) == source)
+            #expect(TestTree.listing(of: tree.url("right")).isEmpty)
             if leaves {
                 #expect(origin.location.lexicallyStandardized == tree.url("other").lexicallyStandardized)
             } else {
@@ -663,7 +680,7 @@ struct AsyncActionContextTests {
         #expect(first.services.clipboard.pasteboard.string(forType: .string) == "web")
         #expect(second.services.clipboard.pasteboard.string(forType: .string) == webFolderA.standardizedFileURL.path)
 
-        windowB.split.noticeBar.hide()
+        #expect(windowB.pane.notices.bar == nil)
         let problem = Notification(
             name: .containerCopyProblem,
             userInfo: [
@@ -674,8 +691,9 @@ struct AsyncActionContextTests {
         )
         windowA.containerCopyProblem(problem)
         windowB.containerCopyProblem(problem)
-        #expect(!windowA.split.noticeBar.isHidden)
-        #expect(windowB.split.noticeBar.isHidden)
+        #expect(windowA.pane.notices.problem?.text == "Container stopped")
+        #expect(windowA.pane.notices.bar?.view.window === windowA.window)
+        #expect(windowB.pane.notices.bar == nil)
 
         // Container icons and status text use each service's own container copies and store.
         let stackEntryA = try #require(FileEntry(url: stackFolderA))

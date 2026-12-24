@@ -4,14 +4,10 @@
   "reason": "macOS's icons for a file, a type or a folder are the same in every window; the cache only saves reading them again."
  },
  {
-  "instance": "ShortcutStore.shared",
-  "reason": "Keyboard shortcuts are the app's: every window's menus, palette and Shortcuts window show the same ones."
- },
- {
   "file": "Sources/Strata/Browser/BrowserServices.swift",
   "instance": "*",
   "count": 9,
-  "reason": "BrowserServices.application() composes the app's services from the app's queue, visits, servers, containers, clipboard, stores and indexes (a function: the initializer's concurrent defaults can't be read in a static's)."
+  "reason": "BrowserServices.application() composes the app's queue, visits, servers, containers, clipboard, stores and indexes. Shortcuts belong to that environment."
  },
  {
   "instance": ".iconsLoaded",
@@ -106,12 +102,6 @@
   "instance": "watchBudget: .shared",
   "count": 1,
   "reason": "Folders a sidebar watches are the process's open directories: every window's trees share one limit (AGENTS.md: sidebar watchers)."
- },
- {
-  "file": "Sources/Strata/Window/BrowserWindowController+Servers.swift",
-  "instance": "mounter: .live",
-  "count": 1,
-  "reason": "Mounting a share is macOS's (NetFS), for the whole Mac; tests inject a ServerMounter into the sheet itself."
  },
  {
   "file": "Sources/Strata/Containers/ContainerCopies.swift",

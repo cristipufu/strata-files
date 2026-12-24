@@ -2,7 +2,7 @@ import Foundation
 
 /// Changes on a WebDAV server. `MOVE` with `Overwrite: T` deletes whatever is at its destination, a whole folder
 /// included, so every move here says `Overwrite: F` and a replacement moves the old file aside first.
-nonisolated extension WebDAVBackend: RemotePublisher {
+nonisolated extension WebDAVBackend: RemoteFilePublisher {
     /// Copying or deleting a large folder can keep a server busy long before it answers.
     private static let changeTimeout: TimeInterval = 300
 
@@ -16,7 +16,7 @@ nonisolated extension WebDAVBackend: RemotePublisher {
     func rename(_ path: String, to newPath: String) async throws {
         try Self.requireChangeable(path)
         try Self.requireChangeable(newPath)
-        guard try !Self.components(newPath).starts(with: Self.components(path)) else { throw POSIXError(.EINVAL) }
+        guard !FilePathKey(path).contains(FilePathKey(newPath)) else { throw POSIXError(.EINVAL) }
         guard let source = try await item(path) else { throw POSIXError(.ENOENT) }
         guard try await item(newPath) == nil else { throw RemoteError.exists(RemotePath.name(newPath)) }
         try Task.checkCancellation()
@@ -37,11 +37,10 @@ nonisolated extension WebDAVBackend: RemotePublisher {
     }
 
     func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
-        try await publish(source, to: path, modified: modified, mayReplace: false, stop: stop, progress: progress)
+        try await publish(source, to: path, mayReplace: false, stop: stop, progress: progress)
     }
 
-    func publish(_ source: URL, to path: String, modified: Date?, mayReplace: Bool, stop: StopFlag,
-                 progress: @escaping @Sendable (Int64) -> Void) async throws {
+    func publish(_ source: URL, to path: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
         try Self.requireChangeable(path)
         let original = try await item(path)
         guard original == nil || (mayReplace && original?.isCollection == false) else {
@@ -49,7 +48,7 @@ nonisolated extension WebDAVBackend: RemotePublisher {
         }
         let staged = Self.scratch(".strata-upload-", beside: path)
         do {
-            try await store(source, at: staged, modified: modified, stop: stop, progress: progress)
+            try await store(source, at: staged, stop: stop, progress: progress)
             try Task.checkCancellation()
             guard !stop.isSet else { throw CancellationError() }
             // Once the old file is moved aside, stopping halfway would leave its name empty.
@@ -62,10 +61,11 @@ nonisolated extension WebDAVBackend: RemotePublisher {
         }
     }
 
-    private func store(_ file: URL, at staged: String, modified: Date?, stop: StopFlag,
-                       progress: @escaping @Sendable (Int64) -> Void) async throws {
+    private func store(_ file: URL, at staged: String, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
         guard isAlive, !stop.isSet else { throw CancellationError() }
-        let source = try await blocking { try UploadSource(file) }
+        let (source, modified) = try await blocking {
+            (try UploadSource(file), try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        }
         var request = request("PUT", try url(staged, folder: false))
         request.timeoutInterval = Self.changeTimeout
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")

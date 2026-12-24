@@ -122,10 +122,10 @@ package nonisolated final class ContainerCopyStore: Sendable {
     }
 
     /// Whether `url` is the cache or inside it.
-    package func contains(_ url: URL) -> Bool { contains(path: url.lexicallyStandardized.path) }
+    package func contains(_ url: URL) -> Bool { url.isFileURL && contains(path: PathSpelling.short(url)) }
 
     func contains(path: String) -> Bool {
-        path == rootPath || path.hasPrefix(rootPath + "/")
+        FilePathKey(rootPath).contains(FilePathKey(path))
     }
 
     /// For an engine's Containers folder itself: the engine.
@@ -164,9 +164,8 @@ package nonisolated final class ContainerCopyStore: Sendable {
     }
 
     private func components(_ url: URL) -> [String]? {
-        let path = url.lexicallyStandardized.path
-        guard path.hasPrefix(rootPath + "/") else { return nil }
-        let parts = path.dropFirst(rootPath.count + 1).split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard url.isFileURL, let relative = FilePathKey(url).relative(to: FilePathKey(rootPath)) else { return nil }
+        let parts = relative.unicodeScalars.split(separator: "/").map(String.init)
         guard let first = parts.first, !first.hasPrefix(".") else { return nil }
         return parts
     }
@@ -199,8 +198,9 @@ package nonisolated final class ContainerCopyStore: Sendable {
 
     /// Forgets what's known about the folder at `path` (it was removed).
     package func forget(_ path: String) {
-        sources.withLock { cache in cache = cache.filter { $0.key != path && !$0.key.hasPrefix(path + "/") } }
-        engines.withLock { cache in cache = cache.filter { $0.key != path && !$0.key.hasPrefix(path + "/") } }
+        let parent = FilePathKey(path)
+        sources.withLock { cache in cache = cache.filter { !parent.contains(FilePathKey($0.key)) } }
+        engines.withLock { cache in cache = cache.filter { !parent.contains(FilePathKey($0.key)) } }
     }
 
     /// How an item in a copy is shown: "web:/etc/hosts". Nil outside copies.
@@ -221,13 +221,10 @@ package nonisolated final class ContainerCopyStore: Sendable {
     /// Removes an engine's folder, a Compose project's folder, or a container's folder. Never the cache itself, and
     /// never a folder inside a container (its files aren't Strata's to delete).
     package func remove(_ folder: URL) {
-        let path = folder.lexicallyStandardized.path
-        guard path.hasPrefix(rootPath + "/") else { return }
-        let depth = path.dropFirst(rootPath.count + 1).split(separator: "/").count
-        guard (1...3).contains(depth) else { return }
+        guard let parts = components(folder), (1...3).contains(parts.count) else { return }
         // Three deep is a container in a project's folder, never a folder in a container's own files.
-        if depth == 3, source(of: folder.deletingLastPathComponent()) != nil { return }
-        forget(path)
+        if parts.count == 3, source(of: folder.deletingLastPathComponent()) != nil { return }
+        forget(PathSpelling.short(folder))
         Archiver.removeTree(folder)
     }
 
@@ -295,37 +292,20 @@ package nonisolated enum ContainerCopies {
 
     /// `url`'s path inside the container ("/etc/hosts"); nil outside `top`.
     package static func containerPath(of url: URL, top: URL) -> String? {
-        let path = url.lexicallyStandardized.path, topPath = top.lexicallyStandardized.path
-        if path == topPath { return "/" }
-        guard path.hasPrefix(topPath + "/") else { return nil }
-        return String(path.dropFirst(topPath.count))
+        CopyPath.path(of: url, top: top)
     }
 
     /// Where the container's `path` is in the copy.
     package static func url(forContainerPath path: String, top: URL) -> URL {
-        normalized(path).reduce(top) { $0.appending(path: $1) }
-    }
-
-    /// The components of `path` with `.` and empty parts gone and `..` taken back, stopping at `/` the way the
-    /// container's root does.
-    package static func normalized(_ path: String, from base: [String] = []) -> [String] {
-        var parts = path.hasPrefix("/") ? [] : base
-        for part in path.split(separator: "/", omittingEmptySubsequences: true) {
-            switch part {
-            case ".": continue
-            case "..": if !parts.isEmpty { parts.removeLast() }
-            default: parts.append(String(part))
-            }
-        }
-        return parts
+        CopyPath.url(for: path, top: top)
     }
 
     /// The target to give a link at container path `link` that points to `target` in the container: relative, so it
     /// resolves inside the copy, and never above its top (as `..` never goes above a container's `/`).
     package static func copyLinkTarget(_ target: String, at link: String) -> String? {
         guard !target.isEmpty, !target.contains("\0"), target.utf8.count <= 4096 else { return nil }
-        let folder = Array(normalized(link).dropLast())
-        let resolved = normalized(target, from: folder)
+        let folder = Array(PathSpelling.normalizedComponents(link).dropLast())
+        let resolved = PathSpelling.normalizedComponents(target, from: folder)
         var common = 0
         while common < folder.count, common < resolved.count, folder[common] == resolved[common] {
             common += 1
@@ -337,7 +317,8 @@ package nonisolated enum ContainerCopies {
 
     /// A name a container listing may give a copy: one path component, nothing that steps elsewhere.
     package static func isSafeName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\0") && name.utf8.count <= 255
+        !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 255
+            && !name.utf8.contains(UInt8(ascii: "/")) && !name.utf8.contains(0)
     }
 
     /// A placeholder can't be read or written; it keeps only the container's execute bits, so a program shows as a

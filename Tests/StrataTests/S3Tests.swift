@@ -364,7 +364,8 @@ extension S3Tests {
         }
         await #expect(throws: (any Error).self) { try await backend.rename("/first/one", to: "/second/one") }
         try await backend.remove("/first/one")
-        #expect(changed.withLock { $0 } == ["/first/one"])
+        try await backend.remove("/first/\u{301}two")
+        #expect(changed.withLock { $0 } == ["/first/one", "/first/\u{301}two"])
     }
 }
 

@@ -15,8 +15,8 @@ extension ColorThemeTests {
         let saved = ThemeStyle.options, contrast = ThemeStyle.highContrast
         defer { ThemeStyle.apply(saved, windows: [], highContrast: contrast) }
         ThemeStyle.apply(ColorThemeOptions(), windows: [], highContrast: false)
-        let shortcuts = ShortcutsWindowController(restoresFrame: false)
         let environment = try IndependentEnvironment()
+        let shortcuts = ShortcutsWindowController(store: environment.services.shortcuts, restoresFrame: false)
         defer { withExtendedLifetime(environment) {} }
         let settings = environment.settingsWindow()
         let shortcutsWindow = try #require(shortcuts.window)
@@ -32,7 +32,8 @@ extension ColorThemeTests {
         search.stringValue = "Rename"
         shortcuts.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
         let content = root.subviews.filter { !($0 is ThemeSurfaceView) }
-        let connect = ConnectToServerController(settings: ServerConnectionSettings(preferences: try Prefs.isolated()), mounts: ServerMountSession(mounter: .live), connections: .shared)
+        let connect = ConnectToServerController(settings: environment.services.connectionSettings, shares: environment.services.remote.shares,
+                                                mounts: ServerMountSession(mounter: .unavailable), connections: environment.services.remote.connections)
         let connectFill = try #require(connect.view.subviews.compactMap { $0 as? ThemeSurfaceView }.first)
         let fields = secondaryDescendants(connect.view).compactMap { $0 as? NSTextField }.filter { $0.isEditable }
         let typed = "my-server.example"

@@ -222,11 +222,12 @@ struct CommandCatalogTests {
             #expect(item.identifier?.rawValue == command.id)
             #expect(item.title == command.title)
         }
-        let commands = DockSearchItems.commands()
+        let shortcuts = testEnvironment.services.shortcuts
+        let commands = DockSearchItems.commands(shortcuts: shortcuts)
         for command in [StrataCommand.newWindow, .goRecents, .showSettings, .toggleShelf, .emptyTrash, .connectToServer, .showShortcuts] {
             let item = commands.first { $0.commandID == command.id }
             #expect(item?.title == command.title)
-            #expect(item?.shortcut == command.shortcut)
+            #expect(item?.shortcut == command.shortcut(in: shortcuts))
         }
         #expect(Set(commands.compactMap(\.commandID)).count == commands.count)
         #expect(dock.build().items.count == 2)
@@ -235,7 +236,6 @@ struct CommandCatalogTests {
     @Test func shortcutOverridesAndAlternatesKeepTheirExistingIdentities() throws {
         let app = NSApplication.shared
         let saved = (app.windowsMenu, app.helpMenu, app.servicesMenu)
-        let preferences = try Prefs.isolated().defaults
         defer {
             app.windowsMenu = saved.0
             app.helpMenu = saved.1
@@ -247,7 +247,7 @@ struct CommandCatalogTests {
             .filter { item in item.action.map { fileActions.contains($0) } == true }
         #expect(fileCommands.count == 3)
         #expect(fileCommands.allSatisfy { $0.target == nil })
-        let shortcuts = ShortcutStore(preferences: preferences)
+        let shortcuts = testEnvironment.services.shortcuts
         shortcuts.install(menu)
         let ids = shortcuts.commands.map(\.id)
         #expect(Set(ids).count == ids.count)
@@ -297,10 +297,9 @@ struct CommandCatalogTests {
         ShortcutStore.Combo(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask.rawValue).display
     }
 
-    @Test func tabCommandsHaveTheirOwnIdentitiesAndShortcuts() throws {
-        let preferences = try Prefs.isolated()
-        try withMainMenu { menu in
-            let shortcuts = ShortcutStore(preferences: preferences.defaults)
+    @Test func tabCommandsHaveTheirOwnIdentitiesAndShortcuts() {
+        withMainMenu { menu in
+            let shortcuts = testEnvironment.services.shortcuts
             shortcuts.install(menu)
             let ids = shortcuts.commands.map(\.id)
             for id in ["closeBrowserWindow:", "showNextPaneTab:", "showPreviousPaneTab:", "moveTabToOtherPane:", "performClose:"] {
@@ -327,14 +326,14 @@ struct CommandCatalogTests {
     }
 
     @Test func aSavedShortcutWinsOverANewDefault() throws {
-        let preferences = try Prefs.isolated()
+        let preferences = testEnvironment.preferences
         let shiftCommand = NSEvent.ModifierFlags([.command, .shift]).rawValue
         let overridesKey = "shortcutOverrides"
         func install(_ overrides: [String: ShortcutStore.Combo], check: (NSMenu, ShortcutStore) throws -> Void) throws {
             let saved = try JSONEncoder().encode(overrides)
             preferences.defaults.set(saved, forKey: overridesKey)
             try withMainMenu { menu in
-                let shortcuts = ShortcutStore(preferences: preferences.defaults)
+                let shortcuts = testEnvironment.services.shortcuts
                 shortcuts.install(menu)
                 try check(menu, shortcuts)
                 #expect(preferences.defaults.data(forKey: overridesKey) == saved, "Your choices stay exactly as saved.")
@@ -375,10 +374,10 @@ struct CommandCatalogTests {
             #expect(keys("showPreviousPaneTab:", in: menu) == "⇧⌘[")
         }
         // Without choices every command has its built-in shortcut.
-        try withMainMenu { menu in
+        withMainMenu { menu in
             let builtIn = items(in: menu).map { ($0, keys($0)) }
             preferences.defaults.removeObject(forKey: overridesKey)
-            ShortcutStore(preferences: preferences.defaults).install(menu)
+            testEnvironment.services.shortcuts.install(menu)
             for (item, keys) in builtIn {
                 #expect(self.keys(item) == keys, "\(item.identifier?.rawValue ?? item.title)")
             }

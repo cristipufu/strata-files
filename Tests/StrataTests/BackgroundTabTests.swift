@@ -252,8 +252,8 @@ import Testing
         #expect(controller.showTab(shown))
         fixture.services.remote.notifications.post(name: .remoteServerDisconnected, object: fixture.services.remote.servers,
                                                    userInfo: ["serverID": server.id])
-        #expect(hidden.location == Places.home && shows(hidden, Places.home))
-        #expect(hidden.waiting?.server == server.id)
+        #expect(hidden.location == fixture.url("home") && shows(hidden, fixture.url("home")))
+        #expect(hidden.waiting?.server == server.id && hidden.waiting?.path == top.path)
         #expect(controller.pane === shown && shows(shown, fixture.url("a")))
         #expect(fixture.tree.snapshot() == Self.files)
     }
@@ -480,8 +480,9 @@ import Testing
         private var waiting: CheckedContinuation<Void, Never>?
         var isWaiting: Bool { waiting != nil }
         func move(_ urls: [URL], _ undo: UndoManager?) async throws {
+            let items = try urls.map { try ChosenFile($0).snapshot }
             await withCheckedContinuation { waiting = $0 }
-            throw FileOps.NoTrash(urls: urls)
+            throw FileOps.NoTrash(items: items)
         }
         func fail() {
             let held = waiting
@@ -590,7 +591,7 @@ import Testing
         let work = try #require(commands.trash(context.selectedURLs) { _, _ in
             context.selectedURLs = [remaining]
             if userChangedSelection { context.selectionRevision += 1 }
-            throw FileOps.NoTrash(urls: [remaining])
+            throw FileOps.NoTrash(items: [try ChosenFile(remaining).snapshot])
         })
         await work.value
         #expect(offers.count == (userChangedSelection ? 0 : 1))
@@ -612,7 +613,7 @@ import Testing
         try #require(tab.browser.selectedURLs == [file])
         let ownsDecision = tab.browser.currentSelectionDecision().isCurrent
         var checks = 0, finished = false
-        await Deletion.confirm([file], in: controller.window, files: fixture.services.files, canAsk: {
+        await Deletion.confirm(.selection([file]), in: controller.window, files: fixture.services.files, canAsk: {
             checks += 1
             return ownsDecision()
         }, present: fixture.windows.boundary.alert) { finished = true }.value
@@ -630,7 +631,7 @@ import Testing
         #expect(checks == 2 && !ownsDecision() && !finished)
         #expect(fixture.tree.snapshot() == before)
 
-        await Deletion.confirm([file], in: controller.window, files: fixture.services.files,
+        await Deletion.confirm(.selection([file]), in: controller.window, files: fixture.services.files,
                                canAsk: tab.browser.currentSelectionDecision().isCurrent, present: fixture.windows.boundary.alert) {
             finished = true
         }.value
@@ -734,16 +735,17 @@ import Testing
             opener = tab
             work = controller.openFolder(in: tab, notice: .init(symbol: "server.rack", text: "Opening"),
                                          operation: { try await gate.read() }, failed: { _ in })
-            #expect(!controller.split.noticeBar.isHidden)
+            #expect(tab.notices.bar?.view.window === controller.window)
             let first = controller.sides[0].tabs[0]
             #expect(controller.showTab(first))
             return first
         }
         await gate.waitUntilStarted()
         if closing { autoreleasepool { #expect(opener.map { controller.closeTab($0) } == true) } }
-        #expect(controller.split.noticeBar.isHidden)
-        controller.refreshOpeningNotice()
-        #expect(controller.split.noticeBar.isHidden)
+        #expect(controller.pane.notices.bar == nil)
+        controller.updatePaneBars()
+        #expect(controller.pane.notices.bar == nil)
+        #expect(controller.split.splitViewItems[1].topAlignedAccessoryViewControllers.isEmpty)
         gate.finish(.success(fixture.url("c")))
         await work?.value
         work = nil
@@ -755,7 +757,7 @@ import Testing
             await tab.browser.directoryReads.task?.value
         }
         #expect(controller.pane === shown && shows(shown, fixture.url("a")))
-        #expect(controller.window?.title == "a" && controller.split.noticeBar.isHidden)
+        #expect(controller.window?.title == "a" && controller.pane.notices.bar == nil)
         #expect(fixture.tree.snapshot() == Self.files)
     }
 

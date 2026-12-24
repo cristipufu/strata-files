@@ -5,6 +5,18 @@ import Testing
 @testable import StrataModel
 
 struct RemoteRelayTests {
+    @Test func aRelayRefusesAChildWithALeadingMarkBeforeOpeningASession() async throws {
+        let tree = try TestTree(), server = try RemoteServer.sftp(from: "fixture.invalid").get()
+        let copies = RemoteCopyStore(root: tree.root) { _ in server }
+        let calls = Counter(), files = RemoteFiles(copies: copies, backends: { _ in calls.add(1); throw RemoteError.unknownServer })
+        let source = copies.top(of: server.id).appending(path: "chosen")
+        await #expect(throws: POSIXError(.EINVAL)) {
+            _ = try await files.relay(source, from: server, into: source.appending(path: "\u{301}child"), expected: server,
+                                      replacing: [], stop: StopFlag(), progress: { _ in })
+        }
+        #expect(calls.value == 0)
+    }
+
     @Test func twoServersCopyAFolderWithoutFetchingTheSourceCache() async throws {
         let local = try TestTree("project/large", "project/nested/a"), target = try TestTree("unrelated"), cache = try TestTree()
         let content = Data(repeating: 0x7d, count: 3 << 20)
@@ -19,13 +31,13 @@ struct RemoteRelayTests {
         let files = RemoteFiles(copies: copies, backends: { $0 == a.id ? origin : destination })
         let source = RemoteCopies.url(forRemotePath: local.url("project").path, top: copies.top(of: a.id))
         let folder = RemoteCopies.url(forRemotePath: target.root.path, top: copies.top(of: b.id))
-        let placed = try await files.relay(source, from: a, into: folder, expected: b, mayReplace: false, stop: StopFlag(), progress: { _ in })
+        let placed = try await files.relay(source, from: a, into: folder, expected: b, replacing: [], stop: StopFlag(), progress: { _ in })
         #expect(placed?.lastPathComponent == "project")
         #expect(try Data(contentsOf: target.url("project/large")) == content)
         #expect(try Data(contentsOf: target.url("project/nested/a")) == Data("project/nested/a".utf8))
         #expect(!FileManager.default.fileExists(atPath: copies.top(of: a.id).path))
         await #expect(throws: (any Error).self) {
-            _ = try await files.relay(source, from: a, into: folder, expected: b, mayReplace: false, stop: StopFlag(), progress: { _ in })
+            _ = try await files.relay(source, from: a, into: folder, expected: b, replacing: [], stop: StopFlag(), progress: { _ in })
         }
         #expect(try Data(contentsOf: target.url("unrelated")) == Data("unrelated".utf8))
     }

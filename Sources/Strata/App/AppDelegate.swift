@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private lazy var recoveryMaintenance = RecoveryMaintenance(recovery: browserServices.transfers.history.recovery)
     let undoManager = UndoManager()
+    private lazy var shortcutsWindow = ShortcutsWindowController(store: browserServices.shortcuts)
     private lazy var historyWindow = HistoryWindowController(history: browserServices.transfers.history,
                                                             undoManager: undoManager, frameAutosaveName: "StrataHistory")
     private var windowControllers: [BrowserWindowController] = []
@@ -58,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.mainMenu = MainMenu.build()
         // Your own shortcuts (Settings ▸ Shortcuts) over the built-in ones.
-        if let menu = NSApp.mainMenu { ShortcutStore.shared.install(menu) }
+        if let menu = NSApp.mainMenu { browserServices.shortcuts.install(menu) }
     }
 
     /// macOS starts apps with room for 256 open files; folder watchers (lists, columns, folder trees), the index and
@@ -405,7 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showShortcuts(_ sender: Any?) {
-        ShortcutsWindowController.shared.show()
+        shortcutsWindow.show()
     }
 
     @objc func showSettings(_ sender: Any?) {

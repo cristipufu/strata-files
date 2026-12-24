@@ -1,13 +1,5 @@
 import AppKit
 
-extension NSView {
-    /// AppKit can leave the old responder in place when an editor refuses to resign.
-    func focusForFileContextMenu() -> Bool {
-        guard let window else { return false }
-        return window.makeFirstResponder(self) && window.firstResponder === self
-    }
-}
-
 extension BrowserViewController {
     fileprivate var acceptsFileServices: Bool {
         guard !isLoadingFolder, let window = viewIfLoaded?.window as? BrowserWindow,

@@ -29,12 +29,14 @@ import Security
          readPlaces: @escaping PlaceChecks.Read = PlaceChecks.read,
          containerStore: ContainerStore = ContainerStore(),
          cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
+         cloudProgress: @escaping ProgressFeed.Subscribe = ProgressFeed.inactive,
          unmount: @escaping VolumeEjector.Unmount = VolumeEjector.refuseToUnmount,
          ejectPatience: @escaping VolumeEjector.Patience = VolumeEjector.waitBeforeGivingUp,
          ejectFailed: @escaping VolumeEjector.Report = { _, _ in },
          workspaceNotifications: NotificationCenter = NotificationCenter(), homeFolder: URL = Places.home,
          git: GitStatusStore? = nil,
          connector: RemoteConnector = RemoteConnector { _, _ in throw RemoteError.unknownServer },
+         mounter: ServerMounter = .unavailable,
          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
          showSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
          actionTargets: ActionTargets = .unavailable, actionRunner: ActionRunner = .unavailable) throws {
@@ -60,10 +62,11 @@ import Security
         }
         services = BrowserServices.isolated(preferences: preferences, storage: storage, credentials: credentials,
             connector: connector,
-            clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), containers: containers,
+            clipboard: Clipboard(pasteboard: .withUniqueName(), notifications: NotificationCenter()), mounter: mounter, containers: containers,
             containerStore: containerStore, windows: windows, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
-            workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders, git: git, makeIndex: makeIndex,
+            workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders,
+            cloudProgress: cloudProgress, git: git, makeIndex: makeIndex,
             showSetting: showSetting, showSettingsPage: showSettingsPage, actionTargets: actionTargets, actionRunner: actionRunner)
     }
 
@@ -74,6 +77,6 @@ import Security
 
 extension IndependentEnvironment {
     func settingsWindow(themes: UserThemes = UserThemes(besides: [.system] + ThemeCatalog.bundled)) -> SettingsWindowController {
-        SettingsWindowController(preferences: preferences, userThemes: themes, tags: services.tags, actions: services.customActions)
+        SettingsWindowController(preferences: preferences, userThemes: themes, tags: services.tags, actions: services.customActions, shortcuts: services.shortcuts)
     }
 }

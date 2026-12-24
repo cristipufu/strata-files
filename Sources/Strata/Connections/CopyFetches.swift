@@ -7,8 +7,14 @@ import StrataSupport
 package nonisolated struct CopyFetches: Sendable {
     package enum Kind: Sendable { case file, tree }
     private struct Key: Hashable, Sendable {
-        let path: String
+        private let spelling: FilePathKey
+        var path: String { spelling.spelling }
         let kind: Kind
+
+        init(path: String, kind: Kind) {
+            spelling = FilePathKey(path)
+            self.kind = kind
+        }
     }
     package struct Request: Sendable {
         fileprivate let path: String
@@ -86,6 +92,11 @@ package nonisolated struct CopyFetches: Sendable {
         running.filter { Self.contains($0.key.path, under: path) }.map(\.value.task)
     }
 
+    /// A newer listing has made a metadata preview obsolete. Keep its task until its waiters drain.
+    package func supersede(_ path: String) {
+        running[Key(path: path, kind: .file)]?.task.cancel()
+    }
+
     /// After draining the tasks, release their entries even if their callers have not resumed yet.
     package mutating func forget(under path: String) {
         running = running.filter { !Self.contains($0.key.path, under: path) }
@@ -96,6 +107,6 @@ package nonisolated struct CopyFetches: Sendable {
     }
 
     private static func contains(_ key: String, under path: String) -> Bool {
-        key == path || key.hasPrefix(path == "/" ? "/" : path + "/")
+        FilePathKey(path).contains(FilePathKey(key))
     }
 }

@@ -1,24 +1,29 @@
 import AppKit
 
 /// Active drafts belong to the server environment. A second pane editing the same remote name reopens its window.
-final class RemoteEditWindows {
-    private struct Key: Hashable { let server: RemoteServer; let path: String }
+@MainActor final class RemoteEditWindows {
+    private struct Key: Hashable { let server: RemoteServer; let path: FilePathKey }
     private var windows: [Key: RemoteEditPanel] = [:]
     private let remote: RemoteServices
     private let storage: SecureStorage.Context
+    private let show: (NSWindow) -> Void
 
-    init(remote: RemoteServices, storage: SecureStorage.Context) {
+    init(remote: RemoteServices, storage: SecureStorage.Context, show: @escaping (NSWindow) -> Void) {
         self.remote = remote
         self.storage = storage
+        self.show = show
     }
 
     func open(server: RemoteServer, path: String, editor: URL, origin: @escaping () -> Bool) -> (() -> Void)? {
         guard origin(), server.kind == .sftp, remote.servers.server(id: server.id) == server else { return nil }
-        let key = Key(server: server, path: path)
-        if let existing = windows[key] { existing.showWindow(nil); return nil }
+        let key = Key(server: server, path: FilePathKey(path))
+        if let existing = windows[key]?.window { show(existing); return nil }
         let panel = RemoteEditPanel(name: RemotePath.name(path), address: server.address, close: { [weak self] in self?.windows[key] = nil })
+        guard let window = panel.window else { return nil }
         windows[key] = panel
-        panel.showWindow(nil)
+        show(window)
+        guard windows[key] === panel else { return nil }
+        guard origin(), windows[key] === panel else { panel.close(); return nil }
         let remote = remote, storage = storage
         panel.prepare(editor: editor, current: origin, checkout: {
             guard let backend = try await remote.sessions.backend(for: server) as? SFTPBackend else { throw RemoteError.unknownServer }
@@ -77,14 +82,15 @@ final class RemoteEditPanel: NSWindowController, NSWindowDelegate {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { nil }
 
     func prepare(editor: URL, current: @escaping () -> Bool, checkout: @escaping () async throws -> SFTPEditDocument,
                  publish: @escaping (SFTPEditDocument, SFTPEditDocument.Revision) async throws -> SFTPEditDocument.Save) {
         preparing = Task { [weak self] in
             do {
+                try Task.checkCancellation()
                 let document = try await checkout()
-                guard !Task.isCancelled, let self, current() else {
+                guard !Task.isCancelled, let self, current(), onClose != nil else {
                     await document.discardUnopened()
                     self?.close()
                     return
@@ -104,7 +110,7 @@ final class RemoteEditPanel: NSWindowController, NSWindowDelegate {
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 preparing = nil
-                guard current() else { return close() }
+                guard current(), onClose != nil else { return close() }
                 openingFailed(error)
             }
         }

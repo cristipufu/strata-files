@@ -186,6 +186,8 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         collectionView.selectionIndexPaths.compactMap(entryIndex).sorted()
     }
 
+    var selectedItemCount: Int { collectionView.selectionIndexPaths.count }
+
     var selectedEntries: [FileEntry] {
         selectedIndexes.compactMap { entries.indices.contains($0) ? entries[$0] : nil }
     }
@@ -278,7 +280,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         let entry = entries[index]
         item.emphasis = { [weak self] in self?.collectionView.isEmphasized ?? false }
         let git = statuses.git
-        let dimmed = entry.isHidden || clipboard.isCut(entry.url) || git.isIgnored(entry.url)
+        let dimmed = entry.isHidden || clipboard.isCut(entry.url) || statuses.dimsIgnored(entry.url)
         let badge = git.badge(for: entry.url, isDirectory: entry.isDirectory)
         let tags = statuses.tags.tags(for: entry.url)
         let cloud = statuses.cloud.status(for: entry.url)
@@ -312,7 +314,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
             } else {
                 if let entry = item.entry {
                     let git = statuses.git
-                    item.dimmed = entry.isHidden || clipboard.isCut(entry.url) || git.isIgnored(entry.url)
+                    item.dimmed = entry.isHidden || clipboard.isCut(entry.url) || statuses.dimsIgnored(entry.url)
                     item.itemView.gitBadge.badge = git.badge(for: entry.url, isDirectory: entry.isDirectory)
                 }
                 item.updateState()
@@ -383,7 +385,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         guard let index = layout.index(at: point) else { return .background }
         guard entries.indices.contains(index), let path = sections.path(for: index),
               let item = collectionView.item(at: path) as? GridItem,
-              item.entry?.fileViewKey == entries[index].fileViewKey else { return .unavailable }
+              item.entry == entries[index] else { return .unavailable }
         return item.itemView.covers(item.itemView.convert(point, from: collectionView)) ? .file(index, path) : .background
     }
 
@@ -408,10 +410,7 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
             collectionView.selectionIndexPaths = []
             lead = nil
         }
-        reportSelection()
-        // Report synchronously too, so the browser builds the menu for the new selection.
-        selectionReports.now()
-        return fileDelegate?.contextMenu(for: self, background: background)
+        return contextMenuForSelection(background: background)
     }
 
     func handleKey(_ key: FileViewKey) -> Bool {
@@ -602,6 +601,7 @@ final class GridCollectionView: FileCollectionView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if handlesControlClick(event) { return }
         let point = convert(event.locationInWindow, from: nil)
         lastMouseDownPoint = point
         if event.isCommandDoubleClick, controller?.openFolderInNewTab(at: point) == true {

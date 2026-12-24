@@ -64,7 +64,12 @@ extension BrowserWindowController {
     func prepareTabChange() -> Bool {
         guard canChangeTabs else { return false }
         if let window, let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
-            guard window.makeFirstResponder(nil) else { return false }
+            // A field delegate can change the tabs or begin another drag before AppKit returns.
+            let previous = sides, focused = pane, preview = tabFileDrag
+            guard window.makeFirstResponder(nil), pane === focused, tabFileDrag === preview,
+                  sides.elementsEqual(previous, by: {
+                      $0.container === $1.container && $0.shown == $1.shown && $0.tabs.elementsEqual($1.tabs, by: ===)
+                  }) else { return false }
         }
         return canChangeTabs
     }
@@ -188,6 +193,16 @@ extension BrowserWindowController {
             guard let self, let target = tab(withID: id) else { return nil }
             return dragToken(for: target)
         }
+        strip.fileDrop = { [weak self, weak container] id, info in
+            guard let self, canChangeTabs, let side = sides.first(where: { $0.container === container }),
+                  let tab = side.tabs.first(where: { ObjectIdentifier($0) == id }) else { return nil }
+            return PaneTabFileDrop(info, on: tab)
+        }
+        strip.onFileHover = { [weak self] id, drag in
+            guard let self, let target = tab(withID: id) else { return }
+            previewTab(target, drag: drag)
+        }
+        strip.onFileDragEnd = { [weak self] drag in self?.endTabPreview(drag: drag) }
         strip.onDrop = { [weak self, weak container] token, position in
             guard let self, let side = sides.firstIndex(where: { $0.container === container }) else { return false }
             return dropTab(token: token, onSide: side, at: position)
@@ -241,8 +256,7 @@ extension BrowserWindowController {
     private func putOnShow(_ tab: Pane, inSide side: Int) {
         let leaving = sides[side].pane
         guard leaving !== tab, let index = sides[side].tabs.firstIndex(where: { $0 === tab }) else { return }
-        leaving.browser.tabWillHide()
-        leaving.opening.tabWillHide()
+        leaving.tabWillHide()
         sides[side].shown = index
         if leaving === pane { activate(tab) }
         leaving.browser.inspectorShows([])

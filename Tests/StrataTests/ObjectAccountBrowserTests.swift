@@ -34,6 +34,14 @@ private nonisolated final class MillionBuckets: ObjectAccountClient {
 }
 
 struct ObjectAccountBrowserTests {
+    @Test(arguments: [RemoteServer.Kind.googleStorage, .azure])
+    func copyingAnObjectAddressIncludesItsLeadingMark(_ kind: RemoteServer.Kind) throws {
+        let tree = try TestTree(), server = profile(kind, bucket: "bucket-one")
+        let copies = RemoteCopyStore(root: tree.root) { _ in server }
+        let file = copies.top(of: server.id).appending(path: "\u{301}chosen")
+        #expect(copies.displayPath(file) == server.address + "/%CC%81chosen")
+    }
+
     private func profile(_ kind: RemoteServer.Kind, bucket: String = "") -> RemoteServer {
         RemoteServer(id: UUID().uuidString, kind: kind, name: "Account",
                      host: kind == .googleStorage ? "storage.googleapis.com" : "storage.example", bucket: bucket,
@@ -102,9 +110,10 @@ struct ObjectAccountBrowserTests {
         let copies = RemoteCopyStore(root: tree.root) { $0 == account.id ? account : $0 == named.id ? named : nil }
         let calls = Counter(), files = RemoteFiles(copies: copies, backends: { _ in calls.add(1); throw RemoteError.unknownServer })
         let source = copies.top(of: account.id).appending(path: "bucket-one/chosen")
-        for destination in [copies.top(of: named.id), copies.top(of: named.id).appending(path: "chosen/subfolder")] {
+        let top = copies.top(of: named.id)
+        for destination in [top, top.appending(path: "chosen/subfolder"), top.appending(path: "chosen/\u{301}inside")] {
             await #expect(throws: POSIXError(.EINVAL)) {
-                _ = try await files.relay(source, from: account, into: destination, expected: named, mayReplace: true, stop: StopFlag(), progress: { _ in })
+                _ = try await files.relay(source, from: account, into: destination, expected: named, replacing: ["chosen"], stop: StopFlag(), progress: { _ in })
             }
         }
         #expect(!account.containsCopyDestination(source: "/bucket-one/chosen", destination: "/chosen-other/file", on: named))

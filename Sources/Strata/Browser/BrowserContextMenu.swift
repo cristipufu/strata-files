@@ -38,6 +38,7 @@ struct BrowserContextMenu {
         var offersDownloadLink = false
         var offersCalculateSize = false
         var favoriteTags: [FinderTag] = []
+        var isInRepository = false
     }
 
     let facts: Facts
@@ -163,6 +164,7 @@ struct BrowserContextMenu {
         add(.showInFinder, to: menu)
         menu.addItem(.separator())
         add(.toggleHiddenFiles, title: hiddenFilesTitle, to: menu)
+        if facts.isInRepository { add(.toggleDimIgnoredFiles, to: menu) }
         if facts.isShowingTrash {
             menu.addItem(.separator())
             addEmptyTrash(to: menu)

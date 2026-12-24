@@ -55,8 +55,10 @@ let themeSources = [
 let appModelSources = [
     "ApplicationsFolders.swift",
     "ArchiveCache.swift",
+    "CloudActions.swift",
     "CreatedFolders.swift",
     "FileEntry.swift",
+    "LocalChildCount.swift",
     "FileKindGroup.swift",
     "DirectoryEnumeration.swift",
     "FileLayerImports.swift",
@@ -78,6 +80,7 @@ let appModelSources = [
     "TagCatalog.swift",
     "FinderTagCatalogReader.swift",
     "Trash.swift",
+    "TrashBatch.swift",
 ]
 
 let modelSources = [
@@ -86,6 +89,7 @@ let modelSources = [
     "Clipboard.swift",
     "CloudFolders.swift",
     "CloudStatus.swift",
+    "CloudStore.swift",
     "DSStore.swift",
     "FileFootprint.swift",
     "FileIdentity.swift",
@@ -112,6 +116,7 @@ let modelSources = [
     "SecureStorage.swift",
     "ServerConnection.swift",
     "ServerMountSession.swift",
+    "ShareAddress.swift",
     "ViewSettings.swift",
     "Workspace.swift",
 ]
@@ -178,7 +183,9 @@ let package = Package(
         .target(name: "CTablePreview", dependencies: ["CArchiveSandbox"], linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(name: "StrataTableWorker", dependencies: ["CTablePreview"]),
         .target(name: "StrataMediaProtocol"),
-        .executableTarget(name: "StrataMediaWorker", dependencies: ["CArchiveSandbox", "StrataMediaProtocol"], swiftSettings: compilerWorkarounds),
+        .target(name: "StrataMediaSource", dependencies: ["StrataSupport"], swiftSettings: compilerWorkarounds),
+        .executableTarget(name: "StrataMediaWorker", dependencies: ["CArchiveSandbox", "StrataMediaProtocol", "StrataMediaSource"],
+                          swiftSettings: compilerWorkarounds),
         .target(name: "StrataDocumentText", swiftSettings: compilerWorkarounds),
         .executableTarget(name: "StrataPDFWorker", dependencies: ["CArchiveSandbox", "CNativeReaders", "StrataSupport", "StrataDocumentText"],
                           swiftSettings: compilerWorkarounds),
@@ -206,7 +213,7 @@ let package = Package(
         ),
         .target(
             name: "StrataModel",
-            dependencies: ["StrataSupport", "CNativeReaders"],
+            dependencies: ["StrataSupport", "StrataMediaSource", "CNativeReaders"],
             path: "Sources/Strata/Model",
             exclude: appModelSources,
             sources: modelSources,
@@ -356,6 +363,7 @@ let package = Package(
                 "StrataModel",
                 "StrataPreviews",
                 "StrataMediaProtocol",
+                "StrataMediaSource",
                 "StrataDocumentText",
                 "CPreviewText",
                 "CPreviewTextTestSupport",

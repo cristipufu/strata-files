@@ -7,6 +7,8 @@ import AppKit
     private weak var context: (any BrowserCommandContext)?
     private let preferences: Prefs
     private var deletionCheck: (id: UUID, task: Task<Void, Never>)?
+    private var uploadChecks: [UUID: Task<Void, Never>] = [:]
+    private var decisions: [UUID: (NSApplication.ModalResponse) -> Void] = [:]
     private var awaitingListing: [FilePathKey: [RemoteChangeScope]] = [:]
 
     /// Every affected pane retires its old selection. Only the originating visit may select a result.
@@ -27,7 +29,27 @@ import AppKit
         preferences = context.preferences
     }
 
-    isolated deinit { deletionCheck?.task.cancel() }
+    isolated deinit {
+        deletionCheck?.task.cancel()
+        cancelUploads()
+    }
+
+    private func cancelUploads() {
+        let checks = uploadChecks.values
+        uploadChecks.removeAll()
+        for check in checks { check.cancel() }
+    }
+
+    /// Keep a pending decision in the pane. The window only has a token, consumed even on dismissal.
+    private func askOnce(_ alert: NSAlert, in window: NSWindow, answer: @escaping (NSApplication.ModalResponse) -> Void) {
+        guard let context else { return }
+        let id = UUID()
+        decisions[id] = answer
+        context.services.windows.sheet(alert, window) { [weak self] response in
+            let answer = self?.decisions.removeValue(forKey: id)
+            answer?(response)
+        }
+    }
 
     func waitForListing(in folder: URL, after change: RemoteChangeScope) {
         awaitingListing[FilePathKey(folder), default: []].append(change)
@@ -38,7 +60,11 @@ import AppKit
         awaitingListing[FilePathKey(folder)] = nil
     }
 
-    func leaveFolder() { awaitingListing.removeAll() }
+    func leaveFolder() {
+        awaitingListing.removeAll()
+        decisions.removeAll()
+        cancelUploads()
+    }
 
     private var pendingChanges: [RemoteChangeScope] {
         guard !awaitingListing.isEmpty, let folder = context?.targetDirectory else { return [] }
@@ -59,11 +85,6 @@ import AppKit
     static func isServerTop(_ url: URL, copies: RemoteCopyStore) -> Bool {
         guard let (_, top) = copies.server(containing: url) else { return false }
         return top.lexicallyStandardized == url.lexicallyStandardized
-    }
-
-    private var serverName: String {
-        guard let context else { return "" }
-        return context.targetDirectory.flatMap { context.services.remote.copies.server(containing: $0)?.server.name } ?? ""
     }
 
     func newFolder(in folder: URL) {
@@ -126,7 +147,7 @@ import AppKit
         let registry = context.services.remote.servers.registry
         guard registry.server(id: server.id) == server else { return }
         let urls = plan.items.urls
-        let change = RemoteChange.delete(plan.items)
+        let change = RemoteChange.delete(plan.items, paths: plan.paths)
         guard canStart(change.scope) else { return }
         let serverName = server.name
         let alert = NSAlert()
@@ -138,7 +159,7 @@ import AppKit
         alert.addButton(withTitle: String(localized: "Delete", comment: "Alert button: delete for good"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.buttons[0].hasDestructiveAction = true
-        context.services.windows.sheet(alert, window) { [weak self, weak window] response in
+        askOnce(alert, in: window) { [weak self, weak window] response in
             guard response == .alertFirstButtonReturn, decision.isCurrent(), registry.server(id: server.id) == server,
                   let self, let window, self.context?.commandWindow === window else { return }
             self.submit(change, server: server)
@@ -153,24 +174,35 @@ import AppKit
         guard !urls.isEmpty, let context else { return }
         let copies = context.services.remote.copies
         let files = context.services.remote.files
-        let expected = copies.server(containing: folder)?.server
-        if move, let expected, urls.allSatisfy({ copies.server(containing: $0)?.server.id == expected.id }) {
+        guard let expected = copies.server(containing: folder)?.server else { return }
+        if move, urls.allSatisfy({ copies.server(containing: $0)?.server.id == expected.id }) {
             let destination = Self.isServerTop(folder, copies: copies) ? "/" : folder.lastPathComponent
             return submit(.move(urls, into: folder, destination: destination), server: expected)
         }
         let canPresent = context.currentPresentation()
-        context.commandWork = Task { [weak self, weak context] in
+        let selected = context.services.remote.uploadSelection
+        let visit = context.navigationRevision
+        let selection = context.selectionRevision
+        let id = UUID()
+        let check = Task { [weak self, weak context] in
+            defer { self?.uploadChecks[id] = nil }
             do {
-                let existing = try await files.names(in: folder, expected: expected)
-                self?.askAndUpload(urls, into: folder, expected: expected, clashing: urls.map(\.lastPathComponent).filter(existing.contains))
+                try Task.checkCancellation()
+                let clashing = try await files.clashes(for: urls, in: folder, expected: expected, selected: selected)
+                try Task.checkCancellation()
+                guard context?.navigationRevision == visit else { return }
+                self?.askAndUpload(urls, into: folder, expected: expected, selected: selected, clashing: clashing,
+                                   maySelect: { [weak context] in canPresent() && context?.selectionRevision == selection })
             } catch is CancellationError {
                 return
             } catch {
-                guard let context, canPresent() else { return }
-                Self.report(RemoteFiles.message(for: error), server: expected?.name ?? "", in: context)
+                guard !Task.isCancelled, let context, canPresent() else { return }
+                Self.report(RemoteFiles.message(for: error), server: expected.name, in: context)
                 context.refresh()
             }
         }
+        uploadChecks[id] = check
+        context.commandWork = check
     }
 
     enum UploadChoice: Equatable {
@@ -186,17 +218,21 @@ import AppKit
         return canAsk ? .ask : .upload(skipping: Set(clashing))
     }
 
-    private func askAndUpload(_ urls: [URL], into folder: URL, expected: RemoteServer?, clashing: [String]) {
+    private func askAndUpload(_ urls: [URL], into folder: URL, expected: RemoteServer, selected: RemoteUploadSelection,
+                              clashing: [String], maySelect: @escaping () -> Bool) {
         guard let context else { return }
-        let services = context.services
-        if let expected, services.remote.copies.server(containing: folder)?.server != expected { return }
-        let upload = { [weak context, services] (skipping: Set<String>) in
-            if let expected, services.remote.copies.server(containing: folder)?.server != expected { return }
+        let visit = context.navigationRevision
+        guard context.services.remote.copies.server(containing: folder)?.server == expected else { return }
+        let upload = { [weak context] (skipping: Set<String>) in
+            guard let context, context.navigationRevision == visit else { return }
+            let services = context.services
+            guard services.remote.copies.server(containing: folder)?.server == expected else { return }
             let job = RemoteUploadJob(urls, into: folder, skipping: skipping, expected: expected,
-                                      replacing: Set(clashing).subtracting(skipping), files: services.remote.files, copies: services.copies)
-            job.onFinish = { job in
-                guard let context else { return }
-                if folder.lexicallyStandardized == context.targetDirectory?.lexicallyStandardized, !job.createdItems.isEmpty {
+                                      replacing: Set(clashing).subtracting(skipping), files: services.remote.files,
+                                      copies: services.copies, selected: selected)
+            job.onFinish = { [weak context] job in
+                guard let context, context.navigationRevision == visit else { return }
+                if maySelect(), folder.lexicallyStandardized == context.targetDirectory?.lexicallyStandardized, !job.createdItems.isEmpty {
                     context.selectWhenShown(job.createdItems)
                 } else {
                     context.refresh()
@@ -207,7 +243,7 @@ import AppKit
         let window = context.transferWindow
         if case .upload(let skipping) = Self.uploadChoice(clashing: clashing, canAsk: window != nil) { return upload(skipping) }
         guard let window else { return }
-        let serverName = services.remote.copies.server(containing: folder)?.server.name ?? serverName
+        let serverName = expected.name
         let alert = NSAlert()
         alert.messageText = clashing.count == 1
             ? String(localized: "“\(clashing[0])” is already on “\(serverName)”", comment: "An item, then a server's name")
@@ -216,7 +252,8 @@ import AppKit
         alert.addButton(withTitle: String(localized: "Replace", comment: "Alert button: copy over what's on the server"))
         alert.addButton(withTitle: String(localized: "Skip", comment: "Alert button: leave what's on the server, copy the rest"))
         alert.addButton(withTitle: String(localized: "Cancel"))
-        services.windows.sheet(alert, window) { response in
+        askOnce(alert, in: window) { [weak context, weak window] response in
+            guard let window, context?.transferWindow === window else { return }
             switch response {
             case .alertFirstButtonReturn: upload([])
             case .alertSecondButtonReturn: upload(Set(clashing))
@@ -233,9 +270,10 @@ import AppKit
             Sounds.beep()
             return true
         }
-        let preferences = context.preferences
+        let preferences = context.preferences, copies = context.services.remote.copies
         Task {
-            guard let path = RemoteCopies.remotePath(of: await RealPath.of(folder), top: top),
+            guard let path = copies.serverPath(of: await RealPath.of(folder), top: top),
+                  copies.server(containing: folder)?.server == server,
                   await ProjectActions.openCommandFile(named: "\(server.name) — Terminal", body: server.terminalScript(path: path), preferences: preferences)
             else { return Sounds.beep() }
         }

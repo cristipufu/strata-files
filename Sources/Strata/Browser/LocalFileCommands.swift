@@ -122,8 +122,10 @@ final class LocalFileCommands {
     func transfer(_ urls: [URL], into target: URL, move: Bool) -> TransferJob? {
         guard let context, !urls.isEmpty else { return nil }
         let revision = context.navigationRevision
-        let job = files.transfer(urls, into: target, move: move, undo: context.undoManager,
-                                 conflicts: .sheet(for: context.transferWindow))
+        // A tab can receive a drop while its view is outside the window's responder chain.
+        let window = context.transferWindow
+        let job = files.transfer(urls, into: target, move: move, undo: context.undoManager ?? window?.undoManager,
+                                 conflicts: .sheet(for: window))
         selectWhenFinished(job, in: target, revision: revision)
         return job
     }
@@ -155,7 +157,7 @@ final class LocalFileCommands {
             do {
                 try await move(urls, undo)
                 guard let context, context.navigationRevision == revision else { return }
-                if let next, TrashedSelection.stillTrashed(context.selectedURLs, removed, listed: context.rowURLs) {
+                if !Task.isCancelled, let next, TrashedSelection.stillTrashed(context.selectedURLs, removed, listed: context.rowURLs) {
                     context.selectWhenShown([next])
                 } else {
                     context.refresh()
@@ -166,17 +168,17 @@ final class LocalFileCommands {
                           !asked || FileAlerts.canStillAsk(in: window) else { return nil }
                     defer { context.refresh() }
                     let remaining = Set(noTrash.urls)
-                    return Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files,
+                    return Deletion.confirm(.noTrash(noTrash), in: window, files: files,
                                             canAsk: { selection.matches(remaining: remaining) },
                                             present: present) { [weak context] in
                         guard let context, context.navigationRevision == revision else { return }
                         context.refresh()
                     }
                 }()
-                await confirming?.value
+                await Deletion.finishPlanning(confirming)
             } catch {
                 guard let context, context.navigationRevision == revision else { return }
-                context.presentFileError(error)
+                if !Task.isCancelled, !(error is CancellationError) { context.presentFileError(error) }
                 context.refresh()
             }
         }

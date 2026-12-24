@@ -46,7 +46,10 @@ extension BrowserViewController {
 
     func makeContextMenu(applications: FileApplications = FileApplications(), background: Bool = false) -> NSMenu {
         let calculation = contextSizeCalculation
-        var facts = contextMenuFacts
+        let selected = selectedEntries
+        let downloads = cloudTargets(.download, in: selected)
+        let removals = cloudTargets(.removeDownload, in: selected)
+        var facts = contextMenuFacts(selected, canDownload: !downloads.isEmpty, canRemoveDownload: !removals.isEmpty)
         let grouping = PaneCommandAvailability.answer(for: StrataCommand.newFolderWithSelection.action, represented: nil, in: self)
         if grouping.isEnabled { facts.groupSelectionTitle = grouping.title }
         facts.offersDownloadLink = PaneCommandAvailability.answer(for: StrataCommand.copyDownloadLink.action, represented: nil, in: self).isEnabled
@@ -65,6 +68,8 @@ extension BrowserViewController {
             menu.items.first { $0.action == command.action }?.representedObject = selection
         }
         menu.items.first { $0.action == #selector(newFolderInside(_:)) }?.representedObject = selection
+        menu.items.first { $0.action == #selector(downloadNow(_:)) }?.representedObject = CloudMenuSelection(origin: selection, targets: downloads)
+        menu.items.first { $0.action == #selector(removeDownload(_:)) }?.representedObject = CloudMenuSelection(origin: selection, targets: removals)
         menu.items.first { $0.action == StrataCommand.calculateSize.action }?.representedObject = calculation
         if let owner = viewIfLoaded?.window?.windowController as? BrowserWindowController,
            let pair = SelectedFilePair(panes: owner.panes), owner.panes.contains(where: { $0.browser === self }) {
@@ -80,8 +85,7 @@ extension BrowserViewController {
         return menu
     }
 
-    private var contextMenuFacts: BrowserContextMenu.Facts {
-        let selected = selectedEntries
+    private func contextMenuFacts(_ selected: [FileEntry], canDownload: Bool, canRemoveDownload: Bool) -> BrowserContextMenu.Facts {
         let containerCopies = services.copies.containerCopies
         let canTag = canTagSelection
         let folderIsStack = targetDirectory.map(containerCopies.isStack) == true
@@ -105,15 +109,16 @@ extension BrowserViewController {
             hasArchives: !selectedArchives.isEmpty,
             hasApps: !selectedApps.isEmpty,
             containers: selectedContainers,
-            canDownload: !downloadableCloudURLs.isEmpty,
-            canRemoveDownload: selectedCloudStatuses.contains(.downloaded),
+            canDownload: canDownload,
+            canRemoveDownload: canRemoveDownload,
             folderIsStack: folderIsStack,
             folderIsEngine: targetDirectory.map(containerCopies.engineFolder) != nil,
             folderIsArchiveCopy: targetDirectory.map(ArchiveCache.contains) == true,
             selectionIsStacks: selectionIsStacks,
             hasStackProjects: offersStacks && !stackProjectDirectories().isEmpty,
             appliedTags: { [weak self] in self?.appliedStandardTags(selected.map(\.url)) ?? [:] },
-            favoriteTags: services.tags.catalog.favorites)
+            favoriteTags: services.tags.catalog.favorites,
+            isInRepository: directory.flatMap(services.git.repository(containing:)) != nil)
     }
 
     /// Checkmarks for the tags every item has (not worked out for huge selections: each item would be read).
@@ -217,16 +222,36 @@ extension BrowserViewController {
             dropTarget = item == nil && !isShowingResults ? directory : nil
         }
         guard let target = dropTarget else { return false }
-        let urls = draggedURLs(info) ?? []
-        if urls.isEmpty {
-            return FileDrop.dropPromised(info, into: target, copies: services.copies) { [weak self] files in
-                self?.transfer(files, into: target, move: false)
-            }
+        return acceptFileDrop(draggedURLs(info) ?? [], into: target, info: info)
+    }
+
+    func acceptFileDrop(_ urls: [URL], into target: URL, info: NSDraggingInfo) -> Bool {
+        if let tabFileDrag {
+            guard isLoaded, !isLoadingFolder, loadError == nil,
+                  let receiver = tabFileDrag.receiver(for: info.draggingSequenceNumber, from: self) else { return false }
+            return receiver.receiveFileDrop(urls, into: target, info: info)
         }
-        FileDrop.drop(urls, into: target, info: info, copies: services.copies) { [weak self] move in
-            self?.transfer(urls, into: target, move: move)
+        return receiveFileDrop(urls, into: target, info: info)
+    }
+
+    /// A drop on a tab, its parent row or its visible file list belongs to the underlying pane.
+    func receiveFileDrop(_ urls: [URL], into target: URL, info: NSDraggingInfo) -> Bool {
+        guard !isDropPreview else { return false }
+        if urls.isEmpty {
+            return FileDrop.dropPromised(info, into: target, copies: services.copies, then: promisedTransfer(into: target))
+        }
+        fileDrops.accept(urls, into: target, info: info, copies: services.copies) { [weak self] drop in
+            self?.transfer(drop.sources, into: drop.target, move: drop.mode == .move)
         }
         return true
+    }
+
+    func promisedTransfer(into target: URL) -> @MainActor ([URL]) -> Void {
+        let revision = navigationRevision
+        return { [weak self] files in
+            guard let self, navigationRevision == revision else { return }
+            transfer(files, into: target, move: false)
+        }
     }
 
     /// The folder row a file drag rests on (not between rows, not one of the dragged items or inside one), to spring
@@ -241,6 +266,8 @@ extension BrowserViewController {
     /// Opens a folder a drag rested on. Ignored while another folder loads: the rows on screen are the previous one's.
     func springLoad(_ folder: URL, drag: Int) {
         guard !isLoadingFolder else { return }
+        if let tabFileDrag { return tabFileDrag.open(folder, drag: drag, from: self) }
+        guard !isDropPreview else { return }
         delegate?.browser(self, springLoadTo: folder, drag: drag)
     }
 
@@ -314,6 +341,9 @@ extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
             case .gallery, .treemap:
                 return false
             }
+        case #selector(toggleDimIgnoredFiles(_:)):
+            item.state = preferences.dimsIgnoredFiles ? .on : .off
+            return true
         case #selector(toggleFoldersFirst(_:)):
             item.state = preferences.foldersFirst ? .on : .off
             return true

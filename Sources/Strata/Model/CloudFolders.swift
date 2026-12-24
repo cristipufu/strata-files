@@ -23,6 +23,10 @@ package nonisolated enum CloudProvider: Equatable, Sendable {
 
 /// Accounts exposed by the installed sync apps, discovered without launching them or contacting their servers.
 package nonisolated enum CloudFolders {
+    package static func iCloudDrive(in home: URL) -> URL {
+        home.appending(path: "Library/Mobile Documents/com~apple~CloudDocs", directoryHint: .isDirectory)
+    }
+
     /// The cloud account `url` is in, or is: an account folder in Library/CloudStorage, or iCloud Drive. By path alone,
     /// so it never waits on a disk or a sync app.
     package static func cloudRoot(for url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser)
@@ -30,19 +34,27 @@ package nonisolated enum CloudFolders {
         if let root = providerRoot(for: url, home: home) {
             return (root, CloudProvider(accountFolder: root.lastPathComponent))
         }
-        let iCloud = home.appending(path: "Library/Mobile Documents/com~apple~CloudDocs", directoryHint: .isDirectory)
+        let iCloud = iCloudDrive(in: home)
         return contains(url, in: iCloud) ? (iCloud, .iCloud) : nil
     }
 
+    /// These URLs will be used as local paths. Never reinterpret a different host's path as a name on this Mac.
+    package static func isLocalFile(_ url: URL) -> Bool {
+        guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost", url.user == nil,
+              url.password == nil, url.port == nil, url.query == nil, url.fragment == nil else { return false }
+        let path = url.path
+        return path.hasPrefix("/") && !path.utf8.contains(0) && !path.split(separator: "/").contains { $0 == "." || $0 == ".." }
+    }
+
     package static func contains(_ url: URL, in root: URL) -> Bool {
-        guard url.isFileURL, root.isFileURL else { return false }
+        guard isLocalFile(url), isLocalFile(root) else { return false }
         let path = PathSpelling.system(PathSpelling.short(url))
         let root = PathSpelling.system(PathSpelling.short(root))
         return path == root || path.hasPrefix(root + "/")
     }
 
     package static func providerRoot(for url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
-        guard url.isFileURL, home.isFileURL else { return nil }
+        guard isLocalFile(url), isLocalFile(home) else { return nil }
         let directory = home.appending(path: "Library/CloudStorage", directoryHint: .isDirectory)
         let root = URL(filePath: PathSpelling.system(PathSpelling.short(directory)), directoryHint: .isDirectory)
         let path = PathSpelling.system(PathSpelling.short(url))
@@ -56,10 +68,10 @@ package nonisolated enum CloudFolders {
     }
 
     package static func discover(in home: URL) -> [CloudFolder] {
-        guard home.isFileURL else { return [] }
+        guard isLocalFile(home) else { return [] }
         let fm = FileManager.default
         var urls: [URL] = []
-        let iCloud = home.appending(path: "Library/Mobile Documents/com~apple~CloudDocs")
+        let iCloud = iCloudDrive(in: home)
         if let fd = try? ChosenFile.openDirectory(iCloud.path) {
             close(fd)
             urls.append(iCloud)

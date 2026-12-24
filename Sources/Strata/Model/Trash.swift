@@ -37,6 +37,16 @@ package enum Trash {
         package let count: Int
     }
 
+    /// Ask about the disk containing the name being removed. A selected link can point to another disk.
+    nonisolated static func hasObstructedRoot(for item: URL) -> Bool {
+        let parent = URL(filePath: item.deletingLastPathComponent().path, directoryHint: .isDirectory)
+        guard let volume = try? parent.resourceValues(forKeys: [.volumeURLKey, .volumeIsLocalKey]),
+              volume.volumeIsLocal == true, let root = volume.volume, root.path != "/" else { return false }
+        let marker = root.appending(path: ".Trashes", directoryHint: .notDirectory)
+        var info = stat()
+        return lstat(marker.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+    }
+
     /// Every Trash of yours: the home one and each other local disk's `.Trashes/<your user id>`. Only real folders
     /// count: a disk could carry a symlink there, and emptying must never reach anything outside the Trash. Network
     /// disks are left out (their server could swap a folder for a link between a check and a delete).
@@ -311,6 +321,99 @@ package enum Trash {
     }
 
     // MARK: - Private
+
+    nonisolated static func unavailable(_ error: Error) -> Bool {
+        if let cocoa = error as? CocoaError {
+            return [.fileWriteNoPermission, .fileReadNoPermission, .featureUnsupported].contains(cocoa.code)
+        }
+        guard let posix = error as? POSIXError else { return false }
+        return [.EPERM, .EACCES, .ENOTSUP, .EOPNOTSUPP].contains(posix.code)
+    }
+
+    private nonisolated static let retryDelay = Duration.milliseconds(250)
+    private nonisolated static let lastNumberedName = 100
+
+    /// A mount can deny listing its Trash and fail access(W_OK) while allowing a rename.
+    /// Open for traversal only. A missing or inaccessible Trash may warrant asking about deletion.
+    @concurrent static func move(_ item: ChosenFile, on root: URL, deniedRoots: inout Set<FilePathKey>,
+                                 using attempt: @escaping ExclusiveRename.Attempt = ExclusiveRename.native,
+                                 pause: @Sendable () async throws -> Void = { try await Task.sleep(for: retryDelay) }) async throws -> URL? {
+        try Task.checkCancellation()
+        let folder = root.appending(path: ".Trashes/\(uid)", directoryHint: .isDirectory)
+        guard let directory = try await openVolumeTrash(folder, root: root, deniedRoots: &deniedRoots, pause: pause) else { return nil }
+        return try place(item, in: directory, at: folder, using: attempt)
+    }
+
+    private nonisolated static func openTrash(_ folder: URL) -> Int32 {
+        open(folder.path, O_SEARCH | O_NOFOLLOW_ANY | O_CLOEXEC)
+    }
+
+    /// A native failure can briefly block traversal on gocryptfs. Wait at most once per persistently denied mount.
+    private nonisolated static func openVolumeTrash(_ folder: URL, root: URL, deniedRoots: inout Set<FilePathKey>,
+                                                    pause: @Sendable () async throws -> Void) async throws -> OpenDirectory? {
+        let key = FilePathKey(root)
+        let retry = !deniedRoots.contains(key)
+        var destination = openTrash(folder)
+        if destination < 0, errno == EACCES, retry {
+            try await pause()
+            try Task.checkCancellation()
+            destination = openTrash(folder)
+        }
+        guard destination >= 0 else {
+            let code = errno
+            if code == EACCES { deniedRoots.insert(key) }
+            if [ENOENT, EACCES, EPERM, ENOTSUP].contains(code) { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        deniedRoots.remove(key)
+        return try OpenDirectory(taking: destination)
+    }
+
+    private nonisolated static func verifyTrash(_ descriptor: Int32, for item: ChosenFile) throws {
+        var trash = stat()
+        guard fstat(descriptor, &trash) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard trash.st_mode & S_IFMT == S_IFDIR, trash.st_uid == getuid(), trash.st_dev == item.identity.device,
+              trash.st_mode & (S_IWGRP | S_IWOTH) == 0 else { throw FileIdentity.Mismatch() }
+    }
+
+    private nonisolated static func place(_ item: ChosenFile, in directory: OpenDirectory, at folder: URL,
+                                          using attempt: @escaping ExclusiveRename.Attempt) throws -> URL? {
+        // The Trash's Finder records are never an available item name.
+        let start = item.url.lastPathComponent.lowercased() == ".ds_store" ? 2 : 1
+        for number in start...(lastNumberedName + 1) {
+            try Task.checkCancellation()
+            // A collision on a share can take long enough for either parent to have changed.
+            let current = openTrash(folder)
+            guard current >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            defer { close(current) }
+            try directory.verify(reopened: current)
+            try verifyTrash(current, for: item)
+            do {
+                return try item.withParent { parent, name, info in
+                    let keepExtension = info.st_mode & S_IFMT != S_IFDIR
+                    let suffix = number > lastNumberedName ? UUID().uuidString : String(number)
+                    let target = number == 1 ? name : FileOps.name(name, adding: " " + suffix, keepingExtension: keepExtension)
+                    try ExclusiveRename.move(name, in: parent, to: target, in: current, expected: item.identity, using: attempt)
+                    return folder.appending(path: target, directoryHint: .notDirectory)
+                }
+            } catch let error as POSIXError where error.code == .EEXIST || error.code == .ENOTEMPTY {
+                continue
+            } catch where unavailable(error) {
+                // Source permissions can also deny a rename. They do not prove this Trash is unavailable.
+                guard faccessat(current, ".", W_OK | X_OK, 0) != 0, errno == EACCES || errno == EPERM else { throw error }
+                return nil
+            }
+        }
+        throw POSIXError(.EEXIST)
+    }
+
+    package nonisolated static func canDelete(_ item: ChosenFile) -> Bool {
+        guard FileManager.default.isDeletableFile(atPath: item.url.path) else { return false }
+        return (try? item.withParent { parent, _, info in
+            info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND) == 0
+                && faccessat(parent, ".", W_OK | X_OK, 0) == 0
+        }) == true
+    }
 
     nonisolated private static func isRealFolder(_ url: URL) -> Bool {
         var info = stat()

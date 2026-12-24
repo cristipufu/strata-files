@@ -13,6 +13,22 @@ nonisolated struct VolumeSpace: Sendable, Equatable {
         self.total = total
         self.volumeID = volumeID
     }
+
+    struct Usage: Sendable {
+        let used: Int64
+        let total: Int64
+
+        var fraction: Double { Double(used) / Double(total) }
+
+        @MainActor var summary: String {
+            String(localized: "\(Format.bytes(used)) used of \(Format.bytes(total))", comment: "Drive storage: actual occupied space and capacity")
+        }
+    }
+
+    var usage: Usage? {
+        guard let total, total > 0, free <= total else { return nil }
+        return Usage(used: total - free, total: total)
+    }
 }
 
 nonisolated struct VolumeSpaceReader: Sendable {

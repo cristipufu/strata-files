@@ -35,12 +35,10 @@ nonisolated struct ObjectAccountPath {
     let path: String
 
     init(_ absolute: String, provider: RemoteServer.Kind, requiresObject: Bool) throws {
-        let parts = absolute.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.first == "", parts.count >= 2, provider.acceptsBucket(String(parts[1])),
-              parts.dropFirst(2).allSatisfy({ ContainerCopies.isSafeName(String($0)) }),
-              !requiresObject || parts.count > 2 else { throw Self.protected }
-        bucket = String(parts[1])
-        path = "/" + parts.dropFirst(2).joined(separator: "/")
+        guard let parts = RemotePath.checkedComponents(absolute), let first = parts.first, provider.acceptsBucket(first),
+              !requiresObject || parts.count > 1 else { throw Self.protected }
+        bucket = first
+        path = "/" + parts.dropFirst().joined(separator: "/")
     }
 
     static var protected: RemoteError { .refused(String(localized: "The bucket itself can’t be changed from Strata Files.")) }

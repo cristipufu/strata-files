@@ -47,7 +47,7 @@ struct ProviderThumbnailInfoTests {
         let tree = try TestTree((0..<8).map { "\($0).png" })
         let before = tree.snapshot(), reads = Reads(held: true)
         let environment = try IndependentEnvironment()
-        let loader = ItemInfoLoader(copies: environment.services.copies, containerStore: environment.services.containerStore,
+        let loader = ItemInfoLoader(copies: environment.services.copies, cloud: environment.services.cloud, containerStore: environment.services.containerStore,
                                     mediaReader: { await reads.read($0) })
         let entries = try (0..<8).map { try #require(FileEntry(url: tree.url("\($0).png"))) }
         var delivered: Set<Int> = []
@@ -137,7 +137,7 @@ struct ProviderThumbnailInfoTests {
 
         func loader(copies: CopyProviders = .live,
                     cache: ThumbnailCache = ThumbnailCache(observesMemoryPressure: false)) -> FileThumbnails {
-            FileThumbnails(cache: cache, copies: copies, containerStore: .shared, generate: { [self] request, completion in
+            FileThumbnails(cache: cache, copies: copies, cloud: CloudStore(), containerStore: .shared, generate: { [self] request, completion in
                 requests.append((request, completion))
                 if let immediateImage { completion(immediateImage, false) }
             }, cancel: { [self] in cancelled.append($0) })
@@ -188,7 +188,7 @@ struct ProviderThumbnailInfoTests {
             preferences.showIconPreviews = true
             generator = Generator(immediateImage: image)
             let thumbnails = generator.loader(copies: copies)
-            let itemInfo = ItemInfoLoader(copies: copies, containerStore: testEnvironment.services.containerStore, mediaReader: reader)
+            let itemInfo = ItemInfoLoader(copies: copies, cloud: CloudStore(), containerStore: testEnvironment.services.containerStore, mediaReader: reader)
             let state = tree.url("state/\(UUID().uuidString)")
             let storage = SecureStorage.Context(directory: state, caches: state.appending(path: "Caches"), key: nil)
             services = BrowserServices.configured(
@@ -326,7 +326,7 @@ struct ProviderThumbnailInfoTests {
         let entry = try #require(FileEntry(url: item)), folder = try #require(FileEntry(url: sub))
         let state = State([item]), reads = Reads()
         let copies = CopyProviders([Provider(root: tree.url("provider"), state: state)])
-        let loader = ItemInfoLoader(copies: copies, containerStore: .shared, mediaReader: { await reads.read($0) }), before = tree.snapshot()
+        let loader = ItemInfoLoader(copies: copies, cloud: CloudStore(), containerStore: .shared, mediaReader: { await reads.read($0) }), before = tree.snapshot()
 
         // Provider folders are never counted locally.
         #expect(!loader.needsLoading(folder))
@@ -362,7 +362,7 @@ struct ProviderThumbnailInfoTests {
 
         // Scheduled work whose copy becomes a placeholder before execution starts does not invoke the reader.
         let earlyState = State([]), earlyReads = Reads()
-        let earlyLoader = ItemInfoLoader(copies: CopyProviders([Provider(root: tree.url("provider"), state: earlyState)]),
+        let earlyLoader = ItemInfoLoader(copies: CopyProviders([Provider(root: tree.url("provider"), state: earlyState)]), cloud: CloudStore(),
                                     containerStore: .shared,
                                          mediaReader: { await earlyReads.read($0) })
         _ = earlyLoader.request(entry, showHidden: false) { _ in Issue.record("Invalidated copy must not publish") }
@@ -375,7 +375,7 @@ struct ProviderThumbnailInfoTests {
 
         // Running work whose copy becomes a placeholder before completion does not cache fallback size or dimensions.
         let midState = State([]), midReads = Reads(held: true)
-        let midLoader = ItemInfoLoader(copies: CopyProviders([Provider(root: tree.url("provider"), state: midState)]),
+        let midLoader = ItemInfoLoader(copies: CopyProviders([Provider(root: tree.url("provider"), state: midState)]), cloud: CloudStore(),
                                     containerStore: .shared,
                                        mediaReader: { await midReads.read($0) })
         _ = midLoader.request(entry, showHidden: false) { _ in Issue.record("Invalidated copy must not publish") }
@@ -390,7 +390,7 @@ struct ProviderThumbnailInfoTests {
         // Invalidating an in-flight read cancels it and lets a replacement after refetch win in either completion order.
         for oldFirst in [false, true] {
             let state = State([]), reads = Reads(held: true)
-            let loader = ItemInfoLoader(copies: CopyProviders([Provider(root: tree.url("provider"), state: state)]),
+            let loader = ItemInfoLoader(copies: CopyProviders([Provider(root: tree.url("provider"), state: state)]), cloud: CloudStore(),
                                     containerStore: .shared,
                                         mediaReader: { await reads.read($0) })
             var delivered: [String] = []
@@ -412,7 +412,7 @@ struct ProviderThumbnailInfoTests {
 
         // Releasing the loader cancels its outstanding task without retaining it.
         let releaseReads = Reads(held: true)
-        var loader: ItemInfoLoader? = ItemInfoLoader(copies: .live, containerStore: .shared, mediaReader: { await releaseReads.read($0) })
+        var loader: ItemInfoLoader? = ItemInfoLoader(copies: .live, cloud: CloudStore(), containerStore: .shared, mediaReader: { await releaseReads.read($0) })
         weak let released = loader
         _ = loader?.request(entry, showHidden: false) { _ in Issue.record("Released loader must not publish") }
         let task = try #require(loader?.tasks.values.first)

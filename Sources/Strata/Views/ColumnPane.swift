@@ -29,8 +29,9 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     lazy var springLoader = SpringLoader(view: tableView, frame: { [weak self] folder in
         guard let self, let row = rowByKey[folder.fileViewKey] else { return nil }
         return tableView.rect(ofRow: row)
-    }, open: { [weak self] folder, _ in
+    }, open: { [weak self] folder, drag in
         guard let self, let row = rowByKey[folder.fileViewKey] else { return }
+        if controller?.previewDropFolder?(folder, drag) == true { return }
         // Focusing the column makes its pane the active one in dual pane, like a click would.
         tableView.window?.makeFirstResponder(tableView)
         selectRow(row)
@@ -483,7 +484,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let cell = tableView.makeView(withIdentifier: ColumnCellView.identifier, owner: nil) as? ColumnCellView ?? ColumnCellView()
         let git = statuses.git
         cell.configure(entry, matches: matches[entry.fileViewKey] ?? [],
-                       dimmed: entry.isHidden || clipboard.isCut(entry.url) || git.isIgnored(entry.url),
+                       dimmed: entry.isHidden || clipboard.isCut(entry.url) || statuses.dimsIgnored(entry.url),
                        git: git.badge(for: entry.url, isDirectory: entry.isDirectory), tags: statuses.tags.tags(for: entry.url),
                        cloud: statuses.cloud.status(for: entry.url), scale: tableView.window?.backingScaleFactor ?? 2,
                        preferences: preferences, typography: typography, thumbnails: thumbnails)
@@ -534,9 +535,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         springLoader.hover(resting, drag: info.draggingSequenceNumber)
         guard carriesFiles else { return [] }
         if let destination {
-            let operation = FileDrop.operation(urls, into: destination, info: info, copies: copies)
-            // A refused promise must not ask the source to write into a different folder.
-            if !operation.isEmpty || urls.isEmpty { return operation }
+            return FileDrop.operation(urls, into: destination, info: info, copies: copies)
         }
         tableView.setDropRow(-1, dropOperation: .on)
         return FileDrop.operation(urls, into: folder, info: info, copies: copies)

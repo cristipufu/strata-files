@@ -64,52 +64,45 @@ struct DeleteScopeTests {
     }
 
     @Test func removeDownloadAsksToFreeExactlyTheItemsChosen() throws {
-        let tree = try TestTree("a.txt", "ab.txt", "folder/", "folder/a.txt", "waiting.txt", "link -> a.txt", "folder link -> folder")
-        // As the provider reports them: everything here is downloaded but the one waiting to upload (links included,
-        // which would be what they point to).
+        let tree = try TestTree("a.txt", "ab.txt", "b.txt", "folder/a.txt", "waiting.txt", "link -> a.txt", "folder link -> folder")
+        let chosen = try ["a.txt", "folder", "waiting.txt", "link", "folder link", "a.txt", "b.txt"]
+            .map { try #require(FileEntry(url: tree.url($0))) }
         let status = { (url: URL) -> CloudStatus? in url.lastPathComponent == "waiting.txt" ? .waitingToUpload : .downloaded }
-        let chosen = [tree.url("a.txt"), tree.url("folder"), tree.url("waiting.txt"), tree.url("link"), tree.url("folder link"),
-                      tree.url("a.txt")]
-        let removable = CloudActions.removable(chosen, status: status)
-        #expect(removable == [tree.url("a.txt"), tree.url("folder")])
-        // Exactly those are asked for, in order, going on past one that fails.
+        let targets = chosen.compactMap { CloudAction.removeDownload.target($0, status: status($0.url)) }
+        #expect(targets.map(\.url) == ["a.txt", "a.txt", "b.txt"].map(tree.url))
         var asked: [URL] = []
-        let failures = CloudActions.removeDownload(removable + [tree.url("ab.txt")], status: status) { url in
+        let failures = CloudAction.removeDownload.run(targets, status: status, evict: { url in
             asked.append(url)
             if url == tree.url("a.txt") { throw CocoaError(.fileWriteUnknown) }
-        }
-        #expect(asked == [tree.url("a.txt"), tree.url("folder"), tree.url("ab.txt")])
-        #expect(failures.map(\.0) == [tree.url("a.txt")])
-        #expect(tree.snapshot() == ["a.txt", "ab.txt", "folder link -> folder", "folder/", "folder/a.txt", "link -> a.txt", "waiting.txt"])
+        })
+        #expect(asked == ["a.txt", "b.txt"].map(tree.url))
+        #expect(failures.map(\.url) == [tree.url("a.txt")])
+        #expect(tree.snapshot() == ["a.txt", "ab.txt", "b.txt", "folder link -> folder", "folder/", "folder/a.txt", "link -> a.txt", "waiting.txt"])
     }
 
     @Test func removeDownloadFreesOnlyWhatsAlsoInTheCloud() throws {
         let tree = try TestTree("here.txt", "cloud.txt", "uploading.txt", "waiting.txt", "only cloud.txt", "plain.txt")
         let status: [String: CloudStatus] = ["here.txt": .downloaded, "cloud.txt": .downloaded, "uploading.txt": .uploading,
                                              "waiting.txt": .waitingToUpload, "only cloud.txt": .cloudOnly]
-        let urls = tree.snapshot().map(tree.url)
-        #expect(CloudActions.removable(urls) { status[$0.lastPathComponent] } == [tree.url("cloud.txt"), tree.url("here.txt")])
-        // Outside a cloud folder, asking anyway changes nothing: each item is reported, and stays (a folder with all in
-        // it, a link and what it points to).
-        try FileManager.default.createDirectory(at: tree.url("folder/inner"), withIntermediateDirectories: true)
-        try Data("in".utf8).write(to: tree.url("folder/inner/in.txt"))
-        try FileManager.default.createSymbolicLink(at: tree.url("link"), withDestinationURL: tree.url("plain.txt"))
-        let asked = [tree.url("plain.txt"), tree.url("folder"), tree.url("link")]
-        #expect(CloudActions.removeDownload(asked).map(\.0) == asked)
-        #expect(tree.text("plain.txt") == "plain.txt" && tree.text("folder/inner/in.txt") == "in")
-        #expect(tree.snapshot().contains("link -> plain.txt"))
+        let entries = try tree.snapshot().map { try #require(FileEntry(url: tree.url($0))) }
+        let targets = entries.compactMap { CloudAction.removeDownload.target($0, status: status[$0.name]) }
+        #expect(targets.map(\.url) == [tree.url("cloud.txt"), tree.url("here.txt")])
+        for state in [CloudStatus.outdated, .syncIssue, .folder, .partlyDownloaded, .local, .downloading, .providerOnly] {
+            #expect(entries.allSatisfy { CloudAction.removeDownload.target($0, status: state) == nil })
+        }
+        #expect(tree.text("plain.txt") == "plain.txt" && tree.text("cloud.txt") == "cloud.txt")
     }
 
     @Test func removeDownloadChoosesFromTheListingAndFreesOnlyWhatsInTheCloudNow() async throws {
-        let tree = try TestTree("a.txt", "ab.txt", "link -> a.txt")
-        // The listing last read all three as downloaded; the link is never chosen, and outside a cloud folder the
-        // state read now refuses the rest, which stay.
-        let known: [URL: CloudStatus] = [tree.url("a.txt"): .downloaded, tree.url("ab.txt"): .downloaded, tree.url("link"): .downloaded]
-        let (chosen, failures) = await CloudActions.removeDownloads([tree.url("a.txt"), tree.url("link"), tree.url("ab.txt")], known: known)
-        #expect(chosen == [tree.url("a.txt"), tree.url("ab.txt")])
-        #expect(failures.map(\.0) == chosen)
-        #expect(await CloudActions.removeDownloads([tree.url("a.txt")], known: [:]).chosen.isEmpty)
-        #expect(tree.snapshot() == ["a.txt", "ab.txt", "link -> a.txt"])
+        let tree = try TestTree("a.txt", "ab.txt", "link -> a.txt", "folder/inner/in.txt", "folder link -> folder")
+        let entries = try ["a.txt", "link", "folder", "folder link", "ab.txt"].map { try #require(FileEntry(url: tree.url($0))) }
+        let chosen = entries.compactMap { CloudAction.removeDownload.target($0, status: .downloaded) }
+        #expect(chosen.map(\.url) == [tree.url("a.txt"), tree.url("ab.txt")])
+        let failures = await CloudAction.removeDownload.perform(chosen, home: tree.root)
+        #expect(failures.map(\.url) == chosen.map(\.url))
+        #expect(entries.allSatisfy { CloudAction.removeDownload.target($0, status: nil) == nil })
+        #expect(tree.snapshot() == ["a.txt", "ab.txt", "folder link -> folder", "folder/", "folder/inner/", "folder/inner/in.txt", "link -> a.txt"])
+        #expect(tree.text("folder/inner/in.txt") == "folder/inner/in.txt")
     }
 
     @Test func nothingInAReadOnlyCopyIsEverTrashed() async throws {
@@ -236,6 +229,35 @@ extension S3Tests {
                 return (200, [:], Data("<ListBucketResult><IsTruncated>false</IsTruncated>\(contents)</ListBucketResult>".utf8))
             }
         }
+    }
+
+    @Test func deletingAnObjectWithALeadingMarkKeepsTheKeyStartingWithASlash() async throws {
+        let name = "\u{301}chosen"
+        let bucket = Bucket([name, "/" + name, "other/" + name])
+        serve(bucket)
+        try await ObjectBucketBackend(client: client()).remove("/" + name)
+        #expect(bucket.keys == ["/" + name, "other/" + name])
+    }
+
+    @Test func deletingAFolderChecksTheExactPrefixEvenBeforeALeadingMark() async throws {
+        let child = "\u{301}chosen", other = "Cafe\u{301}/keep"
+        let bucket = Bucket(["Café/" + child, other, "Café-old/keep"])
+        bucket.sloppy = true
+        serve(bucket)
+        let backend = ObjectBucketBackend(client: client())
+        let children = try await backend.list("/Café")
+        #expect(children.map(\.name) == [child])
+        try await backend.remove("/Café")
+        #expect(bucket.keys == [other, "Café-old/keep"])
+    }
+
+    @Test func renamingAFolderKeepsALeadingMarkAndLeavesTheOtherSpellingAlone() async throws {
+        let child = "\u{301}chosen", other = "Cafe\u{301}/keep"
+        let bucket = Bucket(["Café/" + child, other, "Café-old/keep"])
+        bucket.sloppyDeep = true
+        serve(bucket)
+        try await ObjectBucketBackend(client: client()).rename("/Café", to: "/moved")
+        #expect(bucket.keys == ["moved/" + child, other, "Café-old/keep"])
     }
 
     @Test func deletingAFolderTakesOnlyTheKeysInIt() async throws {

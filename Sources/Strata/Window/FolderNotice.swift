@@ -1,20 +1,37 @@
 import AppKit
 
-/// What the bar under the toolbar says over a folder, and what its button does: inside a container's, a server's or
-/// an archive's copy, what it is; over a Trash, the other disks' Trashes that hold something (each disk keeps its own).
 struct FolderNotice: Equatable {
     enum Action: Equatable {
         case reload
         case disconnect(RemoteServer)
         case extract(URL)
         case show(URL)
-        case tryAgain
+        case tryAgain(URL)
     }
 
     let symbol: String
     let text: String
     let button: String
     let action: Action
+
+    var shortText: String? {
+        switch action {
+        case .disconnect(let server): Self.protocolName(for: server)
+        case .reload, .extract: String(localized: "Read Only")
+        case .show, .tryAgain: nil
+        }
+    }
+
+    private static func protocolName(for server: RemoteServer) -> String {
+        switch server.kind {
+        case .sftp: "SFTP"
+        case .ftp: server.ftpProtection == .explicit || server.ftpProtection == .implicit ? "FTPS" : "FTP"
+        case .webdav: "WebDAV"
+        case .s3: "S3"
+        case .azure: "Azure Blob"
+        case .googleStorage: "GCS"
+        }
+    }
 
     /// The notice over `url` when it's in a container's, a server's or an archive's copy.
     static func over(_ url: URL, containers: ContainerCopyStore, servers: RemoteCopyStore) -> FolderNotice? {
@@ -32,12 +49,9 @@ struct FolderNotice: Equatable {
                                 button: reload, action: .reload)
         }
         if let (server, _) = servers.server(containing: url) {
-            let kind = switch server.kind {
-            case .s3, .azure, .googleStorage: String(localized: "bucket", comment: "Notice: the kind of server (an S3 bucket)")
-            case .ftp: "FTP"
-            case .webdav: "WebDAV"
-            case .sftp: "SFTP"
-            }
+            let kind = server.kind.isObjectStorage
+                ? String(localized: "bucket", comment: "Notice: the kind of server (an S3 bucket)")
+                : protocolName(for: server)
             return FolderNotice(symbol: server.kind.isObjectStorage ? "externaldrive.connected.to.line.below" : "server.rack",
                                 text: String(localized: "On “\(server.name)” (\(kind)), read from the server as you browse. Changes are made on the server.",
                                              comment: "Notice over a server's files; placeholders: the server's name, then SFTP or “bucket”"),
@@ -75,6 +89,6 @@ struct FolderNotice: Equatable {
         let button = servers.server(containing: folder) != nil
             ? String(localized: "Reload")
             : String(localized: "Try Again", comment: "Button: read a container's folder again")
-        return FolderNotice(symbol: "exclamationmark.triangle", text: message, button: button, action: .tryAgain)
+        return FolderNotice(symbol: "exclamationmark.triangle", text: message, button: button, action: .tryAgain(folder))
     }
 }

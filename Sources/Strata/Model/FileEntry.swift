@@ -224,6 +224,11 @@ package nonisolated struct FileEntry: Sendable, Hashable {
         self.init(url: url, values: values)
     }
 
+    /// Read-only metadata may come from an index hit without an inode. A listing with one must still match.
+    package func matchesForReading(_ identity: FileIdentity) -> Bool {
+        fileNumber == nil || identity.matchesListing(number: fileNumber, created: created)
+    }
+
     @concurrent package static func read(_ url: URL) async -> FileEntry? {
         FileEntry(url: url)
     }

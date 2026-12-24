@@ -64,7 +64,6 @@ struct PromisedDropTests {
         let files = FileDrag(tree.url("a.txt"))
         let both = FileDrag(promising: ["p.txt": "p"])
         both.draggingPasteboard.writeObjects([tree.url("a.txt")] as [NSURL])
-        defer { for drag in [promised, files, both] { drag.draggingPasteboard.releaseGlobally() } }
         #expect(FileDrop.promises(promised, copies: .live) && FileDrop.urls(promised, copies: .live).isEmpty)
         #expect(!FileDrop.promises(files, copies: .live))
         #expect(!FileDrop.promises(FileDrag([]), copies: .live))
@@ -79,7 +78,6 @@ struct PromisedDropTests {
     @Test func aPromisedDropIsRefusedWhereItWouldChangeNothing() throws {
         let tree = try TestTree("to/")
         let moving = FileDrag(promising: ["p.txt": "p"], offering: .move)
-        defer { moving.draggingPasteboard.releaseGlobally() }
         #expect(!FileDrop.dropPromised(moving, into: tree.url("to"), copies: .live) { _ in })
         #expect(FileDrop.operation([], into: tree.url("to"), info: moving, copies: .live) == [])
         #expect(tree.snapshot() == ["to/"])
@@ -88,7 +86,6 @@ struct PromisedDropTests {
     @Test func receivedFilesLandInTheDragsOwnFolderNotWhereTheyAreDropped() async throws {
         let tree = try TestTree("to/", "staging/", "staging/keep.txt")
         let drag = FileDrag(promising: ["a.txt": "first", "ab.txt": "second"])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let folder = try await prepared(drag, in: PromisedDropFolders(root: tree.url("staging")))
         let files = try await received(drag.promised, into: folder)
         #expect(files.map(\.lastPathComponent) == ["a.txt", "ab.txt"])
@@ -105,7 +102,6 @@ struct PromisedDropTests {
         let copies = env.services.copies
         let folders = copies.promisedDrops
         let first = FileDrag(promising: ["a.txt": "a"]), second = FileDrag(promising: ["b.txt": "b"])
-        defer { for drag in [first, second] { drag.draggingPasteboard.releaseGlobally() } }
         #expect(folders.readyFolder(for: first.draggingSequenceNumber) == nil)
         #expect(!FileDrop.dropPromised(first, into: tree.url("to"), copies: copies) { _ in })
         // Dropped the moment the drag arrives, before its folder has been made: refused, nothing received.
@@ -126,7 +122,6 @@ struct PromisedDropTests {
     @Test func aFileTheSourceFailsToWriteDoesntStopTheOthers() async throws {
         let tree = try TestTree("staging/")
         let drag = FileDrag(promising: ["bad.txt": "x", "good.txt": "fine"], failing: ["bad.txt"])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let folder = try await prepared(drag, in: PromisedDropFolders(root: tree.url("staging")))
         let files = try await received(drag.promised, into: folder)
         try #require(files.map(\.lastPathComponent) == ["good.txt"])
@@ -136,7 +131,6 @@ struct PromisedDropTests {
     @Test func aFileThatLandedOutsideTheDragsFolderIsNeverTaken() async throws {
         let tree = try TestTree("staging/")
         let drag = FileDrag(promising: ["../outside.txt": "x", "inside.txt": "fine"])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let folder = try await prepared(drag, in: PromisedDropFolders(root: tree.url("staging")))
         let files = try await received(drag.promised, into: folder)
         #expect(files.map(\.lastPathComponent) == ["inside.txt"])
@@ -163,7 +157,6 @@ struct PromisedDropTests {
         let other = PromisedDropFolders(root: root)
         let first = FileDrag(promising: ["paused.txt": "original"])
         let next = FileDrag(promising: ["new.txt": "new"])
-        defer { for drag in [first, next] { drag.draggingPasteboard.releaseGlobally() } }
         let source: URL
         do {
             let active = PromisedDropFolders(root: root)

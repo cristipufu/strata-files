@@ -56,6 +56,7 @@ import Testing
         let inspector = InspectorViewController(services: environment.services, previewScheduler: { $0.perform() })
         inspector.view.frame = NSRect(x: 0, y: 0, width: 400, height: 700)
         inspector.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
+        await inspector.previewAvailability.task?.value
         let rich = try #require(inspector.richPreview as? MarkdownWebPreviewView)
         await rich.loadingTask?.value
         #expect(rich.isOpen)

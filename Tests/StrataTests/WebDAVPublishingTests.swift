@@ -9,8 +9,7 @@ struct WebDAVPublishingTests {
                       stop: StopFlag = StopFlag()) async throws {
         let tree = try TestTree("local.txt")
         try Data(text.utf8).write(to: tree.url("local.txt"))
-        try await backend.publish(tree.url("local.txt"), to: path, modified: Date(timeIntervalSince1970: 1_000), mayReplace: mayReplace,
-                                  stop: stop, progress: { _ in })
+        try await backend.publish(tree.url("local.txt"), to: path, mayReplace: mayReplace, stop: stop, progress: { _ in })
         #expect(tree.snapshot() == ["local.txt"])
     }
 
@@ -52,6 +51,27 @@ struct WebDAVPublishingTests {
         await #expect(throws: RemoteError.exists("docs")) { try await send("fresh", to: "/docs", through: backend, mayReplace: true) }
         await #expect(throws: RemoteError.exists("docs")) { try await backend.makeFolder("/docs") }
         #expect(volume.changes.isEmpty && volume.contents == WebDAVVolume.entries)
+    }
+
+    @Test func aNameSpelledWithOtherBytesIsAnotherItem() async throws {
+        let decomposed = "/e\u{301}", composed = "/\u{e9}"
+        let entries: [String: WebDAVVolume.Node] = ["/": .folder, decomposed: .file("old")]
+        let volume = WebDAVVolume(entries), backend = try volume.backend()
+        await #expect(throws: WebDAVError.badResponse) { try await backend.remove(composed) }
+        await #expect(throws: WebDAVError.badResponse) { try await backend.rename(composed, to: "/free") }
+        await #expect(throws: WebDAVError.badResponse) { try await send("fresh", to: composed, through: backend, mayReplace: true) }
+        #expect(volume.changes.isEmpty && volume.contents == entries)
+        try await backend.remove(decomposed)
+        #expect(volume.contents == ["/": .folder])
+    }
+
+    @Test func aListingKeepsNamesThatDifferOnlyInTheirBytes() throws {
+        let items = ["/dav/", "/dav/%C3%A9", "/dav/e%CC%81"].map {
+            "<d:response><d:href>\($0)</d:href><d:propstat><d:prop/><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+        }
+        let answer = Data("<d:multistatus xmlns:d=\"DAV:\">\(items.joined())</d:multistatus>".utf8)
+        let names = try WebDAVListing.entries(answer, folder: "/dav", relativeTo: URL(string: "https://server.invalid")).map { Array($0.name.utf8) }
+        #expect(names == [Array("\u{e9}".utf8), Array("e\u{301}".utf8)])
     }
 
     @Test func aReplacementHappensOnlyWhenAskedAndLeavesNothingBehind() async throws {

@@ -9,6 +9,35 @@ import AppKit
 /// before anything springs again, so a still pointer doesn't keep diving into whatever lands under it.
 @MainActor
 final class SpringLoader {
+    /// AppKit supplies periodic updates while the pointer is still. A tab or parent row consumes
+    /// its deadline once, and only the drag that entered can end it.
+    struct Hover {
+        var time: () -> TimeInterval = { CACurrentMediaTime() }
+        var delay: () -> TimeInterval? = { SpringLoader.delay }
+        private(set) var sequence: Int?
+        private var deadline: TimeInterval?
+
+        mutating func begin(_ sender: NSDraggingInfo) {
+            sequence = sender.draggingSequenceNumber
+            deadline = nil
+        }
+
+        func owns(_ sender: NSDraggingInfo) -> Bool { sequence == sender.draggingSequenceNumber }
+
+        mutating func schedule() { deadline = delay().map { time() + $0 } }
+
+        mutating func takeOpening() -> Bool {
+            guard let deadline, time() >= deadline else { return false }
+            self.deadline = nil
+            return true
+        }
+
+        mutating func end() {
+            sequence = nil
+            deadline = nil
+        }
+    }
+
     private weak var view: NSView?
     private let open: (_ folder: URL, _ drag: Int) -> Void
     private let frame: (URL) -> NSRect?
@@ -30,6 +59,7 @@ final class SpringLoader {
 
     /// The folder under the pointer; nil over anything else (a file, the background, one of the dragged items).
     func hover(_ url: URL?, drag: Int) {
+        if drag != self.drag { cancel() }
         if let openedAt {
             let now = NSEvent.mouseLocation
             guard hypot(now.x - openedAt.x, now.y - openedAt.y) > 4 else { return }
@@ -37,10 +67,10 @@ final class SpringLoader {
         }
         guard url?.fileViewKey != folder?.fileViewKey else { return }
         stop()
-        guard let url, Self.isEnabled else { return }
+        guard let url, let delay = Self.delay else { return }
         folder = url
         self.drag = drag
-        schedule(after: Self.delay) { [weak self] in self?.blink() }
+        schedule(after: delay) { [weak self] in self?.blink() }
     }
 
     /// The drag left, ended or dropped.
@@ -121,7 +151,8 @@ final class SpringLoader {
     }
 
     /// The Pointer Control setting, 0 (instant) to 2 seconds; half a second when it was never changed.
-    private static var delay: TimeInterval {
+    static var delay: TimeInterval? {
+        guard isEnabled else { return nil }
         guard UserDefaults.standard.object(forKey: "com.apple.springing.delay") != nil else { return 0.5 }
         return min(max(UserDefaults.standard.double(forKey: "com.apple.springing.delay"), 0), 2)
     }

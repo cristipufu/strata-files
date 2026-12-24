@@ -252,7 +252,7 @@ nonisolated final class WebDAVStub: URLProtocol, @unchecked Sendable {
         try Data().write(to: tree.url("empty"))
         let work = "/strata-test-\(UUID().uuidString)"
         func send(_ name: String, to path: String, mayReplace: Bool = false) async throws {
-            try await backend.publish(tree.url(name), to: path, modified: Date(), mayReplace: mayReplace, stop: StopFlag(), progress: { _ in })
+            try await backend.publish(tree.url(name), to: path, mayReplace: mayReplace, stop: StopFlag(), progress: { _ in })
         }
         func names(_ path: String) async throws -> [String] { try await backend.list(path).map(\.name).sorted() }
 

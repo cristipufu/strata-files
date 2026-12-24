@@ -122,15 +122,19 @@ struct RemoteCopyOwnershipTests {
         let selected = copies.top(of: id).appending(path: "chosen.txt")
         let destination = copies.top(of: id).appending(path: "destination")
         let before = tree.snapshot()
+        let web = try #require(URL(string: "https://fixture.invalid" + selected.path(percentEncoded: true)))
+        #expect(!copies.contains(web))
+        #expect(copies.server(containing: web) == nil)
+        #expect(RemoteCopies.remotePath(of: web, top: copies.top(of: id)) == nil)
         for move in [false, true] {
-            let invalid = [tree.url("foreign/item.txt")] + (move ? [copies.top(of: otherID).appending(path: "other.txt")] : [])
+            let invalid = [tree.url("foreign/item.txt"), web] + (move ? [copies.top(of: otherID).appending(path: "other.txt")] : [])
             for foreign in invalid {
                 let backend = Backend("unchanged"), connections = Counter()
                 let files = RemoteFiles(copies: copies, backends: { _ in connections.add(1); return backend })
                 if move {
                     let error = await #expect(throws: (any Error).self) { _ = try await files.move([selected, foreign], into: destination) }
                     // Another saved server's item is refused saying why: it would have to come through this Mac.
-                    if foreign.path.hasPrefix(copies.root.path), !Self.isRefusal(error) {
+                    if foreign.isFileURL, foreign.path.hasPrefix(copies.root.path), !Self.isRefusal(error) {
                         Issue.record("Expected a refusal, got \(String(describing: error))")
                     }
                 } else {
@@ -164,6 +168,24 @@ struct RemoteCopyOwnershipTests {
         let wrong = RemoteCopyStore(root: copies.root, server: { _ in server })
         #expect(wrong.server(containing: copies.root.appending(path: UUID().uuidString)) == nil)
         #expect(tree.snapshot() == ["cache-other/", "cache/", "outside.txt"])
+    }
+
+    @Test func listedAndDirectLookupsAgreeOnFileURLOwnership() throws {
+        let tree = try TestTree("servers/", "containers/")
+        let remote = RemoteCopyStore(root: tree.url("servers"), server: { _ in nil })
+        let containers = ContainerCopyStore(root: tree.url("containers"))
+        let providers = CopyProviders(servers: RemoteFiles(copies: remote, backends: { _ in throw RemoteError.unknownServer }),
+                                      containers: ContainerFiles(copies: containers))
+        for root in [remote.root, containers.root] {
+            let local = root.appending(path: "item")
+            let web = try #require(URL(string: "https://fixture.invalid" + local.path(percentEncoded: true)))
+            for url in [local, web] {
+                let entry = FileEntry(url: url, values: URLResourceValues())
+                #expect(providers.contains(url) == url.isFileURL)
+                #expect(providers.containsListedItem(entry) == url.isFileURL)
+            }
+        }
+        #expect(tree.snapshot() == ["containers/", "servers/"])
     }
 
     @Test func preparingCopiesRefusesInvalidIDsAndReplacementLinks() throws {
@@ -299,8 +321,8 @@ struct RemoteCopyOwnershipTests {
             _ = try await browsing.open(original)
         }
         let copyProviders = CopyProviders(servers: files, containers: ContainerFiles(copies: ContainerCopyStore(root: tree.url("containers"))))
-        let upload = RemoteUploadJob([tree.url("local/sub")], into: destination, expected: original,
-                                     files: files, copies: copyProviders)
+        let upload = RemoteUploadJob([tree.url("local/sub")], into: destination, expected: original, files: files, copies: copyProviders,
+                                     selected: .init(names: files.copies.nameSnapshot, servers: [original.id: original]))
         let queue = TransferQueue(preferences: .shared, history: .shared, copies: copyProviders)
         queue.add(upload)
         await upload.finished()

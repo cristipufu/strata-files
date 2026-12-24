@@ -4,6 +4,30 @@ import Testing
 @testable import StrataConnections
 
 struct ConnectionProfileTests {
+    @Test func aStartFolderKeepsItsServerSpellingFromTheAddressAndTheFolderField() throws {
+        let host = "fixture.invalid", path = "/\u{301}folder"
+        let fromAddress = try RemoteServer.sftpProfile(address: host + path, name: "", startFolder: "", editing: nil, saved: [])
+        let fromField = try RemoteServer.sftpProfile(address: host, name: "", startFolder: path, editing: nil, saved: [])
+        let ftp = try RemoteServer.ftpProfile(address: host, protection: .explicit, name: "", start: path, editing: nil)
+        #expect(fromAddress.host == host && fromAddress.path == path)
+        #expect(fromField.address == "sftp://" + host + path)
+        #expect(ftp.address == "ftpes://" + host + path)
+        for invalid in ["/.." + path, "/a/." + path] {
+            #expect(throws: RemoteServer.Problem.path) {
+                try RemoteServer.sftpProfile(address: host, name: "", startFolder: invalid, editing: nil, saved: [])
+            }
+            #expect(throws: RemoteServer.Problem.path) {
+                try RemoteServer.ftpProfile(address: host, protection: .explicit, name: "", start: invalid, editing: nil)
+            }
+        }
+    }
+
+    @Test func anotherSpellingOfTheStartFolderDoesNotReuseASavedProfile() throws {
+        let saved = try RemoteServer.sftpProfile(address: "fixture.invalid", name: "", startFolder: "/Café", editing: nil, saved: [])
+        let typed = try RemoteServer.sftpProfile(address: "fixture.invalid", name: "", startFolder: "/Cafe\u{301}", editing: nil, saved: [saved])
+        #expect(typed.id != saved.id)
+    }
+
     @Test func namedProfilesPreserveAliasesPortsAndExplicitStartFolders() throws {
         func profile(_ address: String, _ name: String, _ folder: String, editing: RemoteServer? = nil,
                      saved: [RemoteServer] = []) throws -> RemoteServer {

@@ -162,12 +162,18 @@ package nonisolated enum CopyWriter {
         copies.forget(engineFolder.appending(path: container.name).lexicallyStandardized.path)
     }
 
+    /// Permissions, paths and background downloads all belong to the same selection of entries.
+    package struct Applied: Sendable {
+        var visible: [ListedEntry] = []
+        var eager: [URL] = []
+        var removedFolders: Set<String> = []
+    }
+
     /// Makes `folder` match `entries`: folders and links made, files as placeholders (or written, from `contents`),
     /// items no longer there removed. Names the copy's disk can't tell apart from an earlier one are left out. A link
-    /// leading to a folder gets that folder made (empty, inside `top`) so it shows and opens as one. Returns
-    /// placeholders to fetch right away.
+    /// leading to a folder gets that folder made (empty, inside `top`) so it shows and opens as one.
     package static func apply(_ entries: [ListedEntry], contents: [String: Data], to folder: URL, containerPath: String, top: URL? = nil,
-                      expected: FileIdentity? = nil) throws -> [URL] {
+                      expected: FileIdentity? = nil) throws -> Applied {
         let fd = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
         if let expected {
@@ -182,16 +188,25 @@ package nonisolated enum CopyWriter {
         }
         let topFD = top.map { open($0.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) } ?? -1
         defer { if topFD >= 0 { close(topFD) } }
-        let existing = DirectoryEntryName.names(inFolder: fd)
+        var existing: [String: String] = [:]
+        for name in DirectoryEntryName.names(inFolder: fd) { existing[folded(name)] = name }
         var listed = Set<String>()
-        var eager: [URL] = []
+        var result = Applied()
         var eagerBytes: Int64 = 0
         let base = containerPath == "/" ? "" : containerPath
         for entry in entries where acceptsName(entry.name) {
-            let name = entry.name
-            guard entry.kind != .other, listed.insert(folded(name)).inserted else { continue }
+            let name = entry.name, key = folded(name)
+            guard entry.kind != .other, listed.insert(key).inserted else { continue }
             var info = stat()
-            let found = fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? info : nil
+            var found = fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? info : nil
+            // A different spelling can be a different server item, even with the same size and date.
+            // No cached bytes or children of the old item belong to this one.
+            if let stored = existing.removeValue(forKey: key), !stored.utf8.elementsEqual(name.utf8) {
+                try discard(stored, in: fd, result: &result)
+                found = nil
+            } else if let found, found.st_mode & S_IFMT == S_IFDIR, entry.kind != .directory {
+                result.removedFolders.insert(name)
+            }
             switch entry.kind {
             case .directory:
                 writeFolder(entry, fd: fd, found: found)
@@ -199,18 +214,28 @@ package nonisolated enum CopyWriter {
                 writeLink(entry, fd: fd, topFD: topFD, base: base, found: found)
             case .file:
                 if try writeFile(entry, fd: fd, found: found, data: contents[name]),
-                   fetchesEagerly(size: entry.size, mode: entry.mode, bytes: eagerBytes, count: eager.count) {
+                   fetchesEagerly(size: entry.size, mode: entry.mode, bytes: eagerBytes, count: result.eager.count) {
                     eagerBytes += entry.size
-                    eager.append(folder.appending(path: name))
+                    result.eager.append(folder.appending(path: name))
                 }
             case .other:
                 continue
             }
+            result.visible.append(entry)
         }
-        for name in existing where !listed.contains(folded(name)) && !name.hasPrefix(tempPrefix) {
-            removeAt(fd, name)
+        for name in existing.values where !name.hasPrefix(tempPrefix) {
+            try discard(name, in: fd, result: &result)
         }
-        return eager
+        return result
+    }
+
+    private static func discard(_ name: String, in fd: Int32, result: inout Applied) throws {
+        var info = stat()
+        if fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR {
+            result.removedFolders.insert(name)
+        }
+        removeAt(fd, name)
+        guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else { throw CocoaError(.fileWriteUnknown) }
     }
 
     /// A listed folder, made where it isn't one yet (whatever else is there goes), and marked like the files.
@@ -234,7 +259,7 @@ package nonisolated enum CopyWriter {
         let name = entry.name
         guard let target = ContainerCopies.copyLinkTarget(entry.linkTarget, at: base + "/" + name) else { return }
         if entry.targetIsDirectory, topFD >= 0 {
-            makeFolders(topFD, ContainerCopies.normalized(entry.linkTarget, from: ContainerCopies.normalized(base)))
+            makeFolders(topFD, PathSpelling.normalizedComponents(entry.linkTarget, from: PathSpelling.normalizedComponents(base)))
         }
         if let found, found.st_mode & S_IFMT == S_IFLNK, linkTarget(name, fd: fd) == target { return }
         if found != nil { removeAt(fd, name) }

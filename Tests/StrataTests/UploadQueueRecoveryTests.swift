@@ -42,7 +42,8 @@ struct UploadQueueRecoveryTests {
             throw RemoteError.unknownServer
         })
         let original = UploadTickets(storage: environment.storage)
-        let ticket = try #require(try await original.create(source: source, folder: folder, server: server, mayReplace: false))
+        let ticket = try #require(try await original.create(source: source, folder: folder, server: server,
+                                                           destination: "/" + source.lastPathComponent, mayReplace: false))
         let queue = environment.services.transfers
         try await queue.restoreUploads(files: files)
         try await queue.restoreUploads(files: files)
@@ -65,6 +66,54 @@ struct UploadQueueRecoveryTests {
         #expect(throws: CancellationError.self) { _ = try staleJournal.lease(for: ["stale worker"]) }
     }
 
+    enum SavedDestination: CaseIterable { case legacy, legacyChanged, traversal, otherFile, otherFolder }
+
+    @Test(arguments: SavedDestination.allCases)
+    func anOlderTicketCanOnlyResumeAtItsOriginalURL(_ destination: SavedDestination) async throws {
+        let env = try IndependentEnvironment(), tree = try TestTree("backup")
+        let source = tree.url("backup"), backend = RecordingBackend()
+        let handle = try FileHandle(forWritingTo: source)
+        try handle.truncate(atOffset: UInt64(S3Client.multipartThreshold))
+        try handle.close()
+        let server = RemoteServer(id: UUID().uuidString, kind: .s3, name: "test", host: "storage.example", bucket: "bucket",
+                                  region: "auto", accessKeyID: "test12345")
+        let copies = RemoteCopyStore(root: tree.url("copies")) { $0 == server.id ? server : nil }
+        let top = copies.top(of: server.id), folder = top.appending(path: "Cafe\u{301}")
+        let tickets = UploadTickets(storage: env.storage)
+        let ticket = try #require(try await tickets.create(source: source, folder: folder, server: server,
+                                                          destination: "/Cafe\u{301}/backup", mayReplace: true))
+        let ticketURL = UploadJournal.ticketURL(ticket.id, in: env.storage)
+        let original = try #require(env.storage.read(ticketURL))
+        var saved = try #require(try JSONSerialization.jsonObject(with: original) as? [String: Any])
+        switch destination {
+        case .legacy, .legacyChanged: saved["destination"] = nil
+        case .traversal: saved["destination"] = "/../backup"
+        case .otherFile: saved["destination"] = "/Café/backup.txt"
+        case .otherFolder: saved["destination"] = "/other/backup"
+        }
+        let data = try JSONSerialization.data(withJSONObject: saved)
+        try env.storage.write(data, to: ticketURL)
+        if destination == .legacyChanged { copies.spellings.record(.init(visible: []), at: "/Café", under: top) }
+        let queue = env.services.transfers
+        try await queue.restoreUploads(files: RemoteFiles(copies: copies, backends: { _ in backend }))
+        if destination == .otherFile || destination == .traversal {
+            #expect(queue.jobs.isEmpty)
+        } else {
+            let job = try #require(queue.jobs.first as? RemoteUploadJob)
+            job.resume()
+            await job.finished()
+            if destination == .legacy {
+                #expect(job.state == .finished)
+                #expect(backend.changes.map(FilePathKey.init) == [FilePathKey("upload /Cafe\u{301}/backup")])
+                #expect(try await tickets.pending().isEmpty)
+                return
+            }
+            #expect(job.state == .failed && job.canRetry)
+        }
+        #expect(backend.changes.isEmpty)
+        #expect(env.storage.read(ticketURL) == data)
+    }
+
     @Test func restoringUploadsKeepsTheirStagedFilesAndSkipsCleanupIfATicketIsUnreadable() async throws {
         let env = try IndependentEnvironment()
         let folders = env.services.copies.promisedDrops
@@ -83,7 +132,7 @@ struct UploadQueueRecoveryTests {
                                   region: "auto", accessKeyID: "test12345")
         let tickets = UploadTickets(storage: env.storage)
         let ticket = try #require(try await tickets.create(source: source, folder: env.services.copies.remoteCopies.top(of: server.id),
-                                                          server: server, mayReplace: false))
+                                                          server: server, destination: "/" + source.lastPathComponent, mayReplace: false))
         let damaged = UploadJournal.ticketURL(UUID(), in: env.storage)
         try Data("unreadable".utf8).write(to: damaged)
         let queue = env.services.transfers

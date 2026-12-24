@@ -23,7 +23,7 @@ struct DirectoryListingTests {
         var enumerationIsCancelled: Bool { enumeration.withLock { $0?.isCancelled } == true }
 
         func enumerate(_ folder: URL) -> DirectoryEnumeration {
-            let made = DirectoryEnumeration(folder, showHidden: false, applications: .standard) { [self] in describe($0) }
+            let made = DirectoryEnumeration(folder, showHidden: false, applications: .standard) { [weak self] in self?.describe($0) }
             enumeration.withLock { $0 = made }
             return made
         }
@@ -47,6 +47,54 @@ struct DirectoryListingTests {
     }
 
     private static let files = (0..<600).map { "file-\($0)" }
+
+    @Test func aRepeatedListingRowIsAcceptedOnceOnlyWhileItStillNamesTheSameFile() throws {
+        let tree = try TestTree("a", "ab", "a.txt")
+        let chosen = try #require(FileEntry(url: tree.url("a")))
+        func repeated(_ entry: FileEntry) throws -> [FileEntry] {
+            let read = DirectoryEnumeration(tree.root, showHidden: true, applications: .standard) { url in
+                switch url.lastPathComponent {
+                case "a": chosen
+                case "ab": entry
+                default: FileEntry(url: url)
+                }
+            }
+            return try read.next().entries
+        }
+        let rows = try repeated(chosen)
+        #expect(rows.map(\.name).sorted() == ["a", "a.txt"])
+        #expect(throws: CocoaError.self) { try repeated(chosen.with(kind: "Changed")) }
+        try FileManager.default.moveItem(at: tree.url("a"), to: tree.url("saved"))
+        try tree.add(["a"])
+        #expect(throws: CocoaError.self) { try repeated(chosen) }
+    }
+
+    @Test(arguments: [false, true])
+    func repeatedRowsAcrossBatchesMustStillMatchTheirFirstListing(changed: Bool) throws {
+        let tree = try TestTree(Self.files)
+        let seen = Mutex<(count: Int, first: FileEntry?)>((0, nil))
+        let read = DirectoryEnumeration(tree.root, showHidden: true, applications: .standard) { url in
+            seen.withLock { state in
+                state.count += 1
+                if state.count == 1 { state.first = FileEntry(url: url) }
+                if state.count == 257 || state.count == 550 {
+                    return changed ? state.first?.with(kind: "Changed") : state.first
+                }
+                return FileEntry(url: url)
+            }
+        }
+        let first = try read.next()
+        try #require(first.entries.count == 256 && !first.complete)
+        if changed {
+            #expect(throws: CocoaError.self) { try read.next() }
+        } else {
+            let second = try read.next()
+            let entries = first.entries + second.entries
+            #expect(second.complete && entries.count == Self.files.count - 2)
+            #expect(Set(entries.map(\.fileViewKey)).count == entries.count)
+        }
+        #expect(tree.snapshot() == Self.files.sorted())
+    }
 
     @Test func aCancelledEnumerationStopsBeforeItsNextItem() async throws {
         let tree = try TestTree(Self.files)

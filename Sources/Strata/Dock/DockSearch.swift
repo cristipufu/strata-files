@@ -451,7 +451,7 @@ final class DockSearchPanel: NSPanel {
 @MainActor
 enum DockSearchItems {
     static func items() -> [PaletteItem] {
-        folders() + workspaces() + apps() + commands()
+        folders() + workspaces() + apps() + commands(shortcuts: BrowserServices.shared.shortcuts)
     }
 
     /// Shows a folder in Strata; anything else, selected in its folder.
@@ -500,11 +500,11 @@ enum DockSearchItems {
     }
 
     /// Commands that make sense without a window in front: a window opens for those that need one.
-    static func commands() -> [PaletteItem] {
+    static func commands(shortcuts: ShortcutStore) -> [PaletteItem] {
         func command(_ definition: StrataCommand, keywords: [String] = [], _ run: @escaping () -> Void) -> PaletteItem {
             let image = definition.image?.withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? NSImage()
             return PaletteItem(title: definition.title, subtitle: "", icon: image, kind: .action,
-                               shortcut: definition.shortcut, keywords: keywords, commandID: definition.id) {
+                               shortcut: definition.shortcut(in: shortcuts), keywords: keywords, commandID: definition.id) {
                 NSApp.activate()
                 run()
             }

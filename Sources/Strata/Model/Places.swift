@@ -8,14 +8,14 @@ package nonisolated struct Place: Sendable, Equatable {
     /// An external, removable or network volume: `VolumeKind.canEject(at:)`.
     package var isEjectable = false
     /// A network share's address, which mounts it again.
-    package var remountAddress: URL?
+    package var remountAddress: ShareAddress?
 
     package init(title: String, url: URL, symbol: String, isEjectable: Bool = false, remountAddress: URL? = nil) {
         self.title = title
         self.url = url
         self.symbol = symbol
         self.isEjectable = isEjectable
-        self.remountAddress = remountAddress
+        self.remountAddress = remountAddress.flatMap(ShareAddress.init)
     }
 }
 
@@ -144,11 +144,11 @@ package enum Places {
 
     /// The addresses network shares at `volumes` mount from. Each is asked of a system service that a share which
     /// stopped answering can hold up, so only shares are asked, and on a thread of their own.
-    package nonisolated static func remountAddresses(_ volumes: [URL]) async -> [URL: URL] {
+    package nonisolated static func remountAddresses(_ volumes: [URL]) async -> [URL: ShareAddress] {
         await OwnThread.run {
-            var found: [URL: URL] = [:]
+            var found: [URL: ShareAddress] = [:]
             for url in volumes {
-                found[url] = (try? url.resourceValues(forKeys: [.volumeURLForRemountingKey]))?.volumeURLForRemounting
+                found[url] = ServerConnection.remountAddress(of: url).flatMap(ShareAddress.init)
             }
             return found
         }

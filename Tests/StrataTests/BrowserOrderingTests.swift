@@ -46,6 +46,7 @@ struct BrowserOrderingTests {
         var batches: [URL: [String: Int64]] = [:]
         var media: [URL: MediaInfo] = [:]
         var tags: [URL: [String]] = [:]
+        var cloud: [URL: CloudStatus] = [:]
         var tagReads: [URL] = []
         var sizeReads: [URL] = []
         var batchReads: [URL] = []
@@ -55,7 +56,8 @@ struct BrowserOrderingTests {
                 metadata: .init(folderSize: { self.sizeReads.append($0.url); return self.sizes[$0.url.standardizedFileURL.path] },
                     childFolderSizes: { self.batchReads.append($0); return self.batches[$0] ?? [:] },
                     media: { self.media[$0.url] }, requestMedia: { self.requests.append($0.url) },
-                    tags: { self.tagReads.append($0); return self.tags[$0] ?? [] }))
+                    tags: { self.tagReads.append($0); return self.tags[$0] ?? [] },
+                    cloud: { self.cloud[$0] }))
         }
     }
 
@@ -73,6 +75,9 @@ struct BrowserOrderingTests {
             case .tags:
                 metadata.tags[a.url] = ["Tag 2"]
                 metadata.tags[b.url] = ["Tag 10"]
+            case .cloud:
+                metadata.cloud[a.url] = .downloaded
+                metadata.cloud[b.url] = .cloudOnly
             case .dimensions:
                 metadata.media[a.url] = MediaInfo(width: 25, height: 6)
                 metadata.media[b.url] = MediaInfo(width: 9, height: 100)
@@ -340,7 +345,7 @@ struct BrowserOrderingTests {
                 }
             }
         }
-        for key in [SortKey.size, .tags, .dimensions, .width, .height, .duration] {
+        for key in [SortKey.size, .tags, .cloud, .dimensions, .width, .height, .duration] {
             #expect(Metadata().ordering(key).snapshot == nil, "\(key)")
         }
     }

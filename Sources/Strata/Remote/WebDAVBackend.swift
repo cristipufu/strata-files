@@ -68,9 +68,7 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
 
     /// "/" or "/a/b", never ending in "/".
     private static func trimmed(_ path: String) -> String {
-        var path = path.hasPrefix("/") ? path : "/" + path
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
+        WebDAVListing.normalized(path.unicodeScalars.first == "/" ? path : "/" + path)
     }
 
     /// The server path `path` (Strata's, "/" at the share's top) as the share's own, decoded.
@@ -82,9 +80,7 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
     }
 
     static func components(_ path: String) throws -> [String] {
-        guard path.hasPrefix("/"), RemoteServer.isValidPath(path) else { throw POSIXError(.EINVAL) }
-        let parts = path.split(separator: "/").map(String.init)
-        guard parts.allSatisfy(ContainerCopies.isSafeName) else { throw POSIXError(.EINVAL) }
+        guard RemoteServer.isValidPath(path), let parts = RemotePath.checkedComponents(path) else { throw POSIXError(.EINVAL) }
         return parts
     }
 
@@ -92,7 +88,7 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
     func url(_ path: String, folder: Bool) throws -> URL {
         let full = try serverPath(path)
         var components = base
-        let encoded = full.split(separator: "/").map { Self.encode(String($0)) }.joined(separator: "/")
+        let encoded = full.unicodeScalars.split(separator: "/").map { Self.encode(String($0)) }.joined(separator: "/")
         components.percentEncodedPath = "/" + encoded + (folder && !encoded.isEmpty ? "/" : "")
         guard let url = components.url else { throw POSIXError(.EINVAL) }
         return url
@@ -157,7 +153,7 @@ nonisolated final class WebDAVBackend: RemoteBackend, RemoteStreamSource {
         let items = try WebDAVListing.parse(data, relativeTo: base.url)
         guard !items.isEmpty else { return nil }
         let asked = try serverPath(path)
-        guard let item = items.first(where: { $0.path == asked }) else { throw WebDAVError.badResponse }
+        guard let item = items.first(where: { $0.path.utf8.elementsEqual(asked.utf8) }) else { throw WebDAVError.badResponse }
         return item
     }
 
@@ -341,11 +337,11 @@ package nonisolated enum WebDAVListing {
     package static func entries(_ data: Data, folder: String, relativeTo base: URL?) throws -> [ListedEntry] {
         let items = try parse(data, relativeTo: base)
         let folder = normalized(folder)
-        let children = items.filter { $0.path != folder && parent(of: $0.path) == folder }
-        var seen = Set<String>()
+        let children = items.filter { $0.path != folder && RemotePath.parent($0.path) == folder }
+        var seen = Set<FilePathKey>()
         return children.compactMap { item in
-            let name = String(item.path.split(separator: "/").last ?? "")
-            guard ContainerCopies.isSafeName(name), seen.insert(name).inserted else { return nil }
+            let name = RemotePath.name(item.path)
+            guard ContainerCopies.isSafeName(name), seen.insert(FilePathKey(name)).inserted else { return nil }
             return ListedEntry(name: name, kind: item.isCollection ? .directory : .file,
                                size: item.isCollection ? 0 : ListedEntry.saneSize(item.size),
                                mode: item.isCollection ? 0o755 : 0o644, modified: item.modified, linkTarget: "")
@@ -380,14 +376,9 @@ package nonisolated enum WebDAVListing {
     }
 
     static func normalized(_ path: String) -> String {
-        var path = path.isEmpty ? "/" : path
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
-    }
-
-    static func parent(of path: String) -> String {
-        guard let slash = path.lastIndex(of: "/"), slash != path.startIndex else { return "/" }
-        return String(path[..<slash])
+        var scalars = path.unicodeScalars[...]
+        while scalars.count > 1, scalars.last == "/" { scalars.removeLast() }
+        return scalars.isEmpty ? "/" : String(scalars)
     }
 
     /// "Sun, 06 Nov 1994 08:49:37 GMT", as RFC 1123 (and WebDAV) writes dates.
@@ -485,7 +476,7 @@ package nonisolated enum WebDAVListing {
                 foreign = true
                 return nil
             }
-            let parts = url.path(percentEncoded: false).split(separator: "/").map(String.init)
+            let parts = url.path(percentEncoded: false).unicodeScalars.split(separator: "/").map(String.init)
             guard parts.allSatisfy(ContainerCopies.isSafeName) else { return nil }
             return "/" + parts.joined(separator: "/")
         }

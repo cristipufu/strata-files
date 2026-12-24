@@ -73,7 +73,7 @@ struct RemoteEnvironmentTests {
         let services: BrowserServices
 
         init(_ tree: TestTree, folder: String, notifications: NotificationCenter, saved: [RemoteServer] = [],
-             reader: DirectoryReader? = DirectoryReader { _, _, _ in [] }) throws {
+             reader: DirectoryReader? = DirectoryReader { _, _, _ in [] }, windows: BrowserWindows = .headless) throws {
             preferences = try Prefs.isolated()
             preferences.defaults.set(try JSONEncoder().encode(saved), forKey: "remoteServers")
             preferences.showIconPreviews = false
@@ -86,7 +86,7 @@ struct RemoteEnvironmentTests {
                 transfers: TransferQueue(preferences: preferences, history: OperationLog(storage: storage, copies: copies),
                                          copies: copies),
                 visits: Frecency(preferences: preferences.defaults),
-                windows: .headless,
+                windows: windows,
                 remote: remote,
                 containers: testEnvironment.services.containers,
                 containerStore: testEnvironment.services.containerStore,
@@ -101,6 +101,40 @@ struct RemoteEnvironmentTests {
     }
 
     // MARK: - SFTP starting folders
+
+    @Test func remoteEditorsReopenOnlyTheExactNameAndReleaseACancelledDraft() throws {
+        _ = NSApplication.shared
+        let tree = try TestTree(), owner = try RemoteServer.sftp(from: "fixture.invalid").get()
+        var shown: [NSWindow] = [], windows = BrowserWindows.headless
+        windows.show = { shown.append($0) }
+        let env = try Environment(tree, folder: "drafts", notifications: NotificationCenter(), saved: [owner], windows: windows)
+        let editors = env.services.remoteEditors, editor = tree.url("Example.app")
+        let cancel = try #require(editors.open(server: owner, path: "/Café", editor: editor, origin: { true }))
+        #expect(editors.open(server: owner, path: "/Café", editor: editor, origin: { true }) == nil)
+        let other = editors.open(server: owner, path: "/Cafe\u{301}", editor: editor, origin: { true })
+        defer { other?() }
+        try #require(shown.count == 3)
+        #expect(shown[0] === shown[1] && shown[1] !== shown[2])
+        #expect(other != nil)
+        cancel()
+        let reopened = try #require(editors.open(server: owner, path: "/Café", editor: editor, origin: { true }))
+        defer { reopened() }
+        #expect(shown.last !== shown[0])
+        cancel()
+        #expect(editors.open(server: owner, path: "/Café", editor: editor, origin: { true }) == nil)
+        #expect(env.network.logins.withLock { $0.isEmpty })
+    }
+
+    @Test func closingAnEditorDuringPresentationNeverStartsCheckout() throws {
+        _ = NSApplication.shared
+        let tree = try TestTree(), owner = try RemoteServer.sftp(from: "fixture.invalid").get()
+        var windows = BrowserWindows.headless
+        windows.show = { $0.close() }
+        let env = try Environment(tree, folder: "drafts", notifications: NotificationCenter(), saved: [owner], windows: windows)
+        let cancel = env.services.remoteEditors.open(server: owner, path: "/file", editor: tree.url("Example.app"), origin: { true })
+        #expect(cancel == nil)
+        #expect(env.network.logins.withLock { $0.isEmpty })
+    }
 
     private func withConnectedServer(_ server: RemoteServer, using backend: Backend,
                                      check: @MainActor (BrowserServices) async throws -> Void) async throws {
@@ -462,7 +496,7 @@ struct RemoteEnvironmentTests {
         let right = try Environment(tree, folder: "right", notifications: center, saved: [b])
         let window = BrowserWindowController(location: tree.url("left"), services: left.services)
         defer { window.window?.close(); withExtendedLifetime((left, right)) {} }
-        let sheet = window.serverController(editing: a)
+        let sheet = window.serverController(editing: .server(a))
         var delivered: RemoteServer?
         sheet.onServer = { delivered = $0 }
         let before = tree.snapshot()

@@ -22,6 +22,28 @@ struct SFTPPublishTests {
                              hidden: false, client: client, stop: StopFlag())
     }
 
+    @Test(arguments: [false, true])
+    func aDifferentSpellingCannotReceiveAPreviewedPublish(duringConnection: Bool) async throws {
+        defer { client.close() }
+        let cache = try TestTree(), owner = server
+        let copies = RemoteCopyStore(root: cache.root) { _ in owner }
+        let top = copies.top(of: owner.id), backend = SFTPBackend(client: client)
+        try destination.add(["Café/untouched"])
+        let root = try client.realPath(destination.url("Café").path)
+        let plan = try SFTPPublish.scan(local: source.root, remote: root, server: owner, hidden: false, client: client, stop: StopFlag())
+        let composed = root.precomposedStringWithCanonicalMapping
+        let replacement = root.utf8.elementsEqual(composed.utf8) ? root.decomposedStringWithCanonicalMapping : composed
+        let folder = RemoteCopies.url(forRemotePath: root, top: top)
+        copies.spellings.record(.init(), at: duringConnection ? root : replacement, under: top)
+        let files = RemoteFiles(copies: copies, backends: { _ in
+            copies.spellings.record(.init(), at: replacement, under: top)
+            return backend
+        })
+        let before = destination.snapshot()
+        await #expect(throws: CancellationError.self) { try await files.publish(plan, folder: folder, expected: owner) }
+        #expect(destination.snapshot() == before)
+    }
+
     @Test func publishOnlyPreviewedFilesAndKeepRemoteOnlyAndLinkedItems() throws {
         defer { client.close() }
         let plan = try scan()

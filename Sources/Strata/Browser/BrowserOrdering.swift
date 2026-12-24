@@ -8,15 +8,15 @@ final class BrowserOrdering {
         let ascending: Bool
     }
 
-    /// The order a folder's entries take, for sorting them away from the main thread as they're read. Sizes, tags and
-    /// media are known only on the main thread, so an order by them has none.
+    /// The order a folder's entries take, for sorting them away from the main thread as they're read. Sizes, tags, cloud
+    /// states and media are known only on the main thread, so an order by them has none.
     nonisolated struct Snapshot: Equatable, Sendable {
         let choice: Choice
         let foldersFirst: Bool
     }
 
     var snapshot: Snapshot? {
-        guard let choice, !choice.key.isMedia, choice.key != .size, choice.key != .tags else { return nil }
+        guard let choice, !choice.key.isMedia, choice.key != .size, choice.key != .tags, choice.key != .cloud else { return nil }
         return Snapshot(choice: choice, foldersFirst: foldersFirst())
     }
 
@@ -29,7 +29,7 @@ final class BrowserOrdering {
     nonisolated static func merged(_ existing: [FileEntry], adding incoming: [FileEntry], by snapshot: Snapshot) -> [FileEntry] {
         func precedes(_ a: FileEntry, _ b: FileEntry) -> Bool {
             order(a, b, choice: snapshot.choice, foldersFirst: snapshot.foldersFirst, size: { $0.size ?? 0 },
-                  tags: { _ in [] }, media: { _ in nil })
+                  tags: { _ in [] }, cloud: { _ in 0 }, media: { _ in nil })
         }
         let batch = incoming.sorted(by: precedes)
         var result: [FileEntry] = []
@@ -49,11 +49,13 @@ final class BrowserOrdering {
         let media: (FileEntry) -> MediaInfo?
         let requestMedia: (FileEntry) -> Void
         var tags: (URL) -> [String] = { _ in [] }
+        var cloud: (URL) -> CloudStatus? = { _ in nil }
     }
 
     @MainActor private final class Pass {
         var sizes: [String: Int64] = [:]
         var tags: [URL: [String]] = [:]
+        var cloud: [URL: Int] = [:]
         var parents: Set<URL> = []
         var changedParents: [FileNode] = []
     }
@@ -115,6 +117,12 @@ final class BrowserOrdering {
             pass.tags[entry.url] = names
             return names
         }
+        func cloud(_ entry: FileEntry) -> Int {
+            if let cached = pass.cloud[entry.url] { return cached }
+            let rank = cloudRank(entry)
+            pass.cloud[entry.url] = rank
+            return rank
+        }
         func visit(_ level: inout [FileNode]) {
             if choice.key.isMedia { for node in level { metadata.requestMedia(node.entry) } }
             if choice.key == .size {
@@ -127,7 +135,7 @@ final class BrowserOrdering {
             }
             level.sort {
                 Self.order($0.entry, $1.entry, choice: choice, foldersFirst: foldersFirst, size: size, tags: tags,
-                           media: metadata.media)
+                           cloud: cloud, media: metadata.media)
             }
             for node in level {
                 if var children = node.children {
@@ -147,12 +155,12 @@ final class BrowserOrdering {
     func ordered(_ a: FileEntry, _ b: FileEntry) -> Bool {
         Self.order(a, b, choice: choice ?? folderChoice, foldersFirst: foldersFirst(), size: { entry in
             entry.isDirectory ? metadata.folderSize(entry) ?? -1 : entry.size ?? 0
-        }, tags: tagNames, media: metadata.media)
+        }, tags: tagNames, cloud: cloudRank, media: metadata.media)
     }
 
     nonisolated private static func order(_ a: FileEntry, _ b: FileEntry, choice: Choice, foldersFirst: Bool,
                                           size: (FileEntry) -> Int64, tags: (FileEntry) -> [String],
-                                          media: (FileEntry) -> MediaInfo?) -> Bool {
+                                          cloud: (FileEntry) -> Int, media: (FileEntry) -> MediaInfo?) -> Bool {
         if foldersFirst, a.isFolder != b.isFolder { return a.isFolder }
         let result: ComparisonResult
         switch choice.key {
@@ -163,6 +171,7 @@ final class BrowserOrdering {
         case .size: result = compare(size(a), size(b))
         case .kind: result = a.kind.localizedStandardCompare(b.kind)
         case .tags: result = compareTags(tags(a), tags(b))
+        case .cloud: result = compare(cloud(a), cloud(b))
         case .fileExtension: result = a.fileExtension.localizedStandardCompare(b.fileExtension)
         case .dimensions: result = compare(media(a)?.pixels ?? -1, media(b)?.pixels ?? -1)
         case .width: result = compare(media(a)?.width ?? -1, media(b)?.width ?? -1)
@@ -178,6 +187,20 @@ final class BrowserOrdering {
 
     private func tagNames(_ entry: FileEntry) -> [String] {
         metadata.tags(entry.url).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Items on the move first, then those in both places, those partly here, those only in the
+    /// cloud, and those without a state.
+    private func cloudRank(_ entry: FileEntry) -> Int {
+        switch metadata.cloud(entry.url) {
+        case .waitingToUpload, .syncIssue: 0
+        case .uploading: 1
+        case .downloading: 2
+        case .downloaded: 3
+        case .partlyDownloaded: 4
+        case .cloudOnly, .providerOnly, .outdated: 5
+        case .local, .folder, nil: 6
+        }
     }
 
     nonisolated private static func compareTags(_ a: [String], _ b: [String]) -> ComparisonResult {

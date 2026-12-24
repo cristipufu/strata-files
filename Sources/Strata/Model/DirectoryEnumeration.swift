@@ -18,6 +18,7 @@ nonisolated final class DirectoryEnumeration: @unchecked Sendable {
     private var iterator: FileManager.DirectoryEnumerator?
     private var failure: Error?
     private var batchSize = firstBatchSize
+    private var listed: [FilePathKey: FileEntry] = [:]
 
     /// More than `limit` items fail the read.
     init(_ requested: URL, showHidden: Bool, applications: ApplicationsFolders, limit: Int = .max,
@@ -60,12 +61,28 @@ nonisolated final class DirectoryEnumeration: @unchecked Sendable {
                 iterator = nil; current += 1
                 continue
             }
-            if let entry = item.entry { entries.append(entry) }
+            guard let entry = item.entry else { continue }
+            guard try isFirstListing(of: entry) else { continue }
+            entries.append(entry)
             if entries.count == batchSize {
                 batchSize = min(batchSize * 2, Self.maximumBatchSize)
                 return DirectoryLoader.Batch(folder: folder, entries: entries, complete: false)
             }
         }
+        listed = [:]
         return DirectoryLoader.Batch(folder: folder, entries: entries, complete: true)
+    }
+
+    /// The kernel can repeat a row across any two batches. Only an identical, still-current row may be skipped.
+    private func isFirstListing(of entry: FileEntry) throws -> Bool {
+        let key = FilePathKey(entry.locationKey)
+        guard let prior = listed[key] else {
+            listed[key] = entry
+            return true
+        }
+        guard entry == prior, let number = entry.fileNumber, number != 0,
+              let current = FileIdentity.read(entry.url.path), entry.matchesForReading(current)
+        else { throw CocoaError(.coderReadCorrupt) }
+        return false
     }
 }

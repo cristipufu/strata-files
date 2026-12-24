@@ -23,6 +23,7 @@ import Testing
         let entry = try #require(FileEntry(url: tree.url("table.csv")))
         inspector.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
         try #require(scheduled.last).perform()
+        await inspector.previewAvailability.task?.value
         var iterator = started.makeAsyncIterator()
         _ = await iterator.next()
         let pending = try #require(rich.loadingTask)
@@ -36,7 +37,7 @@ import Testing
         withExtendedLifetime(environment) {}
     }
 
-    @Test func oldWorkAndFallbacksCannotReplaceANewPreviewOfTheSameFile() throws {
+    @Test func oldWorkAndFallbacksCannotReplaceANewPreviewOfTheSameFile() async throws {
         let tree = try TestTree("table.csv")
         let environment = try IndependentEnvironment()
         var scheduled: [DispatchWorkItem] = [], fallbacks: [() -> Void] = []
@@ -57,10 +58,12 @@ import Testing
         oldWork.perform()
         #expect(views.isEmpty)
         try #require(scheduled.last).perform()
+        await inspector.previewAvailability.task?.value
         let oldFallback = try #require(fallbacks.first)
         inspector.stopPreviewing()
         show()
         try #require(scheduled.last).perform()
+        await inspector.previewAvailability.task?.value
         let current = try #require(views.last)
         oldFallback()
         #expect(inspector.richPreview === current && views.count == 2)
@@ -69,7 +72,7 @@ import Testing
         withExtendedLifetime(environment) {}
     }
 
-    @Test func aFactoryThatClosesItsOwnerCannotInstallTheViewItReturns() throws {
+    @Test func aFactoryThatClosesItsOwnerCannotInstallTheViewItReturns() async throws {
         let tree = try TestTree("table.csv")
         let environment = try IndependentEnvironment()
         weak var owner: InspectorViewController?
@@ -82,6 +85,7 @@ import Testing
         let entry = try #require(FileEntry(url: tree.url("table.csv")))
         inspector.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
         try #require(scheduled).perform()
+        await inspector.previewAvailability.task?.value
         #expect(inspector.richPreview == nil && candidate.superview == nil)
         #expect(tree.snapshot() == ["table.csv"])
         withExtendedLifetime(environment) {}

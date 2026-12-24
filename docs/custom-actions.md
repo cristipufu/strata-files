@@ -2,8 +2,9 @@
 
 **Design and usage for [#78](https://github.com/cristipufu/strata-files/issues/78)**
 
-Use **Settings → Actions** to add a script, a command-line tool or a macOS Shortcut to the file browser’s
-**Custom Actions** submenu. Every installation starts with an empty list.
+Use **Settings → Actions** to add a script, a command-line tool or a macOS Shortcut. Choose it from
+**File → Custom Actions** or the context menu for matching files and folders. Every installation starts
+with an empty list.
 
 The central rule is **one invocation with the entire selection**. If one item doesn't qualify, the action is
 unavailable for that selection. Strata Files must never silently omit an item or substitute the enclosing folder.
@@ -14,10 +15,28 @@ unavailable for that selection. Strata Files must never silently omit an item or
 2. Pick the kinds of items it accepts. For a file filter, choose **Only these** and enter extensions separated
    by commas. To accept the folder itself when you click empty space, enable **Also show on folder backgrounds**.
 3. Choose **Script or Tool** and select an executable, or choose **Shortcut** and select a saved Shortcut.
-4. Save, select matching items and right-click. Choose the action under **Custom Actions**.
-5. Check every path in the review sheet before clicking **Run**. Open **Transfers** for progress and any output.
+4. Save, select matching items and right-click or Control-click. Choose the action under **Custom Actions**.
+5. By default, a review sheet appears. Check every path before clicking **Run**. Open **Transfers** for progress and any output.
 
-Here are three possible configurations.
+To skip the review sheet for all custom actions, turn off **Settings → Actions → Ask before running custom actions**.
+The menu then shows action names without the trailing ellipsis. Choosing one runs it as soon as the checks pass.
+Strata Files still verifies the tool or Shortcut and every selected item before launch. An action already
+offered with an ellipsis cannot silently start without review.
+
+### Keyboard shortcuts and toolbar buttons
+
+Assign keys in **Settings → Shortcuts**. If another command already uses them, Strata Files asks before
+moving the shortcut. If that assignment changes while the sheet is open, choose the keys again.
+The Keyboard Shortcuts window lists actions that have keys.
+
+Use **Customize Toolbar** to add an individual action or the **Custom Actions** menu. File menu commands,
+keys and toolbar buttons use the focused file view’s selection. Finish editing a name or search field before
+using them. Only an explicit context click on empty space can target the enclosing folder.
+
+Renaming or reordering an action keeps its keys and toolbar position. Removing the action clears them
+after a successful catalog read. A new action with the same name starts without the old bindings.
+
+### Examples
 
 | Menu item | Show for | File extensions | Run |
 | --- | --- | --- | --- |
@@ -31,7 +50,7 @@ selection hides the action. Right-clicking an unselected project folder targets 
 
 The sheet opens in the originating window. It shows the name, chosen and resolved tool paths or Shortcut name
 and identifier, the item count and a scrollable numbered list of paths. Line breaks in filenames appear escaped.
-**Cancel** is the default. Each run requires a fresh decision.
+**Cancel** is the default whenever the sheet appears.
 
 > This action can read or change files using your permissions. Strata Files can’t undo those changes.
 
@@ -128,8 +147,8 @@ Match the final suffix of `FileEntry.name`. Thus `PHOTO.JPG` matches `jpg`, `bac
 4. **Verify uncertain entries.** Index hits can have `isListed == false`. Use the lazy submenu lifetime of
    [`OpenWithMenu`](../Sources/Strata/Browser/OpenWithMenu.swift) to verify missing facts off the main thread.
    Keep candidates disabled while checking. Cancel outstanding lookups on close, replacement or a catalog
-   edit. An open submenu disables old commands as soon as editing starts. Never treat missing metadata as
-   proof of a regular file.
+   edit. An open submenu disables old commands as soon as editing starts. Carry the verified file and parent
+   identities into dispatch. Never treat missing metadata as proof of a regular file.
 
 The limits are 64 saved actions and 256 selected paths. Bound work before scanning a large selection.
 When the selection exceeds the limit, explain it in a disabled item. Never take the first 256. Keep these limits
@@ -145,17 +164,19 @@ and window weak. Dismissing a menu cancels menu lookups only, so the chosen acti
    editing the action or closing the pane invalidates the request. Moving focus alone never redirects it.
 2. On a worker, check every path against the current filesystem and provider state. Refuse missing items,
    redirected parents, unavailable cloud data and changed kinds. Use `ChosenFile(url, resolveParent: false)`
-   to capture each item and parent as `FileIdentity` values. Close descriptors as each check finishes.
+   to capture each item and parent as `FileIdentity` values. Check the listing’s file number and creation
+   time when available. Close descriptors as each check finishes.
    Validate the target program or Shortcut too. Only a complete, verified set reaches the review sheet.
-3. On Run, recheck all identities and the action binding off the main thread. Compare the action UUID, catalog
-   revision, target, ordered path bytes, items and parents. Two hard links can share an identity while naming
-   different entries. Read the stored revision again after checking the files. If any check fails, launch
-   nothing and explain which item or action needs review. A closed window or missing presenter cancels.
-   Consume the approved request once, even if a callback reenters the browser.
+3. Recheck all identities and the action binding off the main thread after **Run**, or immediately if confirmation
+   was off when the menu was built and remains off. Compare the action UUID, catalog revision, target,
+   ordered path bytes, items and parents before offering **Run** if confirmation is back on at handoff. Two hard links
+   can share an identity while naming different entries. Read the stored revision again after checking the files.
+   If any check fails, launch nothing and explain which item or action needs review. A closed window or missing
+   presenter cancels. Consume the approved request once, even if a callback reenters the browser.
 4. Hand the immutable invocation to the originating `TransferQueue`. From this point the queue owns it.
    Navigation, changing tabs and closing the pane cannot redirect or restart the job.
 
-The sheet authorizes the items observed at preflight. A path alone cannot establish what occupied it before
+Approval applies to the items observed at preflight. A path alone cannot establish what occupied it before
 the first identity read. There is also a race between the final check and an external program opening a path.
 Passing paths gives the program ordinary user access. It can act beyond the selection. The review sheet must
 make that boundary clear.
@@ -234,13 +255,14 @@ selection and focus.
 
 ## Verification and scope
 
-Existing installations require no migration. Inline script editing, imported actions, per-item runs and
-custom keyboard bindings are outside this version’s scope.
+Existing installations require no migration. Inline script editing, imported actions and per-item runs
+are outside this version’s scope.
 
 | Headless checks | Required evidence |
 | --- | --- |
 | Rules and storage | Exercise every row above, count and byte limits, missing keys, unknown versions, duplicate IDs, failed saves, reopen and two independent environments. |
 | Native menus | Test both panes, expanded List rows, Icons, deeper Columns, Gallery, Disk Usage and results. Cover right-click inside and outside a selection, folder background opt-in, empty menus, ordering, Services and Open With. |
+| Keyboard and toolbar | Check focus, shortcut conflicts, renamed and removed commands, independent windows, toolbar customization, recorder teardown and policy changes while menus are open. |
 | Stale requests | Hold lookups and confirmations. Change the selection and restore it, navigate away and back, replace the item, parent or executable, change the definition, close the pane and deliver replies in both orders. Assert zero launches. |
 | Argument handling | A recording fixture receives spaces, quotes, NFD and NFC names, newlines and shell punctuation. Assert one call, exact ordered bytes and unchanged neighbors. Fake the Shortcuts catalog and runner. |
 | Tool updates | Test a valid executable link, a broken link, a replacement at the same path and an upgrade. Require fresh approval when the target changes. |

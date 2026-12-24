@@ -161,7 +161,11 @@ package final class ThemeHeaderCell: NSTableHeaderCell {
         decoder.decodingFailurePolicy = .setErrorAndReturn
         decoder.setClass(ThemeHeaderCell.self, forClassName: NSStringFromClass(Swift.type(of: original)))
         defer { decoder.finishDecoding() }
-        return decoder.decodeObject(forKey: NSKeyedArchiveRootObjectKey) as? ThemeHeaderCell ?? original
+        guard let copy = decoder.decodeObject(forKey: NSKeyedArchiveRootObjectKey) as? ThemeHeaderCell else { return original }
+        // A symbol in place of a title is shared, not a second picture decoded from the first.
+        let title = original.attributedStringValue
+        if title.containsAttachments(in: NSRange(location: 0, length: title.length)) { copy.attributedStringValue = title }
+        return copy
     }
 
     package override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {

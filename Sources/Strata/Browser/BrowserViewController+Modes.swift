@@ -19,6 +19,7 @@ extension BrowserViewController {
     /// The view is back in the window: restores what leaving it cleared (Gallery's preview of its selection).
     func reattached() {
         activeView?.reattached()
+        fitVisibleListColumns()
     }
 
     /// Where new folders and pastes go: the focused column in column view, otherwise the current folder.
@@ -86,6 +87,7 @@ extension BrowserViewController {
         guard navigationRevision == revision, effectiveMode == newMode else { return }
         restoreSelection(selection, scroll: true)
         view.window?.makeFirstResponder(focusView)
+        delegate?.browserVisibleFoldersDidChange(self)
         delegate?.browserSelectionDidChange(self)
     }
 
@@ -117,6 +119,9 @@ extension BrowserViewController {
         if effectiveMode == .list {
             listNamesChanged()
             for node in visibleExpandedFolders { loadChildren(of: node) }
+            fitVisibleListColumns()
+        } else {
+            columnFit.pause()
         }
     }
 
@@ -223,7 +228,7 @@ extension BrowserViewController: FileCollectionViewDelegate {
     }
 
     func contextMenu(for view: NSViewController, background: Bool) -> NSMenu? {
-        guard view === activeView else { return nil }
+        guard view === activeView, isOnShow(), !isLoadingFolder else { return nil }
         return makeContextMenu(background: background)
     }
 
@@ -237,15 +242,7 @@ extension BrowserViewController: FileCollectionViewDelegate {
 
     func fileView(_ view: NSViewController, drop urls: [URL], onto folder: URL?, info: NSDraggingInfo) -> Bool {
         guard let target = folder ?? targetDirectory else { return false }
-        if urls.isEmpty {
-            return FileDrop.dropPromised(info, into: target, copies: services.copies) { [weak self] files in
-                self?.moveOrCopy(files, into: target, move: false)
-            }
-        }
-        FileDrop.drop(urls, into: target, info: info, copies: services.copies) { [weak self] move in
-            self?.moveOrCopy(urls, into: target, move: move)
-        }
-        return true
+        return acceptFileDrop(urls, into: target, info: info)
     }
 
     func fileView(_ view: NSViewController, handle key: FileViewKey) -> Bool {
