@@ -1110,18 +1110,21 @@ extension SidebarViewController {
         }
     }
 
-    private func moveToTrash(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        let window = view.window
+    @discardableResult
+    func moveToTrash(_ urls: [URL]) -> Task<Void, Never>? {
+        guard !urls.isEmpty, let window = viewIfLoaded?.window else { return nil }
+        let undo = window.undoManager
         let files = services.files
         let present = services.windows.alert
-        Task { @MainActor in
+        return Task { [weak window] in
             do {
-                try await files.trash(urls, undo: window?.undoManager)
+                try await files.trash(urls, undo: undo)
             } catch let noTrash as FileOps.NoTrash {
-                Deletion.confirm(noTrash.urls, in: window, noTrash: true, files: files, canAsk: { true }, present: present) {}
+                guard !Task.isCancelled, FileAlerts.canStillAsk(in: window) else { return }
+                await Deletion.confirm(.noTrash(noTrash), in: window, files: files, canAsk: { true }, present: present) {}.value
             } catch {
-                if let window { NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil) }
+                guard !Task.isCancelled, FileAlerts.canStillAsk(in: window) else { return }
+                present(NSAlert(error: error), window) { _ in }
             }
         }
     }

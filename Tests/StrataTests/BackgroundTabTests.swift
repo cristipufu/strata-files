@@ -480,8 +480,9 @@ import Testing
         private var waiting: CheckedContinuation<Void, Never>?
         var isWaiting: Bool { waiting != nil }
         func move(_ urls: [URL], _ undo: UndoManager?) async throws {
+            let items = try urls.map { try ChosenFile($0).snapshot }
             await withCheckedContinuation { waiting = $0 }
-            throw FileOps.NoTrash(urls: urls)
+            throw FileOps.NoTrash(items: items)
         }
         func fail() {
             let held = waiting
@@ -590,7 +591,7 @@ import Testing
         let work = try #require(commands.trash(context.selectedURLs) { _, _ in
             context.selectedURLs = [remaining]
             if userChangedSelection { context.selectionRevision += 1 }
-            throw FileOps.NoTrash(urls: [remaining])
+            throw FileOps.NoTrash(items: [try ChosenFile(remaining).snapshot])
         })
         await work.value
         #expect(offers.count == (userChangedSelection ? 0 : 1))
@@ -612,7 +613,7 @@ import Testing
         try #require(tab.browser.selectedURLs == [file])
         let ownsDecision = tab.browser.currentSelectionDecision().isCurrent
         var checks = 0, finished = false
-        await Deletion.confirm([file], in: controller.window, files: fixture.services.files, canAsk: {
+        await Deletion.confirm(.selection([file]), in: controller.window, files: fixture.services.files, canAsk: {
             checks += 1
             return ownsDecision()
         }, present: fixture.windows.boundary.alert) { finished = true }.value
@@ -630,7 +631,7 @@ import Testing
         #expect(checks == 2 && !ownsDecision() && !finished)
         #expect(fixture.tree.snapshot() == before)
 
-        await Deletion.confirm([file], in: controller.window, files: fixture.services.files,
+        await Deletion.confirm(.selection([file]), in: controller.window, files: fixture.services.files,
                                canAsk: tab.browser.currentSelectionDecision().isCurrent, present: fixture.windows.boundary.alert) {
             finished = true
         }.value

@@ -31,6 +31,10 @@ enum FileAlerts {
 
     /// Lists items that failed: the first few, each with why.
     static func report(_ failures: [(url: URL, error: Error)], _ action: FailedAction, in window: NSWindow?) {
+        present(failureAlert(failures, action), in: window) { _ in }
+    }
+
+    static func failureAlert(_ failures: [(url: URL, error: Error)], _ action: FailedAction) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = failures.count == 1 ? action.message(name: failures[0].url.lastPathComponent)
                                                 : action.message(count: failures.count)
@@ -40,7 +44,7 @@ enum FileAlerts {
         }
         if failures.count > 5 { lines.append(String(localized: "and \(failures.count - 5) more", comment: "plural")) }
         alert.informativeText = lines.joined(separator: "\n")
-        present(alert, in: window) { _ in }
+        return alert
     }
 
     /// LaunchServices returns one error for the whole request.

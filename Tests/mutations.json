@@ -6820,10 +6820,94 @@
   },
   {
     "file": "Strata/Model/FileOps.swift",
-    "find": "return underlying?.domain == NSOSStatusErrorDomain && underlying?.code == Int(errFSNotAFolder)",
-    "replace": "return underlying?.domain == NSOSStatusErrorDomain",
-    "rule": "Unusable-Trash disks: a Trash path that is a file offers Delete Immediately",
+    "find": "underlying.domain == NSOSStatusErrorDomain, underlying.code == Int(errFSNotAFolder) else { return false }",
+    "replace": "underlying.domain == NSOSStatusErrorDomain else { return false }",
+    "rule": "Unusable-Trash disks: unrelated system errors offer permanent deletion",
     "tests": "NoTrashTests/otherTrashFailuresAreNotAnExcuseToDelete"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "guard error.code == .fileWriteUnknown,",
+    "replace": "guard error.code != .featureUnsupported,",
+    "rule": "Unusable-Trash disks: a permission or cancellation error offers permanent deletion",
+    "tests": "NoTrashTests/otherTrashFailuresAreNotAnExcuseToDelete"
+  },
+  {
+    "file": "Strata/Model/Trash.swift",
+    "find": "return lstat(marker.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG",
+    "replace": "return lstat(marker.resolvingSymlinksInPath().path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG",
+    "rule": "Unusable-Trash disks: a link where the Trash belongs is mistaken for a regular file",
+    "tests": "NoTrashTests/onlyARegularFileAtTheDisksTrashPathExplainsANotFolderError"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "guard let original, NoTrash.explains(error, for: url) else { throw error }",
+    "replace": "guard let original, error.code == .featureUnsupported else { throw error }",
+    "rule": "Unusable-Trash disks: a file where the Trash belongs prevents an offer for the selected item",
+    "tests": "NoTrashTests/aFileWhereTheTrashFolderBelongsOffersDeleteImmediatelyAndChangesNothing"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "noTrash.append(contentsOf: failure.items)",
+    "replace": "return (moved, identities, failure.items, nil)",
+    "rule": "Unusable-Trash disks: a failed move loses the other disk’s Undo",
+    "tests": "NoTrashTests/aMixedBatchOffersOnlyTheFailuresAndCanUndoOnlyWhatMoved"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "alert.buttons[1].keyEquivalent = \"\\r\"",
+    "replace": "alert.buttons[0].keyEquivalent = \"\\r\"",
+    "rule": "Unusable-Trash disks: Return confirms permanent deletion",
+    "tests": "NoTrashTests/aFileWhereTheTrashFolderBelongsOffersDeleteImmediatelyAndChangesNothing"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "let choices = try failed.items.map { Request(try $0.reopen()) }",
+    "replace": "let choices = failed.urls.map(Request.init)",
+    "rule": "Unusable-Trash disks: a new item or parent inherits the previous selection",
+    "tests": "NoTrashTests/aReplacedTargetCannotBeOfferedForPermanentDeletion|NoTrashTests/aNewParentCannotBorrowTheOldParentsDecision"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "                    if let readOnlyRefusal { throw readOnlyRefusal }\n                    guard refused.isEmpty else { throw FileIdentity.Mismatch() }",
+    "replace": "                    // Ignore a newly protected item.",
+    "rule": "Unusable-Trash disks: a read-only item no longer stops the fallback",
+    "tests": "NoTrashTests/aReadOnlyItemWithholdsTheWholeFallback"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "present(FileAlerts.failureAlert(failures, .delete), window) { _ in }",
+    "replace": "return",
+    "rule": "Unusable-Trash disks: the original window loses the report of a replacement during confirmation",
+    "tests": "NoTrashTests/approvalDeletesOnlyTheOriginalItemAndReportsReplacementsToItsOwnWindow"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "            decision = nil\n",
+    "replace": "",
+    "rule": "Unusable-Trash disks: a cancelled confirmation keeps its files and accepts a second answer",
+    "tests": "NoTrashTests/aDismissedConfirmationReleasesItsFilesAndIgnoresLateApproval"
+  },
+  {
+    "file": "Strata/Browser/Deletion.swift",
+    "find": "guard !hadWindow || FileAlerts.canStillAsk(in: window) else { return }",
+    "replace": "// Ignore the window closing during confirmation.",
+    "rule": "Unusable-Trash disks: a closed window can approve a late deletion",
+    "tests": "NoTrashTests/aDismissedConfirmationReleasesItsFilesAndIgnoresLateApproval"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "await Deletion.confirm(.noTrash(noTrash), in: window, files: files, canAsk: { true }, present: present) {}.value",
+    "replace": "await Deletion.confirm(.noTrash(noTrash), in: nil, files: files, canAsk: { true }, present: present) {}.value",
+    "rule": "Unusable-Trash disks: a sidebar drop forgets which window should confirm it",
+    "tests": "NoTrashTests/theSidebarAsksItsOwnWindowOnlyAboutTheDrop"
+  },
+  {
+    "file": "Strata/Model/FileOps.swift",
+    "find": "guard owns(url) else { return nil }",
+    "replace": "// Skip the last ownership check.",
+    "rule": "Unusable-Trash disks: Undo moves a replacement after checking its volume",
+    "tests": "NoTrashTests/undoRechecksOwnershipAfterVolumePreflight"
   },
   {
     "file": "Strata/Queue/FileCommands.swift",
@@ -10119,8 +10203,8 @@
         "replace": "let chosen = outermost(urls).filter { canTrash($0, copies: copies) }"
       },
       {
-        "find": "for url in chosen where owns(url) {",
-        "replace": "for url in chosen {"
+        "find": "if let result = try moveToTrash(url, when: owns) {",
+        "replace": "if let result = try moveToTrash(url) {"
       }
     ]
   },

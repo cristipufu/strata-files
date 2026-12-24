@@ -34,7 +34,7 @@ extension BrowserViewController {
     @objc func deleteImmediately(_ sender: Any?) {
         guard !isLoadingFolder else { return }
         if serverKind != nil { return serverCommands.delete(selectedURLs) }
-        commandWork = Deletion.confirm(selectedURLs, in: view.window, files: services.files,
+        commandWork = Deletion.confirm(.selection(selectedURLs), in: view.window, files: services.files,
                                        canAsk: currentSelectionDecision().isCurrent, present: presentAlert) { [weak self] in self?.refresh() }
     }
 }

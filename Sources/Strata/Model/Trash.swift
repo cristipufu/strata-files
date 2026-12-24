@@ -37,6 +37,16 @@ package enum Trash {
         package let count: Int
     }
 
+    /// Ask about the disk containing the name being removed. A selected link can point to another disk.
+    nonisolated static func hasObstructedRoot(for item: URL) -> Bool {
+        let parent = URL(filePath: item.deletingLastPathComponent().path, directoryHint: .isDirectory)
+        guard let volume = try? parent.resourceValues(forKeys: [.volumeURLKey, .volumeIsLocalKey]),
+              volume.volumeIsLocal == true, let root = volume.volume, root.path != "/" else { return false }
+        let marker = root.appending(path: ".Trashes", directoryHint: .notDirectory)
+        var info = stat()
+        return lstat(marker.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+    }
+
     /// Every Trash of yours: the home one and each other local disk's `.Trashes/<your user id>`. Only real folders
     /// count: a disk could carry a symlink there, and emptying must never reach anything outside the Trash. Network
     /// disks are left out (their server could swap a folder for a link between a check and a delete).

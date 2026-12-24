@@ -377,7 +377,7 @@ struct FileCommandOwnershipTests {
     @Test func missingTrashHasALocalizedAlertAndLeavesTheSelectionAlone() throws {
         let tree = try TestTree("a.txt", "ab.txt", "other/a.txt")
         let urls = [tree.url("a.txt")]
-        let error = FileOps.NoTrash(urls: urls)
+        let error = try FileOps.NoTrash(items: urls.map { try ChosenFile($0).snapshot })
         let expected = String(localized: "The disk has no Trash.")
         #expect((error as NSError).localizedDescription == expected)
         let alert = NSAlert(error: error)

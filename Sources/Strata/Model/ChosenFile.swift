@@ -15,7 +15,7 @@ nonisolated package final class ChosenFile: Sendable {
     /// Capture a whole selection without holding one descriptor per item. Once the parent has been
     /// closed, both original birth times must match exactly, even on a volume with mutable creation dates.
     package struct Snapshot: Sendable {
-        fileprivate let url: URL
+        package let url: URL
         fileprivate let item: FileIdentity
         fileprivate let parent: FileIdentity
 
