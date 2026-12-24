@@ -114,6 +114,13 @@ package nonisolated struct CopyProviders: Sendable {
     package func reveal(_ url: URL) async -> Bool { await provider(for: url)?.reveal(url) ?? false }
     package func displayPath(_ url: URL) -> String? { provider(for: url)?.displayPath(url) }
 
+    /// Where a player streams `url` from, when it's a video or song on a server that streams (nil otherwise).
+    package func stream(for url: URL) -> (@Sendable (URL) async throws -> URL)? {
+        guard let server = provider(for: url) as? ServerCopyProvider, server.files.canStream(url) else { return nil }
+        let files = server.files
+        return { try await files.streamURL(for: $0) }
+    }
+
     /// Resolve archive members before asking the owning provider. An archive can itself be on a server.
     package func clipboardPath(_ item: URL) -> String? {
         guard let url = ArchiveCache.location(of: item)?.visible else { return nil }

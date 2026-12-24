@@ -27,7 +27,8 @@ import Foundation
         error = nil
         guard !closed, !session.isClosed,
               let entry = session.selected?.entry ?? (session.selected == nil ? session.root : nil),
-              copies.contains(entry.url), copies.isPlaceholder(entry.url), !entry.isDirectory, !entry.isSymlink else { return }
+              copies.contains(entry.url), copies.isPlaceholder(entry.url), !entry.isDirectory, !entry.isSymlink,
+              copies.stream(for: entry.url) == nil else { return }
         guard Self.permitsAutomaticFetch(entry, copies: copies) else { error = String(localized: "Open this file to download it. It’s too large for an automatic preview."); onChange?(); return }
         let id = request, generation = session.generation, item = session.selected, copies = copies
         isLoading = true

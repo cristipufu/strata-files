@@ -31,6 +31,7 @@ enum SavedConnection: Equatable, Identifiable {
         case .s3: .s3
         case .sftp: .sftp
         case .ftp: .ftp
+        case .webdav: .webdav
         case .azure: .azure
         case .googleStorage: .googleStorage
         }

@@ -26,6 +26,7 @@ struct FolderNotice: Equatable {
         switch server.kind {
         case .sftp: "SFTP"
         case .ftp: server.ftpProtection == .explicit || server.ftpProtection == .implicit ? "FTPS" : "FTP"
+        case .webdav: "WebDAV"
         case .s3: "S3"
         case .azure: "Azure Blob"
         case .googleStorage: "GCS"

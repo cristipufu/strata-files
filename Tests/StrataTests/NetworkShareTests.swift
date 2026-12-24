@@ -59,7 +59,24 @@ import Testing
         }
     }
 
-    @Test(arguments: ["nfs", "smb", "afp", "cifs", "https", "http"])
+    @Test(arguments: ["https", "http"]) func aNewWebDAVAddressMovesToItsOwnFormInsteadOfMounting(scheme: String) throws {
+        _ = NSApplication.shared
+        let environment = try IndependentEnvironment(readPlaces: { _ in .init() })
+        defer { withExtendedLifetime(environment) {} }
+        let services = environment.services, remote = services.remote
+        let session = ServerMountSession(mounter: remote.mounter)
+        let sheet = ConnectToServerController(settings: services.connectionSettings, shares: remote.shares, mounts: session,
+                                              connections: remote.connections, sshHosts: { [] })
+        let source = "\(scheme)://nas.example.invalid/dav"
+        try submit(sheet, address: source, name: "Team")
+        #expect(session.task == nil && remote.shares.all.isEmpty && remote.servers.all.isEmpty)
+        #expect(services.connectionSettings.kind == .webdav && services.connectionSettings.recents.isEmpty)
+        #expect(views(sheet.view, of: NSComboBox.self).first?.stringValue == source)
+        #expect(views(sheet.view, of: NSTextField.self).contains { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor && $0.stringValue == "Team" })
+        #expect(views(sheet.view, of: NSSecureTextField.self).contains { !$0.isHiddenOrHasHiddenAncestor })
+    }
+
+    @Test(arguments: ["nfs", "smb", "afp", "cifs"])
     func successfulMountSavesTheShareAndOpensItsFolder(scheme: String) async throws {
         _ = NSApplication.shared
         let directories = try TestTree("Exports/")

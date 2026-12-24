@@ -25,6 +25,7 @@ package nonisolated struct RemoteKeychain: Sendable {
     private static func service(_ server: RemoteServer) -> String {
         switch server.kind {
         case .ftp: "Strata FTP"
+        case .webdav: "Strata WebDAV"
         case .azure: "Strata Azure Blob"
         case .googleStorage: "Strata Google Cloud Storage"
         case .s3, .sftp: "Strata S3"

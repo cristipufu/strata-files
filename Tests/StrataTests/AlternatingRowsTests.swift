@@ -26,6 +26,7 @@ import Testing
         #expect(!secondRow.alternating)
         first.preferences.alternatingRows = true
         #expect(!firstRow.alternating && secondRow.alternating && !otherRow.alternating)
+        #expect(a.outlineView.showsAlternatingRows && !b.outlineView.showsAlternatingRows)
         #expect(a.directoryReads.generation == generation && a.selectedEntries.map(\.url) == selection)
         let reopened = Prefs(defaults: first.preferences.defaults, domainName: first.preferences.domainName)
         #expect(reopened.alternatingRows && !second.preferences.alternatingRows)
@@ -44,10 +45,30 @@ import Testing
         #expect(row.alternating)
         a.setMode(.grid, remember: false)
         first.preferences.alternatingRows = false
+        #expect(!a.outlineView.showsAlternatingRows)
         #expect(!secondRow.alternating && !row.alternating)
         a.setMode(.columns, remember: false)
         #expect(!row.alternating)
         #expect(tree.snapshot() == ["a.txt", "b.txt", "sub/", "sub/c.txt", "sub/d.txt"])
+    }
+
+    @Test func stripesAreInsetAndRoundedLikeFinder() {
+        let stripe = ThemeRowView.stripe(in: NSRect(x: 0, y: 30, width: 300, height: 20))
+        #expect(stripe.bounds == NSRect(x: 10, y: 30, width: 280, height: 20))
+        #expect(!stripe.contains(NSPoint(x: 10.5, y: 30.5)) && stripe.contains(NSPoint(x: 150, y: 40)))
+    }
+
+    @Test func stripesGoOnBelowTheLastRowWithItsParity() {
+        let last = NSRect(x: 0, y: 50, width: 300, height: 20)
+        let below = FileOutlineView.emptyStripes(below: last, rows: 3, height: 20, in: NSRect(x: 0, y: 0, width: 300, height: 200))
+        #expect(below.map(\.minY) == [70, 110, 150, 190])
+        #expect(below.allSatisfy { $0.minX == 0 && $0.width == 300 && $0.height == 20 })
+        let even = FileOutlineView.emptyStripes(below: last, rows: 4, height: 20, in: NSRect(x: 0, y: 0, width: 300, height: 200))
+        #expect(even.map(\.minY) == [90, 130, 170])
+        let scrolled = FileOutlineView.emptyStripes(below: last, rows: 3, height: 20, in: NSRect(x: 0, y: 125, width: 300, height: 40))
+        #expect(scrolled.map(\.minY) == [110, 150])
+        #expect(FileOutlineView.emptyStripes(below: nil, rows: 0, height: 20, in: NSRect(x: 0, y: 0, width: 300, height: 200)).isEmpty)
+        #expect(FileOutlineView.emptyStripes(below: last, rows: 3, height: 20, in: NSRect(x: 0, y: 0, width: 300, height: 60)).isEmpty)
     }
 }
 
@@ -69,22 +90,32 @@ extension ColorThemeTests {
                 ThemeStyle.apply(.init(palette: palette), windows: [], highContrast: highContrast)
                 let appearance = try #require(NSAppearance(named: name))
                 row.appearance = appearance
-                let context = try #require(CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 160,
-                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-                var expected: NSColor?
-                appearance.performAsCurrentDrawingAppearance {
-                    NSGraphicsContext.saveGraphicsState()
-                    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-                    row.drawBackground(in: NSRect(x: 0, y: 0, width: 40, height: 20))
-                    expected = ThemeStyle.surface(.alternatingRow).usingColorSpace(.deviceRGB)
-                    NSGraphicsContext.restoreGraphicsState()
+                func sample(alternating: Bool) throws -> NSColor {
+                    ThemeRowView.updateAlternatingRows(in: browser.outlineView, enabled: alternating)
+                    let context = try #require(CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 160,
+                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                    appearance.performAsCurrentDrawingAppearance {
+                        NSGraphicsContext.saveGraphicsState()
+                        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+                        row.drawBackground(in: NSRect(x: 0, y: 0, width: 40, height: 20))
+                        NSGraphicsContext.restoreGraphicsState()
+                    }
+                    let bitmap = NSBitmapImageRep(cgImage: try #require(context.makeImage()))
+                    return try #require(bitmap.colorAt(x: 20, y: 10)?.usingColorSpace(.deviceRGB))
                 }
-                let bitmap = NSBitmapImageRep(cgImage: try #require(context.makeImage()))
-                let actual = try #require(bitmap.colorAt(x: 5, y: 5)?.usingColorSpace(.deviceRGB))
-                let color = try #require(expected)
-                #expect(abs(actual.redComponent - color.redComponent) < 0.02)
-                #expect(abs(actual.greenComponent - color.greenComponent) < 0.02)
-                #expect(abs(actual.blueComponent - color.blueComponent) < 0.02)
+                let plain = try sample(alternating: false), actual = try sample(alternating: true)
+                var stripe: NSColor?
+                appearance.performAsCurrentDrawingAppearance { stripe = ThemeStyle.surface(.alternatingRow).usingColorSpace(.deviceRGB) }
+                let color = try #require(stripe)
+                // The stripe lies over the row's own background, as the native table draws it.
+                func over(_ top: CGFloat, _ bottom: CGFloat) -> CGFloat {
+                    let alpha = color.alphaComponent, below = plain.alphaComponent
+                    let out = alpha + below * (1 - alpha)
+                    return out == 0 ? 0 : (top * alpha + bottom * below * (1 - alpha)) / out
+                }
+                #expect(abs(actual.redComponent - over(color.redComponent, plain.redComponent)) < 0.02)
+                #expect(abs(actual.greenComponent - over(color.greenComponent, plain.greenComponent)) < 0.02)
+                #expect(abs(actual.blueComponent - over(color.blueComponent, plain.blueComponent)) < 0.02)
             }
         }
         #expect(tree.snapshot() == ["a", "b"])

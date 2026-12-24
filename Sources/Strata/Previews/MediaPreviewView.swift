@@ -38,9 +38,13 @@ package final class MediaPreviewView: PreviewView {
     private var pendingSeekTime: CMTime?
     private var resumeAfterSeek = false; private var lastSeekWasCoarse = false
     private var revision = 0
+    /// A file on a server that streams: where the player reads it from (see `MediaStreamServer`).
+    private let stream: (@Sendable (URL) async throws -> URL)?
 
-    package init(url: URL, type: UTType, reader: MediaAnalysisReader, autoplay: Bool = false) {
+    package init(url: URL, type: UTType, reader: MediaAnalysisReader, autoplay: Bool = false,
+                 stream: (@Sendable (URL) async throws -> URL)? = nil) {
         self.autoplay = autoplay
+        self.stream = stream
         self.url = url; self.type = type
         frameSession = MediaFrameSession(reader: reader)
         waveformSession = AudioWaveformSession(reader: reader)
@@ -133,6 +137,19 @@ package final class MediaPreviewView: PreviewView {
         guard !active else { return }
         active = true
         let url = url, type = type
+        if let stream {
+            // Nothing local to read: duration and tracks come from the stream, as the player will see it.
+            return load({
+                let remote = try await stream(url)
+                let asset = AVURLAsset(url: remote)
+                let (duration, tracks) = try await asset.load(.duration, .tracks)
+                let seconds = duration.seconds
+                guard seconds.isFinite, seconds > 0, seconds <= MediaFrames.durationLimit else { throw PreviewError.unsupported }
+                return (remote, seconds, tracks.contains { $0.mediaType == .video })
+            }, apply: { [weak self] remote, seconds, video in
+                self?.show(nil, details: nil, playing: remote, duration: seconds, hasVideo: video)
+            })
+        }
         load({
             guard let source = await FileReadSource.opening(url) else { throw PreviewError.unsupported }
             let details = try await source.read { _ in await MediaDetails.read(url, contentType: type) }
@@ -142,11 +159,12 @@ package final class MediaPreviewView: PreviewView {
         }, apply: { [weak self] source, details in self?.show(source, details: details) })
     }
 
-    private func show(_ source: FileReadSource, details: MediaDetails) {
-        guard active, window != nil, let mediaDuration = details.basic.duration,
+    private func show(_ source: FileReadSource?, details: MediaDetails?, playing remote: URL? = nil,
+                      duration streamed: Double? = nil, hasVideo: Bool = false) {
+        guard active, window != nil, let mediaDuration = details?.basic.duration ?? streamed,
               mediaDuration.isFinite, mediaDuration > 0, mediaDuration <= MediaFrames.durationLimit else { return }
         removeTimeObserver()
-        let player = AVPlayer(url: url)
+        let player = AVPlayer(url: remote ?? url)
         duration = mediaDuration
         playhead = 0
         isSeeking = false
@@ -198,9 +216,9 @@ package final class MediaPreviewView: PreviewView {
         playerView.player = player
         observedPlayer = player
         // AVPlayer queues play until ready. A manual pause or teardown cancels that same request.
-        if autoplay, !isAudio, details.video != nil { player.play() }
+        if autoplay, !isAudio, details?.video != nil || (details == nil && hasVideo) { player.play() }
         updateTransportControls()
-        navigation = details.navigation
+        navigation = details?.navigation ?? MediaNavigation()
         chapters.removeAllItems()
         for chapter in navigation.chapters ?? [] { chapters.addItem(withTitle: Self.time(chapter.start) + " · " + chapter.title) }
         chapters.isHidden = navigation.chapters?.isEmpty != false
@@ -213,6 +231,7 @@ package final class MediaPreviewView: PreviewView {
                 self.updatePlayhead(time.seconds)
             }
         }
+        guard let source else { return updateFooter() }
         if isAudio {
             waveformSession.prepare(source, type: type.identifier, duration: duration)
         } else {

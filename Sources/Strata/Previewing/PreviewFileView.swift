@@ -95,6 +95,17 @@ import VisionKit
         title.stringValue = item?.name ?? root.displayName
         detail.stringValue = item?.kind ?? root.kind
         icon.image = entry.map(thumbnails.icon) ?? item?.icon(thumbnails)
+        if let entry, let stream = copies.stream(for: entry.url) {
+            let media = MediaPreviewView(url: entry.url, type: entry.contentType ?? .movie, reader: media,
+                                         autoplay: preferences.autoplayVideoPreviews, stream: stream)
+            shownURL = entry.url
+            rich = media
+            media.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(media)
+            NSLayoutConstraint.activate(media.fillingConstraints(in: self))
+            summary.isHidden = true
+            return
+        }
         guard let entry, entry.isRegular, !copies.isPlaceholder(entry.url), Self.isStillRegular(entry.url) else { return }
         // The session already lists a root archive. Its side pane stays a summary until a member is selected.
         guard item != nil || ArchiveKind(fileName: entry.name) == nil else { return }
