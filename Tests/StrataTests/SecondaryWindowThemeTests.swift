@@ -15,8 +15,8 @@ extension ColorThemeTests {
         let saved = ThemeStyle.options, contrast = ThemeStyle.highContrast
         defer { ThemeStyle.apply(saved, windows: [], highContrast: contrast) }
         ThemeStyle.apply(ColorThemeOptions(), windows: [], highContrast: false)
-        let shortcuts = ShortcutsWindowController(restoresFrame: false)
         let environment = try IndependentEnvironment()
+        let shortcuts = ShortcutsWindowController(store: environment.services.shortcuts, restoresFrame: false)
         defer { withExtendedLifetime(environment) {} }
         let settings = environment.settingsWindow()
         let shortcutsWindow = try #require(shortcuts.window)

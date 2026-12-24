@@ -24,10 +24,22 @@ import Testing
         let view = try #require(tab.viewController?.view)
         for _ in 0..<100 {
             await layout(view)
-            if !descendants(view, as: NSSwitch.self).isEmpty { break }
+            if descendants(view, as: NSSwitch.self).count == 2 { break }
         }
-        let toggle = try #require(descendants(view, as: NSSwitch.self).first)
+        let switches = descendants(view, as: NSSwitch.self)
+        controller.reveal(.confirmCustomActions, present: false)
+        #expect(controller.settingsFocus.request?.entry.id == .confirmCustomActions)
+        #expect(tabs.selectedTabViewItemIndex == tabs.tabViewItems.firstIndex(of: tab))
+        let marker = try #require(controller.settingsFocus.anchor(for: .confirmCustomActions))
+        let confirmation = try #require(switches.first { marker.bounds.intersects(marker.convert($0.bounds, from: $0)) })
+        let toggle = try #require(switches.first { $0 !== confirmation })
         #expect(toggle.state == .on && !window.isVisible)
+        #expect(confirmation.state == .on && first.preferences.confirmCustomActions)
+        confirmation.performClick(nil)
+        await layout(view)
+        let reopened = Prefs(defaults: first.defaults, domainName: first.preferences.domainName)
+        #expect(!reopened.confirmCustomActions && second.preferences.confirmCustomActions)
+        #expect(store.available?.actions == [original])
         toggle.performClick(nil)
         for _ in 0..<100 where store.available?.actions.first?.enabled != false { await layout(view) }
         let updated = try #require(store.available?.actions.first)

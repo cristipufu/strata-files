@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import StrataActions
 import StrataArchives
 
@@ -18,11 +19,12 @@ import StrataArchives
                                cloudFolders: CloudFolders.discover, cloudProgress: ProgressFeed.system,
                                tags: .shared, cloud: .shared, index: .shared,
                                contentRoots: SemanticIndex.standardRoots, showSetting: SettingsWindowController.present,
-                               showSettingsPage: SettingsWindowController.presentPage, actionTargets: .system, actionRunner: .system)
+                               showSettingsPage: SettingsWindowController.presentPage, shortcuts: .shared, actionTargets: .system, actionRunner: .system)
         services.loadCustomActions()
         return services
     }
 
+    private let actionLayouts: AnyCancellable
     private var actionLoading: Task<Void, Never>?
 
     private func loadCustomActions() {
@@ -106,9 +108,11 @@ import StrataArchives
                         cloudFolders: cloudFolders, cloudProgress: cloudProgress, openContainer: openContainer,
                         tags: tags, cloud: cloud, git: git,
                         index: index, contentRoots: contentRoots, showSetting: showSetting, showSettingsPage: showSettingsPage,
+                        shortcuts: ShortcutStore(preferences: transfers.preferences.defaults),
                         actionTargets: actionTargets, actionRunner: actionRunner)
     }
 
+    let shortcuts: ShortcutStore
     let customActions: CustomActionStore
     let actionRunner: ActionRunner
     let preferences: Prefs
@@ -184,8 +188,15 @@ import StrataArchives
                  openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                  tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil, index: FileIndex? = nil,
                  contentRoots: [URL] = [], showSetting: @escaping @MainActor (SettingID) -> Void,
-                 showSettingsPage: @escaping @MainActor (SettingsPage) -> Void, actionTargets: ActionTargets, actionRunner: ActionRunner) {
+                 showSettingsPage: @escaping @MainActor (SettingsPage) -> Void, shortcuts: ShortcutStore,
+                 actionTargets: ActionTargets, actionRunner: ActionRunner) {
         customActions = CustomActionStore(storage: transfers.history.storage, targets: actionTargets)
+        self.shortcuts = shortcuts
+        shortcuts.observe(customActions)
+        actionLayouts = customActions.$catalog.sink { [preferences = transfers.preferences] catalog in
+            guard let catalog, catalog.revision != nil else { return }
+            BrowserToolbar.pruneActions(in: preferences, keeping: Set(catalog.actions.map(\.id)))
+        }
         self.actionRunner = actionRunner
         self.preferences = transfers.preferences
         self.showSetting = showSetting

@@ -1,4 +1,5 @@
 import AppKit
+import StrataActions
 
 enum MainMenu {
     static func build() -> NSMenu {
@@ -63,6 +64,7 @@ enum MainMenu {
             StrataCommand.moveToOtherPane.menuItem(),
             .separator(),
             StrataCommand.share.menuItem(),
+            customActionsMenu(),
             .separator(),
             StrataCommand.moveToTrash.menuItem(),
             alternate(StrataCommand.deleteImmediately.menuItem()),
@@ -195,6 +197,13 @@ enum MainMenu {
         item.isHidden = true
         item.allowsKeyEquivalentWhenHidden = true
         return item
+    }
+
+    static func customActionsMenu() -> NSMenuItem {
+        let actions = submenu("Custom Actions", [])
+        actions.identifier = .customActionsMenu
+        actions.image = NSImage(systemSymbolName: CustomAction.defaultSymbol, accessibilityDescription: nil)
+        return actions
     }
 
     /// Finder's Sort By shortcuts: ⌃⌥⌘1 Name, ⌃⌥⌘2 Kind, ⌃⌥⌘5 Date Modified, ⌃⌥⌘6 Date Created, ⌃⌥⌘7 Size.

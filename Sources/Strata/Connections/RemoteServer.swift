@@ -137,7 +137,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     }
 
     package static func isValidAccessKey(_ key: String) -> Bool {
-        (8...128).contains(key.count) && key.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) && $0.isASCII }
+        (8...128).contains(key.count) && key.unicodeScalars.allSatisfy { (CharacterSet.alphanumerics.contains($0) && $0.isASCII) || $0 == "_" }
     }
 
     /// Everything that has to be right before the server is saved or connected to.

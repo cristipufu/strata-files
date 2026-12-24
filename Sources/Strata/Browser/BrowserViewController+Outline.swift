@@ -177,6 +177,7 @@ extension BrowserViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         case .location: cell.configure(Format.tildePath(entry.url.deletingLastPathComponent()), alignment: .left, dimmed: dimmed)
         default: cell.configure(entry.kind, alignment: .left, dimmed: dimmed)
         }
+        fitColumn(column, to: cell)
         return cell
     }
 

@@ -71,7 +71,7 @@ package nonisolated struct CustomAction: Codable, Identifiable, Equatable, Senda
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.actionIdentifier(forKey: .id)
         name = try fields.decode(String.self, forKey: .name)
-        symbol = try fields.decode(String.self, forKey: .symbol)
+        symbol = try fields.decodeIfPresent(String.self, forKey: .symbol) ?? ""
         enabled = try fields.decode(Bool.self, forKey: .enabled)
         scope = try fields.decode(Scope.self, forKey: .scope)
         extensions = try fields.decode(Set<String>.self, forKey: .extensions)

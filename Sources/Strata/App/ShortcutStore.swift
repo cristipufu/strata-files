@@ -1,4 +1,10 @@
 import AppKit
+import Combine
+import StrataActions
+
+extension NSUserInterfaceItemIdentifier {
+    static let customActionsMenu = Self("customActions.menu")
+}
 
 /// Keyboard shortcuts you choose (Settings ▸ Shortcuts). Every menu command gets a stable id (its action, and its tag
 /// when several commands share one), its built-in shortcut is remembered, and your choices are applied over the menu
@@ -6,6 +12,11 @@ import AppKit
 final class ShortcutStore {
     static let shared = ShortcutStore(preferences: Prefs.shared.defaults)
     private let preferences: UserDefaults
+    private weak var actions: CustomActionStore?
+    private weak var installedMenu: NSMenu?
+    private var actionMenu: NSMenu?
+    private var observation: AnyCancellable?
+    let changes = PassthroughSubject<ActionCatalog?, Never>()
 
     init(preferences: UserDefaults) {
         self.preferences = preferences
@@ -90,7 +101,7 @@ final class ShortcutStore {
         set {
             preferences.set(try? JSONEncoder().encode(newValue), forKey: Self.overridesKey)
             apply()
-            NotificationCenter.default.post(name: .shortcutsChanged, object: nil)
+            changes.send(actions?.catalog)
         }
     }
 
@@ -98,6 +109,8 @@ final class ShortcutStore {
     func install(_ menu: NSMenu) {
         // Built-in shortcuts seen before stay as they were (a menu installed again already carries your choices).
         let known = defaults
+        installedMenu = menu
+        actionMenu = nil
         commands = []
         items = [:]
         defaults = [:]
@@ -108,6 +121,10 @@ final class ShortcutStore {
         func walk(_ menu: NSMenu, path: [String]) {
             for item in menu.items {
                 if let submenu = item.submenu {
+                    if item.identifier == .customActionsMenu {
+                        actionMenu = submenu
+                        continue
+                    }
                     // The app menu's Services and the Window list aren't commands of Strata's.
                     guard submenu !== NSApp.servicesMenu else { continue }
                     walk(submenu, path: path + [item.title])
@@ -140,9 +157,53 @@ final class ShortcutStore {
         walk(menu, path: [])
         // Choices for commands that no longer exist go.
         let current = overrides
-        let valid = current.filter { items[$0.key] != nil }
+        let valid = current.filter { items[$0.key] != nil || CustomAction.commandID($0.key) != nil }
         if valid.count != current.count { preferences.set(try? JSONEncoder().encode(valid), forKey: Self.overridesKey) }
+        updateActions(actions?.catalog)
+    }
+
+    func observe(_ actions: CustomActionStore) {
+        self.actions = actions
+        observation = actions.$catalog.sink { [weak self] in self?.updateActions($0) }
+    }
+
+    // Only the action submenu changes. Walking the entire menu again would register items macOS added after launch.
+    private func updateActions(_ catalog: ActionCatalog?) {
+        commands.removeAll { command in
+            guard CustomAction.commandID(command.id) != nil else { return false }
+            items[command.id] = nil
+            defaults[command.id] = nil
+            return true
+        }
+        actionMenu?.removeAllItems()
+        let title = String(localized: "Custom Actions")
+        for action in catalog?.actions ?? [] {
+            let command = StrataCommand.customAction(action)
+            let item = command.menuItem(title: action.name + "…")
+            items[command.id] = item
+            defaults[command.id] = .cleared
+            commands.append(Command(id: command.id, title: command.title, menu: title, defaultCombo: .cleared))
+            actionMenu?.addItem(item)
+        }
+        if let actionMenu {
+            if !actionMenu.items.isEmpty { actionMenu.addItem(.separator()) }
+            actionMenu.addItem(withTitle: String(localized: "Manage Actions…"),
+                               action: #selector(BrowserWindowController.manageActionCommands(_:)), keyEquivalent: "")
+            MenuImages.show(in: actionMenu)
+        }
+        // A missing file, failed read or pending initial load isn't evidence of deletion.
+        if catalog?.revision != nil {
+            let saved = overrides
+            let kept = saved.filter { CustomAction.commandID($0.key) == nil || items[$0.key] != nil }
+            if kept.count != saved.count { preferences.set(try? JSONEncoder().encode(kept), forKey: Self.overridesKey) }
+        }
         apply()
+        changes.send(catalog)
+    }
+
+    func registeredAction(_ item: NSMenuItem) -> UUID? {
+        guard let id = item.identifier?.rawValue, items[id] === item else { return nil }
+        return CustomAction.commandID(id)
     }
 
     /// Puts every command's current shortcut on its menu item.
@@ -171,7 +232,10 @@ final class ShortcutStore {
     /// command. A shortcut you saved wins over a command's default, also one that came with a later version; nothing
     /// is written, so your choices stay exactly as saved.
     private func effective(_ id: String, chosen: [String: Combo]) -> Combo {
-        if let own = chosen[id] { return own }
+        if let own = chosen[id] {
+            if CustomAction.commandID(id) != nil, !own.isUsable { return .cleared }
+            return own
+        }
         let builtIn = defaults[id] ?? .cleared
         let taken = chosen.contains { $0.key != id && !$0.value.key.isEmpty && $0.value.key == builtIn.key && $0.value.flags == builtIn.flags }
         return taken ? .cleared : builtIn
@@ -206,7 +270,7 @@ final class ShortcutStore {
     /// A shortcut that can't be taken: one macOS puts in the menus itself (Show All Tabs, Emoji & Symbols…), or an
     /// ⌥-alternate's (Delete Immediately…, which follows Move to Trash).
     func systemConflict(for combo: Combo) -> String? {
-        guard !combo.key.isEmpty, let menu = NSApp.mainMenu else { return nil }
+        guard !combo.key.isEmpty, let menu = installedMenu else { return nil }
         let alternates = Set(alternateOf.keys.compactMap { items[$0] }.map(ObjectIdentifier.init))
         let ours = Set(items.values.map(ObjectIdentifier.init)).subtracting(alternates)
         func search(_ menu: NSMenu) -> String? {
@@ -224,8 +288,13 @@ final class ShortcutStore {
 
     /// Sets `id`'s shortcut (`.cleared` removes it); a command that had it loses it (an alias goes quiet).
     func set(_ combo: Combo, for id: String) {
+        if CustomAction.commandID(id) != nil {
+            guard items[id] != nil, combo == .cleared || combo.isUsable else { return }
+        }
         var chosen = overrides
         if !combo.key.isEmpty {
+            // A saved action can still be waiting for its catalog when another command takes its keys.
+            chosen = chosen.filter { CustomAction.commandID($0.key) == nil || $0.value != combo }
             for (other, item) in items where other != id && item.keyEquivalent == combo.key
                 && item.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift]) == combo.flags {
                 if alternateOf[other] == nil { chosen[other] = .cleared }
@@ -251,8 +320,4 @@ final class ShortcutStore {
         guard let id = idByDefaultDisplay[builtIn] else { return builtIn }
         return combo(for: id).display
     }
-}
-
-extension Notification.Name {
-    static let shortcutsChanged = Notification.Name("StrataShortcutsChanged")
 }

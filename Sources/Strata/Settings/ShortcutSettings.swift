@@ -4,6 +4,7 @@ import SwiftUI
 /// Settings ▸ Shortcuts: every menu command with its shortcut. Click one and press the new keys; ⌫ removes it, esc
 /// leaves it as it was. A shortcut another command has moves here (after asking).
 struct ShortcutSettings: View {
+    let store: ShortcutStore
     @State private var query = ""
     /// Bumped when shortcuts change, so the list redraws.
     @State private var version = 0
@@ -12,8 +13,8 @@ struct ShortcutSettings: View {
         let words = query.trimmingCharacters(in: .whitespaces).lowercased()
         var order: [String] = []
         var byMenu: [String: [ShortcutStore.Command]] = [:]
-        for command in ShortcutStore.shared.commands {
-            let shown = ShortcutStore.shared.combo(for: command.id).display.lowercased()
+        for command in store.commands {
+            let shown = store.combo(for: command.id).display.lowercased()
             guard words.isEmpty || command.title.lowercased().contains(words) || command.menu.lowercased().contains(words)
                     || shown.contains(words) else { continue }
             if byMenu[command.menu] == nil { order.append(command.menu) }
@@ -31,8 +32,8 @@ struct ShortcutSettings: View {
                 ForEach(groups, id: \.menu) { group in
                     Section(group.menu) {
                         ForEach(group.commands) { command in
-                            ShortcutRowView(command: command, display: ShortcutStore.shared.combo(for: command.id).display,
-                                            customized: ShortcutStore.shared.isCustomized(command.id))
+                            ShortcutRowView(store: store, command: command, display: store.combo(for: command.id).display,
+                                            customized: store.isCustomized(command.id))
                         }
                     }
                 }
@@ -45,16 +46,17 @@ struct ShortcutSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Restore Defaults") { ShortcutStore.shared.resetAll() }
-                    .disabled(ShortcutStore.shared.overrides.isEmpty)
+                Button("Restore Defaults") { store.resetAll() }
+                    .disabled(store.overrides.isEmpty)
             }
         }
         .padding(20)
-        .onReceive(NotificationCenter.default.publisher(for: .shortcutsChanged)) { _ in version += 1 }
+        .onReceive(store.changes) { _ in version += 1 }
     }
 }
 
 private struct ShortcutRowView: View {
+    let store: ShortcutStore
     let command: ShortcutStore.Command
     /// The current shortcut, so the row redraws when it changes.
     let display: String
@@ -66,7 +68,7 @@ private struct ShortcutRowView: View {
             Spacer()
             if customized {
                 Button {
-                    ShortcutChange.apply(command.defaultCombo, to: command.id, title: command.title, window: NSApp.keyWindow, reset: true)
+                    ShortcutChange.apply(store, command.defaultCombo, to: command.id, title: command.title, window: NSApp.keyWindow, reset: true)
                 } label: {
                     Image(systemName: "arrow.uturn.backward.circle")
                 }
@@ -76,7 +78,7 @@ private struct ShortcutRowView: View {
                       : String(localized: "Back to \(command.defaultCombo.display)", comment: "Help tag: restore a command’s built-in shortcut (“Back to ⇧⌘G”)"))
                 .accessibilityLabel("Restore the built-in shortcut")
             }
-            ShortcutRecorder(id: command.id, title: command.title, display: display)
+            ShortcutRecorder(store: store, id: command.id, title: command.title, display: display)
                 .frame(width: 120, height: 22)
         }
     }
@@ -84,26 +86,29 @@ private struct ShortcutRowView: View {
 
 /// The shortcut field: shows the keys; click to record new ones.
 private struct ShortcutRecorder: NSViewRepresentable {
+    let store: ShortcutStore
     let id: String
     let title: String
     let display: String
 
     func makeNSView(context: Context) -> RecorderButton {
-        RecorderButton(id: id, title: title)
+        RecorderButton(store: store, id: id, title: title)
     }
 
     func updateNSView(_ view: RecorderButton, context: Context) {
-        view.refresh()
+        view.refresh(title: title)
     }
 }
 
 final class RecorderButton: NSButton {
+    private let store: ShortcutStore
     private let id: String
-    private let commandTitle: String
+    private var commandTitle: String
     private var monitor: Any?
     private var windowObservers: [NSObjectProtocol] = []
 
-    init(id: String, title: String) {
+    init(store: ShortcutStore, id: String, title: String) {
+        self.store = store
         self.id = id
         commandTitle = title
         super.init(frame: .zero)
@@ -111,16 +116,19 @@ final class RecorderButton: NSButton {
         controlSize = .small
         target = self
         action = #selector(clicked)
-        setAccessibilityLabel(String(localized: "Shortcut for \(title)", comment: "Accessibility: the shortcut field of a command"))
-        refresh()
+        refresh(title: title)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func refresh() {
+    func refresh(title newTitle: String? = nil) {
+        if let newTitle {
+            commandTitle = newTitle
+            setAccessibilityLabel(String(localized: "Shortcut for \(newTitle)", comment: "Accessibility: the shortcut field of a command"))
+        }
         guard monitor == nil else { return }
-        let display = ShortcutStore.shared.combo(for: id).display
+        let display = store.combo(for: id).display
         title = display.isEmpty ? String(localized: "None", comment: "Shortcut field: the command has no shortcut") : display
         contentTintColor = display.isEmpty ? .secondaryLabelColor : nil
         setAccessibilityValue(display.isEmpty ? String(localized: "No shortcut") : display)
@@ -180,7 +188,7 @@ final class RecorderButton: NSButton {
         case KeyCode.escape where flags.isEmpty: // esc: keep it
             return stop()
         case KeyCode.delete where flags.isEmpty, KeyCode.forwardDelete where flags.isEmpty: // ⌫ or ⌦: none
-            ShortcutStore.shared.set(.cleared, for: id)
+            store.set(.cleared, for: id)
             return stop()
         default:
             break
@@ -193,7 +201,7 @@ final class RecorderButton: NSButton {
             return
         }
         stop()
-        ShortcutChange.apply(combo, to: id, title: commandTitle, window: window, reset: false)
+        ShortcutChange.apply(store, combo, to: id, title: commandTitle, window: window, reset: false)
     }
 
     /// The key as a menu item takes it: letters lowercase (⇧ stays a modifier), other keys unshifted, ⌫ as the menu's
@@ -224,8 +232,7 @@ final class RecorderButton: NSButton {
 /// Giving a command a shortcut, or its own back: one another command has moves (after asking); one macOS keeps is
 /// refused.
 enum ShortcutChange {
-    static func apply(_ combo: ShortcutStore.Combo, to id: String, title: String, window: NSWindow?, reset: Bool) {
-        let store = ShortcutStore.shared
+    static func apply(_ store: ShortcutStore, _ combo: ShortcutStore.Combo, to id: String, title: String, window: NSWindow?, reset: Bool) {
         if let system = store.systemConflict(for: combo) {
             let alert = NSAlert()
             alert.messageText = String(localized: "\(combo.display) belongs to “\(system)”.", comment: "A keyboard shortcut (“⌘H”), then a menu command of macOS")
