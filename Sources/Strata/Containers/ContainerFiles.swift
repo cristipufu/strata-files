@@ -102,8 +102,13 @@ package actor ContainerFiles {
             Task<TimeInterval?, Error> {
                 do {
                     let list = try await blocking { try ContainerAPI.containers(engine) }
+                    try Task.checkCancellation()
                     let gone = try await blocking { try CopyWriter.syncContainers(list, engine: engine, in: folder, copies: copies) }
-                    for top in gone { await self.discard(top) }
+                    for top in gone {
+                        try Task.checkCancellation()
+                        await self.discard(top)
+                    }
+                    try Task.checkCancellation()
                     if !gone.isEmpty { _ = try await blocking { try CopyWriter.syncContainers(list, engine: engine, in: folder, copies: copies) } }
                     return 2
                 } catch {
@@ -157,24 +162,25 @@ package actor ContainerFiles {
         let topKey = top.lexicallyStandardized.path
         do {
             let result = try await readListing(source, path)
-            let entries = result.entries, contents = result.contents, fresh = result.freshFor
-            guard !closing.contains(topKey) else { return nil }
-            let listed = entries, files = contents
-            let applied = try await blocking { try CopyWriter.apply(listed, contents: files, to: folder, containerPath: path, top: top) }
+            guard !Task.isCancelled, !closing.contains(topKey) else { return nil }
+            let applied = try await blocking {
+                try CopyWriter.apply(result.entries, contents: result.contents, to: folder, containerPath: path, top: top)
+            }
+            guard !Task.isCancelled, !closing.contains(topKey) else { return nil }
             if modes.count > 200_000 { modes.removeAll() }
             for entry in applied.visible where entry.kind == .file {
                 modes[folder.appending(path: entry.name).lexicallyStandardized.path] = entry.mode
             }
             let eager = applied.eager
-            if !contents.isEmpty { await Self.announce(Array(contents.keys).map { folder.appending(path: $0) }) }
-            if !eager.isEmpty, !closing.contains(topKey) {
+            if !applied.fetched.isEmpty { await Self.announce(applied.fetched) }
+            if !eager.isEmpty, !Task.isCancelled, !closing.contains(topKey) {
                 let task = UUID()
                 self.eager[topKey, default: [:]][task] = Task {
                     await self.fetchEagerly(eager, source: source, top: top)
                     self.eager[topKey]?[task] = nil
                 }
             }
-            return fresh
+            return result.freshFor
         } catch {
             await Self.report(error, folder: folder, source: source, copyRoot: copies.root.path)
             return nil
@@ -209,6 +215,7 @@ package actor ContainerFiles {
         let path = top.lexicallyStandardized.path
         if let running = removals[path] { await running.value; return }
         closing.insert(path)
+        listings.invalidate(under: path)
         let task = Task {
             await self.drainAndRemove(top)
             self.removals[path] = nil
@@ -220,7 +227,7 @@ package actor ContainerFiles {
 
     private func drainAndRemove(_ top: URL) async {
         let path = top.lexicallyStandardized.path
-        let inside: (String) -> Bool = { $0 == path || $0.hasPrefix(path + "/") }
+        let parent = FilePathKey(path)
         let background = Array((eager.removeValue(forKey: path) ?? [:]).values)
         let fetching = fetches.tasks(under: path)
         background.forEach { $0.cancel() }
@@ -235,7 +242,7 @@ package actor ContainerFiles {
         previews.forget(under: path)
         fetches.forget(under: path)
         listings.forget(under: path)
-        modes = modes.filter { !inside($0.key) }
+        modes = modes.filter { !parent.contains(FilePathKey($0.key)) }
         await removeCopy(top)
     }
 

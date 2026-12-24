@@ -218,7 +218,7 @@ final class BrowserViewController: NSViewController {
     private(set) lazy var resorting = BrowserResorting { [weak self] in self?.resortAfterMetadata() }
     /// The folders whose sizes arrived since the window last heard of any, and the one telling that is under way.
     private var sizesArrived: Set<FilePathKey> = []
-    private lazy var tellingOfSizes = LatestUpdate<Void> { [weak self] in self?.tellOfSizesArrived() }
+    private var sizeNotification: LatestUpdate<Void>?
     /// Showing search results or Recents instead of a folder's contents.
     var isShowingResults: Bool { ordering.isShowingResults }
     let results = PaneResults()
@@ -470,8 +470,7 @@ final class BrowserViewController: NSViewController {
             cancelPendingActions()
             clearFilter()
             resorting.cancel()
-            sizer.cancelPending()
-            mediaInfo.cancelPending()
+            cancelMetadataReads()
             // Watched before it's read, so no change made while it's read is missed.
             expandedNodes.removeAllObjects()
             expandedWatches.removeAll()
@@ -792,8 +791,7 @@ final class BrowserViewController: NSViewController {
         folderOptions?.refresh()
         cancelPendingActions()
         filtering.cancel()
-        sizer.cancelPending()
-        mediaInfo.cancelPending()
+        cancelMetadataReads()
         inlineRename.dropHeldListing()
         expandedNodes.removeAllObjects()
         expandedWatches.removeAll()
@@ -978,10 +976,21 @@ final class BrowserViewController: NSViewController {
         }
     }
 
+    func cancelMetadataReads() {
+        sizeNotification?.cancel()
+        sizeNotification = nil
+        sizesArrived = []
+        sizer.cancelPending()
+        mediaInfo.cancelPending()
+    }
+
     private func folderSizeArrived(_ url: URL) {
         if FolderSizer.cached(url) != nil { readCloudStatesAgain(afterMeasuring: url) }
         sizesArrived.insert(url.fileViewKey)
-        tellingOfSizes.send(())
+        if sizeNotification == nil {
+            sizeNotification = LatestUpdate { [weak self] in self?.tellOfSizesArrived() }
+        }
+        sizeNotification?.send(())
         guard let node = node(for: url) else { return }
         let row = outlineView.row(forItem: node)
         let column = outlineView.column(withIdentifier: .size)
@@ -999,6 +1008,7 @@ final class BrowserViewController: NSViewController {
     /// the folder shown, in Columns the one of the column you are in, or something selected in whichever view is
     /// showing. A folder is spelled with or without its closing slash.
     func tellOfSizesArrived() {
+        guard !sizesArrived.isEmpty else { return }
         let arrived = sizesArrived
         sizesArrived.removeAll()
         let shown = [directory, targetDirectory].compactMap { $0 } + selectedURLs

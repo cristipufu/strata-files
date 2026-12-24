@@ -190,23 +190,26 @@ struct RemoteFilesTests {
     @Test func discardingACopyDrainsItsListingBeforeRemovingIt() async throws {
         defer { cleanUp() }
         let original = sandbox.snapshot()
+        let copies = self.copies
+        let top = try copies.prepare(remote)
         let item = ListedEntry(name: "late.txt", kind: .file, size: 10, mode: 0o600, modified: nil, linkTarget: "")
         let backend = HeldListingBackend(next: [item])
         defer { Task { await backend.finishFirst([]) } }
-        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let files = RemoteFiles(copies: copies, backends: { _ in backend }, removeCopy: { id in
+            #expect(backend.completions.value == 1)
+            copies.remove(id)
+        })
         let reading = Task { await files.refresh(folder) }
         await backend.waitUntilStarted()
         await files.invalidate(folder)
-        var removed = false
-        let removing = Task { await files.discard(remote.id); removed = true }
-        // The held response makes teardown a stable phase. No elapsed-time assumption or live server is involved.
-        while !(await files.closing.contains(remote.id)) && !removed { await Task.yield() }
-        #expect(!removed)
+        let removing = await Self.beginDiscard(files, id: remote.id)
+        #expect(await Self.discardStillWaiting(files, id: remote.id))
+        #expect(FileManager.default.fileExists(atPath: top.path))
         await backend.finishFirst([item])
         await reading.value
         await removing.value
         #expect(await backend.calls == 1)
-        #expect(!FileManager.default.fileExists(atPath: copies.top(of: remote.id).path))
+        #expect(!FileManager.default.fileExists(atPath: top.path))
         #expect(sandbox.snapshot() == original)
     }
 
@@ -293,8 +296,18 @@ struct RemoteFilesTests {
         #expect(sandbox.snapshot() == original)
     }
 
+    private static func discardStillWaiting(_ files: isolated RemoteFiles, id: String) async -> Bool {
+        // Only a broken drain can finish while the read is held. Poll on the removal's actor so its
+        // queued task can start before we release the read, even when the main actor is busy.
+        for _ in 0..<100 {
+            guard files.closing.contains(id) else { return false }
+            await Task.yield()
+        }
+        return files.closing.contains(id)
+    }
+
     private static func beginDiscard(_ files: isolated RemoteFiles, id: String) -> Task<Void, Never> {
-        // Begin on this actor through the first suspension, so the held download guarantees overlapping discards.
+        // Begin on this actor through the first suspension, while the test still holds the read.
         Task.immediate {
             _ = files.closing
             await files.discard(id)
@@ -771,6 +784,7 @@ private nonisolated final class ExactNameBackend: RemoteRelaySource, RemoteRelay
 private actor HeldListingBackend: RemoteBackend {
     let next: [ListedEntry]
     private(set) var calls = 0
+    nonisolated let completions = Counter()
     private var first: CheckedContinuation<[ListedEntry], Error>?
     nonisolated let closes = Counter()
     private var started: CheckedContinuation<Void, Never>?
@@ -787,6 +801,7 @@ private actor HeldListingBackend: RemoteBackend {
     func failFirst(_ error: any Error) { first?.resume(throwing: error); first = nil }
     func list(_ path: String) async throws -> [ListedEntry] {
         calls += 1
+        defer { completions.add(1) }
         if calls > 1 { return next }
         return try await withCheckedThrowingContinuation { continuation in
             first = continuation
@@ -1000,6 +1015,32 @@ struct ServerSpellingTests {
         #expect(store.isPlaceholder(folder.appending(path: "right")))
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "wrong").path))
         await sessions.disconnect(server.id)
+    }
+
+    @Test(arguments: [true, false])
+    func anInvalidatedReadCannotReplaceTheLastGoodListingOrReportItsError(fails: Bool) async throws {
+        let waiting = HeldListingBackend(next: [])
+        let unavailable = ExactNameBackend([:], denied: ["/"])
+        let files = RemoteFiles(copies: copies, backends: { _ in
+            if await waiting.calls == 0 { return waiting }
+            return unavailable
+        })
+        let previous = try copies.prepare(identity).appending(path: "previous")
+        try Data("kept".utf8).write(to: previous)
+        let problems = CopyListingProblems(root: copies.root)
+        let request = Task { await files.refresh(top) }
+        await waiting.waitUntilStarted()
+        await files.invalidate(top)
+        if fails {
+            await waiting.failFirst(CocoaError(.fileReadUnknown))
+        } else {
+            await waiting.finishFirst([.file("late")])
+        }
+        await request.value
+        #expect(unavailable.reads == ["/"])
+        #expect(problems.count == 1)
+        #expect(TestTree.listing(of: top) == ["previous"])
+        #expect(try String(contentsOf: previous, encoding: .utf8) == "kept")
     }
 
     @Test func aReplacedFolderLosesItsChildrenAndTheOldListingCannotBringThemBack() async throws {
@@ -1332,12 +1373,8 @@ struct ServerSpellingTests {
         let backend = ExactNameBackend(["/" + composed: [.file("a")]])
         let files = RemoteFiles(copies: copies, backends: { _ in backend })
         let folder = RemoteCopies.url(forRemotePath: "/" + composed, top: top)
-        let failures = Mutex(0), root = copies.root.path
-        let token = NotificationCenter.default.addObserver(forName: .containerCopyProblem, object: nil, queue: nil) { notice in
-            if (notice.userInfo?["copyRoot"] as? String) == root { failures.withLock { $0 += 1 } }
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
+        let problems = CopyListingProblems(root: copies.root)
         #expect(try await files.reveal(folder))
-        #expect(failures.withLock { $0 } == 0)
+        #expect(problems.count == 0)
     }
 }

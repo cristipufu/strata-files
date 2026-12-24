@@ -209,6 +209,7 @@ package actor RemoteFiles {
         } catch {
             // A late timeout belongs to the connection that made this read, never its replacement or another pool.
             if case SFTPError.stoppedAnswering = error, let acquired { await retire(server.id, acquired) }
+            try ensureCurrent(server, top: top)
             await Self.report(error, folder: folder, copyRoot: copies.root.path)
             throw error
         }
@@ -371,6 +372,7 @@ package actor RemoteFiles {
     package func discard(_ id: String) async {
         if let running = removals[id] { await running.value; return }
         closing.insert(id)
+        listings.invalidate(under: copies.top(of: id).lexicallyStandardized.path)
         let task = Task {
             await self.drainAndRemove(id)
             self.removals[id] = nil
@@ -979,6 +981,7 @@ package actor RemoteFiles {
     }
 
     @MainActor private static func report(_ error: Error, folder: URL, copyRoot: String) {
+        guard !Task.isCancelled else { return }
         NotificationCenter.default.post(name: .containerCopyProblem, object: nil,
                                         userInfo: ["folder": folder, "message": message(for: error), "copyRoot": copyRoot])
     }

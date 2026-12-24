@@ -160,7 +160,11 @@ struct CopyListingsTests {
         let clock = TestClock()
         let files = ContainerFiles(copies: copies, now: clock.now, readListing: { source, path in
             #expect(source.id == container.id && path == "/")
-            return ContainerListingResult(entries: await replies.list(), contents: [:], freshFor: 15)
+            let entries = await replies.list()
+            if entries == [after] {
+                #expect(!FileManager.default.fileExists(atPath: top.appending(path: before.name).path))
+            }
+            return ContainerListingResult(entries: entries, contents: [:], freshFor: 15)
         })
         let reading = Task { await files.refresh(top) }
         await replies.waitUntilStarted()
@@ -189,7 +193,8 @@ struct CopyListingsTests {
         #expect(tree.snapshot() == ["untouched.txt"])
     }
 
-    @Test func discardingAContainerCopyDrainsItsListingBeforeRemovingIt() async throws {
+    @Test(arguments: [true, false])
+    func discardingAContainerCopyDrainsItsListingBeforeRemovingIt(fails: Bool) async throws {
         let tree = try TestTree("untouched.txt"), cache = try TestTree()
         let copies = ContainerCopyStore(root: cache.url("Containers"))
         let engine = ContainerEngine(socket: tree.url("absent-engine.sock").path, name: "Fixture", apiVersion: "1.41")
@@ -203,12 +208,15 @@ struct CopyListingsTests {
         let item = ListedEntry(name: "late.txt", kind: .file, size: 10, mode: 0o600, modified: nil, linkTarget: "")
         let replies = ListingReplies(next: [item])
         defer { Task { await replies.finish([]) } }
+        let problems = CopyListingProblems(root: copies.root)
         let files = ContainerFiles(copies: copies, readListing: { _, _ in
-            ContainerListingResult(entries: await replies.list(), contents: [:], freshFor: 15)
+            let entries = await replies.list()
+            if fails { throw CocoaError(.fileReadUnknown) }
+            return ContainerListingResult(entries: entries, contents: [:], freshFor: 15)
         })
         let reading = Task { await files.refresh(top) }
         await replies.waitUntilStarted()
-        await files.invalidate(top)
+        if !fails { await files.invalidate(top) }
         var removed = false
         let removing = Task { await files.discard(top); removed = true }
         while !(await files.closing.contains(top.standardizedFileURL.path)) && !removed { await Task.yield() }
@@ -217,6 +225,7 @@ struct CopyListingsTests {
         await reading.value
         await removing.value
         #expect(await replies.calls == 1)
+        #expect(problems.count == 0)
         #expect(!FileManager.default.fileExists(atPath: top.path))
         #expect(tree.snapshot() == ["untouched.txt"])
     }

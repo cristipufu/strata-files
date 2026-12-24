@@ -224,19 +224,29 @@ struct RemoteEnvironmentTests {
         }
     }
 
-    @Test func reopeningAnSFTPFolderAfterItsParentListingRemovedTheCopy() async throws {
+    @Test(arguments: [true, false])
+    func reopeningAnSFTPFolderAfterItsCopyIsRemoved(byParentListing: Bool) async throws {
         let server = try RemoteServer.sftp(from: "storagebox/Team%20files").get()
         let backend = Backend()
         try await withConnectedServer(server, using: backend) { services in
             let remote = services.remote
             let opened = try await remote.browsing.open(server)
-            // A server can omit a folder from its parent's listing but still let us open it by name.
-            await remote.files.refresh(remote.copies.top(of: server.id))
+            let top = remote.copies.top(of: server.id)
+            let cached = top.appending(path: "Team files", directoryHint: .isDirectory)
+            try #require(opened.path == cached.path)
+            if byParentListing {
+                // A server can omit a folder from its parent's listing but still let us open it by name.
+                await remote.files.refresh(top)
+            } else {
+                // A missing cache folder can go unnoticed until the next open, while its listing is fresh.
+                try #require(rmdir(cached.path) == 0)
+            }
             try #require(!FileManager.default.fileExists(atPath: opened.path))
             let reopened = try await remote.browsing.open(server)
             #expect(reopened == opened)
             #expect(FileManager.default.fileExists(atPath: reopened.path))
-            #expect(backend.requests == ["/Team files", "/", "/Team files"])
+            let expected = byParentListing ? ["/Team files", "/", "/Team files"] : ["/Team files", "/Team files"]
+            #expect(backend.requests == expected)
         }
     }
 

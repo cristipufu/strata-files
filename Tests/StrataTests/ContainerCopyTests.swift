@@ -145,6 +145,141 @@ extension ContainerTests {
         #expect(tree.text("outside/secret.txt") == "outside/secret.txt")
     }
 
+    @Test func listingAndCopyingKeepNamesThatStartWithACombiningMark() throws {
+        let tree = try TestTree("listing/", "copy/", "outside/keep")
+        let name = "\u{301}notes"
+        var stream = Self.tarHeader("data/", type: UInt8(ascii: "5"))
+        stream += Self.tarFile("data/" + name, "direct")
+        stream += Self.tarHeader("data/sub/", type: UInt8(ascii: "5"))
+        stream += Self.tarFile("data/sub/" + name, "nested")
+        stream += Self.tarHeader("data/another", type: UInt8(ascii: "1"), link: "data/sub/" + name)
+
+        let listing = try ContainerListing.viaArchive(Self.archive(stream), id: Self.id, path: "/data")
+        #expect(listing.entries.map(\.name) == [name, "sub", "another"])
+        _ = try CopyWriter.apply(listing.entries, contents: listing.contents, to: tree.url("listing"), containerPath: "/data")
+        #expect(tree.text("listing/" + name) == "direct")
+        #expect(tree.text("listing/sub/" + name) == nil)
+
+        try CopyWriter.writeTree(Self.archive(stream), id: Self.id, containerPath: "/data", into: tree.url("copy"), stop: StopFlag())
+        #expect(tree.text("copy/" + name) == "direct")
+        #expect(tree.text("copy/sub/" + name) == "nested")
+        #expect(tree.text("copy/another") == "nested")
+        #expect(tree.text("outside/keep") == "outside/keep")
+    }
+
+    @Test func aContainersListingAndFullCopyKeepTheFirstVisibleSpelling() throws {
+        let tree = try TestTree("listing/", "copy/", "outside/keep")
+        let first = "Caf\u{e9}", second = "Cafe\u{301}"
+        var stream = Self.tarHeader("data/", type: UInt8(ascii: "5"))
+        stream += Self.tarFile("data/" + first, "first")
+        stream += Self.tarFile("data/" + second, "second")
+        stream += Self.tarHeader("data/" + first + "s/", type: UInt8(ascii: "5"))
+        stream += Self.tarFile("data/" + first + "s/keep", "inside")
+        stream += Self.tarFile("data/" + second + "s/unrelated", "other")
+        let listing = try ContainerListing.viaArchive(Self.archive(stream), id: Self.id, path: "/data")
+        let applied = try CopyWriter.apply(listing.entries, contents: listing.contents, to: tree.url("listing"), containerPath: "/data")
+        #expect(applied.visible.map { FilePathKey($0.name) } == [FilePathKey(first), FilePathKey(first + "s")])
+        #expect(applied.fetched == [tree.url("listing/" + first)])
+        #expect(tree.text("listing/" + first) == "first")
+
+        try CopyWriter.writeTree(Self.archive(stream), id: Self.id, containerPath: "/data", into: tree.url("copy"), stop: StopFlag())
+        #expect(tree.text("copy/" + first) == "first")
+        #expect(tree.text("copy/" + first + "s/keep") == "inside")
+        #expect(tree.text("copy/" + first + "s/unrelated") == nil)
+        #expect(tree.text("outside/keep") == "outside/keep")
+    }
+
+    @Test func anArchiveRootAndItsChildrenKeepTheirExactSpelling() throws {
+        let tree = try TestTree("copy/", "other/keep")
+        let name = "\u{301}Caf\u{e9}"
+        var stream = Self.tarHeader("/" + name + "/", type: UInt8(ascii: "5"))
+        stream += Self.tarFile(name + "/keep", "chosen")
+        stream += Self.tarFile("/\u{301}Cafe\u{301}/unrelated", "different")
+        let listing = try ContainerListing.viaArchive(Self.archive(stream), id: Self.id, path: "/" + name)
+        #expect(listing.entries.map(\.name) == ["keep"])
+        try CopyWriter.writeTree(Self.archive(stream), id: Self.id, containerPath: "/" + name, into: tree.url("copy"), stop: StopFlag())
+        #expect(tree.text("copy/keep") == "chosen")
+        #expect(tree.text("copy/unrelated") == nil)
+        #expect(tree.text("other/keep") == "other/keep")
+    }
+
+    @Test func refreshingAContainerTreeDoesNotReuseBytesFromAnotherSpelling() throws {
+        let tree = try TestTree("copy/", "outside/keep")
+        for (suffix, bytes) in [("\u{e9}", "old"), ("e\u{301}", "new")] {
+            var stream = Self.tarHeader("data/", type: UInt8(ascii: "5"))
+            stream += Self.tarFile("data/Caf" + suffix, bytes)
+            stream += Self.tarHeader("data/Caf" + suffix + "s/", type: UInt8(ascii: "5"))
+            stream += Self.tarFile("data/Caf" + suffix + "s/child", bytes)
+            try CopyWriter.writeTree(Self.archive(stream), id: Self.id, containerPath: "/data", into: tree.url("copy"), stop: StopFlag())
+            #expect(tree.text("copy/Caf" + suffix) == bytes)
+            #expect(tree.text("copy/Caf" + suffix + "s/child") == bytes)
+        }
+        #expect(tree.text("outside/keep") == "outside/keep")
+    }
+
+    @Test func aHardlinkNeedsItsOwnBytesWhenAnotherSpellingWasCopied() throws {
+        let tree = try TestTree("copy/", "outside/keep")
+        var stream = Self.tarHeader("data/", type: UInt8(ascii: "5"))
+        stream += Self.tarFile("data/Caf\u{e9}", "shown")
+        stream += Self.tarHeader("data/link", type: UInt8(ascii: "1"), link: "data/Cafe\u{301}")
+        let listing = try ContainerListing.viaArchive(Self.archive(stream), id: Self.id, path: "/data")
+        #expect(listing.entries.last?.size == 0)
+        let engine = try Self.hardlinkServer([stream, Self.tarFile("link", "different")])
+        try CopyWriter.writeTree(engine, id: Self.id, containerPath: "/data", into: tree.url("copy"), stop: StopFlag())
+        #expect(tree.text("copy/Caf\u{e9}") == "shown")
+        #expect(tree.text("copy/link") == "different")
+        #expect(tree.text("outside/keep") == "outside/keep")
+    }
+
+    @Test(arguments: ["incomplete", "file"])
+    func onlyACompleteFolderListingCanRetireCachedChildren(_ response: String) throws {
+        let tree = try TestTree("copy/keep", "outside/keep")
+        var stream = Self.tarHeader("data/", type: UInt8(ascii: "5"))
+        stream += Self.tarHeader("data/partial", size: 4096)
+        let engine = try Self.archive(response == "file" ? Self.tarFile("data", "replaced") : stream)
+        #expect(throws: (any Error).self) {
+            let listing = try ContainerListing.viaArchive(engine, id: Self.id, path: "/data")
+            _ = try CopyWriter.apply(listing.entries, contents: listing.contents, to: tree.url("copy"), containerPath: "/data")
+        }
+        #expect(tree.snapshot() == ["copy/", "copy/keep", "outside/", "outside/keep"])
+        #expect(tree.text("copy/keep") == "copy/keep")
+    }
+
+    @Test(arguments: ["file", "folder", "link"])
+    func aFailedInstallationDoesNotPublishOrSweepAnIncompleteCopy(_ kind: String) throws {
+        let tree = try TestTree("copy/item", "copy/keep", "outside/keep")
+        let item = tree.url("copy/item")
+        try #require(chflags(item.path, UInt32(UF_IMMUTABLE)) == 0)
+        defer { chflags(item.path, 0) }
+        let destination = tree.url("copy")
+        if kind == "file" {
+            let stream = Self.tarHeader("data/", type: UInt8(ascii: "5")) + Self.tarFile("data/item", "changed")
+            let engine = try Self.archive(stream)
+            #expect(throws: (any Error).self) {
+                try CopyWriter.writeTree(engine, id: Self.id, containerPath: "/data", into: destination, stop: StopFlag())
+            }
+        } else {
+            let entry = ListedEntry(name: "item", kind: kind == "folder" ? .directory : .symlink, size: 0,
+                                    mode: 0o755, modified: nil, linkTarget: "keep")
+            #expect(throws: (any Error).self) {
+                _ = try CopyWriter.apply([entry], contents: [:], to: destination, containerPath: "/data")
+            }
+        }
+        #expect(tree.text("copy/item") == "copy/item")
+        #expect(tree.text("copy/keep") == "copy/keep")
+        #expect(tree.snapshot() == ["copy/", "copy/item", "copy/keep", "outside/", "outside/keep"])
+    }
+
+    @Test func anUnreadableLinkDoesNotHideItsSiblingsOrKeepAnOldTarget() throws {
+        let tree = try TestTree("copy/item -> ../outside/keep", "outside/keep")
+        let link = ListedEntry(name: "item", kind: .symlink, size: 0, mode: 0o777, modified: nil, linkTarget: "")
+        let child = ListedEntry(name: "visible", kind: .directory, size: 0, mode: 0o755, modified: nil, linkTarget: "")
+        let listing = try CopyWriter.apply([link, child], contents: [:], to: tree.url("copy"), containerPath: "/")
+        #expect(listing.visible == [child])
+        #expect(tree.snapshot() == ["copy/", "copy/visible/", "outside/", "outside/keep"])
+        #expect(tree.text("outside/keep") == "outside/keep")
+    }
+
     @Test func aCopyThatIsALinkIsNotWrittenThrough() throws {
         let tree = try TestTree("outside/", "outside/secret.txt", "root/", "root/data -> ../outside")
         var stream = Self.tarHeader("data/", type: UInt8(ascii: "5"), mode: 0o755)

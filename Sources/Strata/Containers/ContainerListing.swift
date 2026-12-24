@@ -26,7 +26,7 @@ package nonisolated struct ListedEntry: Sendable, Equatable {
 /// A listing from the shell or archive reader, before it is applied to the local copy.
 package nonisolated struct ContainerListingResult: Sendable {
     package let entries: [ListedEntry]
-    package let contents: [String: Data]
+    package let contents: [FilePathKey: Data]
     package let freshFor: TimeInterval
 }
 
@@ -68,6 +68,7 @@ package nonisolated enum ContainerListing {
 
     /// The most items a folder listing keeps.
     package static let entryLimit = 100_000
+    private static let archiveLinkIndexLimit = 500_000
 
     package static func viaShell(_ engine: ContainerEngine, id: String, path: String) throws -> [ListedEntry] {
         let result = try ContainerAPI.exec(engine, id: id, command: ["/bin/sh", "-c", script, "sh", path])
@@ -110,39 +111,34 @@ package nonisolated enum ContainerListing {
 
     /// Lists the folder from its archive stream (the whole folder streams past; only its own items are kept), with the
     /// contents of its small world-readable files. Gives up after `ContainerFiles.archiveBudget`.
-    package static func viaArchive(_ engine: ContainerEngine, id: String, path: String) throws -> (entries: [ListedEntry], contents: [String: Data]) {
+    package static func viaArchive(_ engine: ContainerEngine, id: String, path: String) throws -> (entries: [ListedEntry], contents: [FilePathKey: Data]) {
         var reader = TarReader()
-        var root: String?
+        var paths = ContainerArchivePaths()
         var entries: [ListedEntry] = []
-        var contents: [String: Data] = [:]
+        var contents: [FilePathKey: Data] = [:]
         var collecting: (name: String, data: Data)?
         var eagerBytes: Int64 = 0
         /// Files' sizes by their path in the stream, for hardlinks (which carry none).
-        var sizes: [String: Int64] = [:]
+        var sizes: [FilePathKey: Int64] = [:]
         /// Folders in the stream (below its top), to tell which links lead to one.
-        var folders = Set<String>()
+        var folders = Set<FilePathKey>()
         try ContainerAPI.archive(engine, id: id, path: path, total: ContainerFiles.archiveBudget) { chunk in
             try reader.feed(chunk) { event in
                 switch event {
                 case .begin(let entry):
                     collecting = nil
-                    let name = CopyWriter.streamName(entry.path)
-                    guard let base = root else {
-                        // The first entry is the folder itself.
-                        root = entry.kind == .directory ? name : "\u{0}"
-                        return
-                    }
-                    if entry.kind == .file, sizes.count < 500_000 { sizes[name] = entry.size }
-                    if entry.kind == .directory, folders.count < 500_000, let inner = CopyWriter.relative(name, to: base) { folders.insert(String(inner)) }
-                    guard let rest = CopyWriter.relative(name, to: base), !rest.isEmpty, !rest.contains("/"),
-                          entries.count < entryLimit else { return }
+                    guard let (name, rest) = try paths.path(of: entry) else { return }
+                    if entry.kind == .file, sizes.count < archiveLinkIndexLimit { sizes[FilePathKey(name)] = entry.size }
+                    if entry.kind == .directory, folders.count < archiveLinkIndexLimit { folders.insert(FilePathKey(String(rest))) }
+                    guard !rest.utf8.contains(UInt8(ascii: "/")) else { return }
+                    guard entries.count < entryLimit else { throw CocoaError(.fileReadTooLarge) }
                     let kind: ListedEntry.Kind = switch entry.kind {
                     case .file, .hardlink: .file
                     case .directory: .directory
                     case .symlink: .symlink
                     case .other: .other
                     }
-                    let size = entry.kind == .hardlink ? sizes[CopyWriter.streamName(entry.linkTarget)] ?? 0 : entry.size
+                    let size = entry.kind == .hardlink ? sizes[FilePathKey(ContainerArchivePaths.name(entry.linkTarget))] ?? 0 : entry.size
                     entries.append(ListedEntry(name: String(rest), kind: kind, size: size, mode: entry.mode,
                                                modified: entry.modified, linkTarget: entry.kind == .symlink ? entry.linkTarget : ""))
                     if entry.kind == .file, CopyWriter.fetchesEagerly(size: entry.size, mode: entry.mode, bytes: eagerBytes, count: contents.count) {
@@ -152,19 +148,21 @@ package nonisolated enum ContainerListing {
                 case .data(let data):
                     collecting?.data.append(data)
                 case .end:
-                    if let file = collecting { contents[file.name] = file.data }
+                    if let file = collecting { contents[FilePathKey(file.name)] = file.data }
                     collecting = nil
                 }
             }
             return !reader.isFinished
         }
+        _ = try paths.finishedRoot(in: reader)
         // Links leading to a folder in what streamed past.
         let folder = PathSpelling.normalizedComponents(path)
         entries = entries.map { entry in
             guard entry.kind == .symlink else { return entry }
             let target = PathSpelling.normalizedComponents(entry.linkTarget, from: folder)
-            guard target.count > folder.count, Array(target.prefix(folder.count)) == folder,
-                  folders.contains(target.dropFirst(folder.count).joined(separator: "/")) else { return entry }
+            guard target.count > folder.count,
+                  target.prefix(folder.count).elementsEqual(folder, by: { $0.utf8.elementsEqual($1.utf8) }),
+                  folders.contains(FilePathKey(target.dropFirst(folder.count).joined(separator: "/"))) else { return entry }
             var linked = entry
             linked.targetIsDirectory = true
             return linked
@@ -193,17 +191,20 @@ extension ContainerFiles {
 
     @MainActor
     package static func announce(_ urls: [URL]) {
+        guard !Task.isCancelled else { return }
         NotificationCenter.default.post(name: .containerFilesFetched, object: urls)
     }
 
     @MainActor
     package static func report(_ error: Error, folder: URL, source: ContainerSource, copyRoot: String) {
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
         NotificationCenter.default.post(name: .containerCopyProblem, object: nil,
                                         userInfo: ["folder": folder, "message": message(for: error, source: source), "copyRoot": copyRoot])
     }
 
     @MainActor
     package static func reportEngine(_ error: Error, folder: URL, engine: ContainerEngine, copyRoot: String) {
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
         let message: String = switch error as? ContainerAPIError {
         case .transport(.connect)?: String(localized: "\(engine.name) isn’t running.", comment: "Container files: the engine (Docker Desktop, OrbStack…) can’t be reached")
         case .transport(.timeout)?: String(localized: "\(engine.name) didn’t answer in time.", comment: "Container files: the engine took too long")

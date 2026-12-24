@@ -3627,8 +3627,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Results.swift",
-    "find": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        loading.showResults()\n        sizer.cancelPending()\n        mediaInfo.cancelPending()\n        results.tally = .matched(total)",
-    "replace": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        sizer.cancelPending()\n        mediaInfo.cancelPending()\n        results.tally = .matched(total)",
+    "find": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        loading.showResults()\n        cancelMetadataReads()\n        results.tally = .matched(total)",
+    "replace": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        cancelMetadataReads()\n        results.tally = .matched(total)",
     "rule": "Directory read ownership a folder response replaces search results",
     "tests": "DirectoryReadSessionTests/resultsAndMessagesInvalidateOutstandingFolderReads"
   },
@@ -3784,7 +3784,7 @@
     "find": "now < until, canReuse()",
     "replace": "now < until",
     "rule": "Copy listing coordination reuses a fresh listing whose folder has disappeared",
-    "tests": "RemoteEnvironmentTests/reopeningAnSFTPFolderAfterItsParentListingRemovedTheCopy"
+    "tests": "RemoteEnvironmentTests/reopeningAnSFTPFolderAfterItsCopyIsRemoved"
   },
   {
     "file": "Strata/Connections/CopyListings.swift",
@@ -3799,6 +3799,27 @@
     "replace": "if false { return true }",
     "rule": "Copy listing coordination marks an invalidated response fresh",
     "tests": "CopyListingsTests/lateWaitersCannotEraseTheReplacementOrMakeTheirOldResponseFresh"
+  },
+  {
+    "file": "Strata/Connections/CopyListings.swift",
+    "find": "            running[key]?.request.task.cancel()\n",
+    "replace": "",
+    "rule": "Copy listing coordination publishes the invalidated server or container response",
+    "tests": "ServerSpellingTests/anInvalidatedReadCannotReplaceTheLastGoodListingOrReportItsError|CopyListingsTests/containerListingsUseTheSharedInvalidationRulesBeforeReportingFreshness"
+  },
+  {
+    "file": "Strata/Containers/ContainerFiles.swift",
+    "find": "        listings.invalidate(under: path)\n",
+    "replace": "",
+    "rule": "Copy listing coordination reports an error for a discarded container",
+    "tests": "CopyListingsTests/discardingAContainerCopyDrainsItsListingBeforeRemovingIt"
+  },
+  {
+    "file": "Strata/Containers/ContainerFiles.swift",
+    "find": "let result = try await readListing(source, path)\n            guard !Task.isCancelled, !closing.contains(topKey) else { return nil }",
+    "replace": "let result = try await readListing(source, path)\n            guard !closing.contains(topKey) else { return nil }",
+    "rule": "Copy listing coordination installs stale container placeholders before reading again",
+    "tests": "CopyListingsTests/containerListingsUseTheSharedInvalidationRulesBeforeReportingFreshness"
   },
   {
     "file": "Strata/Connections/CopyListings.swift",
@@ -6116,8 +6137,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
-    "find": "        loading.invalidate()\n        sizer.cancelPending()\n        mediaInfo.cancelPending()",
-    "replace": "        loading.invalidate()\n        sizer.cancelPending()",
+    "find": "        mediaInfo.onUpdate = nil\n        cancelMetadataReads()",
+    "replace": "        mediaInfo.onUpdate = nil\n        sizer.cancelPending()",
     "rule": "Provider media ownership closing a pane leaves media reads running",
     "tests": "ProviderMediaInfoTests/resultsMessagesAndClosingPanesCancelPendingMediaReads"
   },
@@ -7334,7 +7355,7 @@
     "rule": "Security review: absolute hardlink targets remain container absolute paths",
     "tests": "ContainerTests",
     "find": "hardlinks.append((parts, entry.linkTarget))",
-    "replace": "hardlinks.append((parts, streamName(entry.linkTarget)))"
+    "replace": "hardlinks.append((parts, ContainerArchivePaths.name(entry.linkTarget)))"
   },
   {
     "file": "Strata/Containers/CopyWriter.swift",
@@ -7342,7 +7363,7 @@
     "tests": "ContainerTests",
     "edits": [
       {
-        "find": "&& materialized.contains(targetParts.map(folded).joined(separator: \"/\"))",
+        "find": "&& materialized.contains(FilePathKey(targetParts.joined(separator: \"/\")))",
         "replace": "&& true"
       },
       {
@@ -11179,8 +11200,8 @@
   },
   {
     "file": "Strata/Containers/CopyWriter.swift",
-    "find": "        guard let target = ContainerCopies.copyLinkTarget(entry.linkTarget, at: base + \"/\" + name) else { return }\n",
-    "replace": "        let target = entry.linkTarget\n",
+    "find": "                guard let target = ContainerCopies.copyLinkTarget(entry.linkTarget, at: base + \"/\" + name) else {\n                    if found != nil { try discard(name, in: fd, result: &result) }\n                    continue\n                }",
+    "replace": "                let target = entry.linkTarget",
     "rule": "A container's listed link leads where it leads on this Mac, out of the copy",
     "tests": "ContainerTests/listingsAreWrittenWithoutEscapingTheFolder"
   },
@@ -14540,7 +14561,91 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "        tellingOfSizes.send(())\n",
+    "find": "        sizesArrived = []\n",
+    "replace": "",
+    "rule": "Pending folder sizes reach a closed tab or a later visit to the same folder",
+    "tests": "PaneTabsTests/closingATabOrWindowWithdrawsItsQueuedFolderSizes|PaneTabsTests/revisitingAFolderDoesNotPublishSizesFromItsPreviousVisit"
+  },
+  {
+    "file": "Strata/Containers/ContainerArchivePaths.swift",
+    "find": "return FilePathKey(name).relative(to: FilePathKey(folder))",
+    "replace": "return name.hasPrefix(folder + \"/\") ? name.dropFirst(folder.count + 1) : nil",
+    "rule": "Container archive copies: a combining mark joins the preceding directory separator",
+    "tests": "ContainerTests/listingAndCopyingKeepNamesThatStartWithACombiningMark|ContainerTests/anArchiveRootAndItsChildrenKeepTheirExactSpelling"
+  },
+  {
+    "file": "Strata/Containers/ContainerArchivePaths.swift",
+    "find": "guard entry.kind == .directory else { throw ContainerAPIError.notFound }",
+    "replace": "",
+    "rule": "Container archive copies: a file is mistaken for a folder listing",
+    "tests": "ContainerTests/onlyACompleteFolderListingCanRetireCachedChildren"
+  },
+  {
+    "file": "Strata/Containers/ContainerArchivePaths.swift",
+    "find": "guard reader.isFinished else { throw ContainerAPIError.transport(.closed) }",
+    "replace": "",
+    "rule": "Container archive copies: a partial response retires cached items",
+    "tests": "ContainerTests/onlyACompleteFolderListingCanRetireCachedChildren"
+  },
+  {
+    "file": "Strata/Containers/ContainerListing.swift",
+    "find": "contents[FilePathKey(file.name)] = file.data",
+    "replace": "contents[FilePathKey(file.name.precomposedStringWithCanonicalMapping)] = file.data",
+    "rule": "Container archive copies: another spelling supplies a listed file's bytes",
+    "tests": "ContainerTests/aContainersListingAndFullCopyKeepTheFirstVisibleSpelling"
+  },
+  {
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "if let spelling = seen[key], !spelling.utf8.elementsEqual(path.utf8) { return nil }",
+    "replace": "if let spelling = seen[key], spelling != path { return nil }",
+    "rule": "Container archive copies: equivalent folder names mix their children",
+    "tests": "ContainerTests/aContainersListingAndFullCopyKeepTheFirstVisibleSpelling"
+  },
+  {
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "try removeFromCopy(old, in: fd)",
+    "replace": "_ = old",
+    "rule": "Container archive copies: a refreshed tree reuses another spelling's cached data",
+    "tests": "ContainerTests/refreshingAContainerTreeDoesNotReuseBytesFromAnotherSpelling"
+  },
+  {
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "&& materialized.contains(FilePathKey(targetParts.joined(separator: \"/\")))",
+    "replace": "&& materialized.contains(where: { $0.spelling == targetParts.joined(separator: \"/\") })",
+    "rule": "Container archive copies: a hardlink borrows a different file's bytes",
+    "tests": "ContainerTests/aHardlinkNeedsItsOwnBytesWhenAnotherSpellingWasCopied"
+  },
+  {
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "unlinkat(fd, temp, 0)\n            throw CocoaError(.fileWriteUnknown)\n        }\n    }\n\n    private static func makePlaceholder",
+    "replace": "unlinkat(fd, temp, 0)\n        }\n    }\n\n    private static func makePlaceholder",
+    "rule": "Container archive copies: installing a streamed file fails silently",
+    "tests": "ContainerTests/aFailedInstallationDoesNotPublishOrSweepAnIncompleteCopy"
+  },
+  {
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "guard child >= 0 else { throw CocoaError(.fileWriteNoPermission) }",
+    "replace": "guard child >= 0 else { return }",
+    "rule": "Container archive copies: an unwritable folder counts as installed",
+    "tests": "ContainerTests/aFailedInstallationDoesNotPublishOrSweepAnIncompleteCopy"
+  },
+  {
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "guard symlinkat(target, fd, name) == 0 else { throw CocoaError(.fileWriteUnknown) }",
+    "replace": "symlinkat(target, fd, name)",
+    "rule": "Container archive copies: a failed symlink counts as installed",
+    "tests": "ContainerTests/aFailedInstallationDoesNotPublishOrSweepAnIncompleteCopy"
+  },
+  {
+    "file": "Strata/Containers/CopyWriter.swift",
+    "find": "if found != nil { try discard(name, in: fd, result: &result) }",
+    "replace": "",
+    "rule": "Container archive copies: an unreadable link keeps the previous target",
+    "tests": "ContainerTests/anUnreadableLinkDoesNotHideItsSiblingsOrKeepAnOldTarget"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "        sizeNotification?.send(())\n",
     "replace": "        tellOfSizesArrived()\n",
     "rule": "Folder sizes you ask for: the window hears once of the sizes that arrive in a stretch",
     "tests": "FolderSizerAskedTests/theWindowHearsOnceOfTheSizesThatArriveInAStretch"

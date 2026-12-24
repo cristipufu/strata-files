@@ -319,7 +319,8 @@ struct ContainerTests {
             ListedEntry(name: "../escape", kind: .file, size: 1, mode: 0o644, modified: date, linkTarget: ""),
             ListedEntry(name: "fifo", kind: .other, size: 0, mode: 0o644, modified: date, linkTarget: ""),
         ]
-        let eager = try CopyWriter.apply(entries, contents: ["hosts": Data("127.0.0.1".utf8)], to: folder, containerPath: "/etc").eager
+        let eager = try CopyWriter.apply(entries, contents: [FilePathKey("hosts"): Data("127.0.0.1".utf8)],
+                                         to: folder, containerPath: "/etc").eager
         #expect(try String(contentsOf: outside, encoding: .utf8) == "keep me")
         #expect(try String(contentsOf: folder.appending(path: "hosts"), encoding: .utf8) == "127.0.0.1")
         let big = try FileManager.default.attributesOfItem(atPath: folder.appending(path: "big.db").path)
@@ -631,7 +632,8 @@ struct ContainerTests {
             ListedEntry(name: "README", kind: .file, size: 5, mode: 0o644, modified: date, linkTarget: ""),
             ListedEntry(name: "readme", kind: .file, size: 7, mode: 0o644, modified: date, linkTarget: ""),
         ]
-        _ = try CopyWriter.apply(entries, contents: ["README": Data("upper".utf8), "readme": Data("lowerrr".utf8)], to: folder, containerPath: "/")
+        let files = [FilePathKey("README"): Data("upper".utf8), FilePathKey("readme"): Data("lowerrr".utf8)]
+        _ = try CopyWriter.apply(entries, contents: files, to: folder, containerPath: "/")
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["README"])
         #expect(try String(contentsOf: folder.appending(path: "README"), encoding: .utf8) == "upper")
         // Listed again, the same way: nothing is removed.
@@ -650,7 +652,8 @@ struct ContainerTests {
             ListedEntry(name: "README", kind: .file, size: 5, mode: 0o644, modified: date, linkTarget: ""),
             ListedEntry(name: "readme", kind: .file, size: 7, mode: 0o644, modified: date, linkTarget: ""),
         ]
-        _ = try CopyWriter.apply(entries, contents: ["README": Data("upper".utf8), "readme": Data("lowerrr".utf8)], to: folder, containerPath: "/")
+        let files = [FilePathKey("README"): Data("upper".utf8), FilePathKey("readme"): Data("lowerrr".utf8)]
+        _ = try CopyWriter.apply(entries, contents: files, to: folder, containerPath: "/")
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["README", "readme"])
         // Listed again with one gone: only that one goes.
         _ = try CopyWriter.apply([entries[0]], contents: [:], to: folder, containerPath: "/")

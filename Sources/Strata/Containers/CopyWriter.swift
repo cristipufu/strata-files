@@ -20,17 +20,6 @@ package nonisolated enum CopyWriter {
             && !overflow && nextBytes <= ContainerFiles.eagerFolderBytes && count < ContainerFiles.eagerFolderCount
     }
 
-    /// A name in an archive stream without its leading `/`.
-    package static func streamName(_ path: String) -> String {
-        path.hasPrefix("/") ? String(path.drop { $0 == "/" }) : path
-    }
-
-    /// `name` below the stream's top folder `base` ("" for `/`); nil outside it.
-    package static func relative(_ name: String, to base: String) -> Substring? {
-        if base.isEmpty { return Substring(name) }
-        return name.hasPrefix(base + "/") ? name.dropFirst(base.count + 1) : nil
-    }
-
     /// How the disk of the folder open at `fd` compares names: two names that fold the same are one item there. Linux
     /// tells `Foo` from `foo`; a Mac's disk usually doesn't.
     package static func folding(in fd: Int32) -> @Sendable (String) -> String {
@@ -166,13 +155,29 @@ package nonisolated enum CopyWriter {
     package struct Applied: Sendable {
         var visible: [ListedEntry] = []
         var eager: [URL] = []
+        var fetched: [URL] = []
         var removedFolders: Set<String> = []
+    }
+
+    /// Match each name once by the copy's disk rules. Only identical server spellings can
+    /// reuse the previous file's bytes or the previous folder's children.
+    private nonisolated final class PreviousNames {
+        private(set) var unused: [String: String] = [:]
+
+        init(in fd: Int32, folded: (String) -> String) {
+            for name in DirectoryEntryName.names(inFolder: fd) { unused[folded(name)] = name }
+        }
+
+        func replaced(by name: String, key: String) -> String? {
+            guard let stored = unused.removeValue(forKey: key), !stored.utf8.elementsEqual(name.utf8) else { return nil }
+            return stored
+        }
     }
 
     /// Makes `folder` match `entries`: folders and links made, files as placeholders (or written, from `contents`),
     /// items no longer there removed. Names the copy's disk can't tell apart from an earlier one are left out. A link
     /// leading to a folder gets that folder made (empty, inside `top`) so it shows and opens as one.
-    package static func apply(_ entries: [ListedEntry], contents: [String: Data], to folder: URL, containerPath: String, top: URL? = nil,
+    package static func apply(_ entries: [ListedEntry], contents: [FilePathKey: Data], to folder: URL, containerPath: String, top: URL? = nil,
                       expected: FileIdentity? = nil) throws -> Applied {
         let fd = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
@@ -188,8 +193,7 @@ package nonisolated enum CopyWriter {
         }
         let topFD = top.map { open($0.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) } ?? -1
         defer { if topFD >= 0 { close(topFD) } }
-        var existing: [String: String] = [:]
-        for name in DirectoryEntryName.names(inFolder: fd) { existing[folded(name)] = name }
+        let existing = PreviousNames(in: fd, folded: folded)
         var listed = Set<String>()
         var result = Applied()
         var eagerBytes: Int64 = 0
@@ -197,33 +201,40 @@ package nonisolated enum CopyWriter {
         for entry in entries where acceptsName(entry.name) {
             let name = entry.name, key = folded(name)
             guard entry.kind != .other, listed.insert(key).inserted else { continue }
-            var info = stat()
-            var found = fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? info : nil
-            // A different spelling can be a different server item, even with the same size and date.
-            // No cached bytes or children of the old item belong to this one.
-            if let stored = existing.removeValue(forKey: key), !stored.utf8.elementsEqual(name.utf8) {
+            if let stored = existing.replaced(by: name, key: key) {
                 try discard(stored, in: fd, result: &result)
-                found = nil
-            } else if let found, found.st_mode & S_IFMT == S_IFDIR, entry.kind != .directory {
+            }
+            var info = stat()
+            let found = fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? info : nil
+            if let found, found.st_mode & S_IFMT == S_IFDIR, entry.kind != .directory {
                 result.removedFolders.insert(name)
             }
             switch entry.kind {
             case .directory:
-                writeFolder(entry, fd: fd, found: found)
+                try writeFolder(entry, fd: fd, found: found)
             case .symlink:
-                writeLink(entry, fd: fd, topFD: topFD, base: base, found: found)
+                guard let target = ContainerCopies.copyLinkTarget(entry.linkTarget, at: base + "/" + name) else {
+                    if found != nil { try discard(name, in: fd, result: &result) }
+                    continue
+                }
+                if entry.targetIsDirectory, topFD >= 0 {
+                    makeFolders(topFD, PathSpelling.normalizedComponents(entry.linkTarget, from: PathSpelling.normalizedComponents(base)))
+                }
+                try writeLink(target, named: name, in: fd, modified: entry.modified)
             case .file:
-                if try writeFile(entry, fd: fd, found: found, data: contents[name]),
+                let data = contents[FilePathKey(name)]
+                if try writeFile(entry, fd: fd, found: found, data: data),
                    fetchesEagerly(size: entry.size, mode: entry.mode, bytes: eagerBytes, count: result.eager.count) {
                     eagerBytes += entry.size
                     result.eager.append(folder.appending(path: name))
                 }
+                if data != nil { result.fetched.append(folder.appending(path: name)) }
             case .other:
                 continue
             }
             result.visible.append(entry)
         }
-        for name in existing.values where !name.hasPrefix(tempPrefix) {
+        for name in existing.unused.values where !name.hasPrefix(tempPrefix) {
             try discard(name, in: fd, result: &result)
         }
         return result
@@ -234,37 +245,33 @@ package nonisolated enum CopyWriter {
         if fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR {
             result.removedFolders.insert(name)
         }
+        try removeFromCopy(name, in: fd)
+    }
+
+    private static func removeFromCopy(_ name: String, in fd: Int32) throws {
         removeAt(fd, name)
+        var info = stat()
         guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else { throw CocoaError(.fileWriteUnknown) }
     }
 
     /// A listed folder, made where it isn't one yet (whatever else is there goes), and marked like the files.
-    private static func writeFolder(_ entry: ListedEntry, fd: Int32, found: stat?) {
+    private static func writeFolder(_ entry: ListedEntry, fd: Int32, found: stat?) throws {
         let name = entry.name
         let isFolder = found.map { $0.st_mode & S_IFMT == S_IFDIR } ?? false
         if found != nil, !isFolder { removeAt(fd, name) }
         if !isFolder { mkdirat(fd, name, 0o755) }
         let child = openat(fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        if child >= 0 {
-            // A folder can be an app (`Foo.app`): marked like the files.
-            try? markDownloaded(child)
-            remember(entry.modified, onFolder: child)
-            close(child)
-        }
+        guard child >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(child) }
+        try markDownloaded(child)
+        remember(entry.modified, onFolder: child)
     }
 
-    /// A listed link, leading where it leads in the container but always inside the copy; the folder it leads to is
-    /// made, so it can be followed.
-    private static func writeLink(_ entry: ListedEntry, fd: Int32, topFD: Int32, base: String, found: stat?) {
-        let name = entry.name
-        guard let target = ContainerCopies.copyLinkTarget(entry.linkTarget, at: base + "/" + name) else { return }
-        if entry.targetIsDirectory, topFD >= 0 {
-            makeFolders(topFD, PathSpelling.normalizedComponents(entry.linkTarget, from: PathSpelling.normalizedComponents(base)))
-        }
-        if let found, found.st_mode & S_IFMT == S_IFLNK, linkTarget(name, fd: fd) == target { return }
-        if found != nil { removeAt(fd, name) }
-        symlinkat(target, fd, name)
-        setLinkTimes(fd, name, entry.modified)
+    private static func writeLink(_ target: String, named name: String, in fd: Int32, modified: Date?) throws {
+        if linkTarget(name, fd: fd)?.utf8.elementsEqual(target.utf8) == true { return }
+        removeAt(fd, name)
+        guard symlinkat(target, fd, name) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        setLinkTimes(fd, name, modified)
     }
 
     /// A listed file: written when its contents came with the listing; else a placeholder, made again only when its
@@ -431,22 +438,24 @@ package nonisolated enum CopyWriter {
         let base: String
         private let folded: @Sendable (String) -> String
         /// The folders open along the current entry's path (a tar stream goes depth first).
-        private var stack: [(name: String, fd: Int32)] = []
+        private var stack: [(name: String, fd: Int32, previous: PreviousNames)] = []
+        private let previous: PreviousNames
         /// Every item written, by its folded path (see `folded`), with its spelling.
         private var seen: [String: String] = [:]
-        private var materialized = Set<String>()
+        private var materialized = Set<FilePathKey>()
         private var hardlinks: [(parts: [String], target: String)] = []
         /// Folders' dates in the container, set once everything is written into them.
         private var folderDates: [(parts: [String], date: Date?)] = []
         private var reader = TarReader()
-        private var root: String?
-        private var file: (fd: Int32, parent: Int32, temp: String, name: String, entry: TarEntry, key: String)?
+        private var paths = ContainerArchivePaths()
+        private var file: (fd: Int32, parent: Int32, temp: String, name: String, entry: TarEntry, path: FilePathKey)?
 
         init(rootFD: Int32, containerPath: String) {
             self.rootFD = rootFD
             self.containerPath = containerPath
             base = containerPath == "/" ? "" : containerPath
             folded = folding(in: rootFD)
+            previous = PreviousNames(in: rootFD, folded: folded)
         }
 
         /// A file being written is dropped, then every folder open is closed, the copy's own last.
@@ -470,10 +479,19 @@ package nonisolated enum CopyWriter {
                 switch event {
                 case .begin(let entry): try begin(entry)
                 case .data(let data): if let open = file { try writeAll(data, to: open.fd) }
-                case .end: endFile()
+                case .end: try endFile()
                 }
             }
             return !reader.isFinished
+        }
+
+        private func prepareParent(for child: String) throws -> Int32 {
+            let fd = stack.last?.fd ?? rootFD
+            let names = stack.last?.previous ?? previous
+            if let old = names.replaced(by: child, key: folded(child)) {
+                try removeFromCopy(old, in: fd)
+            }
+            return fd
         }
 
         /// The folder for `parts` (made if needed, never through a link), with the stack kept to that path.
@@ -482,7 +500,7 @@ package nonisolated enum CopyWriter {
             while common < stack.count, common < parts.count, stack[common].name == parts[parts.startIndex + common] { common += 1 }
             while stack.count > common { Darwin.close(stack.removeLast().fd) }
             for part in parts.dropFirst(common) {
-                let parent = stack.last?.fd ?? rootFD
+                let parent = try prepareParent(for: part)
                 var info = stat()
                 if fstatat(parent, part, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT != S_IFDIR {
                     removeAt(parent, part)
@@ -490,7 +508,7 @@ package nonisolated enum CopyWriter {
                 mkdirat(parent, part, 0o755)
                 let fd = openat(parent, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                 guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
-                stack.append((part, fd))
+                stack.append((part, fd, PreviousNames(in: fd, folded: folded)))
                 try markDownloaded(fd)
             }
             return stack.last?.fd ?? rootFD
@@ -498,32 +516,27 @@ package nonisolated enum CopyWriter {
 
         /// An entry's path below the folder copied, as safe names, while it's the first spelling of each name on it
         /// the copy's disk can tell apart; nil for one to skip. The stream's first entry is that folder itself.
-        private func place(of entry: TarEntry) -> (parts: [String], path: String, key: String)? {
-            let name = streamName(entry.path)
-            guard let rootName = root else {
-                root = entry.kind == .directory ? name : "\u{0}"
-                return nil
-            }
-            guard let rest = relative(name, to: rootName) else { return nil }
-            let parts = rest.split(separator: "/").map(String.init)
+        private func place(of entry: TarEntry) throws -> (parts: [String], path: String, key: String)? {
+            guard let rest = try paths.path(of: entry)?.relative else { return nil }
+            let parts = rest.unicodeScalars.split(separator: "/").map(String.init)
             guard !parts.isEmpty, entry.kind != .other,
                   parts.allSatisfy({ ContainerCopies.isSafeName($0) && !$0.hasPrefix(tempPrefix) }) else { return nil }
             // Two names the copy's disk can't tell apart: the first one wins.
-            let path = parts.joined(separator: "/")
-            let key = parts.map(folded).joined(separator: "/")
-            if let spelling = seen[key], spelling != path { return nil }
-            guard parts.dropLast().indices.allSatisfy({ seen[parts[...$0].map(folded).joined(separator: "/")] == parts[...$0].joined(separator: "/")
-                || seen[parts[...$0].map(folded).joined(separator: "/")] == nil }) else { return nil }
-            for idx in parts.dropLast().indices {
-                seen[parts[...idx].map(folded).joined(separator: "/")] = parts[...idx].joined(separator: "/")
+            var path = "", key = ""
+            for (index, part) in parts.enumerated() {
+                let separator = index == 0 ? "" : "/"
+                path += separator + part
+                key += separator + folded(part)
+                if let spelling = seen[key], !spelling.utf8.elementsEqual(path.utf8) { return nil }
+                if index + 1 < parts.count { seen[key] = path }
             }
             return (parts, path, key)
         }
 
         private func begin(_ entry: TarEntry) throws {
-            guard let (parts, path, key) = place(of: entry) else { return }
-            let parent = try folderFD(parts.dropLast()[...])
-            let last = parts[parts.count - 1]
+            guard let (parts, path, key) = try place(of: entry), let last = parts.last else { return }
+            _ = try folderFD(parts.dropLast()[...])
+            let parent = try prepareParent(for: last)
             switch entry.kind {
             case .directory:
                 seen[key] = path
@@ -532,39 +545,36 @@ package nonisolated enum CopyWriter {
             case .symlink:
                 guard let target = ContainerCopies.copyLinkTarget(entry.linkTarget, at: base + "/" + path) else { return }
                 seen[key] = path
-                if linkTarget(last, fd: parent) == target { return }
-                removeAt(parent, last)
-                symlinkat(target, parent, last)
-                setLinkTimes(parent, last, entry.modified)
+                try writeLink(target, named: last, in: parent, modified: entry.modified)
             case .hardlink:
                 // Linked to its first name once the stream is through (hardlinks carry no data).
                 seen[key] = path
                 hardlinks.append((parts, entry.linkTarget))
             case .file:
                 seen[key] = path
-                try beginFile(entry, named: last, in: parent, key: key)
+                try beginFile(entry, named: last, in: parent, path: FilePathKey(path))
             case .other:
                 return
             }
         }
 
         /// Opens a temporary file next to the entry's place, unless the same file is already there.
-        private func beginFile(_ entry: TarEntry, named last: String, in parent: Int32, key: String) throws {
+        private func beginFile(_ entry: TarEntry, named last: String, in parent: Int32, path: FilePathKey) throws {
             var info = stat()
             if fstatat(parent, last, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, !ContainerCopies.isPlaceholderMode(info.st_mode),
                Int64(info.st_size) == entry.size, Int(info.st_mtimespec.tv_sec) == ContainerTime.seconds(entry.modified) {
-                materialized.insert(key)
+                materialized.insert(path)
                 return  // Already here.
             }
             let temp = tempPrefix + UUID().uuidString
             let out = openat(parent, temp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
             guard out >= 0 else { throw CocoaError(.fileWriteNoPermission) }
-            file = (out, parent, temp, last, entry, key)
+            file = (out, parent, temp, last, entry, path)
             try markDownloaded(out)
         }
 
         /// The file written whole takes its place (a folder there goes); one that can't keeps nothing behind.
-        private func endFile() {
+        private func endFile() throws {
             guard let open = file else { return }
             file = nil
             fchmod(open.fd, mode_t(readable(open.entry.mode)))
@@ -574,15 +584,13 @@ package nonisolated enum CopyWriter {
             if fstatat(open.parent, open.name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR {
                 removeAt(open.parent, open.name)
             }
-            if renameat(open.parent, open.temp, open.parent, open.name) == 0 {
-                materialized.insert(open.key)
-            } else { unlinkat(open.parent, open.temp, 0) }
+            try install(open.temp, as: open.name, in: open.parent)
+            materialized.insert(open.path)
         }
 
         /// The folder copied, once the stream has gone through: one cut short says nothing about what's gone.
         func finishedRoot() throws -> String {
-            guard let rootName = root, rootName != "\u{0}" else { throw ContainerAPIError.notFound }
-            guard reader.isFinished else { throw ContainerAPIError.transport(.closed) }
+            let rootName = try paths.finishedRoot(in: reader)
             closeFolders()
             return rootName
         }
@@ -598,17 +606,16 @@ package nonisolated enum CopyWriter {
         private func linkHardlink(_ link: (parts: [String], target: String), under rootName: String,
                                   _ engine: ContainerEngine, id: String, stop: StopFlag) throws {
             // Absolute targets refer to the container root, not the basename of this copied subfolder.
-            let target = containerPath == "/" ? streamName(link.target) : link.target
-            let targetRest = target.hasPrefix("/") ? nil : relative(target, to: rootName)
-            guard target.hasPrefix("/") || targetRest != nil else { return }
-            let targetParts = targetRest?.split(separator: "/").map(String.init) ?? []
+            let target = containerPath == "/" ? ContainerArchivePaths.name(link.target) : link.target
+            let absolute = target.unicodeScalars.first == "/"
+            let targetRest = absolute ? nil : ContainerArchivePaths.relative(target, to: rootName)
+            guard absolute || targetRest != nil else { return }
+            let targetParts = targetRest?.unicodeScalars.split(separator: "/").map(String.init) ?? []
             if targetRest != nil {
                 guard !targetParts.isEmpty, targetParts.allSatisfy({ ContainerCopies.isSafeName($0) && !$0.hasPrefix(tempPrefix) }) else { return }
             }
             let currentTarget = !targetParts.isEmpty
-                && targetParts.allSatisfy({ ContainerCopies.isSafeName($0) && !$0.hasPrefix(tempPrefix) })
-                && materialized.contains(targetParts.map(folded).joined(separator: "/"))
-            seen[link.parts.map(folded).joined(separator: "/")] = link.parts.joined(separator: "/")
+                && materialized.contains(FilePathKey(targetParts.joined(separator: "/")))
             let linkDir = try folderFD(link.parts.dropLast()[...])
             let name = link.parts[link.parts.count - 1]
             var linked = false
@@ -629,7 +636,7 @@ package nonisolated enum CopyWriter {
                 try makePlaceholder(name, fd: linkDir, size: 0, mode: 0, modified: nil)
                 try fetchFile(engine, id: id, containerPath: path, into: linkDir, name: name, stop: stop)
             }
-            materialized.insert(link.parts.map(folded).joined(separator: "/"))
+            materialized.insert(FilePathKey(link.parts.joined(separator: "/")))
         }
 
         func removeWhatsGoneAndDateFolders() {
@@ -688,6 +695,10 @@ package nonisolated enum CopyWriter {
         fchmod(out, mode_t(readable(mode)))
         setTimes(out, modified)
         close(out)
+        try install(temp, as: name, in: fd)
+    }
+
+    private static func install(_ temp: String, as name: String, in fd: Int32) throws {
         if renameat(fd, temp, fd, name) != 0 {
             unlinkat(fd, temp, 0)
             throw CocoaError(.fileWriteUnknown)

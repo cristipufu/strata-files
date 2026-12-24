@@ -341,6 +341,57 @@ import Testing
         #expect(views.isDisjoint(with: notifications.registered))
     }
 
+    @Test func closingATabOrWindowWithdrawsItsQueuedFolderSizes() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, first = controller.pane
+        let second = try #require(controller.openPaneTab(at: fixture.url("b")))
+        await fixture.loaded()
+        var updates: [URL] = []
+        let observer = BrowserContentObserver { browser in
+            if let folder = browser.directory { updates.append(folder) }
+        }
+        defer { withExtendedLifetime(observer) {} }
+        first.browser.delegate = observer
+        second.browser.delegate = observer
+        let firstSize = try #require(first.browser.sizer.onUpdate)
+        let secondSize = try #require(second.browser.sizer.onUpdate)
+        firstSize(first.location)
+        secondSize(second.location)
+        try #require(controller.closeTab(first))
+        updates.removeAll()
+        first.browser.tellOfSizesArrived()
+        second.browser.tellOfSizesArrived()
+        #expect(updates == [second.location])
+
+        secondSize(second.location)
+        controller.close()
+        updates.removeAll()
+        second.browser.tellOfSizesArrived()
+        #expect(updates.isEmpty)
+    }
+
+    @Test func revisitingAFolderDoesNotPublishSizesFromItsPreviousVisit() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        await fixture.loaded()
+        let browser = fixture.controller.browser, original = fixture.url("a")
+        var updates = 0
+        let observer = BrowserContentObserver { _ in updates += 1 }
+        defer { withExtendedLifetime(observer) {} }
+        browser.delegate = observer
+        let arrived = try #require(browser.sizer.onUpdate)
+        arrived(original)
+        browser.load(fixture.url("b"))
+        browser.load(original)
+        let before = updates
+        browser.tellOfSizesArrived()
+        #expect(updates == before)
+        arrived(original)
+        browser.tellOfSizesArrived()
+        #expect(updates == before + 1)
+    }
+
     @Test func closedTabsAndWindowsStopUpdatingTheirPathBars() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
