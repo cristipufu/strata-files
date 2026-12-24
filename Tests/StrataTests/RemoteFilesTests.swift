@@ -203,7 +203,7 @@ struct RemoteFilesTests {
         await backend.waitUntilStarted()
         await files.invalidate(folder)
         let removing = await Self.beginDiscard(files, id: remote.id)
-        #expect(await files.closing.contains(remote.id))
+        #expect(await Self.discardStillWaiting(files, id: remote.id))
         #expect(FileManager.default.fileExists(atPath: top.path))
         await backend.finishFirst([item])
         await reading.value
@@ -294,6 +294,16 @@ struct RemoteFilesTests {
         #expect(!FileManager.default.fileExists(atPath: copies.top(of: remote.id).path))
         #expect(await files.fetches.tasks(under: folder.standardizedFileURL.path).isEmpty)
         #expect(sandbox.snapshot() == original)
+    }
+
+    private static func discardStillWaiting(_ files: isolated RemoteFiles, id: String) async -> Bool {
+        // Only a broken drain can finish while the read is held. Poll on the removal's actor so its
+        // queued task can start before we release the read, even when the main actor is busy.
+        for _ in 0..<100 {
+            guard files.closing.contains(id) else { return false }
+            await Task.yield()
+        }
+        return files.closing.contains(id)
     }
 
     private static func beginDiscard(_ files: isolated RemoteFiles, id: String) -> Task<Void, Never> {
