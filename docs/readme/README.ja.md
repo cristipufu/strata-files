@@ -153,6 +153,8 @@ Mac 本来の配色を使う **システム**、または 17 種類のテーマ 
 
 **ローカルネットワークのサーバ** を選ぶと、Bonjour で近くの SMB、SFTP、FTP、FTPS サーバを探せます。SMB、AFP、NFS、WebDAV のアドレスを入力すれば、macOS でネットワーク共有をマウントできます。
 
+見つかったサーバはサイドバーの **ネットワーク** にも表示されます。クリックすると接続できます。
+
 ### コンテナ
 
 **Docker Desktop、OrbStack、Colima、Podman、Rancher Desktop** に対応しています。

@@ -153,6 +153,8 @@ PDF 支持选择和复制文本。照片、音频和视频提供原生预览，�
 
 选择 **局域网服务器**，即可通过 Bonjour 发现附近的 SMB、SFTP、FTP 和 FTPS 服务器。也可以输入 SMB、AFP、NFS 或 WebDAV 地址，通过 macOS 挂载网络共享。
 
+发现的服务器也会显示在边栏的 **网络** 下方。点击即可连接。
+
 ### 容器
 
 支持 **Docker Desktop、OrbStack、Colima、Podman 和 Rancher Desktop**。

@@ -153,6 +153,8 @@ PDF 支援選取和拷貝文字。照片、音訊和影片提供原生預覽，�
 
 選擇 **區域網路伺服器**，即可透過 Bonjour 找到附近的 SMB、SFTP、FTP 和 FTPS 伺服器。你也可以輸入 SMB、AFP、NFS 或 WebDAV 位址，透過 macOS 掛載網路共享資源。
 
+找到的伺服器也會顯示在側邊欄的 **網路** 下方。按一下即可連線。
+
 ### 容器
 
 支援 **Docker Desktop、OrbStack、Colima、Podman 與 Rancher Desktop**。

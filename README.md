@@ -187,6 +187,8 @@ is enabled. Credentials stay in your Mac’s Keychain.
 Choose **Local Network Servers** to discover nearby SMB, SFTP, FTP and FTPS servers through Bonjour. You can also enter
 an SMB, AFP, NFS or WebDAV address to mount a network share through macOS.
 
+The servers it discovers also appear under **Network** in the sidebar. Click one to connect.
+
 ### Containers
 
 Works with **Docker Desktop, OrbStack, Colima, Podman and Rancher Desktop**.

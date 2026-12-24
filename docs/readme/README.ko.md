@@ -153,6 +153,8 @@ Mac 기본 색상의 **시스템** 또는 17가지 테마 **그라파이트, 파
 
 **로컬 네트워크 서버**를 선택하면 Bonjour로 주변의 SMB, SFTP, FTP, FTPS 서버를 찾을 수 있습니다. SMB, AFP, NFS 또는 WebDAV 주소를 입력해 macOS에서 네트워크 공유를 마운트할 수도 있습니다.
 
+찾은 서버는 사이드바의 **네트워크** 아래에도 표시됩니다. 클릭하면 연결됩니다.
+
 ### 컨테이너
 
 **Docker Desktop, OrbStack, Colima, Podman 및 Rancher Desktop**과 함께 사용할 수 있습니다.

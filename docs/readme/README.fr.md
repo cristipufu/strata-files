@@ -153,6 +153,8 @@ Pour le stockage dans le cloud, saisissez le nom d’un compartiment ou d’un c
 
 Choisissez **Serveurs du réseau local** pour détecter les serveurs SMB, SFTP, FTP et FTPS à proximité avec Bonjour. Vous pouvez aussi saisir une adresse SMB, AFP, NFS ou WebDAV pour monter un partage réseau via macOS.
 
+Les serveurs détectés apparaissent aussi sous **Réseau** dans la barre latérale. Cliquez sur l’un d’eux pour vous connecter.
+
 ### Conteneurs
 
 Fonctionne avec **Docker Desktop, OrbStack, Colima, Podman et Rancher Desktop**.

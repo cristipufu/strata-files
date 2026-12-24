@@ -153,6 +153,8 @@ No armazenamento em nuvem, digite o nome de um bucket ou contêiner para abri-lo
 
 Escolha **Servidores da rede local** para encontrar servidores SMB, SFTP, FTP e FTPS próximos via Bonjour. Você também pode inserir um endereço SMB, AFP, NFS ou WebDAV para montar um compartilhamento de rede pelo macOS.
 
+Os servidores encontrados também aparecem em **Rede**, na barra lateral. Clique em um deles para se conectar.
+
 ### Contêineres
 
 Funciona com **Docker Desktop, OrbStack, Colima, Podman e Rancher Desktop**.
