@@ -93,6 +93,11 @@ final class BrowserPresentations {
             guard let browser else { return }
             browser.delegate?.browser(browser, columnLocationChanged: url)
         }
+        controller.previewDropFolder = { [weak browser] folder, drag in
+            guard let browser, browser.tabFileDrag != nil else { return false }
+            browser.springLoad(folder, drag: drag)
+            return true
+        }
         controller.onChildListingApplied = { [weak browser] folder in
             guard let browser, browser.effectiveMode == .columns else { return }
             browser.serverCommands.listingApplied(in: folder)

@@ -35,6 +35,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// The window's sides, left then right, each with its tabs. Changed only by toggling Dual Pane and the tab steps.
     var sides: [PaneSide]
     var tabDrag: PaneTabDrag?
+    var tabFileDrag: TabFileDrag?
     /// The panes on show, left then right.
     var panes: [Pane] { sides.map(\.pane) }
     /// Every tab of every side, on show or not.
@@ -815,6 +816,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if let drag = tabFileDrag { endTabPreview(drag: drag.sequence) }
         services.windowSession.windowWillClose(self)
         return true
     }
@@ -826,6 +828,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         selectedFilesSheet?.stop()
         imageComparison.close()
         guard !isClosed else { return }
+        if let drag = tabFileDrag { endTabPreview(drag: drag.sequence) }
         services.windowSession.windowWillClose(self)
         navigationGestures.cancel()
         cancelHiddenSideRestore()

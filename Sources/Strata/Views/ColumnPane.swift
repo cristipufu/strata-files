@@ -29,8 +29,9 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     lazy var springLoader = SpringLoader(view: tableView, frame: { [weak self] folder in
         guard let self, let row = rowByKey[folder.fileViewKey] else { return nil }
         return tableView.rect(ofRow: row)
-    }, open: { [weak self] folder, _ in
+    }, open: { [weak self] folder, drag in
         guard let self, let row = rowByKey[folder.fileViewKey] else { return }
+        if controller?.previewDropFolder?(folder, drag) == true { return }
         // Focusing the column makes its pane the active one in dual pane, like a click would.
         tableView.window?.makeFirstResponder(tableView)
         selectRow(row)

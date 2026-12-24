@@ -37,10 +37,10 @@ final class SpringLoader {
         }
         guard url?.fileViewKey != folder?.fileViewKey else { return }
         stop()
-        guard let url, Self.isEnabled else { return }
+        guard let url, let delay = Self.delay else { return }
         folder = url
         self.drag = drag
-        schedule(after: Self.delay) { [weak self] in self?.blink() }
+        schedule(after: delay) { [weak self] in self?.blink() }
     }
 
     /// The drag left, ended or dropped.
@@ -121,7 +121,8 @@ final class SpringLoader {
     }
 
     /// The Pointer Control setting, 0 (instant) to 2 seconds; half a second when it was never changed.
-    private static var delay: TimeInterval {
+    static var delay: TimeInterval? {
+        guard isEnabled else { return nil }
         guard UserDefaults.standard.object(forKey: "com.apple.springing.delay") != nil else { return 0.5 }
         return min(max(UserDefaults.standard.double(forKey: "com.apple.springing.delay"), 0), 2)
     }

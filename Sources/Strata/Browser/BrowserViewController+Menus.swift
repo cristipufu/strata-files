@@ -226,6 +226,10 @@ extension BrowserViewController {
     }
 
     func acceptFileDrop(_ urls: [URL], into target: URL, info: NSDraggingInfo) -> Bool {
+        if let previewDropReceiver {
+            guard isLoaded, loadError == nil, let receiver = previewDropReceiver(info.draggingSequenceNumber) else { return false }
+            return receiver.acceptFileDrop(urls, into: target, info: info)
+        }
         if urls.isEmpty {
             return FileDrop.dropPromised(info, into: target, copies: services.copies) { [weak self] files in
                 self?.transfer(files, into: target, move: false)
@@ -249,6 +253,7 @@ extension BrowserViewController {
     /// Opens a folder a drag rested on. Ignored while another folder loads: the rows on screen are the previous one's.
     func springLoad(_ folder: URL, drag: Int) {
         guard !isLoadingFolder else { return }
+        if let tabFileDrag { return tabFileDrag.open(folder, drag: drag) }
         delegate?.browser(self, springLoadTo: folder, drag: drag)
     }
 
