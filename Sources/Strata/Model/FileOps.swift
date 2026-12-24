@@ -383,7 +383,15 @@ package enum FileOps {
 
     /// Items that couldn't go to the Trash because their disk has none (network shares, some external disks).
     package nonisolated struct NoTrash: LocalizedError {
+        package enum Reason { case unsupported, denied }
+
         package let items: [ChosenFile.Snapshot]
+        package let reason: Reason
+
+        init(items: [ChosenFile.Snapshot], reason: Reason = .unsupported) {
+            self.items = items
+            self.reason = reason
+        }
         package var urls: [URL] { items.map(\.url) }
 
         /// A “not a folder” error can refer to any path component. Only a file at the disk's Trash explains it.
@@ -395,23 +403,24 @@ package enum FileOps {
             return Trash.hasObstructedRoot(for: item)
         }
 
-        package nonisolated var errorDescription: String? {
-            String(localized: "The disk has no Trash.", comment: "Error when a disk cannot move files to the Trash")
+        package var errorDescription: String? {
+            if reason == .denied { return String(localized: "Strata Files can’t access the Trash on this disk.") }
+            return String(localized: "The disk has no Trash.", comment: "Error when a disk cannot move files to the Trash")
         }
     }
 
     /// Moves `urls` to the Trash off the main thread (a big selection or a slow disk would freeze the window), then
     /// records and registers undo like `trash`. Items on disks without a Trash come back in `NoTrash`.
     package static func trashInBackground(_ urls: [URL], undo: UndoManager?, copies: CopyProviders, history: OperationLog,
-                                         volume: @escaping RemovalVolume.Reader = RemovalVolume.read) async throws {
-        let (moved, identities, noTrash, failure) = await trashItems(urls, copies: copies, volume: volume)
+                                         volume: RemovalVolume.Reader? = nil,
+                                         move: @escaping @Sendable (URL) throws -> URL? = nativeTrash) async throws {
+        let (moved, identities, failure) = await trashItems(urls, copies: copies, volume: volume, move: move)
         let landed = LandedFiles()
         for (move, identity) in zip(moved, identities) { landed.set(identity, at: move.to) }
         let entry = history.recordMove("Move to Trash", moved, fileIdentities: await landed.historyKeys(for: moved.map(\.to)))
         registerMoveUndo(moved, "Move to Trash", undo, entry: entry, copies: copies, landed: landed, history: history)
         if !moved.isEmpty { Sounds.movedToTrash() }
         if let failure { throw failure }
-        if !noTrash.isEmpty { throw NoTrash(items: noTrash) }
     }
 
     /// `trash` for part of an undo under way: each item goes to the Trash away from the main thread only if `owns` says
@@ -517,42 +526,74 @@ package enum FileOps {
         }
     }
 
-    /// A failed move can turn into a separate, irreversible decision. Bind it before the native call.
-    private nonisolated static func moveToTrash(_ url: URL, when owns: (URL) -> Bool = { _ in true }) throws -> URL? {
-        let original = try? ChosenFile(url, resolveParent: false).snapshot
-        // Opening the parent may have waited on a disk. Undo must still own the item at the native call.
+    private nonisolated static func moveToTrash(_ url: URL, when owns: (URL) -> Bool) throws -> URL? {
+        let original = ChosenFile.Snapshot.capture(url)
         guard owns(url) else { return nil }
-        var result: NSURL?
         do {
-            try FileManager.default.trashItem(at: url, resultingItemURL: &result)
-            return result as URL?
+            return try nativeTrash(url)
         } catch let error as CocoaError {
             guard let original, NoTrash.explains(error, for: url) else { throw error }
             throw NoTrash(items: [original])
         }
     }
 
+    private nonisolated static func nativeTrash(_ url: URL) throws -> URL? {
+        var result: NSURL?
+        try FileManager.default.trashItem(at: url, resultingItemURL: &result)
+        return result as URL?
+    }
+
     @concurrent
-    private static func trashItems(_ urls: [URL], copies: CopyProviders, volume: RemovalVolume.Reader) async
-        -> (moved: [Move], identities: [FileIdentity?], noTrash: [ChosenFile.Snapshot], failure: Error?) {
+    private static func trashItems(_ urls: [URL], copies: CopyProviders, volume: RemovalVolume.Reader?,
+                                   move: @Sendable (URL) throws -> URL?) async
+        -> (moved: [Move], identities: [FileIdentity?], failure: Error?) {
         var moved: [Move] = []
         var identities: [FileIdentity?] = []
         var noTrash: [ChosenFile.Snapshot] = []
-        guard let urls = trashable(urls, copies: copies) else { return ([], [], [], HoldsADisk()) }
-        if let refusal = RemovalVolume.refusal(in: urls, read: volume) { return ([], [], [], refusal) }
+        var reason = NoTrash.Reason.unsupported
+        var mounts: [FilePathKey: URL] = [:]
+        var deniedRoots: Set<FilePathKey> = []
+        guard let urls = trashable(urls, copies: copies) else { return ([], [], HoldsADisk()) }
+        // statfs asks only about the parent. Share its answer among siblings for this command.
+        var parents: [FilePathKey: RemovalVolume] = [:]
+        func readVolume(_ item: URL) -> RemovalVolume {
+            if let volume { return volume(item) }
+            let key = FilePathKey(item.deletingLastPathComponent().path)
+            if let known = parents[key] { return known }
+            let result = RemovalVolume.read(item)
+            parents[key] = result
+            return result
+        }
+        if let refusal = RemovalVolume.refusal(in: urls, read: readVolume, mounted: { mounts[FilePathKey($0)] = $1 }) {
+            return ([], [], refusal)
+        }
         for url in urls {
+            let original = ChosenFile.Snapshot.capture(url)
             do {
-                if let result = try moveToTrash(url) {
+                if let result = try move(url) {
                     moved.append((from: url, to: result))
                     identities.append(FileIdentity.read(result.path))
                 }
-            } catch let failure as NoTrash {
-                noTrash.append(contentsOf: failure.items)
             } catch {
-                return (moved, identities, noTrash, error)
+                let root = mounts[FilePathKey(url)]
+                let unsupported = (error as? CocoaError).map { NoTrash.explains($0, for: url) } == true
+                guard unsupported || (root != nil && Trash.unavailable(error)),
+                      let original, let item = try? original.reopen() else { return (moved, identities, error) }
+                do {
+                    if let root,
+                       let result = try await Trash.move(item, on: root, deniedRoots: &deniedRoots) {
+                        moved.append((from: url, to: result))
+                        identities.append(item.identity)
+                        continue
+                    }
+                } catch {
+                    return (moved, identities, error)
+                }
+                noTrash.append(original)
+                if !unsupported { reason = .denied }
             }
         }
-        return (moved, identities, noTrash, nil)
+        return (moved, identities, noTrash.isEmpty ? nil : NoTrash(items: noTrash, reason: reason))
     }
 
     /// `name 2.txt`, `name 3.txt`… or Finder's `name copy.txt`, `name copy 2.txt`… for copies next to the original.

@@ -1,7 +1,7 @@
 import AppKit
 
 /// Deleting items for good, skipping the Trash: Delete Immediately (⌥⌘⌫), and items headed for the Trash on a disk
-/// that has none. What may go is decided first (`plan`), then asked about, then deleted.
+/// where it is unavailable. What may go is decided first (`plan`), then asked about, then deleted.
 enum Deletion {
     nonisolated enum Source {
         case selection([URL])
@@ -77,11 +77,15 @@ enum Deletion {
 
     private static func confirmation(for source: Source, first: URL, candidates: [URL], refused: [URL]) -> NSAlert {
         let alert = NSAlert()
-        if case .noTrash = source {
+        if case .noTrash(let failure) = source {
             alert.messageText = candidates.count == 1 ? String(localized: "“\(first.lastPathComponent)” will be deleted immediately.")
                                                       : String(localized: "These \(candidates.count) items will be deleted immediately.", comment: "plural")
-            alert.informativeText = candidates.count == 1 ? String(localized: "Its disk has no Trash. You can’t undo this action.")
-                                                          : String(localized: "Their disk has no Trash. You can’t undo this action.")
+            if failure.reason == .denied {
+                alert.informativeText = failure.localizedDescription + " " + String(localized: "You can’t undo this action.")
+            } else {
+                alert.informativeText = candidates.count == 1 ? String(localized: "Its disk has no Trash. You can’t undo this action.")
+                                                              : String(localized: "Their disk has no Trash. You can’t undo this action.")
+            }
         } else {
             alert.messageText = candidates.count == 1 ? String(localized: "Delete “\(first.lastPathComponent)” immediately?")
                                                       : String(localized: "Delete these \(candidates.count) items immediately?", comment: "plural")
@@ -143,12 +147,16 @@ enum Deletion {
             case .selection:
                 return Plan(choices: candidates.map(Request.init), refused: refused, readOnlyRefusal: readOnlyRefusal)
             case .noTrash(let failed):
-                // A failed Trash is already an outermost selection. Never adopt a replacement or offer a subset.
+                // A failed Trash is already an outermost selection. A replacement invalidates the entire offer.
                 do {
                     if let readOnlyRefusal { throw readOnlyRefusal }
                     guard refused.isEmpty else { throw FileIdentity.Mismatch() }
-                    let choices = try failed.items.map { Request(try $0.reopen()) }
-                    return Plan(choices: choices, refused: [], readOnlyRefusal: nil)
+                    let choices = try failed.items.compactMap { original -> Request? in
+                        let item = try original.reopen()
+                        guard Trash.canDelete(item) else { refused.append(item.url); return nil }
+                        return Request(item)
+                    }
+                    return Plan(choices: choices, refused: refused, readOnlyRefusal: nil)
                 } catch {
                     return Plan(choices: [], refused: failed.urls, readOnlyRefusal: readOnlyRefusal, failure: error)
                 }
