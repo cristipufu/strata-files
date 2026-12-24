@@ -376,6 +376,18 @@ final class PaneContainerViewController: NSSplitViewController {
         removeSplitViewItem(item)
     }
 
+    /// Puts `host` on the other side of its neighbor. The divider stays where it is, and the neighbor never leaves the
+    /// window, so it keeps the focus.
+    func moveAcross(_ host: NSViewController) {
+        guard splitViewItems.count == 2, let index = splitViewItems.firstIndex(where: { $0.viewController === host }) else { return }
+        splitView.layoutSubtreeIfNeeded()
+        let item = splitViewItems[index], divider = splitView.arrangedSubviews[0].frame.width
+        removeSplitViewItem(item)
+        insertSplitViewItem(item, at: 1 - index)
+        splitView.layoutSubtreeIfNeeded()
+        splitView.setPosition(divider, ofDividerAt: 0)
+    }
+
     /// NSSplitViewController has no implementation of its own to call.
     override func splitView(_ splitView: NSSplitView, constrainSplitPosition proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
         let even = splitView.evenPosition

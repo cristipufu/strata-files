@@ -1711,6 +1711,8 @@
     "Summarize Again": "もう一度要約",
     "Summary": "要約",
     "Svelte component": "Svelteコンポーネント",
+    "Swap Panes": "ペインを入れ替え",
+    "Swap the two panes": "左右のペインを入れ替え",
     "Sync": "同期",
     "Sync %@": "%@を同期",
     "Sync %lld Items": {

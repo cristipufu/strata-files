@@ -235,6 +235,7 @@ extension BrowserWindowController {
         commands.add(.toggleFolderTree, title: services.preferences.sidebarShowsTree ? String(localized: "Show Places in Sidebar") : String(localized: "Show Folder Tree in Sidebar"),
                      keywords: ["Tree", "Folders", "Favorites", "Navigation", "Hierarchy"])
         commands.add(.toggleDualPane, title: isDualPane ? String(localized: "Single Pane") : String(localized: "Dual Pane"))
+        commands.add(.swapPanes, keywords: ["Switch", "Exchange", "Flip", "Panels", "Left", "Right"])
         for grouping in FolderGrouping.allCases {
             commands.add(.groupBy(grouping), title: String(localized: "Group By") + " · " + grouping.title)
         }
