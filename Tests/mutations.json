@@ -632,6 +632,41 @@
     "tests": "CustomActionRunnerTests/malformedLaunchValuesAreRejectedBeforeDispatchOrCStringConversion"
   },
   {
+    "file": "Strata/Window/BrowserWindowController+CustomActions.swift",
+    "find": "guard window?.toolbar?.items.contains(where: { $0 === item }) == true,",
+    "replace": "guard true,",
+    "rule": "Custom action command accepts a removed toolbar button or a palette preview",
+    "tests": "CustomActionCommandTests/staleCommandsForeignButtonsAndEditingCannotStartAReview"
+  },
+  {
+    "file": "Strata/App/ShortcutStore.swift",
+    "find": "items[id] === item else { return nil }",
+    "replace": "items[id] != nil else { return nil }",
+    "rule": "Custom action command accepts the old File menu item after an edit",
+    "tests": "CustomActionCommandTests/staleCommandsForeignButtonsAndEditingCannotStartAReview"
+  },
+  {
+    "file": "Strata/Browser/CustomActionsMenu.swift",
+    "find": "!request.claimed, request.canStart(),",
+    "replace": "!request.claimed,",
+    "rule": "Custom action command runs a toolbar menu choice in the other pane",
+    "tests": "CustomActionCommandTests/toolbarMenuMatchesContextAndCannotFollowAnotherPaneOrTab"
+  },
+  {
+    "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "guard response == .alertFirstButtonReturn, work.browser != nil else { return cancel() }",
+    "replace": "guard work.browser != nil else { return cancel() }",
+    "rule": "Custom action command treats Cancel as Run",
+    "tests": "CustomActionCommandTests/menuAndButtonReviewOnlyTheFocusedSelectionAndRequireRun"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "        actionSession.cancel()",
+    "replace": "",
+    "rule": "Custom action command continues a lookup after selection changes",
+    "tests": "CustomActionCommandTests/changingSelectionDuringShortcutVerificationDropsTheRequest"
+  },
+  {
     "file": "Strata/Browser/CustomActionsMenu.swift",
     "find": "self?.invalidate()",
     "replace": "_ = self",

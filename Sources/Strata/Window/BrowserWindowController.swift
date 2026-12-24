@@ -119,7 +119,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func setUpToolbar(in window: BrowserWindow) {
         let toolbar = NSToolbar(identifier: services.preferences.domainName + ".main")
         toolbar.delegate = self
-        toolbarCustomization = BrowserToolbar(toolbar, preferences: services.preferences, window: window)
+        toolbarCustomization = BrowserToolbar(toolbar, services: services, window: window)
     }
 
     private func wireBars() {
@@ -988,6 +988,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 extension BrowserWindowController: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(performCustomAction(_:)):
+            guard let id = services.shortcuts.registeredAction(item) else { return false }
+            return actionBrowser?.canRunAction(id) == true
+        case #selector(manageActionCommands(_:)): return !isClosed && window?.attachedSheet == nil
         case #selector(syncViewMode(_:)):
             item.state = item.tag == browser.effectiveMode.rawValue ? .on : .off
             return BrowserViewMode(rawValue: item.tag).map(browser.supportsMode) ?? false

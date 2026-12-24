@@ -1,4 +1,5 @@
 import AppKit
+import StrataActions
 
 /// Native command definitions shared by menus, the toolbar and the palette. Identity follows the action and tag
 /// already used by Settings ▸ Shortcuts, so changing a title or language never changes the command or its shortcut.
@@ -167,6 +168,11 @@ struct StrataCommand {
         return command
     }
 
+    static func customAction(_ action: CustomAction) -> Self {
+        Self(action.name, #selector(BrowserWindowController.performCustomAction(_:)), .window,
+             id: action.commandID, symbol: action.icon)
+    }
+
     static func container(_ action: ContainerAction) -> Self {
         var command = Self(ContainerControl.title(action), #selector(BrowserViewController.containerAction(_:)), .browser,
                            id: "containerAction:" + action.rawValue, symbol: ContainerControl.symbol(action))
@@ -176,5 +182,16 @@ struct StrataCommand {
 
     private static func function(_ key: Int) -> String {
         UnicodeScalar(key).map { String(Character($0)) } ?? ""
+    }
+}
+
+extension CustomAction {
+    private static let commandPrefix = "customAction."
+    var commandID: String { Self.commandPrefix + id.uuidString }
+
+    static func commandID(_ raw: String) -> UUID? {
+        guard raw.hasPrefix(commandPrefix), let id = UUID(uuidString: String(raw.dropFirst(commandPrefix.count))),
+              raw == commandPrefix + id.uuidString else { return nil }
+        return id
     }
 }

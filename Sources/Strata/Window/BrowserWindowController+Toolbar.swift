@@ -1,4 +1,5 @@
 import AppKit
+import StrataActions
 
 extension BrowserWindowController: NSToolbarDelegate, NSToolbarItemValidation {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -6,13 +7,22 @@ extension BrowserWindowController: NSToolbarDelegate, NSToolbarItemValidation {
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        BrowserToolbar.allowed
+        BrowserToolbar.allowed(in: services)
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         if let command = BrowserToolbar.command(id) { return makeCommandItem(command, id) }
+        if let actionID = CustomAction.commandID(id.rawValue) {
+            let item = NSToolbarItem(itemIdentifier: id)
+            let action = services.customActions.catalog?.actions.first { $0.id == actionID }
+            BrowserToolbar.configure(item, action: action, shortcuts: services.shortcuts)
+            item.target = self
+            item.action = #selector(performActionButton(_:))
+            return item
+        }
         switch id {
+        case .customActions: return ActionMenuToolbarItem(owner: self)
         case .back, .forward: return makeNavigationItem(id)
         case .pathBar: return makeLocationItem(id, inserted: flag)
         case .sidebarMode: return makeSidebarModeItem(id, inserted: flag)
@@ -26,6 +36,9 @@ extension BrowserWindowController: NSToolbarDelegate, NSToolbarItemValidation {
     }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        if let id = CustomAction.commandID(item.itemIdentifier.rawValue) {
+            return actionBrowser?.canRunAction(id) == true
+        }
         if let command = BrowserToolbar.command(item.itemIdentifier) {
             if command.id == StrataCommand.toggleHiddenFiles.id { showHiddenFilesState(in: item) }
             return toolbarCommandAvailable(command)
