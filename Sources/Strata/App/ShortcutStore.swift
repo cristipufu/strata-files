@@ -111,6 +111,7 @@ final class ShortcutStore {
 
     // Menu validation and the shortcut list may ask for every command in one pass.
     private var choices: [String: Combo]
+    private var assignments: [String: Combo] = [:]
 
     var overrides: [String: Combo] {
         get { choices }
@@ -241,37 +242,32 @@ final class ShortcutStore {
         return CustomAction.commandID(id)
     }
 
-    /// Puts every command's current shortcut on its menu item.
     private func apply() {
         revision = UUID()
-        let chosen = overrides
+        assignments = resolveAssignments()
         for (id, item) in items {
-            // An alias goes quiet once its command has another shortcut (or another command took its keys).
-            if let twin = aliasOf[id], chosen[twin] != nil {
-                item.keyEquivalent = ""
-                continue
-            }
-            // An alternate is its partner's shortcut with ⌥.
-            if let partner = alternateOf[id] {
-                let base = effective(partner, chosen: chosen)
-                item.keyEquivalent = base.key
-                item.keyEquivalentModifierMask = base.key.isEmpty ? [] : base.flags.union(.option)
-                continue
-            }
-            let combo = effective(id, chosen: chosen)
+            let combo = combo(for: id)
             item.keyEquivalent = combo.key
             item.keyEquivalentModifierMask = combo.flags
         }
     }
 
-    /// A command's keys: your choice for it, else its built-in shortcut, unless you already gave those keys to another
-    /// command. A shortcut you saved wins over a command's default, also one that came with a later version; nothing
-    /// is written, so your choices stay exactly as saved.
-    private func effective(_ id: String, chosen: [String: Combo]) -> Combo {
-        if let own = chosen[id] { return own }
-        let builtIn = defaults[id] ?? .cleared
-        let taken = chosen.contains { $0.key != id && !$0.value.key.isEmpty && $0.value.key == builtIn.key && $0.value.flags == builtIn.flags }
-        return taken ? .cleared : builtIn
+    /// Saved choices win over defaults, including those added by a later version. Derive Option-alternates last
+    /// so changing Move to Trash can never give Delete Immediately the keys of a different command.
+    private func resolveAssignments() -> [String: Combo] {
+        var result = choices.filter { alternateOf[$0.key] == nil }
+        let taken = Set(result.values)
+        for (id, keys) in defaults where result[id] == nil && alternateOf[id] == nil {
+            if let twin = aliasOf[id], choices[twin] != nil { continue }
+            if !taken.contains(keys) { result[id] = keys }
+        }
+        for (id, partner) in alternateOf {
+            guard let base = result[partner], !base.key.isEmpty else { continue }
+            let keys = Combo(key: base.key, modifiers: base.flags.union(.option).rawValue)
+            guard !result.values.contains(keys), systemConflict(for: keys, includingAlternates: false) == nil else { continue }
+            result[id] = keys
+        }
+        return result
     }
 
     /// The actual menu keys include aliases and Option-alternates, which follow their partner's customized keys.
@@ -281,7 +277,7 @@ final class ShortcutStore {
     }
 
     func combo(for id: String) -> Combo {
-        effective(id, chosen: overrides)
+        assignments[id] ?? .cleared
     }
 
     func isCustomized(_ id: String) -> Bool {
@@ -302,10 +298,11 @@ final class ShortcutStore {
 
     /// A shortcut that can't be taken: one macOS puts in the menus itself (Show All Tabs, Emoji & Symbols…), or an
     /// ⌥-alternate's (Delete Immediately…, which follows Move to Trash).
-    func systemConflict(for combo: Combo) -> String? {
+    func systemConflict(for combo: Combo, includingAlternates: Bool = true) -> String? {
         guard !combo.key.isEmpty, let menu = installedMenu else { return nil }
-        let alternates = Set(alternateOf.keys.compactMap { items[$0] }.map(ObjectIdentifier.init))
-        let ours = Set(items.values.map(ObjectIdentifier.init)).subtracting(alternates)
+        let ours = Set(items.compactMap { id, item in
+            includingAlternates && alternateOf[id] != nil ? nil : ObjectIdentifier(item)
+        })
         func search(_ menu: NSMenu) -> String? {
             for item in menu.items {
                 if let submenu = item.submenu, let found = search(submenu) { return found }

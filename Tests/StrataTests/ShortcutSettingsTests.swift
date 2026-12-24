@@ -81,6 +81,37 @@ import Testing
         #expect(shortcuts.combo(for: StrataCommand.duplicate.id) == keys)
     }
 
+    @Test func reassigningMoveToTrashKeepsOtherShortcutsOffDeleteImmediately() throws {
+        let trash = StrataCommand.moveToTrash, delete = StrataCommand.deleteImmediately
+        let alternate = delete.menuItem()
+        alternate.isAlternate = true
+        menu.insertItem(trash.menuItem(), at: 1)
+        menu.insertItem(alternate, at: 2)
+        shortcuts.install(menu)
+        let primary = ShortcutStore.Combo(key: "p", modifiers: NSEvent.ModifierFlags.control.rawValue)
+        let keys = ShortcutStore.Combo(key: "p", modifiers: primary.flags.union(.option).rawValue)
+        let actionItem = try #require(menu.items.last?.submenu?.items.first)
+        try #require(ShortcutChange(shortcuts, keys, to: first.commandID)).commit()
+        try #require(ShortcutChange(shortcuts, primary, to: trash.id)).commit()
+        #expect(actionItem.keyEquivalent == keys.key && actionItem.keyEquivalentModifierMask == keys.flags)
+        #expect(shortcuts.combo(for: trash.id) == primary)
+        #expect(alternate.keyEquivalent.isEmpty && shortcuts.combo(for: delete.id) == .cleared)
+        #expect(shortcuts.live("⌥⌘⌫").isEmpty)
+
+        shortcuts.reset(first.commandID)
+        #expect(alternate.keyEquivalent == keys.key && alternate.keyEquivalentModifierMask == keys.flags)
+        #expect(shortcuts.live("⌥⌘⌫") == keys.display)
+        #expect(shortcuts.systemConflict(for: keys) == alternate.title)
+        let system = menu.addItem(withTitle: "System", action: #selector(NSWindow.performClose(_:)), keyEquivalent: keys.key)
+        system.keyEquivalentModifierMask = keys.flags
+        shortcuts.set(primary, for: trash.id)
+        #expect(alternate.keyEquivalent.isEmpty && shortcuts.systemConflict(for: keys) == system.title)
+        menu.removeItem(system)
+        shortcuts.reset(trash.id)
+        shortcuts.set(keys, for: trash.id)
+        #expect(shortcuts.combo(for: trash.id) == keys && alternate.keyEquivalent.isEmpty)
+    }
+
     private final class Editor: NSView {
         var allowsResigning = false
         override var acceptsFirstResponder: Bool { true }

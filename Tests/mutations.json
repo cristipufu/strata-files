@@ -681,6 +681,20 @@
     "tests": "ShortcutSettingsTests/aSystemCommandAddedDuringAnAlertKeepsItsKeys"
   },
   {
+    "file": "Strata/App/ShortcutStore.swift",
+    "find": "guard !result.values.contains(keys), systemConflict(for: keys, includingAlternates: false) == nil else { continue }",
+    "replace": "guard systemConflict(for: keys, includingAlternates: false) == nil else { continue }",
+    "rule": "Custom action command shares its keys with Delete Immediately after reassignment",
+    "tests": "ShortcutSettingsTests/reassigningMoveToTrashKeepsOtherShortcutsOffDeleteImmediately"
+  },
+  {
+    "file": "Strata/App/ShortcutStore.swift",
+    "find": "guard !result.values.contains(keys), systemConflict(for: keys, includingAlternates: false) == nil else { continue }",
+    "replace": "guard !result.values.contains(keys) else { continue }",
+    "rule": "Custom action command gives Delete Immediately a system shortcut after reassignment",
+    "tests": "ShortcutSettingsTests/reassigningMoveToTrashKeepsOtherShortcutsOffDeleteImmediately"
+  },
+  {
     "file": "Strata/Browser/CustomActionsMenu.swift",
     "find": "guard (1...CustomAction.maximumItems).contains(count) else { return nil }",
     "replace": "guard (1..<CustomAction.maximumItems).contains(count) else { return nil }",

@@ -135,6 +135,10 @@ import Testing
         #expect(!contains(first.name, in: root))
         shortcuts.set(keys, for: first.commandID)
         #expect(contains(first.name, in: root))
+        let search = try #require(root.subviews.compactMap { $0 as? NSSearchField }.first)
+        search.stringValue = keys.display
+        reference.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search))
+        #expect(contains(first.name, in: root))
         let renamed = ActionFixtures.action("Resize my photos", id: first.id)
         try await store.save([renamed], replacing: #require(store.available))
         #expect(contains(renamed.name, in: root) && !contains(first.name, in: root))

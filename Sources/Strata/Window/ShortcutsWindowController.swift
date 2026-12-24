@@ -196,9 +196,10 @@ final class ShortcutsWindowController: NSWindowController, NSSearchFieldDelegate
     private func rebuild(filter: String) {
         content.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let query = filter.trimmingCharacters(in: .whitespaces).lowercased()
-        func addSection(_ heading: String, _ all: [(keys: [String], action: String)], builtIn: Bool) {
+        func addSection(_ heading: String, _ all: [(keys: [String], action: String)]) {
             let items = query.isEmpty ? all : all.filter {
-                $0.action.lowercased().contains(query) || $0.keys.joined(separator: " ").lowercased().contains(query)
+                $0.action.lowercased().contains(query) || $0.keys.joined().lowercased().contains(query)
+                    || $0.keys.joined(separator: " ").lowercased().contains(query)
                     || heading.lowercased().contains(query)
             }
             guard !items.isEmpty else { return }
@@ -210,19 +211,19 @@ final class ShortcutsWindowController: NSWindowController, NSSearchFieldDelegate
                 content.setCustomSpacing(22, after: previous)
             }
             for item in items {
-                let row = ShortcutRow(keys: builtIn ? liveKeys(item.keys) : item.keys, action: item.action)
+                let row = ShortcutRow(keys: item.keys, action: item.action)
                 content.addArrangedSubview(row)
                 row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -44).isActive = true
             }
         }
         for section in Self.sections {
-            addSection(section.title, section.items.map { ($0.keys, String(localized: $0.action)) }, builtIn: true)
+            addSection(section.title, section.items.map { (liveKeys($0.keys), String(localized: $0.action)) })
         }
         addSection(String(localized: "Custom Actions"), store.commands.compactMap { command in
             guard CustomAction.commandID(command.id) != nil else { return nil }
             let keys = store.combo(for: command.id).display
             return keys.isEmpty ? nil : (Self.keycaps(keys), command.title)
-        }, builtIn: false)
+        })
         if content.arrangedSubviews.isEmpty {
             let none = NSTextField(labelWithString: String(localized: "No shortcuts match “\(filter)”."))
             none.textColor = .secondaryLabelColor
