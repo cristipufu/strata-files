@@ -2774,11 +2774,11 @@
     "tests": "CacheRemovalTests/pruning"
   },
   {
-    "file": "Strata/AI/SemanticIndex.swift",
-    "find": "        try? FileManager.default.removeItem(at: storeURL)",
-    "replace": "        try? FileManager.default.removeItem(at: configuration.storeDirectory)",
-    "rule": "Resetting the content index removes its whole folder",
-    "tests": "CacheRemovalTests/resetting"
+    "file": "Strata/Index/ContentIndexDatabase.swift",
+    "find": "try files.remove(format: .database)",
+    "replace": "try files.remove(format: .database, named: \"notes.txt\")",
+    "rule": "Semantic reset removes only its own database and recovery files",
+    "tests": "CacheRemovalTests/resettingTheContentIndexRemovesOnlyItsStore"
   },
   {
     "file": "Strata/Model/SecureStorage.swift",
@@ -3149,8 +3149,8 @@
     "tests": "IndexWorkerTests/aChildGoneFromItsFolderLeavesTheIndex"
   },
   {
-    "file": "Strata/AI/SemanticIndex.swift",
-    "find": "sentenceRows = VectorRows(dimension: configuration.sentenceEmbeddings ? Embedder.sentenceDimension : 0)",
+    "file": "Strata/AI/SemanticCorpus.swift",
+    "find": "sentenceRows = VectorRows(dimension: sentences ? Embedder.sentenceDimension : 0)",
     "replace": "sentenceRows = VectorRows(dimension: Embedder.sentenceDimension)",
     "rule": "Memory: disabled sentence embeddings allocate no vector storage",
     "tests": "SemanticMemoryTests"
@@ -11586,8 +11586,8 @@
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "            guard !Task.isCancelled, scope.accepts(policy) else { return }\n            if let record,",
-    "replace": "            if Task.isCancelled { remove(path) }\n            if let record,",
+    "find": "            guard current() else { return }\n            if let record,",
+    "replace": "            if Task.isCancelled { library.remove(path) }\n            if let record,",
     "rule": "Semantic cancellation preserves existing passages after a cancelled refresh",
     "tests": "EmbedderCancellationTests/aCancelledRefreshPreservesItsExistingPassagesAndSavedIndex"
   },
@@ -12857,30 +12857,30 @@
     "tests": "IndexWorkerTests/aFailedDescendantCanRecoverAfterItsParentsDeepRead"
   },
   {
-    "file": "Strata/AI/SemanticIndex.swift",
-    "find": "        if !chunks.isEmpty { indexedFileCount += 1 }\n        unsavedChanges += 1",
-    "replace": "        unsavedChanges += 1",
+    "file": "Strata/AI/SemanticCorpus.swift",
+    "find": "        if !chunks.isEmpty { indexedFileCount += 1 }",
+    "replace": "        // Leave the new document uncounted.",
     "rule": "Semantic progress: new searchable documents increment their count",
     "tests": "SemanticProgressTests"
   },
   {
-    "file": "Strata/AI/SemanticIndex.swift",
-    "find": "            if !chunks.isEmpty { indexedFileCount += 1 }",
-    "replace": "            // Forget the loaded searchable document.",
+    "file": "Strata/AI/SemanticCorpus.swift",
+    "find": "        remove(path)\n        var chunks:",
+    "replace": "        var chunks:",
     "rule": "Semantic progress: loaded duplicate records count each searchable path once",
     "tests": "SemanticProgressTests"
   },
   {
-    "file": "Strata/AI/SemanticIndex.swift",
+    "file": "Strata/AI/SemanticCorpus.swift",
     "find": "        if !file.chunks.isEmpty { indexedFileCount -= 1 }",
-    "replace": "        // Leave removed records counted.",
+    "replace": "        // Keep removed documents counted.",
     "rule": "Semantic progress: replaced and removed documents update their count",
     "tests": "SemanticProgressTests"
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "        indexedFileCount = 0\n        wordRows.removeAll()",
-    "replace": "        wordRows.removeAll()",
+    "find": "        writing = nil\n        library = SemanticLibrary(sentences: configuration.sentenceEmbeddings)",
+    "replace": "        writing = nil",
     "rule": "Semantic progress: reset clears the searchable document count",
     "tests": "SemanticProgressTests"
   },
@@ -12901,20 +12901,20 @@
   {
     "file": "Strata/AI/SemanticIndex.swift",
     "find": "if now() - lastSave >= Self.checkpointInterval { await save() }",
-    "replace": "if unsavedChanges >= 100 || now() - lastSave >= Self.checkpointInterval { await save() }",
+    "replace": "if indexedFileCount >= 100 || now() - lastSave >= Self.checkpointInterval { await save() }",
     "rule": "Semantic checkpoint: document counts cannot cause checkpoints before their interval",
     "tests": "SemanticProgressTests/checkpointsWaitForTheirIntervalAndCompletionAlwaysSaves"
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "            unsavedChanges += changes",
-    "replace": "            // Forget the failed snapshot.",
-    "rule": "Semantic checkpoint: failed snapshots remain pending for the next save",
+    "find": "            library.retry(write.checkpoint)",
+    "replace": "            // Lose the failed changes.",
+    "rule": "Semantic checkpoint: failed changes remain pending for the next save",
     "tests": "SemanticProgressTests/aFailedSaveRetainsItsChangesForTheNextAttempt"
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "            await save()\n            throw error",
+    "find": "            if pass === current { await save() }\n            throw error",
     "replace": "            throw error",
     "rule": "Semantic checkpoint: cancellation checkpoints the documents already finished",
     "tests": "SemanticProgressTests/cancellingAnUpdateSavesFinishedDocumentsBeforeTheCheckpointInterval"
@@ -13188,8 +13188,8 @@
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "        for path in files.keys where scanned.found[path] == nil && !Self.isDatalessOrInsideDataless(path, dataless: scanned.dataless) {",
-    "replace": "        for path in files.keys where scanned.found[path] == nil {",
+    "find": "for path in library.corpus.files.keys where scanned.found[path] == nil && !Self.isDatalessOrInsideDataless(path, dataless: scanned.dataless) {",
+    "replace": "for path in library.corpus.files.keys where scanned.found[path] == nil {",
     "rule": "Documents offloaded to iCloud stay in the content index",
     "tests": "SemanticProgressTests/datalessCloudFilesAreSkippedWithoutStampingAndIndexedOnceDownloadedWithUnchangedMetadata"
   },
@@ -13713,8 +13713,8 @@
   },
   {
     "file": "Strata/Index/IndexDatabaseFiles.swift",
-    "find": "if format != .plain { try sweepStaleTemporaries() }",
-    "replace": "if format == .database { try sweepStaleTemporaries() }",
+    "find": "if format != .plain { try sweepStaleTemporaries(of: name) }",
+    "replace": "if format == .database { try sweepStaleTemporaries(of: name) }",
     "rule": "The saved index: the temporary files an earlier format's saves left behind go with it",
     "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse"
   },
@@ -16085,7 +16085,7 @@
     "find": "O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC",
     "replace": "O_DIRECTORY | O_CLOEXEC",
     "rule": "Index audit: retirement refuses a redirected state directory",
-    "tests": "IndexSwitchTests/retirementLeavesFilesAloneWhenTheStateDirectoryIsALink"
+    "tests": "IndexSwitchTests/retirementLeavesFilesAloneWhenTheStateDirectoryIsALink|CacheRemovalTests/contentStorageCannotReadWriteOrResetThroughALinkedParent"
   },
   {
     "file": "Strata/Index/IndexDatabaseFiles.swift",
@@ -17040,5 +17040,68 @@
     "replace": "path == plan.root",
     "rule": "Exact remote names: a preview publishes into the other spelling of the target directory",
     "tests": "SFTPPublishTests/aDifferentSpellingCannot"
+  },
+  {
+    "file": "Strata/Index/ContentIndexDatabase.swift",
+    "find": "try files.remove(format: .database)",
+    "replace": "try? files.remove(format: .database)",
+    "rule": "Semantic reset reports a directory in place of its database",
+    "tests": "CacheRemovalTests/contentResetDoesNotRecursivelyRemoveADirectoryInPlaceOfTheIndex"
+  },
+  {
+    "file": "Strata/Index/ContentIndexDatabase.swift",
+    "find": "guard .database(header.revision) == expected else { throw Failure.changed }",
+    "replace": "// Accept a stale writer.",
+    "rule": "Semantic checkpoints reject another writer after a deletion",
+    "tests": "SemanticCheckpointTests/aStaleWriterCannotUndoAnotherWritersDeletion"
+  },
+  {
+    "file": "Strata/Index/ContentIndexDatabase.swift",
+    "find": "guard expected == existing else { throw Failure.changed }",
+    "replace": "// Import a replaced snapshot.",
+    "rule": "Semantic import leaves a replaced snapshot alone",
+    "tests": "ContentIndexDatabaseTests/interruptedImportAndAReplacedSnapshotNeverPublishPartialOrStaleRows"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "            guard current() else { return }\n            if let record,",
+    "replace": "            if let record,",
+    "rule": "Semantic reset and forget invalidate a pending document",
+    "tests": "EmbedderCancellationTests/aLateDocumentCannotUndoResetOrForget"
+  },
+  {
+    "file": "Strata/AI/SemanticCheckpoint.swift",
+    "find": "Set(deletions.prefix(Self.maximumDocumentsPerBatch))",
+    "replace": "Set(deletions.prefix(pending.isEmpty ? Self.maximumDocumentsPerBatch : 0))",
+    "rule": "Semantic checkpoints respect the document limit after an interruption",
+    "tests": "SemanticCheckpointTests/aFullIndexAlwaysHasRoomForTheNextBatchAfterAnInterruption"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "        if checkpoint, generation == started { await save() }",
+    "replace": "        // Leave the targeted update in memory.",
+    "rule": "Semantic operation results persist with their owner",
+    "tests": "FileCommandOwnershipTests/operationResultRefreshUsesItsOwningPreferences"
+  },
+  {
+    "file": "Strata/AI/SemanticCheckpoint.swift",
+    "find": "if ids[path] != nil { deletions.insert(path) }",
+    "replace": "if ids[path] != nil || isImporting { deletions.insert(path) }",
+    "rule": "Semantic import never tries to delete a row for a transient document",
+    "tests": "SemanticCheckpointTests/forgettingATransientDocumentDuringImportCannotBlockTheNextSave"
+  },
+  {
+    "file": "Strata/Index/ContentIndexDatabase.swift",
+    "find": "try files.sweepStaleTemporaries()",
+    "replace": "// Keep interrupted content imports.",
+    "rule": "Semantic startup removes only abandoned content database builds",
+    "tests": "ContentIndexDatabaseTests/reopeningSweepsOnlyAbandonedPrivateContentDatabases"
+  },
+  {
+    "file": "Strata/Index/ContentIndexDatabase.swift",
+    "find": "if creating { try checkSource(files, replacing: expected) }",
+    "replace": "// Publish even if another copy saved a new snapshot during import.",
+    "rule": "Semantic import checks the old snapshot again before publishing",
+    "tests": "ContentIndexDatabaseTests/interruptedImportAndAReplacedSnapshotNeverPublishPartialOrStaleRows"
   }
 ]

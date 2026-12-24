@@ -44,7 +44,7 @@ struct SemanticMemoryTests {
         if !sentences { #expect(bytes.sentence == 0) }
         await index.forget(tree.url("document-0.txt"))
         await index.save()
-        let stored = try SemanticFixture.read(from: tree.url("store"))
+        let stored = try SemanticFixture.read(from: tree.url("store"), sentences: sentences)
         #expect(stored.sentences == sentences)
         #expect(stored.files.count == 3)
         for file in stored.files {
@@ -57,7 +57,24 @@ struct SemanticMemoryTests {
         let reopened = SemanticIndex(configuration: configuration(tree.url("store"), sentences: sentences))
         _ = await reopened.search("")
         #expect(await reopened.indexedFileCount == 3)
-        #expect(tree.snapshot() == ["store/", "store/index.sealed"])
+        #expect(tree.snapshot() == ["store/", "store/index-v4.sealed", "store/index.sealed"])
+    }
+
+    @Test func forgettingTheLastSearchableDocumentReleasesBothVectorBuffers() async throws {
+        let tree = try TestTree("store/")
+        var fixture = SemanticFixture.make(passages: 3, sentences: true, root: tree.root)
+        fixture.files[2].chunks = []
+        try SemanticFixture.write(fixture, to: tree.url("store"))
+        let index = SemanticIndex(configuration: configuration(tree.url("store"), sentences: true))
+        await index.forget(tree.url("document-0.txt"))
+        let retained = await index.vectorStorageBytes
+        #expect(retained.word > 0 && retained.sentence > 0)
+        await index.forget(tree.url("document-1.txt"))
+        let released = await index.vectorStorageBytes
+        #expect(released.word == 0 && released.sentence == 0)
+        #expect(await index.save())
+        let saved = try SemanticFixture.read(from: tree.url("store"), sentences: true)
+        #expect(saved.files.map(\.path) == [fixture.files[2].path])
     }
 
     @Test func recycledRowsAndResetKeepDisabledVectorsEmpty() async throws {

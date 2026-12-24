@@ -122,6 +122,7 @@ let modelSources = [
 ]
 
 let indexSources = [
+    "ContentIndexDatabase.swift",
     "DuplicateFinder.swift",
     "FSEventsStream.swift",
     "IndexChanges.swift",
@@ -258,7 +259,7 @@ let package = Package(
         // searches: above the file layer, below the interface.
         .target(
             name: "StrataAI",
-            dependencies: ["StrataQueue", "CNativeReaders", "StrataArchiveClient", "StrataDocumentText"],
+            dependencies: ["StrataQueue", "StrataIndex", "CNativeReaders", "StrataArchiveClient", "StrataDocumentText"],
             path: "Sources/Strata/AI",
             swiftSettings: strataSwiftSettings
         ),

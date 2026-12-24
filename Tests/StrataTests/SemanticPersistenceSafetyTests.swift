@@ -29,13 +29,13 @@ struct SemanticPersistenceSafetyTests {
         let chunk = try #require(file.chunks.first)
         // The real writer counts context terms too, even when the passage itself is only two characters.
         #expect(chunk.length > chunk.text.utf16.count)
-        let bytes = try Data(contentsOf: tree.url("state/index.sealed"))
+        let bytes = try Data(contentsOf: tree.url("state/index-v4.sealed"))
         let reopened = SemanticIndex(configuration: configuration)
         #expect(await reopened.search("annual budget report").first?.url.lastPathComponent == name)
         #expect(await reopened.indexedFileCount == 1)
-        #expect(try Data(contentsOf: tree.url("state/index.sealed")) == bytes)
+        #expect(try Data(contentsOf: tree.url("state/index-v4.sealed")) == bytes)
         #expect(tree.text(name) == source)
-        #expect(tree.snapshot() == [name, "state/", "state/index.sealed"].sorted())
+        #expect(tree.snapshot() == [name, "state/", "state/index-v4.sealed"].sorted())
     }
 
     @Test func anIndexMakesItsFolderWhenItFirstSaves() async throws {
@@ -48,7 +48,7 @@ struct SemanticPersistenceSafetyTests {
         #expect(tree.snapshot() == ["notes.txt", "state/", "state/Caches/"])
         await index.refresh(tree.url("notes.txt"))
         await index.save()
-        #expect(tree.snapshot() == ["notes.txt", "state/", "state/Caches/", "state/semantic/", "state/semantic/index.sealed"])
+        #expect(tree.snapshot() == ["notes.txt", "state/", "state/Caches/", "state/semantic/", "state/semantic/index-v4.sealed"])
         let reopened = SemanticIndex(configuration: configuration)
         #expect(await reopened.search("annual budget report").first?.url.lastPathComponent == "notes.txt")
         #expect(await reopened.indexedFileCount == 1)

@@ -276,8 +276,7 @@ import StrataArchives
     private func configureContentScope() {
         let accessible = contentRoots.filter { !Privacy.measuringWouldPrompt($0, browsing: homeFolder) }
         if contentIndex.scope.configure(enabled: preferences.indexesFiles, roots: accessible, excluding: preferences.indexExcludedFolders) {
-            contentPass.stop()
-            cancelContentRefreshes()
+            cancelContentIndexing()
         }
     }
 
@@ -297,16 +296,14 @@ import StrataArchives
         let id = UUID()
         let task = Task(priority: .utility) { [weak self, contentIndex] in
             defer { self?.contentRefreshes[id] = nil }
-            for url in urls {
-                guard !Task.isCancelled else { return }
-                await contentIndex.refresh(url)
-            }
+            await contentIndex.refreshAndSave(urls)
         }
         contentRefreshes[id] = task
         return task
     }
 
-    private func cancelContentRefreshes() {
+    func cancelContentIndexing() {
+        contentPass.stop()
         for task in contentRefreshes.values { task.cancel() }
         contentRefreshes.removeAll()
     }
@@ -331,7 +328,7 @@ import StrataArchives
         preferences.notifications.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
         actionLoading?.cancel()
-        cancelContentRefreshes()
+        cancelContentIndexing()
         if let gitIntegrationObserver { preferences.notifications.removeObserver(gitIntegrationObserver) }
     }
 }

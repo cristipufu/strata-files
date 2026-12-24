@@ -57,11 +57,36 @@ struct StorageContextTests {
         try prefix.withUnsafeMutableBytes { try reader.read(into: $0) }
         #expect(prefix == bytes.prefix(1031))
         #expect(try reader.readToEnd() == bytes.dropFirst(1031))
+        let stopped = try SecureStorage.Reader(url: second.url("index.sealed"), storage: second)
+        var checks = 0
+        #expect(throws: CancellationError.self) {
+            _ = try stopped.readToEnd {
+                checks += 1
+                if checks == 2 { throw CancellationError() }
+            }
+        }
+        #expect(checks == 2)
         // Moving the app's storage root preserves identity; renaming a store does not.
         try sealed.write(to: second.url("other.sealed"))
         #expect(second.read(second.url("other.sealed")) == nil)
         #expect(try Data(contentsOf: second.url("other.sealed")) == sealed)
         #expect(tree.snapshot() == ["first/", "first/Caches/", "first/index.sealed", "second/", "second/Caches/", "second/index.sealed", "second/other.sealed"])
+    }
+
+    @Test func verifyingWithoutKeepingThePayloadStillChecksTheLastChunk() throws {
+        let tree = try TestTree("first/")
+        let storage = context(tree, "first", key: key)
+        let file = storage.url("index.sealed")
+        try storage.write(Data(repeating: 19, count: 2 * 1024 * 1024 + 31), to: file)
+        let reader = try SecureStorage.Reader(url: file, storage: storage)
+        try reader.verifyToEnd { try Task.checkCancellation() }
+        let truncated = try Data(contentsOf: file).dropLast()
+        try truncated.write(to: file)
+        let damaged = try SecureStorage.Reader(url: file, storage: storage)
+        #expect(throws: SecureStorage.Failure.self) {
+            try damaged.verifyToEnd { try Task.checkCancellation() }
+        }
+        #expect(try Data(contentsOf: file) == truncated)
     }
 
     @Test func keyProviderRunsOnceAndUnavailableKeysNeverReplaceFiles() async throws {

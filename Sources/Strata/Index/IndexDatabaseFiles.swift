@@ -37,29 +37,36 @@ nonisolated final class IndexDatabaseFiles {
 
     private static func posixError() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
 
-    private func identity(of name: String) throws -> FileIdentity? {
+    func status(of name: String) throws -> stat? {
         var info = stat()
-        if fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 { return FileIdentity.from(info) }
+        if fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 { return info }
         guard errno == ENOENT else { throw Self.posixError() }
         return nil
+    }
+
+    func identity(of name: String) throws -> FileIdentity? {
+        try status(of: name).map(FileIdentity.from)
     }
 
     private func unlinkIfPresent(_ name: String) throws {
         if unlinkat(directory, name, 0) < 0, errno != ENOENT { throw Self.posixError() }
     }
 
-    func remove(format: Format) throws {
-        let name = url.lastPathComponent
+    func remove(format: Format, named sibling: String? = nil) throws {
+        let name = sibling ?? url.lastPathComponent
+        guard !name.isEmpty, name != ".", name != "..", !name.utf8.contains(0), !name.utf8.contains(UInt8(ascii: "/")) else {
+            throw IndexDatabase.Failure.unsafeFile
+        }
         try unlinkIfPresent(name)
         if format == .database {
             for suffix in IndexDatabase.recoverySuffixes { try unlinkIfPresent(name + suffix) }
         }
         try unlinkIfPresent(name + ".tmp")
-        if format != .plain { try sweepStaleTemporaries() }
+        if format != .plain { try sweepStaleTemporaries(of: name) }
     }
 
-    func sweepStaleTemporaries() throws {
-        let prefix = url.lastPathComponent + "."
+    func sweepStaleTemporaries(of name: String? = nil) throws {
+        let prefix = (name ?? url.lastPathComponent) + "."
         let cutoff = Date.now.timeIntervalSince1970 - Self.staleTemporaryAge
         for name in DirectoryEntryName.names(inFolder: directory) where name.hasPrefix(prefix) && name.hasSuffix(".tmp") {
             guard UUID(uuidString: String(name.dropFirst(prefix.count).dropLast(4))) != nil else { continue }

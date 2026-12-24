@@ -40,6 +40,35 @@ On upgrade, Strata Files imports the v9 database, preserving entry IDs and its f
 v10 base once. The older copy keeps its v9 database. A direct upgrade from v8 can import its sealed snapshot.
 A missing or unusable index or a change of roots requires a new scan. Turning indexing off and on starts a fresh scan.
 
+## Content search
+
+Content search has a separate SQLCipher database in `semantic/index-v4.sealed`. Each row holds one
+document's stamp, title, passages, page offsets, keyword counts and vectors. A file with no readable
+text keeps its stamp and adds nothing to search results. The database uses a stable integer for each
+document. Its ID stays with the path when an edit recycles the passage rows in memory.
+
+A scan checkpoints finished documents every 30 seconds and saves the rest at completion
+or cooperative cancellation. A targeted refresh groups the operation's results on the same schedule. Repeated
+edits to a path share a pending change. An unchanged scan writes nothing. Each transaction commits
+up to 512 documents or 2,048 passages together with a fresh revision. Deletions go first so a restart
+between batches can read the index even when it started at the file limit.
+
+On quit the application cancels its pass and targeted refreshes. They can finish a checkpoint
+while other shutdown work runs. Quit never waits on the content index. After an abrupt exit,
+the next pass resumes from the last committed batch.
+
+A failed write leaves its paths pending. The next attempt takes the latest contents. A writer that
+finds another copy has changed the revision drops its stale view. The next load reads the winning
+revision and the next scan reconciles it with the documents. Reset invalidates outstanding requests
+and waits for the writer to finish before removing the store and its recovery files.
+
+When the database is absent, a compatible encrypted version 3 snapshot in `semantic/index.sealed`
+can still supply results. Its first changed save imports the live documents into a private database
+and publishes it when complete. The old file stays for earlier versions. If the snapshot exceeds
+1 GiB or the file limit, Strata verifies it and rebuilds from the documents. An unreadable database
+never falls back to the snapshot. The index can still serve newly processed documents from memory
+when storage is unavailable. The next full scan retries the read before reconciling changes.
+
 ## Lost events
 
 When macOS reports that events were lost, what was delivered is not everything that changed; a loss is never

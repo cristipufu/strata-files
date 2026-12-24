@@ -151,14 +151,48 @@ struct CacheRemovalTests {
     // MARK: - Strata's own files
 
     @Test func resettingTheContentIndexRemovesOnlyItsStore() async throws {
-        let tree = try TestTree("store/", "store/notes.txt", "store/index.sealed -> ../outside/keep.txt", "outside/", "outside/keep.txt")
+        let kept = ["outside/", "outside/keep.txt", "store/", "store/index-v4.sealed.backup",
+                    "store/index-v4.sealed.notes.tmp", "store/index-v4.sealed-journal-copy", "store/notes.txt"]
+        let tree = try TestTree(kept + ["store/index.sealed -> ../outside/keep.txt",
+                                       "store/index-v4.sealed -> ../outside/keep.txt",
+                                       "store/index-v4.sealed-journal -> ../outside/keep.txt",
+                                       "store/index-v4.sealed-shm", "store/index-v4.sealed-wal",
+                                       "store/index-v4.sealed.tmp", "store/index.sealed.tmp",
+                                       "store/index.plist", "store/index.plist.tmp"])
         var configuration = SemanticIndex.Configuration(roots: [], storage: .shared)
         configuration.storeDirectory = tree.url("store")
         let index = SemanticIndex(configuration: configuration)
-        await index.reset()
+        #expect(await index.reset())
         // A link where the store would be goes as a link; what it pointed to, and anything beside it, stay.
-        #expect(tree.snapshot() == ["outside/", "outside/keep.txt", "store/", "store/notes.txt"])
+        #expect(tree.snapshot() == kept.sorted())
         #expect(tree.text("outside/keep.txt") == "outside/keep.txt")
+    }
+
+    @Test func contentStorageCannotReadWriteOrResetThroughALinkedParent() async throws {
+        let tree = try TestTree("store -> kept", "kept/index.sealed", "kept/index.plist",
+                                "kept/index-v4.sealed", "kept/index-v4.sealed-journal", "documents/one.txt")
+        let before = tree.snapshot()
+        var configuration = SemanticIndex.Configuration(roots: [tree.url("documents")], storage: .shared)
+        configuration.storeDirectory = tree.url("store")
+        let index = SemanticIndex(configuration: configuration)
+        await index.refresh(tree.url("documents/one.txt"))
+        #expect(await index.save() == false)
+        #expect(await index.reset() == false)
+        #expect(tree.snapshot() == before)
+        for path in before where path.hasPrefix("kept/") && !path.hasSuffix("/") {
+            #expect(tree.text(path) == path)
+        }
+    }
+
+    @Test func contentResetDoesNotRecursivelyRemoveADirectoryInPlaceOfTheIndex() async throws {
+        let tree = try TestTree("store/index-v4.sealed/keep.txt", "store/index-v4.sealed-journal")
+        let before = tree.snapshot()
+        var configuration = SemanticIndex.Configuration(roots: [], storage: .shared)
+        configuration.storeDirectory = tree.url("store")
+        let index = SemanticIndex(configuration: configuration)
+        #expect(await index.reset() == false)
+        #expect(tree.snapshot() == before)
+        #expect(tree.text("store/index-v4.sealed/keep.txt") == "store/index-v4.sealed/keep.txt")
     }
 
     @Test func savingAStoreReplacesOnlyItsOwnFile() throws {

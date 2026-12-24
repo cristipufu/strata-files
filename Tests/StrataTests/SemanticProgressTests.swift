@@ -89,7 +89,7 @@ struct SemanticProgressTests {
         let configuration = configuration(tree)
         let clock = Mutex(ContinuousClock.now)
         let index = index(configuration, now: { clock.withLock { $0 } })
-        let saved = configuration.storeDirectory.appending(path: "index.sealed")
+        let saved = configuration.storeDirectory.appending(path: "index-v4.sealed")
         let snapshots = Mutex<[Data?]>([])
         try await index.update { report in
             guard report.phase == .indexing else { return }
@@ -115,7 +115,7 @@ struct SemanticProgressTests {
         let index = index(configuration)
         await index.refresh(tree.url("documents/first.txt"))
         await index.save()
-        let saved = configuration.storeDirectory.appending(path: "index.sealed")
+        let saved = configuration.storeDirectory.appending(path: "index-v4.sealed")
         let previous = try Data(contentsOf: saved)
         try FileManager.default.removeItem(at: saved)
         try FileManager.default.createDirectory(at: saved, withIntermediateDirectories: false)

@@ -39,8 +39,16 @@ struct FileCommandOwnershipTests {
         await services.refreshContent(results)?.value
         #expect(await services.contentIndex.indexedFileCount == 0)
         services.preferences.indexExcludedFolders = []
+        let stopping = try #require(services.refreshContent(results))
+        services.cancelContentIndexing()
+        #expect(stopping.isCancelled)
+        await stopping.value
+        #expect(await services.contentIndex.indexedFileCount == 0)
         await services.refreshContent(results)?.value
         #expect(await services.contentIndex.indexedFileCount == 1)
+        let reopened = SemanticIndex(configuration: await services.contentIndex.configuration)
+        #expect(await reopened.search("quartz").map(\.url.lastPathComponent) == ["quartz.txt"])
+        #expect(await reopened.indexedFileCount == 1)
     }
 
     private func undoManager() -> UndoManager {

@@ -310,6 +310,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         lifecycle.notice("AppKit requested shutdown.")
         recoveryMaintenance.stop()
+        // Let the content index checkpoint finished documents while other shutdown work runs.
+        browserServices.cancelContentIndexing()
         browserServices.windowSession.save()
         browserServices.index.saveNow()
         OperationLog.waitForWrites()

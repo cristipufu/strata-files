@@ -8,7 +8,7 @@ import StrataSupport
 /// Strata's saved state (the file index, the content index, the operation history) reveals what is inside folders that
 /// macOS guards with privacy prompts, like Documents, Desktop and Downloads. A plain copy would let anything running as
 /// you read it without ever asking. The login keychain holds the encryption key. Stream stores use AES-GCM and
-/// publish completed temporary files atomically. The file index derives a key for its transactional database.
+/// publish completed temporary files atomically. The file and content indexes each derive a database key.
 /// The context owns the key provider and private storage directories for both.
 nonisolated package enum SecureStorage {
     private static let log = Logger(subsystem: "dev.strata.app", category: "storage")
@@ -404,19 +404,32 @@ nonisolated package enum SecureStorage {
             }
         }
 
-        package func readToEnd() throws -> Data {
+        package func readToEnd(checkCancellation: () throws -> Void = {}) throws -> Data {
             var data = Data()
+            try consumeToEnd(checkCancellation) { data.append($0) }
+            return data
+        }
+
+        /// Authenticate even the final chunk of a store that's too large to import in memory.
+        package func verifyToEnd(checkCancellation: () throws -> Void) throws {
+            try consumeToEnd(checkCancellation) { _ in }
+        }
+
+        private func consumeToEnd(_ checkCancellation: () throws -> Void, _ consume: (Data) -> Void) throws {
+            var remaining = maximumLength
             while true {
+                try checkCancellation()
                 if position < chunk.count {
-                    guard chunk.count - position <= maximumLength - data.count else { throw Failure() }
-                    data.append(chunk[position...])
+                    let bytes = chunk[position...]
+                    guard bytes.count <= remaining else { throw Failure() }
+                    remaining -= bytes.count
+                    consume(bytes)
                     position = chunk.count
                 }
                 if sawFinal { break }
                 try nextChunk()
             }
             try finish()
-            return data
         }
 
         /// Confirms everything was consumed, through the final chunk (which is empty when the data filled the last one).

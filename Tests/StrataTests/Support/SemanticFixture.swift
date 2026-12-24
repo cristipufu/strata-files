@@ -2,6 +2,7 @@ import Foundation
 #if !MEMORY_BENCHMARK
 @testable import Strata
 @testable import StrataAI
+import StrataIndex
 @testable import StrataConnections
 @testable import StrataDev
 @testable import StrataFiles
@@ -61,8 +62,19 @@ nonisolated enum SemanticFixture {
         try SecureStorage.Context.shared.write(encoder.encode(store), to: directory.appending(path: "index.sealed"))
     }
 
-    static func read(from directory: URL) throws -> Store {
-        guard let data = SecureStorage.Context.shared.read(directory.appending(path: "index.sealed")) else { throw SecureStorage.Failure() }
-        return try PropertyListDecoder().decode(Store.self, from: data)
+    #if !MEMORY_BENCHMARK
+    static func read(from directory: URL, sentences: Bool = false) throws -> Store {
+        let database = ContentIndexDatabase(directory: directory, storage: .shared,
+                                            embeddings: Embedder.revision, sentences: sentences)
+        var files: [File] = []
+        let revision = try database.load { _ in
+            throw SecureStorage.Failure()
+        } document: { _, bytes in
+            guard let bytes else { throw SecureStorage.Failure() }
+            files.append(try PropertyListDecoder().decode(File.self, from: bytes))
+        }
+        guard case .database = revision else { throw SecureStorage.Failure() }
+        return Store(version: 4, sentences: sentences, files: files)
     }
+    #endif
 }
