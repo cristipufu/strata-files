@@ -6,6 +6,10 @@ nonisolated struct ObjectLocation: Equatable, Sendable {
     let port: Int?
     let bucket: String
     let key: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.host == rhs.host && lhs.port == rhs.port && lhs.bucket == rhs.bucket && lhs.key.utf8.elementsEqual(rhs.key.utf8)
+    }
 }
 
 /// A selected revision stays bound to its object, including while its list is on screen.
@@ -121,7 +125,8 @@ nonisolated extension S3Client {
             if let marker { query += [("key-marker", key), ("version-id-marker", marker)] }
             let (body, _) = try await checkedRequest("GET", key: "", query: query)
             let page = try S3Records.parse(body, root: "ListVersionsResult", records: ["Version", "DeleteMarker", "CommonPrefixes"])
-            for (kind, fields) in page.records where kind == "Version" && fields["Key"] == key {
+            for (kind, fields) in page.records where kind == "Version" {
+                guard let name = fields["Key"], ObjectListing.versions.includes(name, prefix: key) else { continue }
                 guard let id = fields["VersionId"], !id.isEmpty, ids.insert(id).inserted,
                       let stamp = fields["LastModified"], let date = fractional.date(from: stamp) ?? whole.date(from: stamp),
                       let size = fields["Size"].flatMap(Int64.init), size >= 0,
@@ -131,7 +136,7 @@ nonisolated extension S3Client {
             guard let truncated = page.fields["IsTruncated"].flatMap(Bool.init) else { throw S3Error.badResponse }
             if !truncated { break }
             guard let nextKey = page.fields["NextKeyMarker"] else { throw S3Error.badResponse }
-            if nextKey != key { break }
+            if !nextKey.utf8.elementsEqual(key.utf8) { break }
             guard let next = page.fields["NextVersionIdMarker"], !next.isEmpty, markers.insert(next).inserted,
                   markers.count < 100 else { throw S3Error.badResponse }
             marker = next

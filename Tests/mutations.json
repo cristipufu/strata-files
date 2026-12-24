@@ -2531,21 +2531,21 @@
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
-    "find": "copied.append(try await client.copyForMove(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count)))",
-    "replace": "let done = try await client.copyForMove(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count)); try await client.removeCopied(done)",
+    "find": "copied.append(try await client.copyForMove(item.key, to: toPrefix + relative))",
+    "replace": "let done = try await client.copyForMove(item.key, to: toPrefix + relative); try await client.removeCopied(done)",
     "rule": "An S3 folder's keys are deleted before all are copied",
     "tests": "S3Tests/aCopyThatFails"
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
-    "find": "let items = try await client.listAll(fromPrefix).filter { $0.key.hasPrefix(fromPrefix) }",
-    "replace": "let items = try await client.listAll(fromPrefix)",
+    "find": "guard let relative = item.relative(to: fromPrefix) else { continue }",
+    "replace": "let relative = item.key.dropFirst(fromPrefix.count)",
     "rule": "An S3 rename trusts a listing that ignores the prefix",
     "tests": "S3Tests/renamingAFolder"
   },
   {
     "file": "Strata/Remote/RemoteSession.swift",
-    "find": "let items = try await client.listAll(prefix).filter { $0.key.hasPrefix(prefix) }",
+    "find": "let items = try await client.listAll(prefix).filter { ObjectListing.descendants.includes($0.key, prefix: prefix) }",
     "replace": "let items = try await client.listAll(prefix)",
     "rule": "An S3 delete trusts a listing that ignores the prefix",
     "tests": "S3Tests/deletingAFolder"
@@ -5302,8 +5302,8 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "temporary: copies.root.appending(path: \".fetching\", directoryHint: .isDirectory)",
-    "replace": "temporary: RemoteCopyStore.shared.root.appending(path: \".fetching\", directoryHint: .isDirectory)",
+    "find": "let staging = copies.root.appending(path: \".fetching\", directoryHint: .isDirectory)",
+    "replace": "let staging = copies.root.deletingLastPathComponent().appending(path: \".fetching\", directoryHint: .isDirectory)",
     "rule": "Remote copy ownership downloads stage into another environments cache",
     "tests": "RemoteCopyOwnershipTests/matchingServerIDsKeepListingsDownloadsAndCleanupInTheirOwnEnvironment"
   },
@@ -16683,5 +16683,138 @@
     "replace": "    func containsListedItem(_ entry: FileEntry) -> Bool {\n        files.copies.contains(path: entry.locationKey)",
     "rule": "Copy URL ownership: a listing classifies a web address as a container copy",
     "tests": "RemoteCopyOwnershipTests/listedAndDirectLookupsAgree"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "String(path.unicodeScalars.drop { $0 == \"/\" })",
+    "replace": "String(path.drop { $0 == \"/\" })",
+    "rule": "Exact remote names: a delete keeps the separator as part of the key",
+    "tests": "S3Tests/deletingAnObjectWithALeading"
+  },
+  {
+    "file": "Strata/Remote/ObjectBucketClient.swift",
+    "find": "return Substring(key.utf8.dropFirst(prefix.utf8.count))",
+    "replace": "return key.dropFirst(prefix.count)",
+    "rule": "Exact remote names: a move shortens the first name after a delimiter",
+    "tests": "S3Tests/renamingAFolderKeeps|S3Tests/deletingAFolderChecks"
+  },
+  {
+    "file": "Strata/Remote/ObjectBucketClient.swift",
+    "find": "case .children, .descendants: key.utf8.starts(with: prefix.utf8)",
+    "replace": "case .children, .descendants: key.hasPrefix(prefix)",
+    "rule": "Exact remote names: a folder matches a sibling instead of its own child",
+    "tests": "S3Tests/deletingAFolderChecks|S3Tests/renamingAFolderKeeps|S3Tests/azureChecksListing|S3Tests/googleChecksListing"
+  },
+  {
+    "file": "Strata/Remote/ObjectBucketClient.swift",
+    "find": "case .versions: key.utf8.elementsEqual(prefix.utf8)",
+    "replace": "case .versions: key == prefix",
+    "rule": "Exact remote names: a revision listing includes the neighboring key",
+    "tests": "S3Tests/restoringAnObjectRejects|S3Tests/azureChecksListing|S3Tests/googleChecksListing"
+  },
+  {
+    "file": "Strata/Remote/ObjectVersions.swift",
+    "find": "lhs.key.utf8.elementsEqual(rhs.key.utf8)",
+    "replace": "lhs.key == rhs.key",
+    "rule": "Exact remote names: a revision can overwrite a different object",
+    "tests": "S3Tests/restoringAnObjectRejects"
+  },
+  {
+    "file": "Strata/Remote/GoogleStorageClient.swift",
+    "find": "object.name.utf8.elementsEqual(key.utf8)",
+    "replace": "object.name == key",
+    "rule": "Exact remote names: metadata from a neighboring object permits an upload",
+    "tests": "S3Tests/googleChecksListing"
+  },
+  {
+    "file": "Strata/Remote/GoogleStorageClient.swift",
+    "find": "result.resource?.name.utf8.elementsEqual(destination.utf8) == true",
+    "replace": "result.resource?.name == destination",
+    "rule": "Exact remote names: a different copy result releases the original for deletion",
+    "tests": "S3Tests/googleWillNotRelease"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "scalars.dropFirst().split(separator: \"/\", omittingEmptySubsequences: false).map(String.init)",
+    "replace": "path.dropFirst().split(separator: \"/\", omittingEmptySubsequences: false).map(String.init)",
+    "rule": "Exact remote names: a bucket or FTP folder absorbs a leading mark",
+    "tests": "S3Tests/accountMutationsAddress|FTPPublishingTests/aLeadingMark"
+  },
+  {
+    "file": "Strata/Remote/FTPPublishing.swift",
+    "find": "$0.name.utf8.elementsEqual(component.utf8)",
+    "replace": "$0.name == component",
+    "rule": "Exact remote names: a different FTP spelling authorizes a deletion",
+    "tests": "FTPPublishingTests/aDifferentFTP"
+  },
+  {
+    "file": "Strata/Remote/FTPListing.swift",
+    "find": "names.insert(FilePathKey(name)).inserted",
+    "replace": "names.insert(FilePathKey(name.precomposedStringWithCanonicalMapping)).inserted",
+    "rule": "Exact remote names: FTP treats a neighboring entry as a duplicate",
+    "tests": "FTPTests/aListingKeepsBothFTP"
+  },
+  {
+    "file": "Strata/Remote/FTPListing.swift",
+    "find": "let name = String(bytes: bytes[bytes.index(after: space)...], encoding: .utf8)",
+    "replace": "let name = String(bytes: bytes[bytes.index(after: space)...], encoding: .utf8)?.trimmingCharacters(in: .nonBaseCharacters)",
+    "rule": "Exact remote names: an FTP listing drops a leading mark from the filename",
+    "tests": "FTPPublishingTests/aLeadingMark|FTPTests/aListingKeepsBothFTP"
+  },
+  {
+    "file": "Strata/Connections/RemoteServer.swift",
+    "find": "return FilePathKey(from).contains(FilePathKey(to))",
+    "replace": "return to == from || to.hasPrefix(from + \"/\")",
+    "rule": "Exact remote names: a relay accepts a child in another view of the same bucket",
+    "tests": "ObjectAccountBrowserTests/mixedScopeRelay"
+  },
+  {
+    "file": "Strata/Connections/RemoteServer.swift",
+    "find": "!reachesSomewhereElse(than: other) && FilePathKey(source).contains(FilePathKey(destination))",
+    "replace": "!reachesSomewhereElse(than: other) && (destination == source || destination.hasPrefix(source + \"/\"))",
+    "rule": "Exact remote names: a relay copies into a child of its own source",
+    "tests": "RemoteRelayTests/aRelayRefuses"
+  },
+  {
+    "file": "Strata/Connections/RemoteServer.swift",
+    "find": "$0.path.map(FilePathKey.init) == path.map(FilePathKey.init)",
+    "replace": "$0.path == path",
+    "rule": "Exact remote names: a new connection selects a differently spelled saved folder",
+    "tests": "ConnectionProfileTests/anotherSpelling"
+  },
+  {
+    "file": "Strata/Connections/RemoteServer.swift",
+    "find": "return scalars.split(separator: \"/\").allSatisfy {",
+    "replace": "return path.split(separator: \"/\").allSatisfy {",
+    "rule": "Exact remote names: a start folder hides a parent component before a leading mark",
+    "tests": "ConnectionProfileTests/aStartFolder"
+  },
+  {
+    "file": "Strata/Remote/RemoteCopyStore.swift",
+    "find": "S3Signer.encode(String(path.unicodeScalars.dropFirst()), keepSlash: true)",
+    "replace": "S3Signer.encode(String(path.dropFirst()), keepSlash: true)",
+    "rule": "Exact remote names: the copied address drops a leading mark",
+    "tests": "ObjectAccountBrowserTests/copyingAnObjectAddress"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard copies.matches(url, path: path, top: top) else { throw CancellationError() }",
+    "replace": "",
+    "rule": "Exact remote names: a pending write ignores a different name assigned during connection",
+    "tests": "ServerSpellingTests/aDifferentSpellingWhileConnecting|SFTPPublishTests/aDifferentSpellingCannot"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "if mayReplace { try verifySpelling(destination, under: top) }",
+    "replace": "",
+    "rule": "Exact remote names: a transfer skips the last check of an approved replacement",
+    "tests": "ServerSpellingTests/aDifferentSpellingWhileConnecting"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "path.utf8.elementsEqual(plan.root.utf8)",
+    "replace": "path == plan.root",
+    "rule": "Exact remote names: a preview publishes into the other spelling of the target directory",
+    "tests": "SFTPPublishTests/aDifferentSpellingCannot"
   }
 ]

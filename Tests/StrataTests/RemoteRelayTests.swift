@@ -5,6 +5,18 @@ import Testing
 @testable import StrataModel
 
 struct RemoteRelayTests {
+    @Test func aRelayRefusesAChildWithALeadingMarkBeforeOpeningASession() async throws {
+        let tree = try TestTree(), server = try RemoteServer.sftp(from: "fixture.invalid").get()
+        let copies = RemoteCopyStore(root: tree.root) { _ in server }
+        let calls = Counter(), files = RemoteFiles(copies: copies, backends: { _ in calls.add(1); throw RemoteError.unknownServer })
+        let source = copies.top(of: server.id).appending(path: "chosen")
+        await #expect(throws: POSIXError(.EINVAL)) {
+            _ = try await files.relay(source, from: server, into: source.appending(path: "\u{301}child"), expected: server,
+                                      replacing: [], stop: StopFlag(), progress: { _ in })
+        }
+        #expect(calls.value == 0)
+    }
+
     @Test func twoServersCopyAFolderWithoutFetchingTheSourceCache() async throws {
         let local = try TestTree("project/large", "project/nested/a"), target = try TestTree("unrelated"), cache = try TestTree()
         let content = Data(repeating: 0x7d, count: 3 << 20)

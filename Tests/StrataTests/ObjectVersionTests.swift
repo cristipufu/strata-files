@@ -4,6 +4,31 @@ import Testing
 @testable import StrataFiles
 
 extension S3Tests {
+    @Test func restoringAnObjectRejectsTheOtherSpellingBeforeWriting() async throws {
+        let client = client(), writes = Counter()
+        let name = "Café", other = "Cafe\u{301}"
+        FakeS3.answer = { request in
+            switch request.httpMethod {
+            case "HEAD": return (200, ["ETag": "\"etag\"", "x-amz-version-id": "current"], Data())
+            case "GET":
+                let versions = [(name, "chosen"), (other, "other")].map { key, id in
+                    "<Version><Key>\(key)</Key><VersionId>\(id)</VersionId><IsLatest>false</IsLatest><LastModified>2026-01-02T03:04:05Z</LastModified><Size>1</Size></Version>"
+                }.joined()
+                return (200, [:], Data("<ListVersionsResult><IsTruncated>false</IsTruncated>\(versions)</ListVersionsResult>".utf8))
+            case "PUT":
+                writes.add(1)
+                return (200, [:], Data("<CopyObjectResult><ETag>copy</ETag></CopyObjectResult>".utf8))
+            default: return (405, [:], Data())
+            }
+        }
+        let details = try await client.metadata(for: name)
+        let versions = try await client.revisions(for: name)
+        #expect(versions.map(\.id) == ["chosen"])
+        let old = try #require(versions.first)
+        await #expect(throws: S3Error.changed) { try await client.restore(old, key: other, expected: details) }
+        #expect(writes.value == 0)
+    }
+
     @Test func restoringAnObjectVersionOnlyCopiesTheChosenRevisionOverTheInspectedObject() async throws {
         let client = client()
         let puts = Mutex<[URLRequest]>([])

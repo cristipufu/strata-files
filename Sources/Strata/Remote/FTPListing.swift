@@ -9,7 +9,7 @@ nonisolated enum FTPListing {
         dates.locale = Locale(identifier: "en_US_POSIX")
         dates.timeZone = TimeZone(secondsFromGMT: 0)
         dates.dateFormat = "yyyyMMddHHmmss"
-        var names: Set<String> = []
+        var names: Set<FilePathKey> = []
         var entries: [ListedEntry] = []
         var cursor = data.startIndex
         while cursor < data.endIndex {
@@ -17,18 +17,19 @@ nonisolated enum FTPListing {
             let raw = try nextLine(in: data, cursor: &cursor)
             if raw.isEmpty { continue }
             let bytes = raw.last == 13 ? raw.dropLast() : raw[...]
-            guard let line = String(bytes: bytes, encoding: .utf8), let space = line.firstIndex(of: " ")
+            guard let space = bytes.firstIndex(of: UInt8(ascii: " ")),
+                  let attributes = String(bytes: bytes[..<space], encoding: .utf8),
+                  let name = String(bytes: bytes[bytes.index(after: space)...], encoding: .utf8)
             else { throw CocoaError(.fileReadCorruptFile) }
-            let name = String(line[line.index(after: space)...])
             var facts: [String: String] = [:]
-            for fact in line[..<space].split(separator: ";") {
+            for fact in attributes.split(separator: ";") {
                 guard let separator = fact.firstIndex(of: "=") else { throw CocoaError(.fileReadCorruptFile) }
                 let key = fact[..<separator].lowercased()
                 guard facts.updateValue(String(fact[fact.index(after: separator)...]), forKey: key) == nil else { throw CocoaError(.fileReadCorruptFile) }
             }
             guard let type = facts["type"]?.lowercased() else { throw CocoaError(.fileReadCorruptFile) }
             if type == "pdir" || type == "cdir" { continue }
-            guard ContainerCopies.isSafeName(name), RemoteServer.isValidPath(name), names.insert(name).inserted else { throw CocoaError(.fileReadCorruptFile) }
+            guard ContainerCopies.isSafeName(name), RemoteServer.isValidPath(name), names.insert(FilePathKey(name)).inserted else { throw CocoaError(.fileReadCorruptFile) }
             let kind: ListedEntry.Kind
             let size: Int64
             switch type {

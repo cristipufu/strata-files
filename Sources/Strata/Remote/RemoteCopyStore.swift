@@ -102,6 +102,10 @@ package nonisolated struct RemoteCopyStore: Sendable {
         return spellings.resolve(path, under: top)
     }
 
+    func matches(_ url: URL, path: String, top: URL) -> Bool {
+        serverPath(of: url, top: top)?.utf8.elementsEqual(path.utf8) == true
+    }
+
     package func displayPath(_ url: URL) -> String? {
         guard let (server, top) = server(containing: url), let path = serverPath(of: url, top: top) else { return nil }
         switch server.kind {
@@ -113,9 +117,9 @@ package nonisolated struct RemoteCopyStore: Sendable {
         case .azure, .googleStorage:
             guard path != "/" else { return server.address }
             let separator = server.browsesBuckets ? "" : "/"
-            return server.address + separator + S3Signer.encode(String(path.dropFirst()), keepSlash: true)
+            return server.address + separator + S3Signer.encode(String(path.unicodeScalars.dropFirst()), keepSlash: true)
         case .s3:
-            if server.browsesBuckets { return path == "/" ? server.address : "s3://" + path.dropFirst() }
+            if server.browsesBuckets { return path == "/" ? server.address : "s3://" + String(path.unicodeScalars.dropFirst()) }
             return "s3://\(server.bucket ?? "")\(path == "/" ? "" : path)"
         }
     }

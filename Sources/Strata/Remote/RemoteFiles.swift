@@ -193,7 +193,7 @@ package actor RemoteFiles {
             try ensureCurrent(server, top: top)
             let (path, entries) = try await readFolder(localPath, startingPath: startingPath, on: server, top: top, backend: backend)
             try ensureCurrent(server, top: top)
-            guard copies.spellings.resolve(path, under: top).utf8.elementsEqual(path.utf8) else { throw CancellationError() }
+            try verifySpelling(path, under: top)
             let identity = try copies.prepareListing(path, on: server)
             let visible = try applyListing(entries, in: folder, path: path, top: top, expected: identity)
             previews.supersede(folder.path)
@@ -310,22 +310,22 @@ package actor RemoteFiles {
         let copies = copies
         let request = fetches.request(key) {
             Task {
-                try self.ensureCurrent(server, top: top)
+                try self.ensureCurrent(server, top: top, mapping: url, to: path)
                 // Stopping (cancelling this task: a Stop, a disconnect) stops the download too.
                 let stop = StopFlag()
+                let staging = copies.root.appending(path: ".fetching", directoryHint: .isDirectory)
                 try await withTaskCancellationHandler {
-                    try await RemoteWriter.fetch(path, into: url, mode: mode, temporary: copies.root.appending(path: ".fetching", directoryHint: .isDirectory),
-                                                 shouldPlace: { copies.server(containing: top)?.server == server }) { temp, limit in
+                    try await RemoteWriter.fetch(path, into: url, mode: mode, temporary: staging, shouldPlace: {
+                        copies.server(containing: top)?.server == server && copies.matches(url, path: path, top: top)
+                    }) { temp, limit in
                         let backend = try await self.serverBackends(server)
-                        try self.ensureCurrent(server, top: top)
-                        guard copies.serverPath(of: url, top: top)?.utf8.elementsEqual(path.utf8) == true else { throw CancellationError() }
+                        try self.ensureCurrent(server, top: top, mapping: url, to: path)
                         try await backend.download(path, to: temp, limit: limit, progress: { _ in }, stop: stop)
                     }
                 } onCancel: {
                     stop.set()
                 }
-                try self.ensureCurrent(server, top: top)
-                guard copies.serverPath(of: url, top: top)?.utf8.elementsEqual(path.utf8) == true else { throw CancellationError() }
+                try self.ensureCurrent(server, top: top, mapping: url, to: path)
             }
         }
         try await join(request)
@@ -412,6 +412,16 @@ package actor RemoteFiles {
         }
     }
 
+    /// The connection can still be current after a refresh has given this URL to another server name.
+    private func ensureCurrent(_ server: RemoteServer, top: URL, mapping url: URL, to path: String) throws {
+        try ensureCurrent(server, top: top)
+        guard copies.matches(url, path: path, top: top) else { throw CancellationError() }
+    }
+
+    private func verifySpelling(_ approved: String, under top: URL) throws {
+        guard copies.spellings.resolve(approved, under: top).utf8.elementsEqual(approved.utf8) else { throw CancellationError() }
+    }
+
     private typealias Target = (server: RemoteServer, top: URL, path: String)
 
     /// Keep caller order. A sibling selection can be huge, so check only the ancestors on the same server.
@@ -436,20 +446,20 @@ package actor RemoteFiles {
         let (server, top, path) = try target(folder)
         guard expected == server, server.kind == .sftp else { throw CancellationError() }
         guard let backend = try await serverBackends(server) as? SFTPBackend else { throw RemoteError.unknownServer }
-        try ensureCurrent(expected, top: top)
+        try ensureCurrent(expected, top: top, mapping: folder, to: path)
         return (backend, path)
     }
 
     package func previewPublish(local: URL, folder: URL, expected: RemoteServer, hidden: Bool) async throws -> SFTPPublish {
         let (backend, path) = try await publishBackend(folder, expected: expected)
         let plan = try await backend.withClient { try SFTPPublish.scan(local: local, remote: path, server: expected, hidden: hidden, client: $0, stop: $1) }
-        try ensureCurrent(expected, top: copies.top(of: expected.id))
+        try ensureCurrent(expected, top: copies.top(of: expected.id), mapping: folder, to: path)
         return plan
     }
 
     package func publish(_ plan: SFTPPublish, folder: URL, expected: RemoteServer) async throws {
         let (backend, path) = try await publishBackend(folder, expected: expected)
-        guard expected == plan.server, path == plan.root else { throw CancellationError() }
+        guard expected == plan.server, path.utf8.elementsEqual(plan.root.utf8) else { throw CancellationError() }
         do { try await backend.withClient { try plan.apply(client: $0, stop: $1) } }
         catch {
             if (try? ensureCurrent(expected, top: copies.top(of: expected.id))) != nil { await relist(folder) }
@@ -464,9 +474,9 @@ package actor RemoteFiles {
         let (server, top, path) = try target(url)
         guard server == expected else { throw CancellationError() }
         guard let backend = try await serverBackends(server) as? any ObjectStorageBackend else { throw RemoteError.unknownServer }
-        try ensureCurrent(server, top: top)
+        try ensureCurrent(server, top: top, mapping: url, to: path)
         let result = try await action(backend, path)
-        try ensureCurrent(server, top: top)
+        try ensureCurrent(server, top: top, mapping: url, to: path)
         return result
     }
 
@@ -567,10 +577,11 @@ package actor RemoteFiles {
         let (server, top, path) = try target(folder)
         if let expected, server != expected { throw CancellationError() }
         let backend = try await serverBackends(server)
-        try ensureCurrent(server, top: top)
+        try ensureCurrent(server, top: top, mapping: folder, to: path)
         let names = Set(try await backend.list(path).map(\.name))
-        try ensureCurrent(server, top: top)
+        try ensureCurrent(server, top: top, mapping: folder, to: path)
         await relist(folder)
+        try ensureCurrent(server, top: top, mapping: folder, to: path)
         return names
     }
 
@@ -628,9 +639,9 @@ package actor RemoteFiles {
         let newPath = RemotePath.join(path, name)
         if server.browsesBuckets { _ = try ObjectAccountPath(newPath, provider: server.kind, requiresObject: true) }
         let backend = try await serverBackends(server)
-        try ensureCurrent(server, top: top)
+        try ensureCurrent(server, top: top, mapping: folder, to: path)
         if try await backend.exists(newPath) { throw RemoteError.exists(name) }
-        try ensureCurrent(server, top: top)
+        try ensureCurrent(server, top: top, mapping: folder, to: path)
         return (server, top, path, newPath, backend)
     }
 
@@ -643,7 +654,7 @@ package actor RemoteFiles {
         guard path != "/" else { throw RemoteError.refused(String(localized: "The server’s top folder can’t be renamed.")) }
         if server.browsesBuckets { _ = try ObjectAccountPath(path, provider: server.kind, requiresObject: true) }
         let backend = try await serverBackends(server)
-        try ensureCurrent(server, top: top)
+        try ensureCurrent(server, top: top, mapping: url, to: path)
         let parent = url.deletingLastPathComponent()
         try await change(in: parent, on: server, progress: progress) {
             try await backend.rename(path, to: RemotePath.join(RemotePath.parent(path), name))
@@ -672,9 +683,9 @@ package actor RemoteFiles {
                 let (server, top, path) = destination
                 try progress.checkCancellation()
                 progress.checkingRemoval(lastRoot: index == normalized.count - 1)
-                try ensureCurrent(server, top: top)
+                try ensureCurrent(server, top: top, mapping: url, to: path)
                 let backend = try await serverBackends(server)
-                try ensureCurrent(server, top: top)
+                try ensureCurrent(server, top: top, mapping: url, to: path)
                 // What it is (a folder, or a link to one) is the server's to say: a link goes, what it points to stays.
                 parents.insert(ChangedFolder(url.deletingLastPathComponent(), on: server))
                 try await backend.remove(path, progress: progress)
@@ -712,7 +723,8 @@ package actor RemoteFiles {
         try await withChangedFolders(progress: progress) { parents in
             for (url, source) in normalized {
                 try progress.checkCancellation()
-                try ensureCurrent(server, top: top)
+                try ensureCurrent(server, top: top, mapping: folder, to: destination)
+                try ensureCurrent(server, top: top, mapping: url, to: source.path)
                 let path = source.path
                 let newPath = RemotePath.join(destination, RemotePath.name(path))
                 parents.insert(ChangedFolder(folder, on: server))
@@ -741,8 +753,9 @@ package actor RemoteFiles {
         guard let source = try await serverBackends(input.server) as? any RemoteRelaySource,
               let destination = try await serverBackends(expected) as? any RemoteRelayDestination else { return nil }
         let relay = RemoteRelay(source: source, destination: destination, stop: stop, validate: {
-            try await self.ensureCurrent(input.server, top: input.top)
-            try await self.ensureCurrent(expected, top: output.top)
+            try await self.ensureCurrent(input.server, top: input.top, mapping: url, to: input.path)
+            try await self.ensureCurrent(expected, top: output.top, mapping: folder, to: output.path)
+            if mayReplace { try await self.verifySpelling(targetPath, under: output.top) }
         }, progress: progress)
         do { try await relay.copy(input.path, to: targetPath, replacing: mayReplace, bytes: Counter()) }
         catch {
@@ -760,7 +773,7 @@ package actor RemoteFiles {
         let requested = RemotePath.join(folder, name)
         guard let index = replacing.firstIndex(of: name) else { return (requested, false) }
         let approved = RemotePath.join(folder, replacing[index])
-        guard copies.spellings.resolve(approved, under: top).utf8.elementsEqual(approved.utf8) else { throw CancellationError() }
+        try verifySpelling(approved, under: top)
         return (approved, true)
     }
 
@@ -787,7 +800,8 @@ package actor RemoteFiles {
         do {
             for (source, destination, mayReplace) in uploads {
                 if stop.isSet { throw SFTPError.stopped }
-                try ensureCurrent(server, top: top)
+                try ensureCurrent(server, top: top, mapping: folder, to: path)
+                if mayReplace { try verifySpelling(destination, under: top) }
                 try await send(source, to: destination, server: server, top: top, backend: backend, stop: stop, journal: journal, mayReplace: mayReplace, sent: sent, progress: progress)
                 placed.append(folder.appending(path: source.lastPathComponent))
             }
@@ -944,12 +958,12 @@ extension RemoteFiles {
             Task {
                 var acquired: (any RemoteBackend)?
                 do {
-                    try self.ensureCurrent(server, top: top)
+                    try self.ensureCurrent(server, top: top, mapping: real, to: path)
                     let backend = try await self.serverBackends(server)
                     acquired = backend
+                    try self.ensureCurrent(server, top: top, mapping: real, to: path)
                     let entries = try await backend.list(path)
-                    try Task.checkCancellation()
-                    try self.ensureCurrent(server, top: top)
+                    try self.ensureCurrent(server, top: top, mapping: real, to: path)
                     guard entries.count <= CopyProviders.previewEntryLimit else { throw CocoaError(.fileReadTooLarge) }
                     try chosen.withParent { _, _, _ in }
                     try self.applyListing(entries, in: real, path: path, top: top, expected: chosen.identity)

@@ -52,16 +52,16 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
         } catch S3Error.service(status: 404, code: _, message: _) { return nil }
     }
 
-    private func pages(_ prefix: String, folders: Bool, versions: Bool) async throws -> [AzureBlobPage.Blob] {
+    private func pages(_ prefix: String, listing: ObjectListing) async throws -> [AzureBlobPage.Blob] {
         var base = [("restype","container"), ("comp","list"), ("prefix",prefix)]
-        if folders { base.append(("delimiter","/")) }
-        if versions { base.append(("include","versions")) }
+        if listing == .children { base.append(("delimiter","/")) }
+        if listing == .versions { base.append(("include","versions")) }
         var result: [AzureBlobPage.Blob] = [], seen = Set<String>(), marker: String?
         repeat {
             let query = base + (marker.map { [("marker", $0)] } ?? [])
             let (body, _) = try await service.call("GET", container: container, key: "", query: query)
             let page = try AzureBlobPage.parse(body)
-            result += page.blobs.filter { versions ? $0.name == prefix : $0.name.hasPrefix(prefix) }
+            result += page.blobs.filter { listing.includes($0.name, prefix: prefix) }
             guard result.count <= 300_000 else { throw S3Error.tooLarge }
             marker = page.next
             if let marker, !seen.insert(marker).inserted || seen.count > S3Client.maxPages { throw S3Error.badResponse }
@@ -69,15 +69,15 @@ nonisolated final class AzureBlobClient: StagedObjectWriter {
         return result
     }
 
-    func list(_ prefix: String) async throws -> [S3Item] { try await items(prefix, folders: true) }
-    func listAll(_ prefix: String) async throws -> [S3Item] { try await items(prefix, folders: false) }
+    func list(_ prefix: String) async throws -> [S3Item] { try await items(prefix, listing: .children) }
+    func listAll(_ prefix: String) async throws -> [S3Item] { try await items(prefix, listing: .descendants) }
 
-    private func items(_ prefix: String, folders: Bool) async throws -> [S3Item] {
-        try await pages(prefix, folders: folders, versions: false).map { S3Item(key: $0.name, size: $0.size, modified: $0.modified, isFolder: $0.prefix) }
+    private func items(_ prefix: String, listing: ObjectListing) async throws -> [S3Item] {
+        try await pages(prefix, listing: listing).map { S3Item(key: $0.name, size: $0.size, modified: $0.modified, isFolder: $0.prefix) }
     }
 
     func revisions(for key: String) async throws -> [ObjectRevision] {
-        try await pages(key, folders: false, versions: true).compactMap {
+        try await pages(key, listing: .versions).compactMap {
             guard let version = $0.version, !$0.prefix, let date = $0.modified else { return nil }
             return ObjectRevision(object: location(key), id: version, modified: date, size: $0.size, isLatest: $0.latest)
         }.sorted { $0.modified > $1.modified }

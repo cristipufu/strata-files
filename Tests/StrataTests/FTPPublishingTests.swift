@@ -5,6 +5,26 @@ import Testing
 @testable import StrataModel
 
 struct FTPPublishingTests {
+    @Test func aLeadingMarkStaysWithTheFTPNameThroughListingAndDeletion() async throws {
+        let folder = "/\u{301}folder", name = "\u{301}chosen"
+        let original: [String: FTPVolume.Node] = ["/": .directory, folder: .directory, "/folder": .directory,
+                                                 "/folder/" + name: .file(Data([1])), folder + "/chosen": .file(Data([2]))]
+        var entries = original
+        entries[folder + "/" + name] = .file(Data([3]))
+        let volume = FTPVolume(overwrites: false, entries: entries), backend = try volume.backend()
+        let listing = try await backend.list(folder)
+        #expect(Set(listing.map(\.name)) == [name, "chosen"])
+        try await backend.remove(folder + "/" + name)
+        #expect(volume.contents.withLock { $0 } == original)
+    }
+
+    @Test func aDifferentFTPSpellingCannotAuthorizeADelete() async throws {
+        let original: [String: FTPVolume.Node] = ["/": .directory, "/Cafe\u{301}": .file(Data([1]))]
+        let volume = FTPVolume(overwrites: false, entries: original), backend = try volume.backend()
+        await #expect(throws: POSIXError(.ENOENT)) { try await backend.remove("/Café") }
+        #expect(volume.contents.withLock { $0 } == original)
+    }
+
     @Test func publishRenameAndDeleteOnlyTheIntendedNames() async throws {
         let volume = FTPVolume(overwrites: false), backend = try volume.backend()
         let tree = try TestTree("fresh")

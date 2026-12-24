@@ -1031,6 +1031,41 @@ struct ServerSpellingTests {
         #expect(copies.isPlaceholder(top.appending(path: "other")))
     }
 
+    enum PendingChange: CaseIterable { case deletion, rename, moveSource, moveDestination, creation, upload, replacement, relay }
+
+    @Test(arguments: PendingChange.allCases)
+    func aDifferentSpellingWhileConnectingCancelsThePendingChange(_ change: PendingChange) async throws {
+        let original: ListedEntry = change == .replacement ? file(composed) : .folder(composed)
+        let changed: ListedEntry = change == .replacement ? file(decomposed) : .folder(decomposed)
+        let backend = ExactNameBackend(["/": [original, .folder("other")], "/" + composed: [file("item")], "/other": [file("keep")]])
+        let selected = top.appending(path: composed)
+        let other = top.appending(path: "other")
+        let item = selected.appending(path: "item")
+        copies.spellings.record(.init(visible: [original]), at: "/", under: top)
+        let files = RemoteFiles(copies: copies, backends: { [copies, top] _ in
+            copies.spellings.record(.init(visible: [changed]), at: "/", under: top)
+            return backend
+        })
+        let source = cache.url("other/keep")
+        let replacement = cache.url(composed)
+        try Data([1]).write(to: replacement)
+        await #expect(throws: CancellationError.self) {
+            switch change {
+            case .deletion: try await files.delete([item])
+            case .rename: _ = try await files.rename(item, to: "changed")
+            case .moveSource: _ = try await files.move([item], into: other)
+            case .moveDestination: _ = try await files.move([other.appending(path: "keep")], into: selected)
+            case .creation: _ = try await files.makeFolder(named: "new", in: selected)
+            case .upload: _ = try await files.upload([source], into: selected, stop: StopFlag(), progress: { _ in })
+            case .replacement:
+                _ = try await files.upload([replacement], into: top, replacing: [composed], stop: StopFlag(), progress: { _ in })
+            case .relay:
+                _ = try await files.relay(item, from: identity, into: other, expected: identity, replacing: [], stop: StopFlag(), progress: { _ in })
+            }
+        }
+        #expect(backend.changes.isEmpty)
+    }
+
     @MainActor @Test func deletionCannotSwitchToAReplacementBetweenConfirmationAndExecution() async throws {
         let backend = ExactNameBackend(["/": [.file("other"), file(composed)]])
         let files = RemoteFiles(copies: copies, backends: { _ in backend })

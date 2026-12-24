@@ -2,15 +2,13 @@ import Foundation
 
 nonisolated extension FTPBackend: RemoteFilePublisher {
     func checkedItem(_ path: String) async throws -> ListedEntry? {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.first == "", parts.count >= 2, RemoteServer.isValidPath(path),
-              parts.dropFirst().allSatisfy({ ContainerCopies.isSafeName(String($0)) }) else { throw POSIXError(.EINVAL) }
+        guard RemoteServer.isValidPath(path), let parts = RemotePath.checkedComponents(path), !parts.isEmpty else { throw POSIXError(.EINVAL) }
         var parent = "/"
-        for (index, component) in parts.dropFirst().enumerated() {
-            let item = try await entries(parent, forMutation: true).first { $0.name == component }
-            if index == parts.count - 2 { return item }
+        for (index, component) in parts.enumerated() {
+            let item = try await entries(parent, forMutation: true).first { $0.name.utf8.elementsEqual(component.utf8) }
+            if index == parts.count - 1 { return item }
             guard item?.kind == .directory else { throw POSIXError(.ENOTDIR) }
-            parent = RemotePath.join(parent, String(component))
+            parent = RemotePath.join(parent, component)
         }
         throw POSIXError(.EINVAL)
     }
@@ -49,7 +47,7 @@ nonisolated extension FTPBackend: RemoteFilePublisher {
     }
 
     func rename(_ path: String, to newPath: String) async throws {
-        guard path != newPath, !newPath.hasPrefix(path + "/"), let item = try await checkedItem(path),
+        guard !FilePathKey(path).contains(FilePathKey(newPath)), let item = try await checkedItem(path),
               [.file, .directory].contains(item.kind) else { throw POSIXError(.EINVAL) }
         guard try await checkedItem(newPath) == nil else { throw RemoteError.exists(RemotePath.name(newPath)) }
         let work = try await scratch(in: RemotePath.parent(newPath))

@@ -71,6 +71,16 @@ nonisolated extension RemoteBackend {
 }
 
 package nonisolated enum RemotePath {
+    /// Validate a protocol path as supplied. Normalizing it could silently change the target of a write.
+    static func checkedComponents(_ path: String, allowingTrailingSlash: Bool = false) -> [String]? {
+        let scalars = path.unicodeScalars
+        guard scalars.first == "/" else { return nil }
+        if path == "/" { return [] }
+        var parts = scalars.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if allowingTrailingSlash, parts.last == "" { parts.removeLast() }
+        return parts.allSatisfy(ContainerCopies.isSafeName) ? parts : nil
+    }
+
     /// `name` inside the folder `path`.
     package static func join(_ path: String, _ name: String) -> String {
         path == "/" ? "/" + name : path + "/" + name
@@ -394,12 +404,12 @@ package nonisolated final class ObjectBucketBackend: ObjectStorageBackend, Remot
 
     /// "/photos/2026" → "photos/2026".
     private static func key(_ path: String) -> String {
-        String(path.drop { $0 == "/" })
+        String(path.unicodeScalars.drop { $0 == "/" })
     }
 
     private static func prefix(_ path: String) -> String {
         let key = key(path)
-        return key.isEmpty ? "" : (key.hasSuffix("/") ? key : key + "/")
+        return key.isEmpty || key.unicodeScalars.last == "/" ? key : key + "/"
     }
 
     /// A key to change: never "", which would be the bucket itself.
@@ -414,10 +424,10 @@ package nonisolated final class ObjectBucketBackend: ObjectStorageBackend, Remot
     package func list(_ path: String) async throws -> [ListedEntry] {
         let prefix = Self.prefix(path)
         return try await client.list(prefix).compactMap { item in
-            guard item.key.hasPrefix(prefix) else { return nil }
-            var name = String(item.key.dropFirst(prefix.count))
-            if item.isFolder, name.hasSuffix("/") { name.removeLast() }
-            guard !name.isEmpty, !name.contains("/") else { return nil }
+            guard let relative = item.relative(to: prefix) else { return nil }
+            var name = String(relative)
+            if item.isFolder, name.unicodeScalars.last == "/" { name.unicodeScalars.removeLast() }
+            guard !name.isEmpty, !name.unicodeScalars.contains("/") else { return nil }
             return ListedEntry(name: name, kind: item.isFolder ? .directory : .file, size: ListedEntry.saneSize(item.size),
                                mode: item.isFolder ? 0o755 : 0o644, modified: item.modified, linkTarget: "")
         }
@@ -459,12 +469,12 @@ package nonisolated final class ObjectBucketBackend: ObjectStorageBackend, Remot
         }
         // A folder is every key under its prefix: all copied first, then the old ones removed.
         let fromPrefix = Self.prefix(path), toPrefix = Self.prefix(newPath)
-        let items = try await client.listAll(fromPrefix).filter { $0.key.hasPrefix(fromPrefix) }
         var copied: [ObjectMetadata] = []
-        for item in items {
-            copied.append(try await client.copyForMove(item.key, to: toPrefix + item.key.dropFirst(fromPrefix.count)))
+        for item in try await client.listAll(fromPrefix) {
+            guard let relative = item.relative(to: fromPrefix) else { continue }
+            copied.append(try await client.copyForMove(item.key, to: toPrefix + relative))
         }
-        if items.isEmpty { try await client.makeFolder(toPrefix) }
+        if copied.isEmpty { try await client.makeFolder(toPrefix) }
         for source in copied { try await client.removeCopied(source) }
     }
 
@@ -480,7 +490,7 @@ package nonisolated final class ObjectBucketBackend: ObjectStorageBackend, Remot
         }
         try progress.checkCancellation()
         let prefix = Self.prefix(path)
-        let items = try await client.listAll(prefix).filter { $0.key.hasPrefix(prefix) }
+        let items = try await client.listAll(prefix).filter { ObjectListing.descendants.includes($0.key, prefix: prefix) }
         progress.changing(count: items.count)
         for item in items {
             try progress.checkCancellation()

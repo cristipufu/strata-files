@@ -231,6 +231,35 @@ extension S3Tests {
         }
     }
 
+    @Test func deletingAnObjectWithALeadingMarkKeepsTheKeyStartingWithASlash() async throws {
+        let name = "\u{301}chosen"
+        let bucket = Bucket([name, "/" + name, "other/" + name])
+        serve(bucket)
+        try await ObjectBucketBackend(client: client()).remove("/" + name)
+        #expect(bucket.keys == ["/" + name, "other/" + name])
+    }
+
+    @Test func deletingAFolderChecksTheExactPrefixEvenBeforeALeadingMark() async throws {
+        let child = "\u{301}chosen", other = "Cafe\u{301}/keep"
+        let bucket = Bucket(["Café/" + child, other, "Café-old/keep"])
+        bucket.sloppy = true
+        serve(bucket)
+        let backend = ObjectBucketBackend(client: client())
+        let children = try await backend.list("/Café")
+        #expect(children.map(\.name) == [child])
+        try await backend.remove("/Café")
+        #expect(bucket.keys == [other, "Café-old/keep"])
+    }
+
+    @Test func renamingAFolderKeepsALeadingMarkAndLeavesTheOtherSpellingAlone() async throws {
+        let child = "\u{301}chosen", other = "Cafe\u{301}/keep"
+        let bucket = Bucket(["Café/" + child, other, "Café-old/keep"])
+        bucket.sloppyDeep = true
+        serve(bucket)
+        try await ObjectBucketBackend(client: client()).rename("/Café", to: "/moved")
+        #expect(bucket.keys == ["moved/" + child, other, "Café-old/keep"])
+    }
+
     @Test func deletingAFolderTakesOnlyTheKeysInIt() async throws {
         for sloppy in [false, true] {
             let bucket = Bucket(["photos/a.jpg", "photos/sub/b.jpg", "photos-old/c.jpg", "photos.txt", "other/photos/d.jpg"])
