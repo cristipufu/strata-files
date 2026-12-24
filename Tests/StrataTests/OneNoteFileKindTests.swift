@@ -141,10 +141,11 @@ import UniformTypeIdentifiers
         try Data("section".utf8).write(to: url)
         let conflict = TransferConflict(mode: .copy, source: url, existing: url, remaining: 1)
         #expect(await ConflictSheetController.Facts.read(conflict, icons: .shared)?.existingIcon === page)
-        let shelf = ShelfWell(frame: .zero)
+        let environment = try IndependentEnvironment(), shelf = environment.services.shelf
+        let well = ShelfWell(shelf: shelf, copies: environment.services.copies, style: .large)
         shelf.add([url])
         await shelf.checking?.value
-        #expect(shelf.iconView.image === page)
+        #expect(well.iconView.image === page)
         #expect(tree.text("Later.one") == "section")
     }
 

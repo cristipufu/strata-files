@@ -6895,7 +6895,21 @@
     "tests": "AsyncActionContextTests/containerStoresAndProblemNoticesStayScopedToTheirOwningBrowserServices"
   },
   {
-    "file": "Strata/Window/ShelfPanel.swift",
+    "file": "Strata/Window/SidebarShelf.swift",
+    "find": "        well.activeWindow = { [weak self] in self?.window?.windowController as? BrowserWindowController }\n",
+    "replace": "",
+    "rule": "The sidebar's Shelf moves files into another window's folder",
+    "tests": "ShelfPlacementTests/theSidebarsShelfMovesItsFilesIntoItsOwnWindowsFolder"
+  },
+  {
+    "file": "Strata/Window/ShelfWell.swift",
+    "find": "            shelf?.remove(move ? Set(job.completedMoves.map { $0.from.lexicallyStandardized }) : [])",
+    "replace": "            shelf?.clear()",
+    "rule": "A move from the Shelf drops the files that stayed where they were",
+    "tests": "ShelfPlacementTests/theSidebarsShelfMovesItsFilesIntoItsOwnWindowsFolder"
+  },
+  {
+    "file": "Strata/Window/ShelfWell.swift",
     "find": "if controller.services.remote.copies.contains(target) {",
     "replace": "if RemoteCopyStore.shared.contains(target) {",
     "rule": "Module and provider boundaries Shelf transfers check the global remote copy store",
@@ -10362,7 +10376,7 @@
     "tests": "OneNoteFileKindTests/aChoiceShowsTheItemsIconNow"
   },
   {
-    "file": "Strata/Window/ShelfPanel.swift",
+    "file": "Strata/Window/Shelf.swift",
     "rule": "Files: the Shelf shows an item's icon as it is now",
     "find": "                  let read = await IconCache.shared.currentIcons(forPaths: there.map(\\.path)) else { return }",
     "replace": "                  let read = Optional(there.reduce(into: [String: NSImage]()) { $0[$1.path] = IconCache.shared.icon(forPath: $1.path, folder: true) }) else { return }",
@@ -10603,7 +10617,7 @@
     "tests": "WindowReadsTests/aTypedPathGoesIntoAFolderOrALinkToOneAndSelectsAnythingElse|WindowReadsTests/aConflictSheetSaysWhatItsItemsAreBeforeItShows"
   },
   {
-    "file": "Strata/Window/ShelfPanel.swift",
+    "file": "Strata/Window/Shelf.swift",
     "find": "            items.removeAll(where: gone.contains)",
     "replace": "",
     "rule": "The Shelf keeps items that are gone",

@@ -492,9 +492,9 @@ struct BrowserCopyProviderTests {
         // ShelfWell.transfer routes server drops through the active window's remote copy store and keeps shelf items intact.
         let shelfSource = tree.url("local/shelf.txt")
         try Data("from shelf".utf8).write(to: shelfSource)
-        let well = ShelfWell(frame: NSRect(x: 0, y: 0, width: 200, height: 180))
+        let well = ShelfWell(shelf: Shelf(), copies: env.copies, style: .large)
         well.activeWindow = { window }
-        well.add([shelfSource])
+        well.shelf.add([shelfSource])
         window.focusOtherPane(nil)
         #expect(window.location == top)
         well.transfer(move: true)
@@ -502,7 +502,7 @@ struct BrowserCopyProviderTests {
         for job in env.queue.jobs { await job.finished() }
         #expect(await env.backend.uploadedPaths.contains("/shelf.txt"))
         #expect(FileManager.default.fileExists(atPath: shelfSource.path))
-        #expect(well.items == [shelfSource])
+        #expect(well.shelf.items == [shelfSource])
         withExtendedLifetime((tree, env, window)) {}
     }
 

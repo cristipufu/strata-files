@@ -1603,6 +1603,8 @@
     "Show Package Contents": "パッケージの内容を表示",
     "Show Places in Sidebar": "サイドバーに場所を表示",
     "Show Previous Tab": "前のタブを表示",
+    "Show Shelf in Floating Window": "シェルフをフローティングウインドウに表示",
+    "Show Shelf in Sidebar": "シェルフをサイドバーに表示",
     "Show Sidebar": "サイドバーを表示",
     "Show this folder on your Mac": "このフォルダをMacで表示",
     "Show two folders side by side (⌘\\). Tab switches sides; F5 copies and F6 moves to the other side.": "2つのフォルダを並べて表示します（⌘\\）。Tabキーで左右を切り替え、F5でもう一方にコピー、F6で移動します。",

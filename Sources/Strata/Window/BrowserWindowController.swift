@@ -282,7 +282,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     /// View ▸ Folder Tree in Sidebar: the tree of folders instead of Favorites, Locations and the rest (every window).
     @objc func toggleFolderTree(_ sender: Any?) {
         services.preferences.sidebarShowsTree.toggle()
-        if split.splitViewItems.first?.isCollapsed == true { split.toggleSidebar(nil) }
+        split.showSidebar()
     }
 
     @objc func focusOtherPane(_ sender: Any?) {
@@ -791,7 +791,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     @objc func sidebarModeChanged(_ sender: NSToolbarItemGroup) {
         let tree = sender.selectedIndex == 1
         if tree != services.preferences.sidebarShowsTree { services.preferences.sidebarShowsTree = tree }
-        if split.splitViewItems.first?.isCollapsed == true { split.toggleSidebar(nil) }
+        split.showSidebar()
     }
 
     /// A server's files were let go: panes showing them go home.

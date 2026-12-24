@@ -19,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var shortcutsWindow = ShortcutsWindowController(store: browserServices.shortcuts)
     private lazy var historyWindow = HistoryWindowController(history: browserServices.transfers.history,
                                                             undoManager: undoManager, frameAutosaveName: "StrataHistory")
+    private lazy var shelfPanel = ShelfPanel(services: browserServices)
+    private lazy var shelfPresenter = ShelfPresenter(services: browserServices, floating: .init(
+        isVisible: { [unowned self] in shelfPanel.isVisible }, show: { [unowned self] in shelfPanel.show() },
+        hide: { [unowned self] in shelfPanel.orderOut(nil) }), frontWindow: { [services = browserServices] in services.windowSession.browserWindows.first })
     private var windowControllers: [BrowserWindowController] = []
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -329,11 +333,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     @objc func toggleShelf(_ sender: Any?) {
-        ShelfPanel.shared.toggle()
+        // A sidebar's Shelf needs a window to be seen in.
+        if browserServices.preferences.shelfInSidebar, browserServices.windowSession.browserWindows.isEmpty { return showShelfInWindow() }
+        shelfPresenter.toggle()
+    }
+
+    @objc func showShelf(_ sender: Any?) { shelfPresenter.show() }
+
+    @objc func showShelfInSidebar(_ sender: Any?) {
+        shelfPresenter.move(toSidebar: true)
+        if browserServices.windowSession.browserWindows.isEmpty { showShelfInWindow() }
+    }
+
+    @objc func showShelfInFloatingWindow(_ sender: Any?) { shelfPresenter.move(toSidebar: false) }
+
+    private func showShelfInWindow() {
+        withFrontController { [shelfPresenter] _ in shelfPresenter.show() }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(toggleShelf(_:)) { item.state = ShelfPanel.shared.isVisible ? .on : .off }
+        if item.action == #selector(toggleShelf(_:)) { item.state = shelfPresenter.isShown ? .on : .off }
         if item.action == #selector(checkForUpdates(_:)) { return Updates.shared.canCheck }
         return true
     }

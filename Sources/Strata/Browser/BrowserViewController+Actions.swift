@@ -275,7 +275,8 @@ extension BrowserViewController {
     }
 
     @objc func addToShelf(_ sender: Any?) {
-        ShelfPanel.shared.add(selectedURLs)
+        services.shelf.add(selectedURLs)
+        NSApp.sendAction(#selector(AppDelegate.showShelf(_:)), to: nil, from: sender)
     }
 
     /// Shows the system share picker (AirDrop, Messages, Mail, …) for the selection, pointing at the first selected item.

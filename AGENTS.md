@@ -246,6 +246,8 @@ These apply everywhere below; the sections that follow add only what is specific
   windows share the application services, and app-wide theme and material integration stays application-scoped. Test
   independent settings with native headless views, including cached views and deeper columns, instead of changing
   shared preferences.
+- **The Shelf's files** belong to `BrowserServices.shelf`; the floating window and every sidebar only show them, so a new
+  place observes `.shelfChanged` instead of keeping a list. `ShelfPresenter` decides where the Shelf is shown.
 - **Connect to Server settings** (selected protocol, recent shares) belong to `BrowserServices.connectionSettings`.
   Keep the `connectKind` and `recentServers` formats, password removal and the ten-address limit, and inject them into
   new and editing sheets. Share requests belong to the sheet's `ServerMountSession`: detach an old request before
