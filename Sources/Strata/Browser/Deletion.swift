@@ -22,12 +22,21 @@ enum Deletion {
                         then done: @escaping () -> Void) -> Task<Void, Never> {
         let asked = window != nil
         return Task { [weak window] in
+            guard !Task.isCancelled else { return }
             let decided = await plan(source, copies: files.copies)
             guard canAsk() else { return }
             // The window to ask in closed while the plan was read: nothing changes.
             guard !Task.isCancelled, !asked || FileAlerts.canStillAsk(in: window) else { return }
             ask(decided, for: source, in: window, files: files, canAsk: canAsk, present: present, then: done)
         }
+    }
+
+    /// A Trash command still owns the question while its files are being checked.
+    static func finishPlanning(_ confirming: Task<Void, Never>?) async {
+        guard let confirming else { return }
+        await withTaskCancellationHandler {
+            await confirming.value
+        } onCancel: { confirming.cancel() }
     }
 
     private static func ask(_ plan: Plan, for source: Source, in window: NSWindow?, files: FileCommands,

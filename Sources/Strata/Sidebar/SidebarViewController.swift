@@ -1121,7 +1121,8 @@ extension SidebarViewController {
                 try await files.trash(urls, undo: undo)
             } catch let noTrash as FileOps.NoTrash {
                 guard !Task.isCancelled, FileAlerts.canStillAsk(in: window) else { return }
-                await Deletion.confirm(.noTrash(noTrash), in: window, files: files, canAsk: { true }, present: present) {}.value
+                let confirming = Deletion.confirm(.noTrash(noTrash), in: window, files: files, canAsk: { true }, present: present) {}
+                await Deletion.finishPlanning(confirming)
             } catch {
                 guard !Task.isCancelled, FileAlerts.canStillAsk(in: window) else { return }
                 present(NSAlert(error: error), window) { _ in }

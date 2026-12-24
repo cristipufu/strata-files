@@ -303,6 +303,26 @@ import Testing
         #expect(tree.snapshot() == ["other/", "other/a"])
     }
 
+    @Test func cancellingTheOwnerDuringPlanningSuppressesTheQuestion() async throws {
+        let tree = try TestTree("a", "ab", "other/a")
+        let environment = try IndependentEnvironment()
+        let failure = FileOps.NoTrash(items: [try ChosenFile(tree.url("a")).snapshot])
+        var command: Task<Void, Never>?
+        command = Task {
+            let confirming = Deletion.confirm(.noTrash(failure), in: nil, files: environment.services.files, canAsk: {
+                command?.cancel()
+                return true
+            }, present: { _, _, answer in
+                Issue.record("A cancelled owner must not ask about permanent deletion")
+                answer(.alertSecondButtonReturn)
+            }) { Issue.record("Nothing was approved") }
+            await Deletion.finishPlanning(confirming)
+        }
+        await command?.value
+        #expect(command?.isCancelled == true)
+        #expect(tree.snapshot() == ["a", "ab", "other/", "other/a"])
+    }
+
     private final class Lifetime {}
 
     @Test(arguments: [false, true])

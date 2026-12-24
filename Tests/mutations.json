@@ -6897,8 +6897,8 @@
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "await Deletion.confirm(.noTrash(noTrash), in: window, files: files, canAsk: { true }, present: present) {}.value",
-    "replace": "await Deletion.confirm(.noTrash(noTrash), in: nil, files: files, canAsk: { true }, present: present) {}.value",
+    "find": "let confirming = Deletion.confirm(.noTrash(noTrash), in: window, files: files, canAsk: { true }, present: present) {}",
+    "replace": "let confirming = Deletion.confirm(.noTrash(noTrash), in: nil, files: files, canAsk: { true }, present: present) {}",
     "rule": "Unusable-Trash disks: a sidebar drop forgets which window should confirm it",
     "tests": "NoTrashTests/theSidebarAsksItsOwnWindowOnlyAboutTheDrop"
   },
@@ -11690,11 +11690,11 @@
     "tests": "TrashFallbackTests/aReplacedTrashResultBelongsToNeitherUndoNorHistory"
   },
   {
-    "file": "Strata/Browser/LocalFileCommands.swift",
+    "file": "Strata/Browser/Deletion.swift",
     "find": "} onCancel: { confirming.cancel() }",
     "replace": "} onCancel: {}",
     "rule": "Volume Trash ownership: a cancelled command presents permanent deletion",
-    "tests": "LocalFileCommandsTests/cancelledTrashCannotAskAboutDeletionOrShowAnError"
+    "tests": "LocalFileCommandsTests/cancelledTrashCannotAskAboutDeletionOrShowAnError|NoTrashTests/cancellingTheOwnerDuringPlanningSuppressesTheQuestion"
   },
   {
     "file": "Strata/Browser/LocalFileCommands.swift",

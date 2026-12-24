@@ -173,10 +173,7 @@ final class LocalFileCommands {
                         context.refresh()
                     }
                 }()
-                guard let confirming else { return }
-                await withTaskCancellationHandler {
-                    await confirming.value
-                } onCancel: { confirming.cancel() }
+                await Deletion.finishPlanning(confirming)
             } catch {
                 guard let context, context.navigationRevision == revision else { return }
                 if !Task.isCancelled, !(error is CancellationError) { context.presentFileError(error) }
