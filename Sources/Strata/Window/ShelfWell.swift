@@ -6,7 +6,7 @@ final class ShelfWell: NSView, NSDraggingSource {
     enum Style {
         /// A big icon with the name and the actions under it.
         case large
-        /// One line; its host places `actions`.
+        /// For a sidebar, whose view places `actions` and `clearButton` around it.
         case compact
     }
 
@@ -17,6 +17,7 @@ final class ShelfWell: NSView, NSDraggingSource {
     }
     let iconView = NSImageView()
     let actions = NSStackView()
+    private(set) lazy var clearButton = Self.button(String(localized: "Clear Shelf"), symbol: "xmark.circle", target: self, action: #selector(clear))
     private let label = NSTextField(labelWithString: "")
     private let style: Style
     private var highlighted = false { didSet { needsDisplay = true } }
@@ -32,18 +33,29 @@ final class ShelfWell: NSView, NSDraggingSource {
         label.font = .systemFont(ofSize: 12)
         label.textColor = .secondaryLabelColor
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        actions.setViews([
-            Self.button(String(localized: "Copy into Current Folder"), symbol: "plus.square.on.square", target: self, action: #selector(copyHere)),
-            Self.button(String(localized: "Move into Current Folder"), symbol: "arrow.right.doc.on.clipboard", target: self, action: #selector(moveHere)),
-            Self.button(String(localized: "Clear Shelf"), symbol: "xmark.circle", target: self, action: #selector(clear)),
-        ], in: .center)
+        let copy = Self.button(String(localized: "Copy into Current Folder"), symbol: "plus.square.on.square", target: self, action: #selector(copyHere))
+        let move = Self.button(String(localized: "Move into Current Folder"), symbol: "arrow.right.doc.on.clipboard", target: self, action: #selector(moveHere))
         for view in [iconView, label] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         switch style {
-        case .large: layOutLarge()
-        case .compact: layOutCompact()
+        case .large:
+            actions.setViews([copy, move, clearButton], in: .center)
+            actions.spacing = 6
+            layOut(iconSize: 76, topInset: 14)
+            layOutActions()
+        case .compact:
+            for (button, title) in [(copy, String(localized: "Copy")), (move, String(localized: "Move"))] {
+                button.title = title
+                button.imagePosition = .noImage
+                button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            }
+            actions.setViews([copy, move], in: .leading)
+            actions.distribution = .fillEqually
+            actions.spacing = 6
+            layOut(iconSize: 44, topInset: 10)
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10).isActive = true
         }
         actions.isHidden = true
         NotificationCenter.default.addObserver(self, selector: #selector(show), name: .shelfChanged, object: shelf)
@@ -59,35 +71,25 @@ final class ShelfWell: NSView, NSDraggingSource {
         return button
     }
 
-    private func layOutLarge() {
+    private func layOut(iconSize: CGFloat, topInset: CGFloat) {
         label.alignment = .center
-        actions.spacing = 6
-        actions.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(actions)
         NSLayoutConstraint.activate([
             iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            iconView.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            iconView.widthAnchor.constraint(equalToConstant: 76),
-            iconView.heightAnchor.constraint(equalToConstant: 76),
+            iconView.topAnchor.constraint(equalTo: topAnchor, constant: topInset),
+            iconView.widthAnchor.constraint(equalToConstant: iconSize),
+            iconView.heightAnchor.constraint(equalToConstant: iconSize),
             label.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 8),
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            actions.centerXAnchor.constraint(equalTo: centerXAnchor),
-            actions.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
     }
 
-    private func layOutCompact() {
-        actions.spacing = 0
+    private func layOutActions() {
+        actions.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(actions)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 44),
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 28),
-            iconView.heightAnchor.constraint(equalToConstant: 28),
-            label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            actions.centerXAnchor.constraint(equalTo: centerXAnchor),
+            actions.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
         ])
     }
 
@@ -98,9 +100,10 @@ final class ShelfWell: NSView, NSDraggingSource {
         let items = shelf.items
         let wasEmpty = actions.isHidden
         actions.isHidden = items.isEmpty
+        clearButton.isHidden = items.isEmpty
         if items.isEmpty {
             iconView.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: style == .large ? 34 : 16, weight: .light))
+                .withSymbolConfiguration(.init(pointSize: style == .large ? 34 : 24, weight: .light))
             iconView.contentTintColor = .tertiaryLabelColor
             label.stringValue = String(localized: "Drop files here")
         } else {

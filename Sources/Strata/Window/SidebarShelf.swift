@@ -17,24 +17,27 @@ final class SidebarShelf: NSView {
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let detach = ShelfWell.button(String(localized: "Show Shelf in Floating Window"), symbol: "macwindow.on.rectangle",
                                       target: nil, action: #selector(AppDelegate.showShelfInFloatingWindow(_:)))
-        for view in [title, well.actions, detach, well] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
+        let header = NSStackView(views: [title, NSView(), well.clearButton, detach])
+        header.spacing = 2
+        for button in [well.clearButton, detach] {
+            button.showsBorderOnlyWhileMouseInside = true
+            button.contentTintColor = .secondaryLabelColor
+            button.widthAnchor.constraint(equalToConstant: 24).isActive = true
         }
-        // Narrow enough to leave room for the title in the narrowest sidebar.
-        NSLayoutConstraint.activate((well.actions.views + [detach]).map { $0.widthAnchor.constraint(equalToConstant: 24) })
+        // The stack drops the row of actions, and its space, while the Shelf is empty.
+        let rows = NSStackView(views: [header, well, well.actions])
+        rows.orientation = .vertical
+        rows.spacing = 6
+        rows.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(rows)
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            title.centerYAnchor.constraint(equalTo: detach.centerYAnchor),
-            well.actions.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 4),
-            well.actions.trailingAnchor.constraint(equalTo: detach.leadingAnchor),
-            well.actions.centerYAnchor.constraint(equalTo: detach.centerYAnchor),
-            detach.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            detach.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            well.topAnchor.constraint(equalTo: detach.bottomAnchor, constant: 4),
-            well.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            well.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            well.bottomAnchor.constraint(equalTo: bottomAnchor),
+            header.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -4),
+            well.widthAnchor.constraint(equalTo: rows.widthAnchor),
+            well.actions.widthAnchor.constraint(equalTo: rows.widthAnchor),
+            rows.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            rows.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            rows.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            rows.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
         ])
     }
 
