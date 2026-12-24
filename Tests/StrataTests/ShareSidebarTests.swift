@@ -166,7 +166,6 @@ import Testing
     @Test func offlineAndReplacedMountsRefuseFileDropsAndEjectActions() async throws {
         let f = try Fixture()
         let drag = FileDrag([f.files.url("keep.txt")], offering: .copy)
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let outline = NSOutlineView()
         func refuses(_ row: SidebarItem, _ node: FolderNode) {
             let at = NSOutlineViewDropOnItemIndex
@@ -208,7 +207,6 @@ import Testing
         await f.show([f.volume(f.share.address.url)])
         let row = try f.row(), node = try f.root()
         let drag = FileDrag([f.files.url("keep.txt")], offering: .copy)
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let outline = NSOutlineView(), at = NSOutlineViewDropOnItemIndex
         try #require(f.sidebar.outlineView(outline, acceptDrop: drag, item: row, childIndex: at))
         try #require(f.tree.outlineView(outline, acceptDrop: drag, item: node, childIndex: at))
@@ -232,7 +230,6 @@ import Testing
             return true
         }
         let drag = FileDrag(promising: ["keep.txt": "promised"])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let staged = [f.files.url("keep.txt")]
         func accept() throws -> @MainActor ([URL]) -> Void {
             received = nil

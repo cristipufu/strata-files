@@ -115,7 +115,6 @@ struct BrowserPresentationsTests {
                              metadata: metadata, animated: false)
             // Asked once, then again once what the disk says about the drag has been read.
             func decide(_ drag: FileDrag) async -> (operation: NSDragOperation, item: Int, on: Bool) {
-                defer { drag.draggingPasteboard.releaseGlobally() }
                 var proposed = IndexPath(item: 0, section: 0) as NSIndexPath
                 var dropOperation = NSCollectionView.DropOperation.on
                 _ = controller.validateDrop(drag, proposedIndexPath: &proposed, dropOperation: &dropOperation)

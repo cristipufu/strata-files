@@ -25,6 +25,7 @@ final class SidebarViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError() }
 
     isolated deinit {
+        stopObservingChanges()
         cloudRead?.cancel()
         trashRead?.cancel()
     }
@@ -364,12 +365,16 @@ final class SidebarViewController: NSViewController {
         diskRowsChanged()
     }
 
-    func stopBackgroundWork() {
-        stopped = true
+    private func stopObservingChanges() {
         preferences.notifications.removeObserver(self)
         services.remote.notifications.removeObserver(self)
         services.workspaceNotifications.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
+    }
+
+    func stopBackgroundWork() {
+        stopped = true
+        stopObservingChanges()
         springLoader.cancel()
         fileDrops.cancel()
         tree.stopBackgroundWork()

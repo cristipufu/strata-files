@@ -164,6 +164,8 @@ struct AsyncActionContextTests {
                 clipboard: clipboard,
                 remoteBrowsing: browsing)
         }
+
+        isolated deinit { services.clipboard.pasteboard.releaseGlobally() }
     }
 
     private static func writeTarArchive(to url: URL) throws {

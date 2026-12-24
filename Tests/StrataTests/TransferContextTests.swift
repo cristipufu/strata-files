@@ -315,7 +315,6 @@ struct TransferContextTests {
         _ = sidebar.view
         let folderTree = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
         let drag = FileDrag(tree.url("a.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let outline = NSOutlineView()
         let place = SidebarItem(title: "places", target: .folder(tree.url("places")), symbol: "folder")
         #expect(sidebar.outlineView(outline, acceptDrop: drag, item: place, childIndex: NSOutlineViewDropOnItemIndex))
@@ -341,7 +340,6 @@ struct TransferContextTests {
         let outline = NSOutlineView()
         let place = SidebarItem(title: "target", target: .folder(tree.url("target")), symbol: "folder")
         let drag = FileDrag([tree.url("a.txt")], offering: .move, modifiers: .command)
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try #require(sidebar.outlineView(outline, acceptDrop: drag, item: place, childIndex: NSOutlineViewDropOnItemIndex))
         await sidebar.fileDrops.settled()
         await finishRelatedJobs(env.queue, tree: tree, volume: volume)
@@ -370,7 +368,6 @@ struct TransferContextTests {
         let folders = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
         let node = FolderNode(url: folder, title: "target")
         let drag = FileDrag([tree.url("a/file"), tree.url("a")], offering: [.move, .copy], modifiers: .command)
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try #require(folders.outlineView(NSOutlineView(), acceptDrop: drag, item: node, childIndex: NSOutlineViewDropOnItemIndex))
         await folders.fileDrops.settled()
         await finishRelatedJobs(env.queue, tree: tree, volume: volume)
@@ -400,7 +397,6 @@ struct TransferContextTests {
         let trash = SidebarItem(title: "Trash", target: .folder(Trash.home), symbol: "trash")
         let trashNode = FolderNode(url: Trash.home, title: "Trash", kind: .trash)
         let drags = (0..<4).map { _ in FileDrag(promising: ["a.txt": "promised"]) }
-        defer { for drag in drags { drag.draggingPasteboard.releaseGlobally() } }
         // Moving over a folder says a copy; over the Trash it says nothing, and nothing is trashed.
         let validations = [
             sidebar.outlineView(outline, validateDrop: drags[0], proposedItem: place, proposedChildIndex: NSOutlineViewDropOnItemIndex),
@@ -445,7 +441,6 @@ struct TransferContextTests {
         let row = try #require(pane.entries.firstIndex { $0.name == "inner" })
         let before = tree.snapshot()
         let drag = FileDrag([tree.url("shown/inner/file")], offering: .move, modifiers: .command)
-        defer { drag.draggingPasteboard.releaseGlobally() }
         _ = pane.tableView(pane.tableView, validateDrop: drag, proposedRow: row, proposedDropOperation: .on)
         await DragFacts.of(drag).settled()
         let operation = pane.tableView(pane.tableView, validateDrop: drag, proposedRow: row, proposedDropOperation: .on)
@@ -460,7 +455,6 @@ struct TransferContextTests {
         let browser = try await dropBrowser(.list, in: tree, services: env.services)
         let before = tree.snapshot()
         let drag = FileDrag([tree.url("file")], offering: .move, modifiers: .command)
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try #require(try drop(drag, onto: "inner", in: browser, mode: .list))
         browser.stopBackgroundWork()
         await browser.fileDrops.settled()
@@ -480,7 +474,6 @@ struct TransferContextTests {
         let folders = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
         let first = FileDrag([tree.url("a")], offering: .move, modifiers: .command)
         let second = FileDrag([tree.url("b")], offering: .move, modifiers: .command)
-        defer { first.draggingPasteboard.releaseGlobally(); second.draggingPasteboard.releaseGlobally() }
         let outline = NSOutlineView()
         let place = SidebarItem(title: "to", target: .folder(tree.url("to")), symbol: "folder")
         let node = FolderNode(url: tree.url("to"), title: "to")
@@ -508,7 +501,6 @@ struct TransferContextTests {
             let browser = try await dropBrowser(mode, in: tree, services: env.services)
             defer { browser.stopBackgroundWork() }
             let drag = FileDrag([file], offering: [.copy, .move], modifiers: .command)
-            defer { drag.draggingPasteboard.releaseGlobally() }
             try #require(try drop(drag, onto: "inner", in: browser, mode: mode))
             // Drop acceptance returns to AppKit before the file system answers.
             drag.dragModifiers = []
@@ -543,7 +535,6 @@ struct TransferContextTests {
             let browser = try await dropBrowser(mode, in: tree, services: env.services)
             defer { browser.stopBackgroundWork() }
             let drag = FileDrag(tree.url("a.txt"))
-            defer { drag.draggingPasteboard.releaseGlobally() }
             // Each drop lands before the next is made: one in the wrong folder would meet the next as a conflict, which
             // asks in a window of its own.
             for (onto, landed, file) in [("inner", 1, "shown/inner/a.txt"), (nil, 2, "shown/a.txt")] as [(String?, Int, String)] {
@@ -572,7 +563,6 @@ struct TransferContextTests {
         try await waitForBrowser(browser)
         let target = env.services.copies.containerCopies.root
         let drag = FileDrag(promising: ["a.txt": "promised"])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let copies = env.services.copies
         try #require(FileDrop.promisedOperation(into: target, mask: .copy, copies: copies).isEmpty)
         try #require(FileDrop.promisedOperation(into: env.state.root, mask: .copy, copies: copies) == .copy)
@@ -599,7 +589,6 @@ struct TransferContextTests {
             defer { browser.stopBackgroundWork() }
             for (onto, landed, file) in [("inner", 1, "shown/inner/a.txt"), (nil, 2, "shown/a.txt")] as [(String?, Int, String)] {
                 let drag = FileDrag(promising: ["a.txt": "promised"])
-                defer { drag.draggingPasteboard.releaseGlobally() }
                 // What the drag's moves over the folder start, so the folder is there when it's dropped.
                 #expect(FileDrop.operation([], into: tree.url("shown"), info: drag, copies: env.services.copies) == .copy, "\(mode)")
                 for _ in 0..<500 where env.services.copies.promisedDrops.readyFolder(for: drag.draggingSequenceNumber) == nil {

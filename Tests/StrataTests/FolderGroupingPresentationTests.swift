@@ -57,7 +57,6 @@ import Testing
         let point = NSPoint(x: frame.midX, y: frame.midY)
         #expect(grid.itemIndex(at: point) == nil && grid.contextMenu(at: point) == nil)
         let drag = FileDrag(picked[0])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         drag.draggingLocation = cv.convert(point, to: nil)
         var proposed = pdf as NSIndexPath, operation = NSCollectionView.DropOperation.on
         #expect(grid.collectionView(cv, validateDrop: drag, proposedIndexPath: &proposed, dropOperation: &operation).isEmpty)
@@ -211,7 +210,6 @@ import Testing
         #expect((child.tableView(table, pasteboardWriterForRow: row) as? NSURL) as URL? == picked)
         #expect(!child.tableView(table, shouldSelectRow: 2) && child.tableView(table, pasteboardWriterForRow: 2) == nil)
         let drag = FileDrag(tree.url("same.pdf"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         #expect(child.tableView(table, validateDrop: drag, proposedRow: 2, proposedDropOperation: .on).isEmpty)
         #expect(!child.tableView(table, acceptDrop: drag, row: 2, dropOperation: .on))
         #expect(!child.tableView(table, acceptDrop: drag, row: table.numberOfRows + 1, dropOperation: .on))
@@ -279,7 +277,6 @@ import Testing
         try #require(columns.activeDirectory?.fileViewKey == child.folder.fileViewKey)
 
         let source = tree.url("source/payload.txt"), drag = FileDrag([source], offering: [.move])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         _ = root.tableView(root.tableView, validateDrop: drag, proposedRow: -1, proposedDropOperation: .on)
         await DragFacts.of(drag).settled()
         let decision = root.tableView(root.tableView, validateDrop: drag, proposedRow: -1, proposedDropOperation: .on)

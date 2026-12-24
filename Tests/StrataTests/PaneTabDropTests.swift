@@ -24,7 +24,6 @@ struct PaneTabDropDecisionTests {
         let tree: TestTree
         let environment: IndependentEnvironment
         let controller: BrowserWindowController
-        private var tabPasteboards: [NSPasteboard] = []
         let clock = TestClock()
 
         init(secondPane: String? = "b") throws {
@@ -76,7 +75,6 @@ struct PaneTabDropDecisionTests {
 
         func drag(carrying token: String?) -> FileDrag {
             let drag = FileDrag([])
-            tabPasteboards.append(drag.draggingPasteboard)
             if let token { drag.draggingPasteboard.setString(token, forType: .paneTab) }
             return drag
         }
@@ -86,8 +84,6 @@ struct PaneTabDropDecisionTests {
         }
 
         func close() {
-            tabPasteboards.forEach { $0.releaseGlobally() }
-            tabPasteboards.removeAll()
             controller.allPanes.forEach { $0.stopBackgroundWork() }
             controller.window?.contentViewController = nil
             controller.close()
@@ -142,7 +138,6 @@ struct PaneTabDropDecisionTests {
         #expect(controller.dropTab(token: token, onSide: 0, at: 0))
 
         let files = FileDrag(fixture.tree.url("a"))
-        defer { files.draggingPasteboard.releaseGlobally() }
         files.draggingLocation = strip.convert(NSPoint(x: -1, y: 1), to: nil)
         #expect(strip.draggingEntered(files) == [])
         #expect(!strip.performDragOperation(files))
@@ -228,7 +223,6 @@ struct PaneTabDropDecisionTests {
         let before = tree.snapshot()
         let selected = ["b/one.txt", "b/two.txt"]
         let drag = FileDrag(selected.map(tree.url), offering: [.move, .copy])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.point(drag, at: target)
         let undo = try #require(controller.window?.undoManager)
         undo.groupsByEvent = false
@@ -271,7 +265,6 @@ struct PaneTabDropDecisionTests {
         let selected = ["b/one.txt", "b/two.txt"]
         source.browser.select(selected.map(tree.url))
         let drag = FileDrag(source.browser.selectedURLs, offering: [.move, .copy])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.point(drag, at: target)
         #expect(strip.wantsPeriodicDraggingUpdates())
         #expect(strip.draggingEntered(drag) == .move)
@@ -309,7 +302,6 @@ struct PaneTabDropDecisionTests {
         try await fixture.prepareFileDrag()
         let before = tree.snapshot()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.point(drag, at: first)
         #expect(strip.draggingEntered(drag) == .copy)
         fixture.clock.advance(by: 0.375)
@@ -349,7 +341,6 @@ struct PaneTabDropDecisionTests {
         try #require(controller.focusTab(right))
         strip.fileDrag.delay = { nil }
         let drag = FileDrag([tree.url("b/one.txt")], offering: [.move, .copy])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.point(drag, at: target)
         #expect(strip.draggingEntered(drag) == .move)
         fixture.clock.advance(by: 10)
@@ -375,7 +366,6 @@ struct PaneTabDropDecisionTests {
         try await fixture.prepareFileDrag()
         let before = tree.snapshot()
         let drag = FileDrag(promising: ["attachment.txt": "promised"])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.point(drag, at: target)
         #expect(strip.draggingEntered(drag) == .copy)
         await controller.services.copies.promisedDrops.prepare(for: drag.draggingSequenceNumber).value
@@ -407,7 +397,6 @@ struct PaneTabDropDecisionTests {
         try await fixture.prepareFileDrag()
         let selected = ["b/one.txt", "b/two.txt"]
         let drag = FileDrag(selected.map(tree.url), offering: [.move, .copy])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let before = tree.snapshot()
         let history = PaneHistory(back: [.folder(tree.url("c"))], forward: [.folder(tree.url("b"))])
         target.history = history
@@ -453,7 +442,6 @@ struct PaneTabDropDecisionTests {
         let source = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         let before = tree.snapshot()
         try fixture.hover(drag, over: target)
         let session = try #require(controller.tabFileDrag)
@@ -511,7 +499,6 @@ struct PaneTabDropDecisionTests {
         try await fixture.prepareFileDrag()
         let before = tree.snapshot()
         let drag = FileDrag([tree.url("b/one.txt")], offering: [.move, .copy])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.hover(drag, over: target)
         target.browser.springLoad(tree.url("a/sub"), drag: drag.draggingSequenceNumber)
         let folders = try #require(controller.tabFileDrag?.folders)
@@ -547,10 +534,6 @@ struct PaneTabDropDecisionTests {
         try #require(controller.showTab(shown) && controller.focusTab(source))
         let drag = FileDrag(tree.url("b/one.txt"))
         let other = FileDrag(tree.url("b/two.txt"))
-        defer {
-            drag.draggingPasteboard.releaseGlobally()
-            other.draggingPasteboard.releaseGlobally()
-        }
         try fixture.hover(drag, over: right)
         try fixture.hover(drag, over: left)
         fixture.strip(1).draggingEnded(other)
@@ -572,7 +555,6 @@ struct PaneTabDropDecisionTests {
         let source = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.hover(drag, over: target)
         target.browser.springLoad(tree.url("a/sub"), drag: drag.draggingSequenceNumber)
         let preview = try #require(controller.tabFileDrag?.folders)
@@ -596,7 +578,6 @@ struct PaneTabDropDecisionTests {
         _ = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.hover(drag, over: target)
         target.browser.springLoad(tree.url("a/sub"), drag: drag.draggingSequenceNumber)
         let preview = try #require(controller.tabFileDrag?.folders)
@@ -632,10 +613,6 @@ struct PaneTabDropDecisionTests {
         let before = tree.snapshot()
         let drag = FileDrag(tree.url("b/one.txt"))
         let parent = FileDrag([tree.url("a")], offering: [.move, .copy])
-        defer {
-            drag.draggingPasteboard.releaseGlobally()
-            parent.draggingPasteboard.releaseGlobally()
-        }
         try fixture.point(parent, at: target)
         #expect(strip.draggingEntered(parent).isEmpty)
         #expect(!strip.performDragOperation(parent))
@@ -707,7 +684,6 @@ struct PaneTabDropDecisionTests {
         _ = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.hover(drag, over: target)
         target.browser.springLoad(tree.url("a/sub"), drag: drag.draggingSequenceNumber)
         let overlay = try #require(controller.tabFileDrag?.folders)
@@ -731,7 +707,6 @@ struct PaneTabDropDecisionTests {
         let source = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.hover(drag, over: target)
         target.browser.springLoad(tree.url("a/sub"), drag: drag.draggingSequenceNumber)
         let preview = try #require(controller.tabFileDrag?.folders?.browser)
@@ -751,7 +726,6 @@ struct PaneTabDropDecisionTests {
         let source = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         weak var session: TabFileDrag?, overlay: TabDropFolders?, preview: BrowserViewController?
         try autoreleasepool {
             try fixture.hover(drag, over: target)
@@ -795,10 +769,6 @@ struct PaneTabDropDecisionTests {
         _ = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let previous = FileDrag(tree.url("b/one.txt")), active = FileDrag(tree.url("b/two.txt"))
-        defer {
-            previous.draggingPasteboard.releaseGlobally()
-            active.draggingPasteboard.releaseGlobally()
-        }
         try fixture.hover(active, over: target)
         target.browser.springLoad(tree.url("a/sub"), drag: active.draggingSequenceNumber)
         let folders = try #require(controller.tabFileDrag?.folders)
@@ -821,10 +791,6 @@ struct PaneTabDropDecisionTests {
         let original = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let previous = FileDrag(tree.url("b/one.txt")), active = FileDrag(tree.url("b/two.txt"))
-        defer {
-            previous.draggingPasteboard.releaseGlobally()
-            active.draggingPasteboard.releaseGlobally()
-        }
         try fixture.point(previous, at: target)
         try fixture.point(active, at: target)
         #expect(strip.draggingEntered(previous) == .copy)
@@ -845,7 +811,6 @@ struct PaneTabDropDecisionTests {
         _ = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let before = tree.snapshot(), drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.point(drag, at: target)
         #expect(strip.draggingEntered(drag) == .copy)
         controller.go(.folder(tree.url("c")), in: target)
@@ -866,7 +831,6 @@ struct PaneTabDropDecisionTests {
         let original = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.hover(drag, over: target)
         let session = try #require(controller.tabFileDrag)
         target.browser.springLoad(tree.url("a/sub"), drag: drag.draggingSequenceNumber)
@@ -891,7 +855,6 @@ struct PaneTabDropDecisionTests {
         let original = try #require(controller.openPaneTab(at: tree.url("b")))
         try await fixture.prepareFileDrag()
         let drag = FileDrag(tree.url("b/one.txt"))
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.hover(drag, over: first)
         first.browser.springLoad(tree.url("a/sub"), drag: drag.draggingSequenceNumber)
         let previous = try #require(controller.tabFileDrag)
@@ -919,7 +882,6 @@ struct PaneTabDropDecisionTests {
         try await fixture.prepareFileDrag()
         let before = tree.snapshot()
         let drag = FileDrag([tree.url("b/one.txt")], offering: [.move, .copy])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         try fixture.point(drag, at: target)
         #expect(strip.draggingEntered(drag) == .move)
         try #require(strip.performDragOperation(drag))

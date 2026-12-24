@@ -13,7 +13,6 @@ import Testing
                                    containerCopies: ContainerCopyStore(root: tree.url("Containers")), clipboardRoot: tree.url("Clipboard"))
         let list = FileOutlineView(copies: copies)
         let drag = FileDrag([URL(fileURLWithPath: "/strata-drag-fixture/a.txt")], offering: [.copy, .move])
-        defer { drag.draggingPasteboard.releaseGlobally() }
         #expect(!list.isReceivingDrag)
         _ = list.draggingEntered(drag)
         #expect(list.isReceivingDrag)

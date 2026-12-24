@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     private static let drags = Mutex(0)
 
-    let draggingPasteboard = NSPasteboard(name: .init("StrataFileDrag.\(UUID().uuidString)"))
+    let draggingPasteboard = NSPasteboard.withUniqueName()
     let draggingSourceOperationMask: NSDragOperation
     var dragModifiers: NSEvent.ModifierFlags
     let draggingSequenceNumber: Int
@@ -38,6 +38,8 @@ final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     convenience init(_ url: URL) {
         self.init([url])
     }
+
+    isolated deinit { draggingPasteboard.releaseGlobally() }
 
     private var sources: [PromisedFileSource] = []
     var promised: [any PromisedFileReceiving] { sources }

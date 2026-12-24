@@ -329,9 +329,15 @@ final class PathBar: NSView, NSTextFieldDelegate {
         endEditing(restoreFocus: false)
     }
 
-    func stopBackgroundWork() {
+    isolated deinit { stopObservingChanges() }
+
+    private func stopObservingChanges() {
         preferences.notifications.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
+    }
+
+    func stopBackgroundWork() {
+        stopObservingChanges()
         cancelEditing()
     }
 

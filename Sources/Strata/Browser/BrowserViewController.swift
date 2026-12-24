@@ -251,6 +251,7 @@ final class BrowserViewController: NSViewController {
     func contextMenu() -> NSMenu { makeContextMenu() }
 
     isolated deinit {
+        stopObservingChanges()
         services.previews.invalidate(owner: self)
     }
 

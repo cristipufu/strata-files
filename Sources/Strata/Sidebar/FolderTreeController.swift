@@ -178,11 +178,17 @@ final class FolderTreeController: NSViewController {
         remote.notifications.addObserver(self, selector: #selector(volumesChanged), name: .networkSharesChanged, object: remote.shares)
     }
 
-    func stopBackgroundWork() {
+    isolated deinit { stopObservingChanges() }
+
+    private func stopObservingChanges() {
         workspace.removeObserver(self)
         preferences.notifications.removeObserver(self)
         remote.notifications.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
+    }
+
+    func stopBackgroundWork() {
+        stopObservingChanges()
         isActive = false
         springLoader.cancel()
         fileDrops.cancel()

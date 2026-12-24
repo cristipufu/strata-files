@@ -164,10 +164,14 @@ extension BrowserViewController {
         cell.updateName(node.entry.listName(showingExtension: preferences.showListNameExtensions))
     }
 
-    func stopBackgroundWork() {
+    func stopObservingChanges() {
         preferences.notifications.removeObserver(self)
         services.clipboard.notifications.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
+    }
+
+    func stopBackgroundWork() {
+        stopObservingChanges()
         springLoader.cancel()
         columnFit.close()
         folderOptions?.detach(self)

@@ -16,6 +16,22 @@ import os
 struct DropTests {
     private let every = NSDragOperation.every
 
+    @Test func endingADragReleasesItsPrivatePasteboardAndWriter() throws {
+        weak var board: NSPasteboard?
+        weak var writer: NSPasteboardItem?
+        try autoreleasepool {
+            let drag = FileDrag([])
+            let item = NSPasteboardItem()
+            item.setString("folder", forType: .string)
+            drag.draggingPasteboard.clearContents()
+            try #require(drag.draggingPasteboard.writeObjects([item]))
+            board = drag.draggingPasteboard
+            writer = item
+        }
+        #expect(board == nil)
+        #expect(writer == nil)
+    }
+
     @Test func cancellingAReceiverReleasesOnlyItsOwnUndecidedDrops() async throws {
         let tree = try TestTree("file", "target/")
         let source = tree.url("file"), target = tree.url("target")
@@ -88,7 +104,6 @@ struct DropTests {
 
         func check(_ mask: NSDragOperation, _ modifiers: NSEvent.ModifierFlags, _ expected: NSDragOperation) async {
             let drag = FileDrag([source], offering: mask, modifiers: modifiers)
-            defer { drag.draggingPasteboard.releaseGlobally() }
             let facts = DragFacts.of(drag)
             _ = FileDrop.operation([source], into: target, info: drag, copies: .live)
             await facts.settled()

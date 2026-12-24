@@ -304,6 +304,43 @@ import Testing
         #expect(fixture.tree.snapshot() == Self.files)
     }
 
+    /// Keep only identities. Retaining an observer here would prevent the teardown under test.
+    private nonisolated final class ViewNotifications: NotificationCenter, @unchecked Sendable {
+        private let observers = Mutex<Set<ObjectIdentifier>>([])
+        var registered: Set<ObjectIdentifier> { observers.withLock { $0 } }
+
+        override func addObserver(_ observer: Any, selector: Selector, name: Notification.Name?, object: Any?) {
+            observers.withLock { _ = $0.insert(ObjectIdentifier(observer as AnyObject)) }
+            super.addObserver(observer, selector: selector, name: name, object: object)
+        }
+
+        override func removeObserver(_ observer: Any) {
+            observers.withLock { _ = $0.remove(ObjectIdentifier(observer as AnyObject)) }
+            super.removeObserver(observer)
+        }
+    }
+
+    @Test func discardedViewsUnregisterEvenWhenTheyNeverJoinedAWindow() throws {
+        _ = NSApplication.shared
+        let notifications = ViewNotifications()
+        let environment = try IndependentEnvironment(preferences: Prefs.isolated(notifications: notifications))
+        defer { withExtendedLifetime(environment) {} }
+        let services = environment.services
+        let views = try autoreleasepool {
+            let browser = BrowserViewController(services: services)
+            let sidebar = SidebarViewController(services: services)
+            let bar = PathBar(preferences: services.preferences, places: services.places, index: services.index,
+                              copies: services.copies, names: services.folderNames, clipboard: services.clipboard)
+            _ = browser.view
+            _ = sidebar.view
+            let tree = try #require(sidebar.children.first { $0 is FolderTreeController })
+            let ids = Set([browser, sidebar, bar, tree].map { ObjectIdentifier($0) })
+            try #require(ids.isSubset(of: notifications.registered))
+            return ids
+        }
+        #expect(views.isDisjoint(with: notifications.registered))
+    }
+
     @Test func closedTabsAndWindowsStopUpdatingTheirPathBars() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
