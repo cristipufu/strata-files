@@ -228,7 +228,7 @@ extension BrowserViewController: FileCollectionViewDelegate {
     }
 
     func contextMenu(for view: NSViewController, background: Bool) -> NSMenu? {
-        guard view === activeView else { return nil }
+        guard view === activeView, isOnShow(), !isLoadingFolder else { return nil }
         return makeContextMenu(background: background)
     }
 

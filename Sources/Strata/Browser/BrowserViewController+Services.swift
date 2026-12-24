@@ -1,21 +1,5 @@
 import AppKit
 
-extension NSView {
-    /// AppKit can leave the old responder in place when an editor refuses to resign.
-    func focusForFileContextMenu() -> Bool {
-        guard let window else { return false }
-        return window.makeFirstResponder(self) && window.firstResponder === self
-    }
-
-    /// Treats a Control-click as a right click. AppKit asks only the view hit for a menu, such as an item's icon, which
-    /// has none, and then passes the click up as an ordinary one.
-    func handlesControlClick(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.control) else { return false }
-        rightMouseDown(with: event)
-        return true
-    }
-}
-
 extension BrowserViewController {
     fileprivate var acceptsFileServices: Bool {
         guard !isLoadingFolder, let window = viewIfLoaded?.window as? BrowserWindow,

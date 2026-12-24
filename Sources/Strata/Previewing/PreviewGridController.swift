@@ -13,6 +13,19 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
         }
     }
 
+    func index(at path: IndexPath) -> Int? {
+        guard path.count == 2, path.section == 0, indices.contains(path.item) else { return nil }
+        return path.item
+    }
+
+    func matches(_ item: PreviewItem, at index: Int) -> Bool {
+        guard indices.contains(index) else { return false }
+        switch self {
+        case .nodes(let nodes): return nodes[index] === item
+        case .files(let files): return files[index] == item.entry
+        }
+    }
+
     subscript(position: Int) -> PreviewItem {
         switch self {
         case .nodes(let nodes): nodes[position]
@@ -34,6 +47,7 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
     private var applying = false
     private var isClosed = false
     private var isActive = false
+    private var presentation = 0
     var onSelection: ((PreviewItem?) -> Void)?
     var onActivate: ((PreviewItem) -> Void)?
     var onClose: (() -> Void)?
@@ -65,7 +79,7 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
         collection.setAccessibilityLabel(String(localized: "Icons", comment: "View mode: items as icons"))
         collection.onClose = { [weak self] in self?.onClose?() }
         collection.onActivate = { [weak self] in self?.activate() }
-        collection.onContextMenu = { [weak self] in self?.menuForSelection() }
+        collection.onContextMenu = { [weak self] in self?.menu(at: $0) }
         collection.onFocusChange = { [weak self] in self?.refreshSelectionState() }
         ThemeStyle.bind(collection, to: .content)
         scroll.documentView = collection
@@ -116,6 +130,7 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
     }
 
     func pause() {
+        presentation += 1
         isActive = false
         requests.cancelAll()
         archiveThumbnails?.cancelAll()
@@ -123,10 +138,15 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
     }
 
     func close() {
+        guard !isClosed else { return }
         isClosed = true
-        isActive = false
+        pause()
+        onSelection = nil
+        onActivate = nil
+        onClose = nil
+        onContextMenu = nil
+        onDrag = nil
         requests.close()
-        archiveThumbnails?.cancelAll()
         items = .nodes([])
         applying = true
         layout.sections = [.init(group: nil, files: items.indices)]
@@ -141,44 +161,49 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
     }
 
     var selectedIndex: Int? {
-        guard let index = collection.selectionIndexPaths.first, index.count == 2, index.section == 0,
-              items.indices.contains(index.item) else { return nil }
-        return index.item
+        collection.selectionIndexPaths.first.flatMap(items.index(at:))
     }
 
     private func activate() {
-        if let selectedIndex { onActivate?(items[selectedIndex]) }
+        guard isActive, !applying, let selectedIndex else { return }
+        onActivate?(items[selectedIndex])
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { section == 0 ? items.count : 0 }
 
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
-        guard indexPath.count == 2, indexPath.section == 0, items.indices.contains(indexPath.item) else { return NSCollectionViewItem() }
+        guard let index = items.index(at: indexPath) else { return NSCollectionViewItem() }
         let cell = collectionView.makeItem(withIdentifier: PreviewGridItem.identifier, for: indexPath)
-        if let cell = cell as? PreviewGridItem { configure(cell, item: items[indexPath.item]) }
+        if let cell = cell as? PreviewGridItem { configure(cell, item: items[index]) }
         return cell
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) { selectionChanged() }
     func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) { selectionChanged() }
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
-        guard !isClosed, isActive, indexPath.count == 2, indexPath.section == 0, items.indices.contains(indexPath.item) else { return nil }
-        return onDrag?(items[indexPath.item])
+        guard !isClosed, isActive, let index = items.index(at: indexPath) else { return nil }
+        return onDrag?(items[index])
     }
 
-    /// The menu for what a right click just selected, or left unselected. A selection made in code tells no delegate,
-    /// so it is reported like one made by a click before the menu is built: the menu acts on what is shown selected.
-    private func menuForSelection() -> NSMenu? {
+    /// Programmatic selection tells no delegate. Reporting it can replace the preview before the menu opens.
+    private func menu(at path: IndexPath?) -> NSMenu? {
+        guard isActive, !isClosed, !applying else { return nil }
+        if let path {
+            guard let index = items.index(at: path),
+                  let cell = collection.item(at: path) as? PreviewGridItem, let item = cell.item,
+                  items.matches(item, at: index) else { return nil }
+        }
+        let current = presentation
+        let selection: Set<IndexPath> = path.map { [$0] } ?? []
+        collection.selectionIndexPaths = selection
         selectionChanged()
+        guard presentation == current, collection.selectionIndexPaths == selection else { return nil }
         return onContextMenu?()
     }
 
     private func selectionChanged() {
         guard !applying, isActive, !isClosed else { return }
-        let item = collection.selectionIndexPaths.first.flatMap {
-            $0.count == 2 && $0.section == 0 && items.indices.contains($0.item) ? items[$0.item] : nil
-        }
-        onSelection?(item)
+        onSelection?(selectedIndex.map { items[$0] })
         refreshSelectionState()
     }
 
@@ -194,7 +219,7 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
 @MainActor final class PreviewCollectionView: NSCollectionView {
     var onClose: (() -> Void)?
     var onActivate: (() -> Void)?
-    var onContextMenu: (() -> NSMenu?)?
+    var onContextMenu: ((IndexPath?) -> NSMenu?)?
     var onFocusChange: (() -> Void)?
 
     isolated deinit { NotificationCenter.default.removeObserver(self) }
@@ -255,7 +280,6 @@ enum PreviewGridItems: @MainActor RandomAccessCollection {
     /// The menu for a right click at `point`: on an item that item is selected alone, and on empty space, the rest
     /// of a cell included, nothing stays selected.
     func menu(at point: NSPoint) -> NSMenu? {
-        selectionIndexPaths = indexPathForItem(at: point).map { [$0] } ?? []
-        return onContextMenu?()
+        onContextMenu?(indexPathForItem(at: point))
     }
 }

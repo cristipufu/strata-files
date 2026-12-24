@@ -3024,7 +3024,7 @@
     "iCloud sync issue": "CloudBadge.swift:13",
     "Icon": "ActionEditor.swift:94",
     "Icon size": "PreviewControls.swift:46, SettingsCatalog.swift:84, ViewOptionsWindowController.swift:95",
-    "Icons": "View mode: items as icons · FileCollection.swift:220, GridViewController.swift:94, PreviewGridController.swift:65",
+    "Icons": "View mode: items as icons · FileCollection.swift:220, GridViewController.swift:94, PreviewGridController.swift:79",
     "ID": "Inspector row: a container's short ID · ContainerInspector.swift:157",
     "Identical": "Conflict sheet: both items hold the same bytes · ConflictSheetController.swift:471",
     "If the folder is unavailable, Strata Files opens your home folder.": "NewWindowFolderSettings.swift:33",

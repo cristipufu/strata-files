@@ -279,7 +279,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     }
 
     var selectedEntries: [FileEntry] {
-        strip.selectionIndexPaths.map(\.item).sorted().compactMap { entries.indices.contains($0) ? entries[$0] : nil }
+        strip.selectionIndexPaths.compactMap(entryIndex).sorted().map { entries[$0] }
     }
 
     func select(_ urls: [URL], scroll: Bool = true) {
@@ -485,7 +485,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     /// ←/→ (and Home/End) step through the folder; Shift extends the selection from the anchor.
     fileprivate func move(by step: Int, extend: Bool) {
         guard !entries.isEmpty else { return }
-        let current = lead ?? strip.selectionIndexPaths.map(\.item).max()
+        let current = lead ?? strip.selectionIndexPaths.compactMap(entryIndex).max()
         let next: Int = switch step {
         case Int.min: 0
         case Int.max: entries.count - 1
@@ -512,7 +512,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
 
     /// ⌘-double-click on a folder: it opens in a new tab, if tabs are kept in panes. `point` is in the strip's coordinates.
     func openFolderInNewTab(at point: NSPoint) -> Bool {
-        guard let index = strip.indexPathForItem(at: point)?.item, entries.indices.contains(index), entries[index].isFolder else { return false }
+        guard let path = strip.indexPathForItem(at: point), let index = entryIndex(at: path), entries[index].isFolder else { return false }
         return fileDelegate?.fileView(self, openInNewTab: entries[index].url) == true
     }
 
@@ -538,15 +538,15 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         if let index {
             let path = IndexPath(item: index, section: 0)
             guard entries.indices.contains(index), let cell = strip.item(at: path) as? GalleryThumbnailItem,
-                  cell.entry?.fileViewKey == entries[index].fileViewKey else { return nil }
+                  cell.entry == entries[index] else { return nil }
             if !strip.selectionIndexPaths.contains(path) {
                 strip.selectionIndexPaths = [path]
                 lead = index
                 anchor = index
             }
         }
-        reportSelection(confirming: true)
-        return fileDelegate?.contextMenu(for: self, background: background)
+        schedulePreview()
+        return contextMenuForSelection(background: background)
     }
 
     /// A click moves the item in front to the clicked one (not the last of the selection).
@@ -597,7 +597,7 @@ extension GalleryViewController: NSCollectionViewDataSource, NSCollectionViewDel
     }
 
     func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) {
-        lead = Self.lead(lead, keptIn: strip.selectionIndexPaths)
+        lead = Self.lead(lead, keptIn: strip.selectionIndexPaths, index: entryIndex)
         reportSelection()
     }
 
@@ -697,8 +697,8 @@ class GalleryStripView: FileCollectionView {
         let point = convert(event.locationInWindow, from: nil)
         if event.isCommandDoubleClick, controller?.openFolderInNewTab(at: point) == true { return }
         super.mouseDown(with: event)
-        if let index = indexPathForItem(at: point)?.item {
-            controller?.noteClick(at: index, extending: event.modifierFlags.contains(.shift))
+        if let controller, let path = indexPathForItem(at: point), let index = controller.entryIndex(at: path) {
+            controller.noteClick(at: index, extending: event.modifierFlags.contains(.shift))
         }
         if event.clickCount == 2 { controller?.doubleClicked(at: point) }
     }
@@ -715,10 +715,15 @@ class GalleryStripView: FileCollectionView {
         enclosingScrollView?.reflectScrolledClipView(clip)
     }
 
+    override func rightMouseDown(with event: NSEvent) { showFileContextMenu(for: event) }
+
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard focusForFileContextMenu() else { return nil }
-        let hit = indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item
-        return controller?.contextMenu(at: hit, background: hit == nil)
+        guard focusForFileContextMenu(), let controller else { return nil }
+        guard let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)) else {
+            return controller.contextMenu(at: nil, background: true)
+        }
+        guard let index = controller.entryIndex(at: path) else { return nil }
+        return controller.contextMenu(at: index, background: false)
     }
 }
 

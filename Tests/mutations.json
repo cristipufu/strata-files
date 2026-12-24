@@ -597,16 +597,44 @@
     "tests": "RemoteChangeTests/refusalCountsOnlyAcknowledgedFiles"
   },
   {
+    "file": "Strata/Views/FileContextMenu.swift",
+    "find": "guard let menu = menu(for: event), self.window === window else { return }",
+    "replace": "guard let menu = menu(for: event), self.window === window else { nextResponder?.rightMouseDown(with: event); return }",
+    "rule": "Control-click lets a failed hit travel to the parent menu",
+    "tests": "ControlClickTests/aControlClickOnAnItemAsksForItsMenu"
+  },
+  {
+    "file": "Strata/Views/FileCollectionView.swift",
+    "find": "selectedEntries == selection else { return nil }",
+    "replace": "true else { return nil }",
+    "rule": "Control-click opens a menu on a different selection after a callback",
+    "tests": "ControlClickTests/aControlClickOnAnItemAsksForItsMenu"
+  },
+  {
+    "file": "Strata/Previewing/PreviewGridController.swift",
+    "find": "let item = cell.item,\n                  items.matches(item, at: index) else { return nil }",
+    "replace": "cell.view.superview != nil else { return nil }",
+    "rule": "Control-click hands a reused preview cell the menu for another file",
+    "tests": "ControlClickTests/aControlClickInASpacePreviewAsksForTheItemsMenu"
+  },
+  {
+    "file": "Strata/Previewing/PreviewGridController.swift",
+    "find": "guard presentation == current, collection.selectionIndexPaths == selection else { return nil }",
+    "replace": "guard collection.selectionIndexPaths == selection else { return nil }",
+    "rule": "Control-click reuses a replaced preview at the same position",
+    "tests": "ControlClickTests/aControlClickInASpacePreviewAsksForTheItemsMenu"
+  },
+  {
     "file": "Strata/Views/GridViewController.swift",
-    "find": "item.entry?.fileViewKey == entries[index].fileViewKey else { return .unavailable }",
-    "replace": "item.entry?.fileViewKey == entries[index].fileViewKey else { return .background }",
+    "find": "item.entry == entries[index] else { return .unavailable }",
+    "replace": "item.entry == entries[index] else { return .background }",
     "rule": "Custom action offers a folder on a stale icon",
     "tests": "CustomActionMenuTests/aReusedIconOrThumbnailCannotSupplyAnItemOrTurnIntoAFolderClick"
   },
   {
     "file": "Strata/Views/GalleryViewController.swift",
-    "find": "cell.entry?.fileViewKey == entries[index].fileViewKey else { return nil }",
-    "replace": "cell.entry == nil || cell.entry?.fileViewKey == entries[index].fileViewKey else { return nil }",
+    "find": "cell.entry == entries[index] else { return nil }",
+    "replace": "cell.entry == nil || cell.entry == entries[index] else { return nil }",
     "rule": "Custom action offers a selection from a stale gallery thumbnail",
     "tests": "CustomActionMenuTests/aReusedIconOrThumbnailCannotSupplyAnItemOrTurnIntoAFolderClick"
   },
@@ -6360,8 +6388,8 @@
     "tests": "ServicesRequestorTests/loadingAndReturningToTheSameFolderInvalidateAnEarlierRequest"
   },
   {
-    "file": "Strata/Browser/BrowserViewController+Services.swift",
-    "find": "        return window.makeFirstResponder(self) && window.firstResponder === self",
+    "file": "Strata/Views/FileContextMenu.swift",
+    "find": "        return window.makeFirstResponder(self) && self.window === window && window.firstResponder === self",
     "replace": "        window.makeFirstResponder(self)\n        return true",
     "rule": "File Services opens a contextual menu in a pane whose view could not take focus",
     "tests": "ServicesRequestorTests/aRightClickInTheOtherPanesListHandsItTheServices"
@@ -14575,15 +14603,15 @@
   },
   {
     "file": "Strata/Previewing/PreviewGridController.swift",
-    "find": "        selectionIndexPaths = indexPathForItem(at: point).map { [$0] } ?? []\n",
-    "replace": "        if let path = indexPathForItem(at: point) { selectionIndexPaths = [path] }\n",
+    "find": "let selection: Set<IndexPath> = path.map { [$0] } ?? []",
+    "replace": "let selection: Set<IndexPath> = path.map { [$0] } ?? collection.selectionIndexPaths",
     "rule": "Selecting by dragging: in a Space preview a right click on empty space leaves nothing selected for its menu",
     "tests": "RubberBandSelectionTests/inASpacePreviewTheRestOfACellIsEmptySpaceForItsMenuAndADoubleClick"
   },
   {
     "file": "Strata/Previewing/PreviewGridController.swift",
-    "find": "        selectionChanged()\n        return onContextMenu?()\n",
-    "replace": "        return onContextMenu?()\n",
+    "find": "collection.selectionIndexPaths = selection\n        selectionChanged()",
+    "replace": "collection.selectionIndexPaths = selection",
     "rule": "Selecting by dragging: in a Space preview the menu is for what the right click selected, never for what was selected before",
     "tests": "RubberBandSelectionTests/inASpacePreviewTheRestOfACellIsEmptySpaceForItsMenuAndADoubleClick"
   },

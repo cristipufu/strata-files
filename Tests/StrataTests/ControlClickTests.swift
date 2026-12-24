@@ -8,8 +8,9 @@ import Testing
     /// Offers no menu, so none opens.
     private final class MenuRequests: FileCollectionViewDelegate {
         var backgrounds: [Bool] = []
+        var selectionChanged: (() -> Void)?
         func fileView(_ view: NSViewController, open entries: [FileEntry]) { Issue.record("Opened") }
-        func fileView(_ view: NSViewController, selectionDidChange urls: [URL]) {}
+        func fileView(_ view: NSViewController, selectionDidChange urls: [URL]) { selectionChanged?() }
         func contextMenu(for view: NSViewController, background: Bool) -> NSMenu? {
             backgrounds.append(background)
             return nil
@@ -18,14 +19,15 @@ import Testing
     }
 
     /// What AppKit does with a click: the view hit is asked for a menu, and gets the click if it has none.
-    private func click(_ view: NSView, _ modifiers: NSEvent.ModifierFlags) throws {
+    private func click(_ view: NSView, _ modifiers: NSEvent.ModifierFlags, type: NSEvent.EventType = .leftMouseDown) throws {
         let window = try #require(view.window), root = try #require(window.contentView?.superview)
         let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: modifiers, timestamp: 0,
+        let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers, timestamp: 0,
                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         let hit = try #require(root.hitTest(point))
         #expect(hit.isDescendant(of: view) && hit.menu(for: event) == nil)
-        hit.mouseDown(with: event)
+        if type == .rightMouseDown { hit.rightMouseDown(with: event) }
+        else { hit.mouseDown(with: event) }
     }
 
     @Test(arguments: [BrowserViewMode.grid, .gallery])
@@ -60,13 +62,31 @@ import Testing
             requests.backgrounds = []
             let path = IndexPath(item: index, section: 0)
             try click(try #require(collection.item(at: path)).view, .control)
-            #expect(requests.backgrounds.first == false && collection.selectionIndexPaths == [path])
+            #expect(requests.backgrounds == [false] && collection.selectionIndexPaths == [path])
         }
         if let gallery = browser.presentations.galleryController {
             requests.backgrounds = []
             try click(gallery.view, .control)
-            #expect(requests.backgrounds.first == false && collection.selectionIndexPaths == [IndexPath(item: 1, section: 0)])
+            #expect(requests.backgrounds == [false] && collection.selectionIndexPaths == [IndexPath(item: 1, section: 0)])
         }
+        let first = IndexPath(item: 0, section: 0), second = IndexPath(item: 1, section: 0)
+        collection.selectionIndexPaths = [first, second]
+        requests.backgrounds = []
+        try click(try #require(collection.item(at: first)).view, .control)
+        #expect(requests.backgrounds == [false] && collection.selectionIndexPaths == [first, second])
+
+        requests.backgrounds = []
+        requests.selectionChanged = { [weak collection] in collection?.selectionIndexPaths = [second] }
+        try click(try #require(collection.item(at: first)).view, .control)
+        #expect(collection.selectionIndexPaths == [second])
+        #expect(requests.backgrounds.isEmpty)
+        requests.backgrounds = []
+        requests.selectionChanged = nil
+        let reused = try #require(collection.item(at: first))
+        reused.prepareForReuse()
+        try click(reused.view, .control)
+        try click(reused.view, [], type: .rightMouseDown)
+        #expect(requests.backgrounds.isEmpty && collection.selectionIndexPaths == [second])
         #expect(tree.snapshot() == before)
     }
 
@@ -93,7 +113,29 @@ import Testing
         }
         let second = IndexPath(item: 1, section: 0)
         try click(try #require(grid.collection.item(at: second)).view, .control)
-        #expect(asked > 0 && grid.collection.selectionIndexPaths == [second])
+        #expect(asked == 1 && grid.collection.selectionIndexPaths == [second])
+        let first = IndexPath(item: 0, section: 0)
+        let reused = try #require(grid.collection.item(at: first))
+        reused.prepareForReuse()
+        try click(reused.view, .control)
+        #expect(asked == 1 && grid.collection.selectionIndexPaths == [second])
+        grid.pause()
+        try click(try #require(grid.collection.item(at: second)).view, .control)
+        #expect(asked == 1 && grid.collection.selectionIndexPaths == [second])
+        grid.apply(items, selected: items[0])
+        grid.collection.layoutSubtreeIfNeeded()
+        grid.onSelection = { [weak grid] _ in grid?.apply(Array(items.reversed()), selected: items[0]) }
+        try click(try #require(grid.collection.item(at: second)).view, .control)
+        #expect(grid.selectedIndex == 1 && asked == 1)
+        grid.apply(.files(items.compactMap(\.entry)), selection: 0)
+        grid.collection.layoutSubtreeIfNeeded()
+        grid.onSelection = nil
+        try click(try #require(grid.collection.item(at: second)).view, .control)
+        #expect(grid.selectedIndex == 1 && asked == 2)
+
+        grid.onSelection = { [weak grid] _ in grid?.close() }
+        try click(try #require(grid.collection.item(at: second)).view, .control)
+        #expect(grid.items.isEmpty && asked == 2)
         #expect(tree.snapshot() == ["a.txt", "b.txt"])
     }
 }
