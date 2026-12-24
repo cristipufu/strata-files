@@ -1,5 +1,6 @@
 import AppKit
 import UniformTypeIdentifiers
+import StrataSupport
 
 extension BrowserWindowController {
     @objc func showCommandPalette(_ sender: Any?) {
@@ -57,7 +58,7 @@ extension BrowserWindowController {
         }
     }
 
-    private func paletteItems() -> [PaletteItem] {
+    func paletteItems() -> [PaletteItem] {
         var items: [PaletteItem] = []
         var seen: Set<String> = [location.path]
         let folderIcon = NSWorkspace.shared.icon(for: .folder)
@@ -78,12 +79,25 @@ extension BrowserWindowController {
                                      subtitle: Format.tildePath(url.deletingLastPathComponent()), icon: folderIcon,
                                      kind: .folder, boost: max(0, 24 - rank / 2), url: url) { [weak self] in self?.navigate(to: url) })
         }
-        for place in Places.favorites(preferences: services.preferences, checks: places) + places.snapshot.volumes
+        let favorites = Places.favorites(preferences: services.preferences, checks: places)
+        for place in favorites + places.snapshot.volumes
         where seen.insert(place.url.path).inserted {
             items.append(PaletteItem(title: place.title, subtitle: Format.tildePath(place.url), icon: IconCache.shared.icon(forPath: place.url.path, folder: true),
                                      kind: .folder, boost: 4, url: place.url) { [weak self] in self?.navigate(to: place.url) })
         }
+        markFavorites(&items, favorites)
         return items + workspaceItems() + commandItems() + settingItems()
+    }
+
+    /// A favorite may be listed already, as visited or in this folder: that row is marked rather than listed again.
+    private func markFavorites(_ items: inout [PaletteItem], _ favorites: [Place]) {
+        let keys = Set(favorites.map { FilePathKey($0.url) })
+        for index in items.indices {
+            guard let url = items[index].url, keys.contains(FilePathKey(url)) else { continue }
+            items[index].favoritePath = Format.tildePath(url)
+            // Above what the index finds as good: it adds 8 to half a match.
+            items[index].boost = max(items[index].boost, 10)
+        }
     }
 
     func settingItems() -> [PaletteItem] {

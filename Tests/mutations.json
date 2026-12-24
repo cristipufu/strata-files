@@ -17040,5 +17040,68 @@
     "replace": "path == plan.root",
     "rule": "Exact remote names: a preview publishes into the other spelling of the target directory",
     "tests": "SFTPPublishTests/aDifferentSpellingCannot"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Palette.swift",
+    "find": "items[index].favoritePath = Format.tildePath(url)",
+    "replace": "",
+    "rule": "Palette favorite listed as visited or in this folder is not found by its path",
+    "tests": "PaletteFavoritesTests/aFavoriteIsFoundByItsPath"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Palette.swift",
+    "find": "items[index].boost = max(items[index].boost, 10)",
+    "replace": "",
+    "rule": "Palette favorite ranks below an index hit as good",
+    "tests": "PaletteFavoritesTests/aFavoriteRanksAboveAnIndexHitAsGoodByName"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Palette.swift",
+    "find": "Places.favorites(preferences: services.preferences, checks: places)",
+    "replace": "Places.favorites(preferences: BrowserServices.shared.preferences, checks: places)",
+    "rule": "Palette favorite comes from another environment than its window's",
+    "tests": "PaletteFavoritesTests/eachWindowFindsOnlyItsOwn"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Palette.swift",
+    "find": "for place in favorites + places.snapshot.volumes",
+    "replace": "for place in places.snapshot.volumes",
+    "rule": "Palette favorite never visited is not offered",
+    "tests": "PaletteFavoritesTests/returnOpensAFavorite"
+  },
+  {
+    "file": "Strata/Palette/CommandPalette.swift",
+    "find": "query.hasPrefix(\"/\") ? item.url?.path : $0",
+    "replace": "$0",
+    "rule": "Palette favorite is not found by a partial absolute path",
+    "tests": "PaletteFavoritesTests/aPartialAbsolutePath"
+  },
+  {
+    "file": "Strata/Palette/CommandPalette.swift",
+    "find": "query.hasPrefix(\"/\") ? item.url?.path : $0",
+    "replace": "item.url?.path ?? $0",
+    "rule": "Palette favorite answers to the home folder's name without a path from the root",
+    "tests": "PaletteFavoritesTests/aPartialAbsolutePath"
+  },
+  {
+    "file": "Strata/Palette/CommandPalette.swift",
+    "find": "scored.append((item, [], tier + item.boost))",
+    "replace": "scored.append((item, [], item.boost))",
+    "rule": "Palette favorite matching a path ranks below an index hit of its tier",
+    "tests": "PaletteFavoritesTests/aFavoriteLeadsItsOwnTier"
+  },
+  {
+    "file": "Strata/Palette/CommandPalette.swift",
+    "find": "return names == parts ? 2200 : 700",
+    "replace": "return 2200",
+    "rule": "Palette favorite matching parts of names ranks above a whole-component index hit",
+    "tests": "PaletteFavoritesTests/aFavoriteLeadsItsOwnTier"
+  },
+  {
+    "file": "Strata/Palette/CommandPalette.swift",
+    "find": "guard PathQuery.isPathQuery(query), !query.hasSuffix(\"/\") else { return nil }",
+    "replace": "guard PathQuery.isPathQuery(query) else { return nil }",
+    "rule": "Palette favorite hides what a trailing slash asks for",
+    "tests": "PaletteFavoritesTests/aTrailingSlash"
   }
 ]

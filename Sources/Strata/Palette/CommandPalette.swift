@@ -1,6 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 import StrataSupport
+import StrataIndex
 
 /// One thing the palette can do: jump to a folder, open a file, or run a command.
 struct PaletteItem {
@@ -56,6 +57,8 @@ struct PaletteItem {
     var titleMatches: [Int] = []
     /// The file or folder this item opens, to avoid listing it twice.
     var url: URL? = nil
+    /// A sidebar favorite's whole path: it answers to that wherever it's listed, also by its parent or as "Here".
+    var favoritePath: String? = nil
     /// Stable native action identity, independent of the displayed or translated title.
     var commandID: String? = nil
     var settingID: SettingID? = nil
@@ -554,8 +557,13 @@ final class PaletteRanker {
         }
         let query = self.query
         for item in source {
-            if let match = Fuzzy.match(query, item.title) {
+            if item.favoritePath != nil, let url = item.url, let tier = Self.indexTier(of: url.path, for: query) {
+                scored.append((item, [], tier + item.boost))
+            } else if let match = Fuzzy.match(query, item.title) {
                 scored.append((item, match.indices, match.score + item.boost))
+            } else if let path = item.favoritePath.flatMap({ query.hasPrefix("/") ? item.url?.path : $0 }),
+                      let match = Fuzzy.match(query, path) {
+                scored.append((item, [], match.score / 2 + item.boost))
             } else if item.kind == .folder, let match = Fuzzy.match(query, item.subtitle) {
                 scored.append((item, [], match.score / 2 + item.boost - 10))
             } else if let match = item.keywords.lazy.compactMap({ Fuzzy.match(query, $0) }).first {
@@ -584,6 +592,17 @@ final class PaletteRanker {
             self.late = nil
             self.merge(extra)
         }
+    }
+
+    /// Where the index ranks a path query's match of `path`'s last folders, whole or in part: above every hit it can
+    /// score there, which a fuzzy score never reaches.
+    private static func indexTier(of path: String, for query: String) -> Int? {
+        // A trailing slash asks for what's inside, not for the folder.
+        guard PathQuery.isPathQuery(query), !query.hasSuffix("/") else { return nil }
+        let parts = query.split(separator: "/").map { IndexQuery.foldText(String($0)) }
+        let names = path.split(separator: "/").suffix(parts.count).map { IndexQuery.foldText(String($0)) }
+        guard parts.count > 1, names.count == parts.count, zip(names, parts).allSatisfy({ $0.contains($1) }) else { return nil }
+        return names == parts ? 2200 : 700
     }
 
     /// Runs `action` now, or once the typed path's lookup ends while one runs, so Return can go there: one waits at
