@@ -335,6 +335,39 @@ struct CommandCatalogTests {
         }
     }
 
+    @Test func backslashDispatchesTheThreePaneCommandsIndependently() throws {
+        let tree = try TestTree("left/a", "right/b")
+        let before = tree.snapshot()
+        let controller = try window(at: tree.url("left"), other: tree.url("right"))
+        defer { controller.close() }
+        let original = controller.panes
+        try #require(controller.focusTab(original[0]))
+        try withMainMenu { menu in
+            testEnvironment.services.shortcuts.install(menu)
+            for command in [StrataCommand.toggleDualPane, .focusOtherPane, .swapPanes] {
+                let entry = try #require(item(command.id, in: menu))
+                #expect(entry.target == nil)
+                // An unshown window is outside the key-window responder chain.
+                entry.target = controller
+            }
+            func press(_ flags: NSEvent.ModifierFlags) throws -> Bool {
+                // Control-backslash sends U+001C but still has backslash as its unmodified key.
+                let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: 0, windowNumber: controller.window?.windowNumber ?? 0, context: nil,
+                    characters: flags.contains(.control) ? "\u{1C}" : "\\", charactersIgnoringModifiers: "\\",
+                    isARepeat: false, keyCode: 42))
+                return menu.performKeyEquivalent(with: event)
+            }
+            #expect(try press([.command, .control]))
+            #expect(controller.panes.first === original[1] && controller.pane === original[0])
+            #expect(try press([.command, .option]))
+            #expect(controller.panes.first === original[1] && controller.pane === original[1])
+            #expect(try press(.command))
+            #expect(!controller.isDualPane && controller.pane === original[1])
+        }
+        #expect(tree.snapshot() == before)
+    }
+
     @Test func aSavedShortcutWinsOverANewDefault() throws {
         let preferences = testEnvironment.preferences
         let shiftCommand = NSEvent.ModifierFlags([.command, .shift]).rawValue
@@ -382,6 +415,12 @@ struct CommandCatalogTests {
             #expect(shortcuts.combo(for: "showNextPaneTab:") == .cleared)
             #expect(keys("showNextPaneTab:~1", in: menu) == "⌃⇥")
             #expect(keys("showPreviousPaneTab:", in: menu) == "⇧⌘[")
+        }
+        let paneKeys = ShortcutStore.Combo(key: "\\", modifiers: NSEvent.ModifierFlags([.command, .control]).rawValue)
+        try install([StrataCommand.focusOtherPane.id: paneKeys]) { menu, shortcuts in
+            #expect(keys(StrataCommand.focusOtherPane.id, in: menu) == paneKeys.display)
+            #expect(keys(StrataCommand.swapPanes.id, in: menu) == "")
+            #expect(shortcuts.live(paneKeys.display) == "")
         }
         // Without choices every command has its built-in shortcut.
         withMainMenu { menu in
