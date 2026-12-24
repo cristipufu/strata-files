@@ -69,6 +69,9 @@ and publishes it when complete. The old file stays for earlier versions. If the 
 never falls back to the snapshot. The index can still serve newly processed documents from memory
 when storage is unavailable. The next full scan retries the read before reconciling changes.
 
+The [content index benchmark](../benchmarks/semantic-index/README.md) measures writes and memory
+during a rebuild, cold loads and small changes. It also checks recovery in fresh processes.
+
 ## Lost events
 
 When macOS reports that events were lost, what was delivered is not everything that changed; a loss is never

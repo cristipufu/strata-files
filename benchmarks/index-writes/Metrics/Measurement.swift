@@ -7,15 +7,22 @@ package struct BenchError: Error, CustomStringConvertible {
     package init(_ message: String) { description = message }
 }
 
-struct ProcessUsage: Codable {
-    let physicalBytes, logicalBytes, cpuNanoseconds: UInt64
+package nonisolated struct ProcessUsage: Codable {
+    package let physicalBytes, logicalBytes, cpuNanoseconds: UInt64
 
-    init(pid: pid_t) throws {
+    private static func read(pid: pid_t) throws -> rusage_info_v4 {
         var info = rusage_info_v4()
         let status = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
         }
         guard status == 0 else { throw BenchError("Could not read process counters for PID \(pid)") }
+        return info
+    }
+
+    package static func peakBytes(pid: pid_t) throws -> UInt64 { try read(pid: pid).ri_lifetime_max_phys_footprint }
+
+    package init(pid: pid_t) throws {
+        let info = try Self.read(pid: pid)
         var scale = mach_timebase_info_data_t()
         guard mach_timebase_info(&scale) == KERN_SUCCESS, scale.denom > 0 else { throw BenchError("Unavailable Mach timebase") }
         physicalBytes = info.ri_diskio_byteswritten
@@ -25,10 +32,10 @@ struct ProcessUsage: Codable {
     }
 }
 
-struct DatabaseWrites: Codable {
-    let databaseBytes, journalBytes, walBytes, otherBytes, writeCalls, syncCalls, truncateCalls, deleteCalls: UInt64
+package nonisolated struct DatabaseWrites: Codable {
+    package let databaseBytes, journalBytes, walBytes, otherBytes, writeCalls, syncCalls, truncateCalls, deleteCalls: UInt64
 
-    init() {
+    package init() {
         let totals = index_write_trace_totals()
         databaseBytes = totals.database_bytes
         journalBytes = totals.journal_bytes
@@ -60,7 +67,7 @@ package struct IndexWriteCounters: Codable {
         guard index_write_trace_install() == 0 else { throw BenchError("Unavailable SQLCipher VFS") }
     }
 
-    package static var tracedDatabaseBytes: UInt64 { index_write_trace_totals().database_bytes }
+    package nonisolated static var tracedDatabaseBytes: UInt64 { index_write_trace_totals().database_bytes }
 
     let writer: ProcessUsage
     let index: ProcessUsage

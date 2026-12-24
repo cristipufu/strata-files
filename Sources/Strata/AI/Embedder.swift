@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 package nonisolated struct PassageEmbedding: Sendable {
     package var word: [Float]?
     package var sentence: [Float]?
+
+    package init(word: [Float]? = nil, sentence: [Float]? = nil) {
+        self.word = word
+        self.sentence = sentence
+    }
 }
 
 /// On-device embeddings on a private serial queue (NLEmbedding isn't thread-safe), returned unit-length:

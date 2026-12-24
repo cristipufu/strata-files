@@ -345,6 +345,8 @@ let package = Package(
         .target(name: "IndexBenchMetrics", dependencies: ["CIndexWriteTrace"], path: "benchmarks/index-writes/Metrics", swiftSettings: strataSwiftSettings),
         .executableTarget(name: "StrataIndexWriteBench", dependencies: ["StrataIndex", "StrataModel", "StrataSupport", "IndexBenchMetrics", sqlCipher],
                           path: "benchmarks/index-writes/Sources", swiftSettings: strataSwiftSettings + [.unsafeFlags(["-Xcc", "-DSQLITE_HAS_CODEC"])]),
+        .executableTarget(name: "StrataSemanticBench", dependencies: ["StrataAI", "StrataIndex", "StrataModel", "IndexBenchMetrics"],
+                          path: "benchmarks/semantic-index/Sources", swiftSettings: strataSwiftSettings),
         .executableTarget(name: "StrataResourceCheck", dependencies: ["StrataPreviews", "StrataTheme", "StrataSupport"],
                           swiftSettings: strataSwiftSettings),
         .target(name: "CPreviewTextTestSupport", dependencies: ["CPreviewText"], path: "Tests/CPreviewTextTestSupport",

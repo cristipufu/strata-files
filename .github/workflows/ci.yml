@@ -6,10 +6,10 @@ name: CI
 on:
   push:
     branches: [main]
-    paths: ["Sources/**", "Tests/**", "benchmarks/index-writes/**", "Resources/**", "Package.swift", "Package.resolved", "docs/destructive-actions.md", "scripts/audit-destructive.py",
+    paths: ["Sources/**", "Tests/**", "benchmarks/index-writes/**", "benchmarks/semantic-index/**", "Resources/**", "Package.swift", "Package.resolved", "docs/destructive-actions.md", "scripts/audit-destructive.py",
             "scripts/mutate.py", "scripts/build.sh", "scripts/swift-macos.sh", "scripts/check-launch.swift", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "scripts/resolve-packages.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/check-bundle.yml", ".github/workflows/release.yml"]
   pull_request:
-    paths: ["Sources/**", "Tests/**", "benchmarks/index-writes/**", "Resources/**", "Package.swift", "Package.resolved", "docs/destructive-actions.md", "scripts/audit-destructive.py",
+    paths: ["Sources/**", "Tests/**", "benchmarks/index-writes/**", "benchmarks/semantic-index/**", "Resources/**", "Package.swift", "Package.resolved", "docs/destructive-actions.md", "scripts/audit-destructive.py",
             "scripts/mutate.py", "scripts/build.sh", "scripts/swift-macos.sh", "scripts/check-launch.swift", "scripts/build-icon.py", "scripts/audit-theme-colors.py", "scripts/audit-main-thread.py", "scripts/audit-app-wide.py", "scripts/swift_source.py", "scripts/run-test-check.py", "scripts/resolve-packages.py", "AGENTS.md", ".github/workflows/ci.yml", ".github/workflows/check-bundle.yml", ".github/workflows/release.yml"]
 
 permissions:
@@ -114,6 +114,12 @@ jobs:
           python3 -m unittest discover -s benchmarks/index-writes -p 'test_*.py'
           products="$(scripts/swift-macos.sh build -c release --show-bin-path)"
           python3 benchmarks/index-writes/run.py --binary "$products/StrataIndexWriteBench" --sustained-binary "$products/StrataIndexReplayCheck" --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
+
+      - name: Check content index writes and recovery
+        run: |
+          python3 -m unittest discover -s benchmarks/semantic-index -p 'test_*.py'
+          products="$(scripts/swift-macos.sh build -c release --show-bin-path)"
+          python3 benchmarks/semantic-index/run.py --binary "$products/StrataSemanticBench" --trials 1 --output "$RUNNER_TEMP/strata-test-diagnostics/release/semantic-index.json"
 
       - name: Package the optimized app for launch checks
         env:
