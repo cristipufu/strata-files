@@ -87,7 +87,7 @@ final class TabDropFolders: NSView {
         browser = BrowserViewController(services: owner.services)
         super.init(frame: owner.view.bounds)
         autoresizingMask = [.width, .height]
-        ThemeStyle.bind(self, to: .content)
+        clipsToBounds = true
         browser.tabFileDrag = drag
         browser.previewDropReceiver = { [weak self, weak drag] sequence in
             guard let self, drag?.folders === self else { return nil }
@@ -115,6 +115,15 @@ final class TabDropFolders: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    // With the system theme the usual surface binding is transparent. The tab's original
+    // column headers must never show through the path or the temporary file list.
+    override var isOpaque: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        ThemeStyle.surface(.content).setFill()
+        dirtyRect.fill()
+    }
 
     func enter(_ folder: URL) {
         path.append(folder)
@@ -146,7 +155,8 @@ final class TabDropParentRow: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        ThemeStyle.bind(self, to: .alternatingRow)
+        wantsLayer = true
+        label.setContentCompressionResistancePriority(.init(100), for: .horizontal)
         label.lineBreakMode = .byTruncatingMiddle
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
@@ -160,6 +170,13 @@ final class TabDropParentRow: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        ThemeStyle.surface(.alternatingRow).setFill()
+        dirtyRect.fill()
+        ThemeStyle.border.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+    }
 
     func show(parent: URL, current: URL) {
         parentFolder = parent

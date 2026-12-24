@@ -2861,7 +2861,7 @@
     "Empty Trash…": "BrowserContextMenu.swift:116, FolderTreeController.swift:749, SidebarViewController+Menus.swift:127",
     "Enabled": "ActionEditor.swift:88, ActionSettings.swift:77",
     "Enclosing folder": "ShortcutsWindowController.swift:19",
-    "Enclosing Folder": "StrataCommand.swift:147, TabFileDrag.swift:167",
+    "Enclosing Folder": "StrataCommand.swift:147, TabFileDrag.swift:184",
     "Encrypts Strata Files’ search index and history": "Keychain item description, shown in Keychain Access · SecureStorage.swift:186",
     "End": "TablePreviewView.swift:122",
     "Endpoint": "Field: the S3 service's host name · ConnectToServerController.swift:216",

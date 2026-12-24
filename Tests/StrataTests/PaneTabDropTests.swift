@@ -580,6 +580,38 @@ struct PaneTabDropDecisionTests {
         #expect(controller.services.transfers.jobs.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func thePreviewPathHasItsOwnRowBelowTheTabs(dark: Bool) async throws {
+        let fixture = try Fixture(secondPane: nil)
+        defer { fixture.close() }
+        let controller = fixture.controller, tree = fixture.tree, target = controller.pane
+        let window = try #require(controller.window)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.setContentSize(NSSize(width: 940, height: 525))
+        controller.split.splitViewItems.first?.isCollapsed = true
+        _ = try #require(controller.openPaneTab(at: tree.url("b")))
+        try await fixture.prepareFileDrag()
+        let drag = FileDrag(tree.url("b/one.txt"))
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        try fixture.hover(drag, over: target)
+        target.browser.springLoad(tree.url("a/sub"), drag: drag.draggingSequenceNumber)
+        let preview = try #require(controller.tabFileDrag?.folders)
+        await preview.browser.directoryReads.task?.value
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        let strip = fixture.strip(0), row = preview.upRow
+        let path = row.convert(row.bounds, to: nil)
+        #expect(path.height >= 28)
+        #expect(path.maxY <= strip.convert(strip.bounds, to: nil).minY + 0.5)
+        #expect(preview.browser.view.convert(preview.browser.view.bounds, to: nil).maxY <= path.minY + 0.5)
+        let frame = preview.convert(path, from: nil)
+        let bitmap = try #require(preview.bitmapImageRepForCachingDisplay(in: frame))
+        preview.cacheDisplay(in: frame, to: bitmap)
+        let background = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+        #expect(background.alphaComponent == 1)
+        #expect(preview.isOpaque)
+        fixture.strip(0).draggingEnded(drag)
+    }
+
     @Test func aTabDropNeverFallsBackToAnotherFolder() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
