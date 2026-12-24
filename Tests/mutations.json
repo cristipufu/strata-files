@@ -5309,8 +5309,8 @@
   },
   {
     "file": "Strata/Remote/RemoteBrowsing.swift",
-    "find": "let found = try await reveal(folder)\n        try Task.checkCancellation()",
-    "replace": "let found = try await reveal(folder)",
+    "find": "let found = try await resolve(folder, start)\n        try Task.checkCancellation()",
+    "replace": "let found = try await resolve(folder, start)",
     "rule": "Server reader cancellation refuses a folder resolved after Cancel",
     "tests": "RemoteSessionOwnershipTests/cancellingServerResolutionDoesNotReturnALateFolder"
   },
@@ -16259,30 +16259,142 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "let path = RemoteCopies.serverPath(of: url, top: top),\n              !closing.contains(server.id) else { throw RemoteError.unknownServer }",
+    "find": "let path = copies.serverPath(of: url, top: top),\n              !closing.contains(server.id) else { throw RemoteError.unknownServer }",
     "replace": "let path = RemoteCopies.remotePath(of: url, top: top),\n              !closing.contains(server.id) else { throw RemoteError.unknownServer }",
     "rule": "Server accents: a change names an item as its URL spells it, not as the server does",
     "tests": "RemoteFilesTests/accentedNames|RemoteFilesTests/ofTwoNames"
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "RemotePath.join(path, DirectoryEntryName.stored(name, at: folder.appending(path: name).path))",
-    "replace": "RemotePath.join(path, name)",
+    "find": "return (approved, true)",
+    "replace": "return (requested, true)",
     "rule": "Server accents: an upload lands beside the item it should replace",
     "tests": "RemoteFilesTests/accentedNames"
   },
   {
     "file": "Strata/Containers/CopyWriter.swift",
-    "find": "if !stored.utf8.elementsEqual(name.utf8) { renameat(fd, stored, fd, name) }",
-    "replace": "_ = stored",
+    "find": "!stored.utf8.elementsEqual(name.utf8)",
+    "replace": "stored != name",
     "rule": "Server accents: the copy keeps the spelling of an item that's gone",
-    "tests": "RemoteFilesTests/ofTwoNames"
+    "tests": "ServerSpellingTests/aDifferentSpelling|ServerSpellingTests/aReplacedFolder"
   },
   {
-    "file": "Strata/Support/DirectoryEntryName.swift",
-    "find": "guard let found, found == name else { return name }",
-    "replace": "guard let found else { return name }",
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "else { return (requested, false) }",
+    "replace": "else { return (copies.spellings.resolve(requested.lowercased(), under: top), true) }",
     "rule": "Server accents: an upload replaces an item whose name differs in case",
     "tests": "RemoteFilesTests/uploadingANameThat"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "if let confirmedPaths, !confirmedPaths.elementsEqual(removals, by: { $0 == FilePathKey($1.1.path) }) {",
+    "replace": "if let confirmedPaths, confirmedPaths.count != removals.count {",
+    "rule": "Server accents: a stale Delete switches to a differently spelled item",
+    "tests": "ServerSpellingTests/deletionCannotSwitch"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard copies.spellings.resolve(approved, under: top).utf8.elementsEqual(approved.utf8) else { throw CancellationError() }",
+    "replace": "",
+    "rule": "Server accents: replacement follows an obsolete confirmation",
+    "tests": "ServerSpellingTests/anUploadDecision"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard names.insert(name).inserted else { throw RemoteError.exists(name) }",
+    "replace": "names.insert(name)",
+    "rule": "Server accents: two uploads can replace each other",
+    "tests": "ServerSpellingTests/anUploadDecision"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "if !mayReplace {\n                    try client.rename(temp, to: path)",
+    "replace": "if !mayReplace {\n                    try client.replace(path, with: temp)",
+    "rule": "Server accents: a new upload silently replaces a late file",
+    "tests": "RemoteFilesTests/anUnapprovedUpload"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "case .folder where mayReplace: break\n            case .folder: throw RemoteError.exists(RemotePath.name(path))",
+    "replace": "case .folder: break",
+    "rule": "Server accents: a new upload silently merges into a late directory",
+    "tests": "RemoteFilesTests/anUnapprovedUpload"
+  },
+  {
+    "file": "Strata/Connections/SFTPClient.swift",
+    "find": "if created { try? removeFile(path) }",
+    "replace": "try? removeFile(path)",
+    "rule": "Server accents: a refused staging name is removed despite never being created",
+    "tests": "RemoteFilesTests/anExclusiveUpload"
+  },
+  {
+    "file": "Strata/Connections/SFTPClient.swift",
+    "find": "if created { try? removeFile(path) }",
+    "replace": "_ = created",
+    "rule": "Server accents: a stopped upload leaves incomplete contents on the server",
+    "tests": "RemoteFilesTests/anExclusiveUpload"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "for entry in listing.visible where entry.kind == .file {\n            modes[folder.appending(path: entry.name).path] = entry.mode",
+    "replace": "for entry in listing.visible where entry.kind == .file {\n            modes[folder.appending(path: entry.name).path] = 0o700",
+    "rule": "Server accents: a visible file inherits an executable mode",
+    "tests": "ServerSpellingTests/aHiddenSpelling"
+  },
+  {
+    "file": "Strata/Remote/RemoteRelay.swift",
+    "find": "$0.name.utf8.elementsEqual(name.utf8)",
+    "replace": "$0.name == name",
+    "rule": "Server accents: a relay reads the hidden sibling’s metadata",
+    "tests": "ServerSpellingTests/aRelayReads"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "relay.copy(input.path, to: targetPath, replacing: mayReplace",
+    "replace": "relay.copy(input.path, to: RemotePath.join(output.path, name), replacing: mayReplace",
+    "rule": "Server accents: a relay publishes under the source spelling on the other server",
+    "tests": "ServerSpellingTests/aRelayReads"
+  },
+  {
+    "file": "Strata/Remote/RemoteSpellings.swift",
+    "find": "let name = folders[local]?[part] ?? (composeUnknown ? part.precomposedStringWithCanonicalMapping : part)",
+    "replace": "let name = composeUnknown ? part.precomposedStringWithCanonicalMapping : (folders[local]?[part] ?? part)",
+    "rule": "Server accents: a missing folder redirects the lookup through a known namesake",
+    "tests": "ServerSpellingTests/aKnownParent|ServerSpellingTests/aListedFolder"
+  },
+  {
+    "file": "Strata/Remote/RemoteBrowsing.swift",
+    "find": "let found = try await resolve(folder, start)",
+    "replace": "let found = try await resolve(folder, nil)",
+    "rule": "Server accents: a saved starting folder opens its namesake",
+    "tests": "ServerSpellingTests/theStartingPath"
+  },
+  {
+    "file": "Strata/Remote/RemoteCopyStore.swift",
+    "find": "spellings.forget(under: top(of: id))",
+    "replace": "",
+    "rule": "Server accents: removing a copy leaves names attached to its replacement",
+    "tests": "ServerSpellingTests/spellingsBelong"
+  },
+  {
+    "file": "Strata/Remote/RemoteCopyStore.swift",
+    "find": "let path = serverPath(of: url, top: top) else { return nil }",
+    "replace": "let path = RemoteCopies.remotePath(of: url, top: top) else { return nil }",
+    "rule": "Server accents: Copy Path changes the displayed server name after a fetch",
+    "tests": "ServerSpellingTests/fetchingPreserves"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "previews.supersede(folder.path)",
+    "replace": "",
+    "rule": "Server accents: a late preview replaces the new listing",
+    "tests": "ServerSpellingTests/aLatePreview"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "let key = top.path + path",
+    "replace": "let key = url.path",
+    "rule": "Server accents: an old download serves a different item at the same local URL",
+    "tests": "ServerSpellingTests/anOldDownload"
   }
 ]

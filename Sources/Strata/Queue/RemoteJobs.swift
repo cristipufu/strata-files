@@ -129,7 +129,7 @@ package final class RemoteUploadJob {
             }
             if let origin = sourceServers[url], let expectedServer,
                let landed = try await files.relay(url, from: origin, into: folder, expected: expectedServer,
-                                                  mayReplace: replacing.contains(url.lastPathComponent), stop: stop, progress: report) {
+                                                  replacing: replacing, stop: stop, progress: report) {
                 completed.append(landed)
             } else {
                 if sourceServers[url] != nil {

@@ -317,7 +317,7 @@ struct ContainerTests {
             ListedEntry(name: "../escape", kind: .file, size: 1, mode: 0o644, modified: date, linkTarget: ""),
             ListedEntry(name: "fifo", kind: .other, size: 0, mode: 0o644, modified: date, linkTarget: ""),
         ]
-        let eager = try CopyWriter.apply(entries, contents: ["hosts": Data("127.0.0.1".utf8)], to: folder, containerPath: "/etc")
+        let eager = try CopyWriter.apply(entries, contents: ["hosts": Data("127.0.0.1".utf8)], to: folder, containerPath: "/etc").eager
         #expect(try String(contentsOf: outside, encoding: .utf8) == "keep me")
         #expect(try String(contentsOf: folder.appending(path: "hosts"), encoding: .utf8) == "127.0.0.1")
         let big = try FileManager.default.attributesOfItem(atPath: folder.appending(path: "big.db").path)

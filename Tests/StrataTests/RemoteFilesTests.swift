@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import Strata
 @testable import StrataAI
@@ -452,6 +453,41 @@ struct RemoteFilesTests {
         #expect(FileManager.default.fileExists(atPath: outside.appending(path: "precious.txt").path))
     }
 
+    @Test func anExclusiveUploadOnlyCleansUpItsOwnUnfinishedFile() throws {
+        defer { cleanUp() }
+        let local = try TestTree("payload")
+        let original = sandbox.snapshot()
+        #expect(throws: (any Error).self) {
+            try client.upload(local.url("payload"), to: server.appending(path: "note.txt").path, exclusive: true)
+        }
+        #expect(throws: (any Error).self) {
+            try client.upload(local.url("payload"), to: server.appending(path: "staged").path, exclusive: true, stop: { true })
+        }
+        #expect(sandbox.snapshot() == original)
+    }
+
+    @Test func anUnapprovedUploadCannotReplaceAnArrivalOrMergeIntoIt() async throws {
+        defer { cleanUp() }
+        let local = try TestTree("late.txt", "late/inside")
+        let before = try await files.names(in: folder)
+        try #require(!before.contains("late.txt") && !before.contains("late"))
+        let file = server.appending(path: "late.txt"), directory = server.appending(path: "late")
+        try Data("keep".utf8).write(to: file)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let arrived = sandbox.snapshot()
+        for name in ["late.txt", "late"] {
+            await #expect(throws: (any Error).self) {
+                _ = try await files.upload([local.url(name)], into: folder, stop: StopFlag()) { _ in }
+            }
+        }
+        #expect(sandbox.snapshot() == arrived)
+        _ = try await files.upload([local.url("late.txt"), local.url("late")], into: folder,
+                                   replacing: ["late.txt", "late"], stop: StopFlag()) { _ in }
+        #expect(try Data(contentsOf: file) == Data("late.txt".utf8))
+        #expect(try Data(contentsOf: directory.appending(path: "inside")) == Data("late/inside".utf8))
+        #expect(try Data(contentsOf: server.appending(path: "note.txt")) == Data("hello".utf8))
+    }
+
     @Test func uploadingOverALinkReplacesTheLink() async throws {
         defer { cleanUp() }
         let outside = FileManager.default.temporaryDirectory.appending(path: "strata-target-\(UUID().uuidString).txt")
@@ -463,7 +499,7 @@ struct RemoteFilesTests {
         try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
         try Data("new".utf8).write(to: local.appending(path: "report.txt"))
         await files.refresh(folder)
-        _ = try await files.upload([local.appending(path: "report.txt")], into: folder, stop: StopFlag()) { _ in }
+        _ = try await files.upload([local.appending(path: "report.txt")], into: folder, replacing: ["report.txt"], stop: StopFlag()) { _ in }
         #expect(try String(contentsOf: outside, encoding: .utf8) == "untouched")
         #expect(try String(contentsOf: server.appending(path: "report.txt"), encoding: .utf8) == "new")
         #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: server.appending(path: "report.txt").path)) == nil)
@@ -674,7 +710,7 @@ private extension ListedEntry {
 }
 
 /// Finds folders byte by byte, as Linux does, and notes each path it's given. Changes nothing.
-private nonisolated final class ExactNameBackend: RemoteBackend, @unchecked Sendable {
+private nonisolated final class ExactNameBackend: RemoteRelaySource, RemoteRelayDestination, @unchecked Sendable {
     private let lock = NSLock()
     private var folders: [FilePathKey: [ListedEntry]]
     private var changed: [String] = [], read: [String] = []
@@ -707,7 +743,26 @@ private nonisolated final class ExactNameBackend: RemoteBackend, @unchecked Send
     func makeFolder(_ path: String) async throws { note("make \(path)") }
     func rename(_ path: String, to newPath: String) async throws { note("rename \(path) \(newPath)") }
     func remove(_ path: String, progress: RemoteChangeProgress) async throws { note("remove \(path)") }
-    func kind(of path: String) async throws -> RemoteItemKind? { nil }
+    func kind(of path: String) async throws -> RemoteItemKind? {
+        let name = RemotePath.name(path)
+        let entry = lock.withLock {
+            folders[FilePathKey(RemotePath.parent(path))]?.first { $0.name.utf8.elementsEqual(name.utf8) }
+        }
+        guard let entry else { return nil }
+        return entry.kind == .file ? .file : .folder
+    }
+    func send(_ path: String, through pipe: RemoteRelayPipe, stop: StopFlag) async throws {
+        lock.withLock { read.append(path) }
+        try pipe.write(Data("data".utf8))
+    }
+    func receive(_ path: String, through pipe: RemoteRelayPipe, mayReplace: Bool, stop: StopFlag,
+                 progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await blocking {
+            _ = try pipe.read(4)
+            try pipe.verifyEnd()
+        }
+        note("receive \(path)")
+    }
     var isAlive: Bool { true }
     func close() {}
 }
@@ -788,4 +843,262 @@ private actor HeldDownloadBackend: RemoteBackend {
     func kind(of path: String) async throws -> RemoteItemKind? { nil }
     nonisolated var isAlive: Bool { true }
     nonisolated func close() {}
+}
+
+struct ServerSpellingTests {
+    private let composed = "Caf\u{E9}"
+    private let decomposed = "Cafe\u{301}"
+    private let identity = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Test", host: "test.invalid")
+    private let cache: TestTree
+    private let copies: RemoteCopyStore
+    private let top: URL
+
+    init() throws {
+        cache = try TestTree("other/keep")
+        let server = identity
+        copies = RemoteCopyStore(root: cache.url("Servers"), server: { $0 == server.id ? server : nil })
+        top = copies.top(of: server.id)
+    }
+
+    private func file(_ name: String, mode: UInt32 = 0o600) -> ListedEntry {
+        ListedEntry(name: name, kind: .file, size: 4, mode: mode, modified: Date(timeIntervalSince1970: 1_600_000_000), linkTarget: "")
+    }
+
+    @Test func fetchingPreservesTheExactNameForTheNextChange() async throws {
+        let backend = ExactNameBackend(["/": [file(composed), file(decomposed)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let item = top.appending(path: composed)
+        await files.refresh(top)
+        try await files.fetch([item])
+        #expect(try Data(contentsOf: item) == Data("data".utf8))
+        #expect(copies.displayPath(item)?.utf8.elementsEqual(("test.invalid:/" + composed).utf8) == true)
+        try await files.delete([item])
+        #expect(backend.changes.map(FilePathKey.init) == [FilePathKey("remove /" + composed)])
+        #expect(cache.text("other/keep") == "other/keep")
+    }
+
+    @Test func aDifferentSpellingWithTheSameSizeAndDateNeedsItsOwnDownload() async throws {
+        let backend = ExactNameBackend(["/": [file(composed)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let item = top.appending(path: composed)
+        await files.refresh(top)
+        try await files.fetch([item])
+        try #require(!copies.isPlaceholder(item))
+        backend.set("/", to: [file(decomposed)])
+        await files.invalidate(top)
+        await files.refresh(top)
+        #expect(copies.isPlaceholder(item))
+        try await files.fetch([item])
+        #expect(backend.reads.filter { $0 != "/" }.map(FilePathKey.init) == [composed, decomposed].map { FilePathKey("/" + $0) })
+    }
+
+    @Test(arguments: [false, true])
+    func aHiddenSpellingCannotSetTheVisibleItemsPermissions(preview: Bool) async throws {
+        let backend = ExactNameBackend(["/": [file(composed), file(decomposed, mode: 0o700)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let item = top.appending(path: composed)
+        if preview {
+            _ = try copies.prepare(identity)
+            try await files.previewFolder(top)
+        } else {
+            await files.refresh(top)
+        }
+        try await files.fetch([item])
+        let attributes = try FileManager.default.attributesOfItem(atPath: item.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o400)
+    }
+
+    @Test func aListedFolderNeverFallsBackToItsNamesake() async throws {
+        let backend = ExactNameBackend(["/": [.folder(decomposed)], "/" + composed: [.file("wrong")]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        await files.refresh(top)
+        let folder = top.appending(path: decomposed)
+        #expect(try await !files.reveal(folder))
+        #expect(backend.reads.map(FilePathKey.init) == [FilePathKey("/"), FilePathKey("/" + decomposed)])
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "wrong").path))
+    }
+
+    @Test func theStartingPathKeepsTheServersExactSpellingWhenBothExist() async throws {
+        let backend = ExactNameBackend(["/" + composed: [.file("right")]])
+        backend.set("/" + decomposed, to: [.file("wrong")])
+        var saved = identity
+        saved.path = "/" + composed
+        let server = saved
+        let store = RemoteCopyStore(root: copies.root, server: { $0 == server.id ? server : nil })
+        let sessions = RemoteSessions(server: { $0 == server.id ? server : nil }, connect: { _ in backend }, changed: { _, _ in })
+        let files = RemoteFiles(sessions: sessions, copies: store)
+        let folder = try await RemoteBrowsing(sessions: sessions, files: files).open(server)
+        #expect(backend.reads.map(FilePathKey.init) == [FilePathKey("/" + composed)])
+        #expect(store.isPlaceholder(folder.appending(path: "right")))
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "wrong").path))
+        await sessions.disconnect(server.id)
+    }
+
+    @Test func aReplacedFolderLosesItsChildrenAndTheOldListingCannotBringThemBack() async throws {
+        let backend = ExactNameBackend(["/": [.folder(composed), .file("other")], "/" + composed: [.file("old")]])
+        let waiting = HeldListingBackend(next: [])
+        let hold = Mutex(false)
+        let files = RemoteFiles(copies: copies, backends: { _ in
+            if hold.withLock({ $0 }) { return waiting }
+            return backend
+        })
+        let folder = top.appending(path: composed)
+        await files.refresh(top)
+        await files.refresh(folder)
+        try #require(copies.isPlaceholder(folder.appending(path: "old")))
+        await files.invalidate(folder)
+        hold.withLock { $0 = true }
+        let request = Task { await files.refresh(folder) }
+        await waiting.waitUntilStarted()
+        hold.withLock { $0 = false }
+        backend.set("/", to: [.folder(decomposed), .file("other")])
+        backend.set("/" + decomposed, to: [.file("new")])
+        try await files.previewFolder(top)
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "old").path))
+        await waiting.finishFirst([.file("stale")])
+        await request.value
+        await files.refresh(folder)
+        #expect(copies.isPlaceholder(folder.appending(path: "new")))
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "stale").path))
+        #expect(copies.isPlaceholder(top.appending(path: "other")))
+    }
+
+    @MainActor @Test func deletionCannotSwitchToAReplacementBetweenConfirmationAndExecution() async throws {
+        let backend = ExactNameBackend(["/": [.file("other"), file(composed)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        await files.refresh(top)
+        let selected = [top.appending(path: "other"), top.appending(path: composed)]
+        let plan = try #require(ServerDeletionPlan(selected, on: identity, copies: copies))
+        let change = RemoteChange.delete(plan.items, paths: plan.paths)
+        backend.set("/", to: [.file("other"), file(decomposed)])
+        await files.invalidate(top)
+        await files.refresh(top)
+        await #expect(throws: CancellationError.self) {
+            _ = try await change.perform(files, identity, RemoteChangeProgress())
+        }
+        #expect(backend.changes.isEmpty)
+    }
+
+    @Test func spellingsBelongToTheirCopiesAndExpireOnRemoval() async throws {
+        let server = identity
+        let second = RemoteCopyStore(root: cache.url("second"), server: { $0 == server.id ? server : nil })
+        let otherTop = second.top(of: identity.id)
+        let first = ExactNameBackend(["/": [file(composed)]]), other = ExactNameBackend(["/": [file(decomposed)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in first })
+        await files.refresh(top)
+        await RemoteFiles(copies: second, backends: { _ in other }).refresh(otherTop)
+        let item = top.appending(path: decomposed), neighbor = otherTop.appending(path: composed)
+        #expect(copies.serverPath(of: item, top: top).map(FilePathKey.init) == FilePathKey("/" + composed))
+        #expect(second.serverPath(of: neighbor, top: otherTop).map(FilePathKey.init) == FilePathKey("/" + decomposed))
+        await files.discard(identity.id)
+        #expect(copies.serverPath(of: item, top: top).map(FilePathKey.init) == FilePathKey("/" + decomposed))
+        #expect(second.isPlaceholder(neighbor))
+    }
+
+    @Test func aLatePreviewCannotReplaceANewerFolderListing() async throws {
+        let waiting = HeldListingBackend(next: [])
+        let newer = ExactNameBackend(["/": [file(composed)]])
+        let hold = Mutex(true)
+        let files = RemoteFiles(copies: copies, backends: { _ in
+            if hold.withLock({ $0 }) { return waiting }
+            return newer
+        })
+        _ = try copies.prepare(identity)
+        let preview = Task { try await files.previewFolder(top) }
+        await waiting.waitUntilStarted()
+        hold.withLock { $0 = false }
+        await files.refresh(top)
+        await waiting.finishFirst([file(decomposed), .file("stale")])
+        await #expect(throws: CancellationError.self) { try await preview.value }
+        let item = top.appending(path: composed)
+        #expect(copies.serverPath(of: item, top: top).map(FilePathKey.init) == FilePathKey("/" + composed))
+        #expect(!FileManager.default.fileExists(atPath: top.appending(path: "stale").path))
+    }
+
+    @Test func anOldDownloadNeverSatisfiesANewSpelling() async throws {
+        let backend = ExactNameBackend(["/": [file(composed)]])
+        let waiting = HeldDownloadBackend()
+        let hold = Mutex(false)
+        let files = RemoteFiles(copies: copies, backends: { _ in
+            if hold.withLock({ $0 }) { return waiting }
+            return backend
+        })
+        let item = top.appending(path: composed)
+        await files.refresh(top)
+        hold.withLock { $0 = true }
+        let previous = Task { try await files.fetch([item]) }
+        await waiting.waitUntilStarted()
+        hold.withLock { $0 = false }
+        backend.set("/", to: [file(decomposed)])
+        await files.invalidate(top)
+        await files.refresh(top)
+        let replacement = Task { try await files.fetch([item]) }
+        // Release the old response only after the new caller has joined it or started its own read.
+        let expected = FilePathKey("/" + decomposed)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while await files.fetches.waiterCount(for: item.path) < 2 && !backend.reads.map(FilePathKey.init).contains(expected) && .now < deadline {
+            await Task.yield()
+        }
+        await waiting.finish()
+        await #expect(throws: CancellationError.self) { try await previous.value }
+        try await replacement.value
+        #expect(backend.reads.map(FilePathKey.init).contains(expected))
+        #expect(!copies.isPlaceholder(item))
+    }
+
+    @Test func anUploadDecisionAppliesToOneExactNameInOneListing() async throws {
+        let backend = ExactNameBackend(["/": [file(decomposed)]])
+        let local = try TestTree("first", composed, "elsewhere/" + composed)
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        await files.refresh(top)
+        await #expect(throws: CancellationError.self) {
+            _ = try await files.upload([local.url("first"), local.url(composed)], into: top,
+                                       replacing: [composed], stop: StopFlag()) { _ in }
+        }
+        await #expect(throws: RemoteError.self) {
+            _ = try await files.upload([local.url(composed), local.url("elsewhere/" + composed)], into: top,
+                                       replacing: [decomposed], stop: StopFlag()) { _ in }
+        }
+        #expect(backend.changes.isEmpty)
+    }
+
+    @Test func aRelayReadsAndReplacesTheExactNamesOnBothSides() async throws {
+        let backend = ExactNameBackend(["/": [.folder("in"), .folder("out")], "/in": [file(composed)], "/out": [file(decomposed)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let source = top.appending(path: "in"), destination = top.appending(path: "out")
+        await files.refresh(source)
+        await files.refresh(destination)
+        // A later live listing puts the hidden folder first. It must not supply the file's metadata.
+        backend.set("/in", to: [.folder(decomposed), file(composed)])
+        let landed = try await files.relay(source.appending(path: composed), from: identity, into: destination,
+                                           expected: identity, replacing: [decomposed], stop: StopFlag(), progress: { _ in })
+        #expect(landed != nil)
+        #expect(backend.reads.map(FilePathKey.init).contains(FilePathKey("/in/" + composed)))
+        #expect(backend.changes.map(FilePathKey.init) == [FilePathKey("receive /out/" + decomposed)])
+    }
+
+    @Test func aKnownParentKeepsItsSpellingDuringDirectChildLookup() async throws {
+        let leaf = "Th\u{E9}"
+        let parent = "/" + decomposed, full = parent + "/" + leaf
+        let backend = ExactNameBackend(["/": [.folder(decomposed)], full: [.file("a")]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        await files.refresh(top)
+        let folder = RemoteCopies.url(forRemotePath: full, top: top)
+        #expect(try await files.reveal(folder))
+        #expect(backend.reads.last.map(FilePathKey.init) == FilePathKey(full))
+        #expect(copies.isPlaceholder(folder.appending(path: "a")))
+    }
+
+    @Test func aSuccessfulStartingFolderLookupDoesNotReportTheFirstMiss() async throws {
+        let backend = ExactNameBackend(["/" + composed: [.file("a")]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let folder = RemoteCopies.url(forRemotePath: "/" + composed, top: top)
+        let failures = Mutex(0), root = copies.root.path
+        let token = NotificationCenter.default.addObserver(forName: .containerCopyProblem, object: nil, queue: nil) { notice in
+            if (notice.userInfo?["copyRoot"] as? String) == root { failures.withLock { $0 += 1 } }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        #expect(try await files.reveal(folder))
+        #expect(failures.withLock { $0 } == 0)
+    }
 }

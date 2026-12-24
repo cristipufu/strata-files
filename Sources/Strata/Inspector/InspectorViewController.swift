@@ -449,7 +449,7 @@ final class InspectorViewController: NSViewController {
         return Placement(location: location, inArchive: ArchiveCache.contains(url),
                          isCopy: services.copies.contains(visible), container: container,
                          containerPath: container.flatMap { ContainerCopies.containerPath(of: visible, top: $0.top) },
-                         server: server, serverPath: server.flatMap { RemoteCopies.remotePath(of: visible, top: $0.top) })
+                         server: server, serverPath: server.flatMap { services.remote.copies.serverPath(of: visible, top: $0.top) })
     }
 
     private func showSingleItem(_ entry: FileEntry, folderSize: (URL) -> FolderSize?, canMeasure: (FileEntry) -> Bool) {

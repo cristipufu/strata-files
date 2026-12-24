@@ -104,7 +104,7 @@ struct ObjectAccountBrowserTests {
         let source = copies.top(of: account.id).appending(path: "bucket-one/chosen")
         for destination in [copies.top(of: named.id), copies.top(of: named.id).appending(path: "chosen/subfolder")] {
             await #expect(throws: POSIXError(.EINVAL)) {
-                _ = try await files.relay(source, from: account, into: destination, expected: named, mayReplace: true, stop: StopFlag(), progress: { _ in })
+                _ = try await files.relay(source, from: account, into: destination, expected: named, replacing: ["chosen"], stop: StopFlag(), progress: { _ in })
             }
         }
         #expect(!account.containsCopyDestination(source: "/bucket-one/chosen", destination: "/chosen-other/file", on: named))

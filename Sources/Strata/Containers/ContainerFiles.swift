@@ -160,11 +160,12 @@ package actor ContainerFiles {
             let entries = result.entries, contents = result.contents, fresh = result.freshFor
             guard !closing.contains(topKey) else { return nil }
             let listed = entries, files = contents
-            let eager = try await blocking { try CopyWriter.apply(listed, contents: files, to: folder, containerPath: path, top: top) }
+            let applied = try await blocking { try CopyWriter.apply(listed, contents: files, to: folder, containerPath: path, top: top) }
             if modes.count > 200_000 { modes.removeAll() }
-            for entry in entries where entry.kind == .file {
+            for entry in applied.visible where entry.kind == .file {
                 modes[folder.appending(path: entry.name).lexicallyStandardized.path] = entry.mode
             }
+            let eager = applied.eager
             if !contents.isEmpty { await Self.announce(Array(contents.keys).map { folder.appending(path: $0) }) }
             if !eager.isEmpty, !closing.contains(topKey) {
                 let task = UUID()
@@ -346,16 +347,17 @@ extension ContainerFiles {
                 guard listing.entries.count <= CopyProviders.previewEntryLimit else { throw CocoaError(.fileReadTooLarge) }
                 let entries = listing.entries
                 let stopped = StopFlag()
-                try await withTaskCancellationHandler {
-                    try await blocking {
+                let applied = try await withTaskCancellationHandler {
+                    let applied = try await blocking {
                         guard !stopped.isSet else { throw CancellationError() }
                         try chosen.withParent { _, _, _ in }
-                        _ = try CopyWriter.apply(entries, contents: [:], to: real, containerPath: path, top: top, expected: chosen.identity)
+                        return try CopyWriter.apply(entries, contents: [:], to: real, containerPath: path, top: top, expected: chosen.identity)
                     }
                     try Task.checkCancellation()
+                    return applied
                 } onCancel: { stopped.set() }
                 if self.modes.count > 200_000 { self.modes.removeAll() }
-                for entry in entries where entry.kind == .file && ContainerCopies.isSafeName(entry.name) {
+                for entry in applied.visible where entry.kind == .file {
                     self.modes[real.appendingPathComponent(entry.name).path] = entry.mode
                 }
             }

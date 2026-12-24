@@ -23,11 +23,11 @@ nonisolated struct RemoteRelay {
         let entry: ListedEntry
     }
 
-    private func scan(_ sourcePath: String, into folder: String) async throws -> [Item] {
+    private func scan(_ sourcePath: String, to destinationPath: String) async throws -> [Item] {
         let name = RemotePath.name(sourcePath)
         guard sourcePath != "/", ContainerCopies.isSafeName(name),
-              let first = try await source.list(RemotePath.parent(sourcePath)).first(where: { $0.name == name }) else { throw POSIXError(.ENOENT) }
-        let root = Item(from: sourcePath, to: RemotePath.join(folder, name), entry: first)
+              let first = try await source.list(RemotePath.parent(sourcePath)).first(where: { $0.name.utf8.elementsEqual(name.utf8) }) else { throw POSIXError(.ENOENT) }
+        let root = Item(from: sourcePath, to: destinationPath, entry: first)
         var pending = [(root, 0)], items: [Item] = []
         let maximumItems = 100_000
         while let (item, depth) = pending.popLast() {
@@ -56,8 +56,8 @@ nonisolated struct RemoteRelay {
         try await validate()
     }
 
-    func copy(_ sourcePath: String, into folder: String, replacing: Bool, bytes: Counter) async throws {
-        let items = try await scan(sourcePath, into: folder)
+    func copy(_ sourcePath: String, to destinationPath: String, replacing: Bool, bytes: Counter) async throws {
+        let items = try await scan(sourcePath, to: destinationPath)
         for item in items {
             try await check()
             if item.entry.kind == .directory {

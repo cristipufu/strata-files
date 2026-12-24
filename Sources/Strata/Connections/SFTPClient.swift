@@ -352,11 +352,19 @@ package nonisolated final class SFTPClient: @unchecked Sendable {
 
     /// Copies the local file at `source` to `path` on the server (made, or replaced), several writes in flight, then
     /// gives it `modificationDate`.
-    package func upload(_ source: URL, to path: String, permissions: UInt32 = 0o644, modificationDate: Date? = nil,
+    package func upload(_ source: URL, to path: String, permissions: UInt32 = 0o644, modificationDate: Date? = nil, exclusive: Bool = false,
                 progress: (Int64) -> Void = { _ in }, stop: () -> Bool = { false }) throws {
         let file = try FileHandle(forReadingFrom: source)
         defer { try? file.close() }
-        try upload(file, to: path, permissions: permissions, exclusive: false, progress: progress, stop: stop)
+        var created = false
+        do {
+            try upload(file, to: path, permissions: permissions, exclusive: exclusive, progress: progress, stop: stop,
+                       opened: { created = exclusive })
+        } catch {
+            // A refused exclusive open gives us no ownership of the staging name.
+            if created { try? removeFile(path) }
+            throw error
+        }
         if let modificationDate {
             let raw = modificationDate.timeIntervalSince1970
             let seconds = raw.isFinite ? UInt32(clamping: Int64(min(max(raw, 0), Double(UInt32.max)))) : 0
@@ -366,9 +374,10 @@ package nonisolated final class SFTPClient: @unchecked Sendable {
 
     /// Exclusive creation protects edit transactions even if their staging name is already in use.
     package func upload(_ file: FileHandle, to path: String, permissions: UInt32, exclusive: Bool,
-                        progress: (Int64) -> Void, stop: () -> Bool) throws {
+                        progress: (Int64) -> Void, stop: () -> Bool, opened: () -> Void = {}) throws {
         let flags: UInt32 = 0x02 | 0x08 | (exclusive ? 0x20 : 0x10) // WRITE | CREAT | (EXCL or TRUNC)
         let handle = try openHandle(.open) { $0.string(path); $0.uint32(flags); $0.attributes(SFTPAttributes(permissions: permissions)) }
+        opened()
         var closed = false
         defer { if !closed { closeHandle(handle) } }
         var offset: UInt64 = 0

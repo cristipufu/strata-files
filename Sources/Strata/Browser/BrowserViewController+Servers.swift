@@ -75,14 +75,15 @@ extension BrowserViewController {
     @objc func editRemoteFile(_ sender: Any?) {
         guard PaneCommandAvailability.answer(for: #selector(editRemoteFile(_:)), represented: nil, in: self).isEnabled,
               let entry = selectedEntries.first, let (server, top) = services.remote.copies.server(containing: entry.url),
-              server.kind == .sftp, let path = RemoteCopies.remotePath(of: entry.url, top: top),
+              server.kind == .sftp, let path = services.remote.copies.serverPath(of: entry.url, top: top),
               let window = viewIfLoaded?.window, window.attachedSheet == nil else { return }
         let target = (sender as? NSMenuItem)?.representedObject as? SelectionTarget ?? SelectionTarget(browser: self, urls: [entry.url])
         guard target.matches(self) else { return }
         let url = entry.url
         let current = { [weak self, weak window] in
             guard let self, let window, viewIfLoaded?.window === window, target.matches(self) else { return false }
-            return services.remote.copies.server(containing: url)?.server == server
+            let copies = services.remote.copies
+            return copies.server(containing: url)?.server == server && copies.serverPath(of: url, top: top)?.utf8.elementsEqual(path.utf8) == true
         }
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [.applicationBundle]

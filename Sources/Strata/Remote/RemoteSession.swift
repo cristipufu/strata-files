@@ -44,6 +44,11 @@ package nonisolated protocol RemoteBackend: AnyObject, Sendable {
     func close()
 }
 
+/// File servers publish a completed upload under the replacement policy chosen for that name.
+nonisolated protocol RemoteFilePublisher: RemoteBackend {
+    func publish(_ source: URL, to path: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws
+}
+
 package nonisolated protocol ObjectStorageBackend: RemoteBackend {
     func uploadObject(_ source: URL, path: String, journal: UploadJournal?, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws
     func discardUpload(_ source: URL, path: String, journal: UploadJournal) async throws
@@ -87,7 +92,7 @@ package nonisolated enum RemotePath {
 /// An SFTP server through `ssh -s host sftp`: your SSH setup logs in; a password or a new host's fingerprint is asked
 /// in a dialog (the `stratafiles` helper as SSH_ASKPASS). Its blocking calls run on a queue of their own; cancelling the
 /// task stops a transfer between chunks.
-package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, RemoteRelayDestination {
+package nonisolated final class SFTPBackend: RemoteFilePublisher, RemoteRelaySource, RemoteRelayDestination {
     private let client: SFTPClient
     private static let queue = DispatchQueue(label: "dev.strata.sftp", qos: .userInitiated, attributes: .concurrent)
     /// Deeper than this, deleting a folder stops (a loop of links, or a server making it up).
@@ -203,6 +208,16 @@ package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, R
     }
 
     package func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
+        try await upload(source, to: path, modified: modified, mayReplace: false, stop: stop, progress: progress)
+    }
+
+    func publish(_ source: URL, to path: String, mayReplace: Bool, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let modified = (try? source.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        try await upload(source, to: path, modified: modified, mayReplace: mayReplace, stop: stop, progress: progress)
+    }
+
+    private func upload(_ source: URL, to path: String, modified: Date?, mayReplace: Bool,
+                        stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let permissions = ((try? FileManager.default.attributesOfItem(atPath: source.path)[.posixPermissions]) as? NSNumber)
             .map { UInt32($0.uint16Value) & 0o777 } ?? 0o644
         try await Self.run(stop: stop) { [client] in
@@ -210,9 +225,13 @@ package nonisolated final class SFTPBackend: RemoteBackend, RemoteRelaySource, R
             // half-written file, and a link at the name is replaced rather than written through.
             let stem = TransferEngine.fitting(RemotePath.name(path), maxBytes: 255 - 17)
             let temp = RemotePath.join(RemotePath.parent(path), ".\(stem).strata-\(UUID().uuidString.prefix(8))")
+            try client.upload(source, to: temp, permissions: permissions, modificationDate: modified, exclusive: true,
+                              progress: progress, stop: { stop.isSet })
             do {
-                try client.upload(source, to: temp, permissions: permissions, modificationDate: modified, progress: progress, stop: { stop.isSet })
-                if client.canReplace {
+                guard !stop.isSet else { throw SFTPError.stopped }
+                if !mayReplace {
+                    try client.rename(temp, to: path)
+                } else if client.canReplace {
                     try client.replace(path, with: temp)
                 } else {
                     try Self.replaceWithoutExtension(path, with: temp, existingDirectory: {

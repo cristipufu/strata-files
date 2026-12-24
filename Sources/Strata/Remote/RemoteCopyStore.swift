@@ -6,6 +6,7 @@ package nonisolated struct RemoteCopyStore: Sendable {
     package let root: URL
     private let rootPath: String
     private let lookup: @Sendable (String) -> RemoteServer?
+    let spellings = RemoteSpellings()
 
     package static let shared = RemoteCopyStore(
         root: SecureStorage.Context.shared.caches.appending(path: "Servers.noindex", directoryHint: .isDirectory),
@@ -98,8 +99,13 @@ package nonisolated struct RemoteCopyStore: Sendable {
         return child
     }
 
+    package func serverPath(of url: URL, top: URL) -> String? {
+        guard let path = RemoteCopies.remotePath(of: url, top: top) else { return nil }
+        return spellings.resolve(path, under: top)
+    }
+
     package func displayPath(_ url: URL) -> String? {
-        guard let (server, top) = server(containing: url), let path = RemoteCopies.remotePath(of: url, top: top) else { return nil }
+        guard let (server, top) = server(containing: url), let path = serverPath(of: url, top: top) else { return nil }
         switch server.kind {
         case .ftp:
             var endpoint = server
@@ -125,6 +131,7 @@ package nonisolated struct RemoteCopyStore: Sendable {
     /// One server's copy, gone (disconnecting, removing the server).
     package func remove(_ id: String) {
         guard RemoteServer.isValidID(id) else { return }
+        spellings.forget(under: top(of: id))
         let parent = open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard parent >= 0 else { return }
         defer { close(parent) }
@@ -133,6 +140,7 @@ package nonisolated struct RemoteCopyStore: Sendable {
 
     /// Moves every copy aside (instantly) for `removeSetAside` to delete: at quit, and at launch for what a crash left.
     package func setAsideForRemoval() {
+        spellings.removeAll()
         guard FileManager.default.fileExists(atPath: rootPath) else { return }
         let aside = root.deletingLastPathComponent().appending(path: "Servers-removed-\(UUID().uuidString).noindex")
         try? FileManager.default.moveItem(at: root, to: aside)

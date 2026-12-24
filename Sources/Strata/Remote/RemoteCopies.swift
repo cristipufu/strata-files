@@ -15,18 +15,6 @@ package nonisolated enum RemoteCopies {
         return String(path.dropFirst(topPath.count))
     }
 
-    /// `remotePath` with each name spelled as the server listed it, which the copy's disk keeps and a URL doesn't: a
-    /// Linux server takes "é" and "e" with a combining accent for two names. What isn't in the copy stays as in `url`.
-    /// It asks the disk, so away from the main thread.
-    static func serverPath(of url: URL, top: URL) -> String? {
-        guard let path = remotePath(of: url, top: top) else { return nil }
-        var local = top.lexicallyStandardized.path
-        return ContainerCopies.normalized(path).reduce("/") { parent, name in
-            local += "/" + name
-            return RemotePath.join(parent, DirectoryEntryName.stored(name, at: local))
-        }
-    }
-
     /// Where the server's `path` is in the copy at `top`.
     package static func url(forRemotePath path: String, top: URL) -> URL {
         let parts = ContainerCopies.normalized(path)

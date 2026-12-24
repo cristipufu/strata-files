@@ -1,6 +1,6 @@
 import Foundation
 
-nonisolated extension FTPBackend {
+nonisolated extension FTPBackend: RemoteFilePublisher {
     func checkedItem(_ path: String) async throws -> ListedEntry? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.first == "", parts.count >= 2, RemoteServer.isValidPath(path),

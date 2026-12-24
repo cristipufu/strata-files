@@ -126,7 +126,7 @@ import AppKit
         let registry = context.services.remote.servers.registry
         guard registry.server(id: server.id) == server else { return }
         let urls = plan.items.urls
-        let change = RemoteChange.delete(plan.items)
+        let change = RemoteChange.delete(plan.items, paths: plan.paths)
         guard canStart(change.scope) else { return }
         let serverName = server.name
         let alert = NSAlert()
@@ -162,7 +162,11 @@ import AppKit
         context.commandWork = Task { [weak self, weak context] in
             do {
                 let existing = try await files.names(in: folder, expected: expected)
-                self?.askAndUpload(urls, into: folder, expected: expected, clashing: urls.map(\.lastPathComponent).filter(existing.contains))
+                try Task.checkCancellation()
+                let clashing = urls.compactMap { url in
+                    existing.firstIndex(of: url.lastPathComponent).map { existing[$0] }
+                }
+                self?.askAndUpload(urls, into: folder, expected: expected, clashing: clashing)
             } catch is CancellationError {
                 return
             } catch {
@@ -233,9 +237,10 @@ import AppKit
             Sounds.beep()
             return true
         }
-        let preferences = context.preferences
+        let preferences = context.preferences, copies = context.services.remote.copies
         Task {
-            guard let path = RemoteCopies.remotePath(of: await RealPath.of(folder), top: top),
+            guard let path = copies.serverPath(of: await RealPath.of(folder), top: top),
+                  copies.server(containing: folder)?.server == server,
                   await ProjectActions.openCommandFile(named: "\(server.name) — Terminal", body: server.terminalScript(path: path), preferences: preferences)
             else { return Sounds.beep() }
         }

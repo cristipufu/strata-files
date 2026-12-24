@@ -25,27 +25,6 @@ nonisolated package enum DirectoryEntryName {
         return String(bytes: bytes, encoding: .utf8)
     }
 
-    /// `name`, the item at `path` (relative to `folder`), as its folder spells it: a file URL decomposes accents, and
-    /// the disk finds the item either way but keeps the spelling it was made with. `name` itself when nothing is there
-    /// or it's another name (the disk may ignore case too).
-    package static func stored(_ name: String, at path: String, in folder: Int32 = AT_FDCWD) -> String {
-        guard name.utf8.contains(where: { $0 >= 0x80 }) else { return name }
-        var request = attrlist()
-        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-        request.commonattr = attrgroup_t(ATTR_CMN_NAME)
-        var reply = [UInt8](repeating: 0, count: 1024)
-        let found = reply.withUnsafeMutableBytes { bytes -> String? in
-            guard getattrlistat(folder, path, &request, bytes.baseAddress!, bytes.count, UInt(FSOPT_NOFOLLOW)) == 0 else { return nil }
-            // The reply's length, then where the name starts, counted from that reference.
-            let reference = MemoryLayout<UInt32>.size
-            let start = reference + Int(bytes.loadUnaligned(fromByteOffset: reference, as: attrreference_t.self).attr_dataoffset)
-            guard bytes.indices.contains(start) else { return nil }
-            return String(bytes: bytes[start...].prefix { $0 != 0 }, encoding: .utf8)
-        }
-        guard let found, found == name else { return name }
-        return found
-    }
-
     /// The names in the folder open at `fd` (without `.` and `..`), read from a copy of it, from the start whoever
     /// read it before. A name that isn't text is left out, and a folder that can't be read lists nothing: for
     /// cleanups that leave alone what they can't name.
