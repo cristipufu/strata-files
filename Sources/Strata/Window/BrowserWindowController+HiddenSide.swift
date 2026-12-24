@@ -39,25 +39,35 @@ extension BrowserWindowController {
     /// Without `url`, a side Dual Pane hid comes back instead; asked again while that side's folders are still being
     /// looked at, it stays single pane.
     func toggleDualPane(at url: URL?) {
-        let wasRestoring = cancelHiddenSideRestore()
-        if isDualPane {
-            guard let closing = sides.firstIndex(where: { $0.pane !== pane }) else { return }
-            hiddenSide = remembers(closing) ? record(of: closing) : nil
-            sides[closing].tabs.forEach { $0.stopBackgroundWork() }
-            split.panes.remove(sides[closing].container)
-            sides.remove(at: closing)
-            invalidateComparisonsIfNeeded()
-        } else if url == nil, wasRestoring {
-            return
-        } else if url == nil, let hiddenSide {
-            return restore(hiddenSide)
-        } else {
-            hiddenSide = nil
-            let second = Pane(location: url ?? pane.location, services: services)
-            configure(second)
-            addSide(second, at: sides.count)
+        changeSides {
+            let wasRestoring = cancelHiddenSideRestore()
+            if isDualPane {
+                hideOtherSide()
+            } else if url == nil, wasRestoring {
+                return
+            } else if url == nil, let hiddenSide {
+                return restore(hiddenSide)
+            } else {
+                hiddenSide = nil
+                addSecondPane(at: url ?? pane.location)
+            }
+            dualPaneChanged()
         }
-        dualPaneChanged()
+    }
+
+    private func hideOtherSide() {
+        guard let closing = sides.firstIndex(where: { $0.pane !== pane }) else { return }
+        hiddenSide = remembers(closing) ? record(of: closing) : nil
+        sides[closing].tabs.forEach { $0.stopBackgroundWork() }
+        split.panes.remove(sides[closing].container)
+        sides.remove(at: closing)
+        invalidateComparisonsIfNeeded()
+    }
+
+    private func addSecondPane(at folder: URL) {
+        let second = Pane(location: folder, services: services)
+        configure(second)
+        addSide(second, at: sides.count)
     }
 
     /// Takes back a restore under way, saying whether there was one.
@@ -110,14 +120,14 @@ extension BrowserWindowController {
             hiddenSideRequest = nil
             hiddenSideRestore = nil
             hiddenSide = nil
-            if let planned = plan.tabs.first?.first {
-                bringBack(record.resume(planned, using: remote, connected: connected), at: min(record.edge, sides.count))
-            } else {
-                let second = Pane(location: pane.location, services: services)
-                configure(second)
-                addSide(second, at: sides.count)
+            changeSides {
+                if let planned = plan.tabs.first?.first {
+                    bringBack(record.resume(planned, using: remote, connected: connected), at: min(record.edge, sides.count))
+                } else {
+                    addSecondPane(at: pane.location)
+                }
+                dualPaneChanged()
             }
-            dualPaneChanged()
         }
     }
 
@@ -130,6 +140,7 @@ extension BrowserWindowController {
         configure(shown)
         if planned.waiting == nil, let mode = planned.mode.flatMap(BrowserViewMode.init(rawValue:)) { shown.browser.restoreMode(mode) }
         addSide(shown, at: edge, countVisit: false)
+        guard !isClosed else { return }
         if let waiting = planned.waiting { wait(shown, for: waiting) }
         if let current = restoreHistory(planned.navigation, of: shown) {
             go(current, in: shown, recordHistory: false, countVisit: false)
@@ -141,10 +152,12 @@ extension BrowserWindowController {
         sides.insert(PaneSide(tab), at: index)
         wireStrip(of: sides[index].container)
         split.panes.add(sides[index].container, at: index)
+        guard !isClosed else { return }
         go(.folder(tab.location), in: tab, recordHistory: false, countVisit: countVisit)
     }
 
     private func dualPaneChanged() {
+        guard !isClosed else { return }
         refreshPanels()
         // Filled symbol while two panes are showing.
         toolbarItems.dualPane?.image = NSImage(systemSymbolName: isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
