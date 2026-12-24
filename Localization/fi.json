@@ -1274,6 +1274,7 @@
     "Names must match the letters’ case and accents exactly (case: in the search)": "Nimien kirjainkoon ja tarkkeiden on täsmättävä tarkalleen (haussa case:)",
     "Names starting with “.” are hidden": "Pisteellä ”.” alkavat nimet kätketään",
     "Needs Full Disk Access": "Täysi levyn käyttöoikeus tarvitaan",
+    "Network": "Verkko",
     "Network Share": "Verkkojako",
     "New Action": "Uusi toiminto",
     "New File": "Uusi tiedosto",

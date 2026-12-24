@@ -495,6 +495,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         case .workspace(let name): if let workspace = services.workspaces.named(name) { services.workspaces.open(workspace) }
         case .server(let id): if let server = services.remote.servers.server(id: id) { openServer(server) }
         case .share(let share): openShare(share)
+        case .nearby(let server): openNearby(server)
         }
     }
 
@@ -519,6 +520,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func openFolder(in originPane: Pane? = nil, notice: FolderOpenSession.Notice? = nil,
                     operation: @escaping @Sendable () async throws -> URL,
                     failed: @escaping (Error) -> Void) -> Task<Void, Never> {
+        open(in: originPane, notice: notice, operation: operation, arrived: { [weak self] folder, origin in
+            self?.go(.folder(folder.lexicallyStandardized), in: origin)
+        }, failed: failed)
+    }
+
+    func open<Value: Sendable>(in originPane: Pane?, notice: FolderOpenSession.Notice?,
+                               operation: @escaping @Sendable () async throws -> Value,
+                               arrived: @escaping (Value, Pane) -> Void,
+                               failed: @escaping (Error) -> Void) -> Task<Void, Never> {
         guard !isClosed else { return Task {} }
         if let originPane, !allPanes.contains(where: { $0 === originPane }) { return Task {} }
         navigationGestures.cancel()
@@ -527,7 +537,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return origin.opening.open(notice: notice, operation: operation) { [weak self, weak origin] result in
             guard let self, !isClosed, let origin, allPanes.contains(where: { $0 === origin }) else { return }
             switch result {
-            case .success(let folder): go(.folder(folder.lexicallyStandardized), in: origin)
+            case .success(let value): arrived(value, origin)
             case .failure(let error):
                 if pane === origin { split.sidebar.restoreLocation() }
                 if canPresent() { failed(error) }

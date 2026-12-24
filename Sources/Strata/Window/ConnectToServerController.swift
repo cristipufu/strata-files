@@ -258,19 +258,24 @@ final class ConnectToServerController: NSViewController, NSComboBoxDelegate, NSC
         guard editing == nil, !mounts.isConnecting, connecting == nil, view.window?.attachedSheet == nil else { return }
         let controller = NearbyServersController(browsing: BonjourServers()) { [weak self] endpoint in
             guard let self, viewIfLoaded?.window != nil else { return }
-            kind = endpoint.kind
-            settings.kind = kind
-            kindPicker.selectedSegment = kind.rawValue
-            showKind()
-            address.stringValue = endpoint.address
-            profileName.stringValue = endpoint.name
-            startFolder.stringValue = ""
-            ftpPassword.stringValue = ""
-            if let mode = endpoint.protection, let index = RemoteServer.FTPProtection.allCases.firstIndex(of: mode) {
-                ftpProtection.selectItem(at: index)
-            }
+            fill(with: endpoint)
         }
         presentAsSheet(controller)
+    }
+
+    func fill(with endpoint: NearbyServer.Endpoint) {
+        loadViewIfNeeded()
+        kind = endpoint.kind
+        settings.kind = kind
+        kindPicker.selectedSegment = kind.rawValue
+        showKind()
+        address.stringValue = endpoint.address
+        profileName.stringValue = endpoint.name
+        startFolder.stringValue = ""
+        ftpPassword.stringValue = ""
+        if let mode = endpoint.protection, let index = RemoteServer.FTPProtection.allCases.firstIndex(of: mode) {
+            ftpProtection.selectItem(at: index)
+        }
     }
 
     private func focusFirstField() {

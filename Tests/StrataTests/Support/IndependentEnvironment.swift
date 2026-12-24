@@ -30,6 +30,7 @@ import Security
          containerStore: ContainerStore = ContainerStore(),
          cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
          cloudProgress: @escaping ProgressFeed.Subscribe = ProgressFeed.inactive,
+         nearbyServers: @escaping @MainActor () -> NearbyBrowsing = NoNearbyServers.init,
          unmount: @escaping VolumeEjector.Unmount = VolumeEjector.refuseToUnmount,
          ejectPatience: @escaping VolumeEjector.Patience = VolumeEjector.waitBeforeGivingUp,
          ejectFailed: @escaping VolumeEjector.Report = { _, _ in },
@@ -66,7 +67,7 @@ import Security
             containerStore: containerStore, windows: windows, directories: directories, volumeSpace: volumeSpace, mediaDetailsReader: mediaDetailsReader, folderSizes: folderSizes,
             readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
             workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, cloudFolders: cloudFolders,
-            cloudProgress: cloudProgress, git: git, makeIndex: makeIndex,
+            cloudProgress: cloudProgress, nearbyServers: nearbyServers, git: git, makeIndex: makeIndex,
             showSetting: showSetting, showSettingsPage: showSettingsPage, actionTargets: actionTargets, actionRunner: actionRunner)
     }
 

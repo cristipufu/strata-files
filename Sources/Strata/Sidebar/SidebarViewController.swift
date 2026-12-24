@@ -43,6 +43,9 @@ final class SidebarViewController: NSViewController {
     var visibleFolders: () -> [URL] = { [] }
     private var showingSidebar = false
     private var cloudActivity: CloudTransfers.Observation?
+    private lazy var networkBrowser = services.nearbyServers()
+    private var isBrowsingNetwork = false
+    private var nearbyServers: [NearbyServer] = []
     private let placesScroll = NSScrollView()
     /// Folders mode (preferences.sidebarShowsTree): the tree instead of the sections.
     private let tree: FolderTreeController
@@ -188,7 +191,10 @@ final class SidebarViewController: NSViewController {
         }
     }
 
-    @objc private func sidebarLayoutChanged(_ notification: Notification) { reload() }
+    @objc private func sidebarLayoutChanged(_ notification: Notification) {
+        updateNetworkBrowsing()
+        reload()
+    }
 
     func reload() {
         shareLocations = ShareLocations(shares: services.remote.shares.all, snapshot: services.places.snapshot)
@@ -199,7 +205,7 @@ final class SidebarViewController: NSViewController {
         displaySections([
             SidebarSection(id: "favorites", title: String(localized: "Favorites", comment: "Sidebar section title"), items: favorites),
             workspacesSection(), searchesSection(), frequentSection(besides: pinned), insightsSection(),
-        ] + locationSections(besides: pinned) + [serversSection(), tagsSection()]) {
+        ] + locationSections(besides: pinned) + [serversSection(), networkSection(), tagsSection()]) {
             if let current { highlight(current) }
         }
     }
@@ -301,6 +307,33 @@ final class SidebarViewController: NSViewController {
                               items: servers + shares)
     }
 
+    private func networkSection() -> SidebarSection {
+        let names = Dictionary(grouping: nearbyServers, by: \.name)
+        return SidebarSection(id: SidebarSection.networkID, title: String(localized: "Network", comment: "Sidebar section title: servers found on the local network, as in Finder"),
+                              items: nearbyServers.map { SidebarItem(nearby: $0, showsProtocol: names[$0.name, default: []].count > 1) })
+    }
+
+    /// Looks for servers only while the section can be seen.
+    private func updateNetworkBrowsing() {
+        let wanted = showingSidebar && !stopped && !preferences.sidebarShowsTree
+            && !preferences.hiddenSidebarSections.contains(SidebarSection.networkID)
+        guard wanted != isBrowsingNetwork else { return }
+        isBrowsingNetwork = wanted
+        if wanted {
+            // Connect to Server says why nothing can be found; here the section stays away, as when there are no servers.
+            networkBrowser.start(update: { [weak self] in self?.showNearbyServers($0) }, failed: { _ in })
+        } else {
+            networkBrowser.stop()
+            showNearbyServers([])
+        }
+    }
+
+    private func showNearbyServers(_ found: [NearbyServer]) {
+        guard nearbyServers != found else { return }
+        nearbyServers = found
+        if !stopped { reload() }
+    }
+
     /// The owner's visible tags, in catalog order. Each searches Spotlight; All Tags opens their settings.
     private func tagsSection() -> SidebarSection {
         var tags = services.tags.catalog.sidebarTags.map { tag in
@@ -342,6 +375,7 @@ final class SidebarViewController: NSViewController {
         tree.view.isHidden = !showsTree
         tree.isActive = showsTree
         diskRowsChanged()
+        updateNetworkBrowsing()
         // Arrow keys mustn't keep moving through the list that just went away.
         if hadFocus { view.window?.makeFirstResponder(showsTree ? tree.focusView : outline) }
     }
@@ -350,6 +384,7 @@ final class SidebarViewController: NSViewController {
         super.viewDidAppear()
         showingSidebar = true
         updateCloudActivity()
+        updateNetworkBrowsing()
         refreshDiskSpace()
     }
 
@@ -357,6 +392,7 @@ final class SidebarViewController: NSViewController {
         super.viewDidDisappear()
         showingSidebar = false
         updateCloudActivity()
+        updateNetworkBrowsing()
         diskSpace.display([])
     }
 
@@ -383,6 +419,7 @@ final class SidebarViewController: NSViewController {
         cloudRead?.cancel()
         cloudRead = nil
         updateCloudActivity()
+        updateNetworkBrowsing()
         diskSpace.display([])
     }
 

@@ -1157,6 +1157,7 @@
     "Names must match the letters’ case and accents exactly (case: in the search)": "名稱須與字母的大小寫和重音完全相符（在搜尋中使用case:）",
     "Names starting with “.” are hidden": "以「.」為開頭的名稱會被隱藏",
     "Needs Full Disk Access": "需要「完全取用磁碟」權限",
+    "Network": "網路",
     "Network Share": "網路共享",
     "New Action": "新增操作",
     "New File": "新增檔案",

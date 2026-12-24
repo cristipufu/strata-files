@@ -1496,6 +1496,7 @@
     "Names must match the letters’ case and accents exactly (case: in the search)": "Назви мають точно відповідати регістру літер і діакритичним знакам (case: у пошуку)",
     "Names starting with “.” are hidden": "Назви, що починаються з «.», приховані",
     "Needs Full Disk Access": "Потрібен повний доступ до диска",
+    "Network": "Мережа",
     "Network Share": "Мережевий ресурс",
     "New Action": "Нова дія",
     "New File": "Новий файл",

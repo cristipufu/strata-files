@@ -1270,6 +1270,7 @@
     "Names must match the letters’ case and accents exactly (case: in the search)": "A neveknek a kis- és nagybetűkben és az ékezetekben is pontosan egyezniük kell (case: a keresésben)",
     "Names starting with “.” are hidden": "A „.” karakterrel kezdődő nevek rejtettek",
     "Needs Full Disk Access": "Teljes lemezhozzáférés szükséges",
+    "Network": "Hálózat",
     "Network Share": "Hálózati megosztás",
     "New Action": "Új művelet",
     "New File": "Új fájl",

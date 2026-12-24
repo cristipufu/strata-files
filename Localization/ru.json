@@ -1498,6 +1498,7 @@
     "Names must match the letters’ case and accents exactly (case: in the search)": "Имена должны точно совпадать по регистру и диакритическим знакам (case: в поиске)",
     "Names starting with “.” are hidden": "Имена, начинающиеся с «.», скрыты",
     "Needs Full Disk Access": "Нужен доступ ко всему диску",
+    "Network": "Сеть",
     "Network Share": "Сетевой ресурс",
     "New Action": "Новое действие",
     "New File": "Новый файл",

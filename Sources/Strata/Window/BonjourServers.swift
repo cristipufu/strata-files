@@ -41,16 +41,36 @@ struct NearbyServer: Hashable {
     }
 }
 
-@MainActor protocol NearbyBrowsing: AnyObject {
+@MainActor protocol NearbyBrowsing: AnyObject, Sendable {
     func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void)
+    /// Finishes with `CancellationError` when stopped or replaced by another resolution.
     func resolve(_ server: NearbyServer, completion: @escaping (Result<NearbyServer.Endpoint, Error>) -> Void)
     func stop()
+}
+
+extension NearbyBrowsing {
+    func endpoint(of server: NearbyServer) async throws -> NearbyServer.Endpoint {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { found in resolve(server) { found.resume(with: $0) } }
+        } onCancel: {
+            Task { @MainActor in self.stop() }
+        }
+    }
+}
+
+/// Finds nothing, for windows that own their services.
+@MainActor final class NoNearbyServers: NearbyBrowsing {
+    func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void) {}
+    func resolve(_ server: NearbyServer, completion: @escaping (Result<NearbyServer.Endpoint, Error>) -> Void) {
+        completion(.failure(POSIXError(.ENOENT)))
+    }
+    func stop() {}
 }
 
 /// DNS-SD publishes names. Only the service the user picks gets resolved, and only the connection form can log in.
 @MainActor final class BonjourServers: NSObject, NearbyBrowsing, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
     private var browsers: [NetServiceBrowser] = []
-    private var services: [NearbyServer: NetService] = [:]
+    private var servers: Set<NearbyServer> = []
     private var update: (([NearbyServer]) -> Void)?
     private var failed: ((Error) -> Void)?
     private var resolving: (service: NetService, key: NearbyServer, done: (Result<NearbyServer.Endpoint, Error>) -> Void)?
@@ -72,23 +92,27 @@ struct NearbyServer: Hashable {
         browsers.removeAll()
         for browser in old { browser.delegate = nil; browser.stop() }
         cancelResolution()
-        services.removeAll()
+        servers.removeAll()
         update = nil
         failed = nil
     }
 
     private func cancelResolution() {
-        let service = resolving?.service
+        endResolution()?(.failure(CancellationError()))
+    }
+
+    private func endResolution() -> ((Result<NearbyServer.Endpoint, Error>) -> Void)? {
+        let ended = resolving
         resolving = nil
-        service?.delegate = nil
-        service?.stop()
+        ended?.service.delegate = nil
+        ended?.service.stop()
+        return ended?.done
     }
 
     func resolve(_ server: NearbyServer, completion: @escaping (Result<NearbyServer.Endpoint, Error>) -> Void) {
         cancelResolution()
-        guard let listed = services[server] else { return completion(.failure(POSIXError(.ENOENT))) }
         // Give each resolution a fresh native owner. An old callback cannot finish a retry of the same name.
-        let resolver = NetService(domain: listed.domain, type: listed.type, name: listed.name)
+        let resolver = NetService(domain: server.domain, type: server.type.rawValue, name: server.name)
         resolving = (resolver, server, completion)
         resolver.delegate = self
         resolver.resolve(withTimeout: 8)
@@ -97,20 +121,20 @@ struct NearbyServer: Hashable {
     func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
         guard browsers.contains(where: { $0 === browser }), let type = NearbyServer.Service(advertisement: service.type) else { return }
         let key = NearbyServer(name: service.name, type: type, domain: service.domain)
-        services[key] = service
+        servers.insert(key)
         if !moreComing { publish() }
     }
 
     func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
         guard browsers.contains(where: { $0 === browser }), let type = NearbyServer.Service(advertisement: service.type) else { return }
         let key = NearbyServer(name: service.name, type: type, domain: service.domain)
-        services[key] = nil
+        servers.remove(key)
         if resolving?.key == key { finish(.failure(POSIXError(.ENOENT))) }
         if !moreComing { publish() }
     }
 
     private func publish() {
-        update?(services.keys.sorted {
+        update?(servers.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.type.rawValue < $1.type.rawValue : order == .orderedAscending
         })
@@ -137,9 +161,7 @@ struct NearbyServer: Hashable {
     }
 
     private func finish(_ result: Result<NearbyServer.Endpoint, Error>) {
-        let done = resolving?.done
-        cancelResolution()
-        done?(result)
+        endResolution()?(result)
     }
 
     isolated deinit { stop() }
