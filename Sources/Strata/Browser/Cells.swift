@@ -177,6 +177,7 @@ final class NameCellView: NSTableCellView, ColorThemeUpdating {
 
 /// Secondary-colored text for the metadata columns.
 final class TextCellView: NSTableCellView, ColorThemeUpdating {
+    private static let horizontalInset: CGFloat = 2
     private let label = NSTextField(labelWithString: "")
     private var dimmed = false
 
@@ -189,8 +190,8 @@ final class TextCellView: NSTableCellView, ColorThemeUpdating {
         addSubview(label)
         textField = label
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.horizontalInset),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.horizontalInset),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
@@ -205,8 +206,8 @@ final class TextCellView: NSTableCellView, ColorThemeUpdating {
         updateColor()
     }
 
-    /// The cell's width that shows its whole text, with the label's margins.
-    var fittingTextWidth: CGFloat { ceil(label.intrinsicContentSize.width) + 5 }
+    /// Allow a point for rounding when the table aligns the cell to the display.
+    var fittingTextWidth: CGFloat { ceil(label.intrinsicContentSize.width) + 2 * Self.horizontalInset + 1 }
 
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet { updateColor() }

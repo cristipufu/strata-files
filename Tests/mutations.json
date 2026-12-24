@@ -5765,8 +5765,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
-    "find": "    func stopBackgroundWork() {\n        folderOptions?.detach(self)\n        cancelPendingActions()",
-    "replace": "    func stopBackgroundWork() {\n        folderOptions?.detach(self)",
+    "find": "    func stopBackgroundWork() {\n        columnFit.close()\n        folderOptions?.detach(self)\n        cancelPendingActions()",
+    "replace": "    func stopBackgroundWork() {\n        columnFit.close()\n        folderOptions?.detach(self)",
     "rule": "Provider fetch ownership closing a pane leaves selection prefetch running",
     "tests": "ProviderFetchTests/changingSelectionAndLeavingThePaneCancelItsPrefetch"
   },

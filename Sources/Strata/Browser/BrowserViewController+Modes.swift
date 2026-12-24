@@ -19,6 +19,7 @@ extension BrowserViewController {
     /// The view is back in the window: restores what leaving it cleared (Gallery's preview of its selection).
     func reattached() {
         activeView?.reattached()
+        fitVisibleListColumns()
     }
 
     /// Where new folders and pastes go: the focused column in column view, otherwise the current folder.
@@ -118,6 +119,9 @@ extension BrowserViewController {
         if effectiveMode == .list {
             listNamesChanged()
             for node in visibleExpandedFolders { loadChildren(of: node) }
+            fitVisibleListColumns()
+        } else {
+            columnFit.pause()
         }
     }
 

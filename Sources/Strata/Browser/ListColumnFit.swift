@@ -1,82 +1,161 @@
 import AppKit
-import StrataModel
 
-/// With "Automatically fit columns to filenames" on: how wide each list column's text needs it to be in the folder
-/// shown. Only rows that have been on screen are measured, so a large folder costs nothing extra, and a column grows
-/// but never shrinks while you scroll.
-struct ListColumnFit {
-    /// A long path, tag list or kind can't push Name out of the list.
+/// The widths wanted for this visit survive temporary reductions in a narrow pane.
+@MainActor final class ListColumnFit {
+    enum Layout { case constrain, fillName, fitText }
+
     static let maximumWidth: CGFloat = 320
+    private static let sortIndicatorSpace: CGFloat = 20
+    private static let shrinkOrder: [NSUserInterfaceItemIdentifier] = [
+        .kind, .tags, .location, .fileExtension, .dimensions, .width, .height, .duration, .added, .created, .modified, .name
+    ]
 
-    private var needed: [NSUserInterfaceItemIdentifier: CGFloat] = [:]
-    private var resizedByHand: Set<NSUserInterfaceItemIdentifier> = []
-    var isScheduled = false
-    /// The list's width when the columns were last fitted.
-    var listWidth: CGFloat = 0
+    private var measured: [NSUserInterfaceItemIdentifier: CGFloat] = [:]
+    private var manual: [NSUserInterfaceItemIdentifier: CGFloat] = [:]
+    private var pending: Task<Void, Never>?
+    private var layingOut = false
+    private(set) var isClosed = false
+    private(set) var listWidth: CGFloat?
 
-    /// Another folder or results: earlier text and widths set by hand no longer count.
-    mutating func reset() {
-        needed = [:]
-        resizedByHand = []
+    isolated deinit { pending?.cancel() }
+
+    var isScheduled: Bool { pending != nil }
+
+    func pause() {
+        pending?.cancel()
+        pending = nil
+        listWidth = nil
     }
 
-    mutating func resizeByHand(_ id: NSUserInterfaceItemIdentifier) { resizedByHand.insert(id) }
-    func isResizedByHand(_ id: NSUserInterfaceItemIdentifier) -> Bool { resizedByHand.contains(id) }
+    func close() {
+        isClosed = true
+        reset()
+    }
 
-    /// Records a shown text's width; true when its column must grow for it.
-    mutating func show(_ width: CGFloat, in id: NSUserInterfaceItemIdentifier) -> Bool {
-        guard width > needed[id] ?? 0 else { return false }
-        needed[id] = width
+    func reset() {
+        pause()
+        measured.removeAll()
+        manual.removeAll()
+    }
+
+    func schedule(_ fit: @escaping @MainActor () -> Void) {
+        guard !isClosed, pending == nil else { return }
+        pending = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            pending = nil
+            fit()
+        }
+    }
+
+    func resizeByHand(_ column: NSTableColumn) {
+        guard !layingOut, column.width.isFinite else { return }
+        manual[column.identifier] = column.width
+    }
+
+    /// Only a new maximum from a displayed cell needs another pass.
+    func show(_ width: CGFloat, in id: NSUserInterfaceItemIdentifier) -> Bool {
+        guard manual[id] == nil, width.isFinite else { return false }
+        let bounded = min(width, Self.maximumWidth)
+        guard bounded > measured[id, default: 0] else { return false }
+        measured[id] = bounded
         return true
     }
 
-    /// The width for `column`, title and sort arrow included; nil keeps its width (nothing shown yet, or set by hand).
-    @MainActor func width(for column: NSTableColumn) -> CGFloat? {
-        guard !resizedByHand.contains(column.identifier), let text = needed[column.identifier] else { return nil }
-        let title = ceil(column.headerCell.cellSize.width) + 20
-        return max(column.minWidth, title, min(text, Self.maximumWidth))
+    func width(for column: NSTableColumn) -> CGFloat? {
+        if let width = manual[column.identifier] { return width }
+        guard let text = measured[column.identifier] else { return nil }
+        let title = ceil(column.headerCell.cellSize.width) + Self.sortIndicatorSpace
+        return max(column.minWidth, min(Self.maximumWidth, max(text, title)))
+    }
+
+    /// Compute final widths before changing any column. AppKit can lay out again during a resize.
+    func layout(_ list: NSOutlineView, in width: CGFloat, using mode: Layout) {
+        guard !isClosed, !layingOut, width.isFinite, width > 0 else { return }
+        layingOut = true
+        defer { layingOut = false }
+        let visible = list.tableColumns.filter { !$0.isHidden }
+        let space = width - list.intercellSpacing.width * CGFloat(visible.count + 1)
+        if mode == .fitText { listWidth = width }
+        var widths = preferredWidths(for: visible, in: space, using: mode)
+        shrink(&widths, in: list, to: space)
+        for column in visible {
+            if let fitted = widths[column.identifier], fitted.isFinite, column.width != fitted { column.width = fitted }
+        }
+    }
+
+    private func preferredWidths(for visible: [NSTableColumn], in space: CGFloat,
+                                 using mode: Layout) -> [NSUserInterfaceItemIdentifier: CGFloat] {
+        var widths: [NSUserInterfaceItemIdentifier: CGFloat] = [:]
+        for column in visible {
+            let preferred = mode == .fitText ? self.width(for: column) : nil
+            widths[column.identifier] = preferred ?? column.width
+        }
+        let fillName = mode == .fillName || (mode == .fitText && manual[.name] == nil)
+        if fillName, let name = visible.first(where: { $0.identifier == .name }) {
+            widths[.name] = 0
+            widths[.name] = max(name.minWidth, space - widths.values.reduce(0, +))
+        }
+        return widths
+    }
+
+    private func shrink(_ widths: inout [NSUserInterfaceItemIdentifier: CGFloat], in list: NSOutlineView, to space: CGFloat) {
+        var excess = widths.values.reduce(0, +) - space
+        guard excess > 1 else { return }
+        for id in Self.shrinkOrder {
+            guard excess > 0 else { break }
+            guard let desired = widths[id], let column = list.tableColumn(withIdentifier: id) else { continue }
+            let reduction = min(excess, max(0, desired - column.minWidth))
+            widths[id] = desired - reduction
+            excess -= reduction
+        }
     }
 }
 
 extension BrowserViewController {
-    var fitsColumnsToText: Bool { preferences.fitColumnWidths }
+    private var listCanFit: Bool {
+        isViewLoaded && !columnFit.isClosed && !outlineScrollView.isHidden && !isLoadingFolder && isOnShow()
+    }
 
-    /// Turned on, the rows on screen are measured now; turned off, the columns stay as they are and yours to resize.
+    func layoutListColumns() {
+        guard listCanFit else { return }
+        let width = outlineScrollView.contentView.bounds.width
+        let refit = preferences.fitColumnWidths && columnFit.listWidth != width
+        columnFit.layout(outlineView, in: width, using: refit ? .fitText : .constrain)
+    }
+
+    func fitNameColumn() {
+        let fitText = preferences.fitColumnWidths && listCanFit
+        columnFit.layout(outlineView, in: outlineScrollView.contentView.bounds.width, using: fitText ? .fitText : .fillName)
+    }
+
     @objc func fitColumnWidthsChanged() {
         columnFit.reset()
-        guard isViewLoaded, fitsColumnsToText else { return }
+        fitVisibleListColumns()
+    }
+
+    func fitVisibleListColumns() {
+        guard listCanFit, preferences.fitColumnWidths else { return }
         let columns = outlineView.tableColumns.enumerated().filter { !$1.isHidden && $1.identifier != .name }
         outlineView.enumerateAvailableRowViews { row, _ in
             for (index, column) in columns {
                 if let cell = row.existingCell(at: index) as? TextCellView { self.fitColumn(column, to: cell) }
             }
         }
+        if !columnFit.isScheduled { layoutListColumns() }
     }
 
-    /// Notes the text a row shows in `column`, and fits the columns once this pass over the rows is done.
     func fitColumn(_ column: NSTableColumn, to cell: TextCellView) {
-        guard fitsColumnsToText, columnFit.show(cell.fittingTextWidth, in: column.identifier), !columnFit.isScheduled else { return }
-        columnFit.isScheduled = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            columnFit.isScheduled = false
-            if fitsColumnsToText { fitColumnsToText() }
+        guard listCanFit, preferences.fitColumnWidths, columnFit.show(cell.fittingTextWidth, in: column.identifier) else { return }
+        columnFit.schedule { [weak self] in
+            guard let self, listCanFit, preferences.fitColumnWidths else { return }
+            fitNameColumn()
         }
-    }
-
-    /// Every column as wide as its text, Name with the rest. In a narrow list, columns then give up width as before.
-    func fitColumnsToText() {
-        for column in outlineView.tableColumns where !column.isHidden && column.identifier != .name {
-            if let width = columnFit.width(for: column), width != column.width { column.width = width }
-        }
-        if !columnFit.isResizedByHand(.name) { fitNameColumn() }
-        fitColumnsToWidth()
-        columnFit.listWidth = outlineScrollView.contentView.bounds.width
     }
 
     func outlineViewColumnDidResize(_ notification: Notification) {
-        guard let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn, let header = outlineView.headerView,
-              header.resizedColumn >= 0, outlineView.column(withIdentifier: column.identifier) == header.resizedColumn else { return }
-        columnFit.resizeByHand(column.identifier)
+        guard preferences.fitColumnWidths, let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
+              let header = outlineView.headerView, header.resizedColumn >= 0,
+              outlineView.column(withIdentifier: column.identifier) == header.resizedColumn else { return }
+        columnFit.resizeByHand(column)
     }
 }

@@ -165,6 +165,7 @@ extension BrowserViewController {
     }
 
     func stopBackgroundWork() {
+        columnFit.close()
         folderOptions?.detach(self)
         cancelPendingActions()
         NotificationCenter.default.removeObserver(self, name: ServerCommands.FolderChange.notification, object: services.transfers)

@@ -86,34 +86,7 @@ final class BrowserViewController: NSViewController {
     var isLoadingFolder: Bool { directory != nil && !isShowingResults && !isLoaded }
     override func viewDidLayout() {
         super.viewDidLayout()
-        // A resized list fits again, so columns squeezed while it was narrow get their width back.
-        if fitsColumnsToText, scrollView.contentView.bounds.width != columnFit.listWidth { fitColumnsToText() } else { fitColumnsToWidth() }
-    }
-
-    /// In a narrow list (a dual-pane side, a small window) Kind, then Date and Where, give up width down to their
-    /// minimums before the columns run off the edge; Name keeps the rest.
-    func fitColumnsToWidth() {
-        let visible = outlineView.tableColumns.filter { !$0.isHidden }
-        let spacing = outlineView.intercellSpacing.width * CGFloat(visible.count + 1)
-        var excess = visible.reduce(0) { $0 + $1.width } + spacing - scrollView.contentView.bounds.width
-        guard excess > 1 else { return }
-        for id in [NSUserInterfaceItemIdentifier.kind, .tags, .location, .fileExtension, .dimensions, .width, .height, .duration, .added, .created, .modified, .name] {
-            guard excess > 0, let column = outlineView.tableColumn(withIdentifier: id), !column.isHidden else { continue }
-            let give = min(excess, column.width - column.minWidth)
-            guard give > 0 else { continue }
-            column.width -= give
-            excess -= give
-        }
-    }
-
-    /// Name gets whatever the other visible columns leave (it's the column that absorbs width changes).
-    func fitNameColumn() {
-        guard let name = outlineView.tableColumn(withIdentifier: .name) else { return }
-        let others = outlineView.tableColumns.filter { $0 !== name && !$0.isHidden }
-        // Name counts too, as in `fitColumnsToWidth`, which would otherwise take the difference from Kind.
-        let spacing = outlineView.intercellSpacing.width * CGFloat(others.count + 2)
-        let available = scrollView.contentView.bounds.width - others.reduce(0) { $0 + $1.width } - spacing
-        name.width = max(name.minWidth, available)
+        layoutListColumns()
     }
 
     var filter: String { listing.filter }
@@ -132,7 +105,7 @@ final class BrowserViewController: NSViewController {
     let sizer: FolderSizer
     let mediaInfo: MediaInfoLoader
 
-    var columnFit = ListColumnFit()
+    let columnFit = ListColumnFit()
     let listing = BrowserListing()
     var nodes: [FileNode] { listing.nodes }
     var rows: [FileNode] { listing.rows }
@@ -154,6 +127,7 @@ final class BrowserViewController: NSViewController {
     weak var compressionSheet: CompressionController?
 
     func tabWillHide() {
+        columnFit.pause()
         visibilityRevision += 1
         cancelSelectionActions()
     }
@@ -478,6 +452,7 @@ final class BrowserViewController: NSViewController {
         if restorePresentation, account == nil { restoreFolderPresentation(at: url, showing: false) }
         var watched: Task<Void, Never>?
         if isNewDirectory {
+            columnFit.reset()
             cancelPendingActions()
             clearFilter()
             resorting.cancel()
@@ -680,7 +655,6 @@ final class BrowserViewController: NSViewController {
         guard generation == appliedGeneration else { return }
         initialMode = nil; initialSort = nil
         let firstListing = isLoadingFolder
-        if firstListing { columnFit.reset() }
         // A refresh may wait on a provider or native editing. Preserve the latest selection, not its starting one.
         let selection = pending.selection ?? (preservingState ? selectedURLs : [])
         // A typed query may first match in a later batch. Once matches have appeared, keep even a cleared selection.
