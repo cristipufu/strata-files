@@ -6,6 +6,7 @@ import os
 @testable import StrataIndex
 @testable import StrataModel
 @testable import StrataSearch
+@testable import StrataSupport
 
 struct DuplicateFinderTests {
     private func services(_ environment: IndependentEnvironment, store: IndexStore) -> BrowserServices {
@@ -84,6 +85,25 @@ struct DuplicateFinderTests {
         #expect(try Data(contentsOf: tree.url("a.bin")) == bytes)
         #expect(try Data(contentsOf: tree.url("different.bin")) == different)
         #expect(tree.snapshot() == ["a.bin", "b.bin", "different.bin", "hard.bin", "link -> a.bin"])
+    }
+
+    @Test func filesOnlyInTheCloudAreNeverReadToCompareThem() throws {
+        let tree = try TestTree("a.bin", "b.bin", "cloud.bin")
+        let bytes = Data(repeating: 42, count: 1 << 20)
+        for name in ["a.bin", "b.bin", "cloud.bin"] { try bytes.write(to: tree.url(name)) }
+        let cloud = tree.url("cloud.bin").path
+        let readsWithoutFetching = OSAllocatedUnfairLock(initialState: true)
+        func find(_ names: [String]) -> [[String]] {
+            DuplicateFinder.find([names.map { (tree.url($0).path, Int64(bytes.count)) }], isDataless: { $0 == cloud },
+                                 progress: { done, total in
+                                     if done < total, !DatalessFile.materializesNothing { readsWithoutFetching.withLock { $0 = false } }
+                                 }, isCancelled: { false }).map(\.paths)
+        }
+        #expect(find(["a.bin", "b.bin", "cloud.bin"]) == [[tree.url("a.bin").path, tree.url("b.bin").path]])
+        #expect(find(["a.bin", "cloud.bin"]).isEmpty)
+        // One evicted between the check and the read fails to open instead of being fetched.
+        #expect(readsWithoutFetching.withLock { $0 } && !DatalessFile.materializesNothing)
+        #expect(tree.snapshot() == ["a.bin", "b.bin", "cloud.bin"])
     }
 
     @Test func closingAPaneReleasesItsSearchWhileAnIndexReadIsHeld() async throws {

@@ -27,6 +27,12 @@ package nonisolated enum CloudFolders {
         home.appending(path: "Library/Mobile Documents/com~apple~CloudDocs", directoryHint: .isDirectory)
     }
 
+    /// The folders that hold your cloud files: the one of every account, and iCloud Drive. The other folders in Mobile
+    /// Documents are apps' own.
+    package static func holdingYourFiles(in home: URL) -> [URL] {
+        [home.appending(path: "Library/CloudStorage", directoryHint: .isDirectory), iCloudDrive(in: home)]
+    }
+
     /// The cloud account `url` is in, or is: an account folder in Library/CloudStorage, or iCloud Drive. By path alone,
     /// so it never waits on a disk or a sync app.
     package static func cloudRoot(for url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser)

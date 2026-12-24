@@ -126,6 +126,25 @@ were spelled, so it never keeps the index from starting. A saved index that name
 or one longer than a path can be, is not one Strata Files wrote: it is not used, and the folders are scanned again.
 Content search keeps its own index and does not follow this list.
 
+## What search leaves out
+
+Search across the Mac, ⌘K, Recents and Duplicates leave out hidden items and what the index calls noise: caches,
+dependencies, version control data and build output by name, the insides of sealed packages, and `~/Library` as a
+whole. The folders in it that hold your cloud files are the exception: `~/Library/CloudStorage` with every account in
+it, and iCloud Drive (`~/Library/Mobile Documents/com~apple~CloudDocs`). They take over neither the noise nor the
+hidden attribute of the folders that hold them, since macOS hides `~/Library`; what is hidden or noise by itself
+stays so in them as anywhere else. The other folders in Mobile Documents belong to apps and stay out. An excluded
+cloud folder is no exception: iCloud Drive stays out like the rest of Mobile Documents until macOS lets Strata Files
+read it.
+
+An index saved by a version that left the cloud folders out is corrected at launch, in memory and once, from what it
+holds: no folder is read for it, nothing is scanned again, and a folder that was read and is now only in the cloud
+keeps its contents. Such an index does not tell an item with the hidden attribute from one that is only inside the hidden
+`~/Library`. So such an item, unless its name starts with a dot, is found until its folder is read again.
+
+Duplicates compares what files hold, and leaves out those that are only in the cloud: it opens files on a thread that
+fetches nothing, so one that leaves the Mac meanwhile is not downloaded either.
+
 ## Other volumes
 
 A volume mounted inside a folder the index covers (a network share, a disk image, an external disk mounted in your
@@ -258,8 +277,9 @@ thirty at most, and are then read together. Other folders continue through the f
 starts its cooldown at completion.
 
 What waits is narrower than what search leaves out. The Trash, the insides of sealed packages, and folders the
-settings keep out of search as a whole, such as `~/Library` with iCloud Drive in it, do not wait. A folder inside
-one of them waits only when it is a cache, dependency or build folder by name.
+settings keep out of search as a whole, such as `~/Library`, do not wait. A folder inside one of them waits only when
+it is a cache, dependency or build folder by name. Cloud folders are not left out of search, so what waits in them is
+what waits in any other folder.
 
 A folder a pass finds for the first time is read by that pass, whatever it is, so nothing is listed without its
 total. The index keeps its entries and totals while a tree waits and goes on showing them: a total can trail a busy

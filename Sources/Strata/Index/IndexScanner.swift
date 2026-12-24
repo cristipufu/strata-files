@@ -240,6 +240,7 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
     private let store: IndexStore
     private let excluded: IndexExcludedFolders
     private let noiseFolders: Set<String>
+    private let searchableFolders: Set<String>
     /// What gives up on a folder that stops answering, for the index. Without it a folder is read where the scan runs.
     private let reads: IndexFolderReads?
     private let shouldStop: @Sendable () -> Bool
@@ -260,11 +261,14 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
     /// - Parameters:
     ///   - excluded: absolute paths not to descend into (they still appear as entries).
     ///   - noiseFolders: absolute paths whose subtree is kept out of default search results.
-    package init(store: IndexStore, excluded: Set<String>, noiseFolders: Set<String>, reads: IndexFolderReads? = nil,
+    ///   - searchableFolders: absolute paths inside those that search covers all the same.
+    package init(store: IndexStore, excluded: Set<String>, noiseFolders: Set<String>,
+                 searchableFolders: Set<String> = [], reads: IndexFolderReads? = nil,
                  shouldStop: @escaping @Sendable () -> Bool = { false }) {
         self.store = store
         self.excluded = IndexExcludedFolders(excluded)
         self.noiseFolders = noiseFolders
+        self.searchableFolders = searchableFolders
         self.reads = reads
         self.shouldStop = shouldStop
     }
@@ -297,7 +301,7 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
         let items: [ScannedItem]
         let names: [UInt8]
         let ownNoise: [Bool]
-        let folders: [(offset: Int, path: String, noise: Bool)]
+        let folders: [(offset: Int, path: String, noise: Bool, searchable: Bool)]
     }
 
     /// Scans each folder's subtree (the folder itself must already be in the store). Blocks until done.
@@ -351,10 +355,12 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
                 if error == ECANCELED { break }
                 // Work out child folder paths and noise classification before taking the store lock.
                 let prefix = job.path.hasSuffix("/") ? job.path : job.path + "/"
-                var folders: [(offset: Int, path: String, noise: Bool)] = []
+                var folders: [(offset: Int, path: String, noise: Bool, searchable: Bool)] = []
                 for (offset, item) in items.enumerated() where item.isDirectory && !item.isMountPoint {
                     let path = prefix + String(decoding: names[item.nameOffset..<(item.nameOffset + item.nameLength)], as: UTF8.self)
-                    if !excluded.covers(path) { folders.append((offset, path, noiseFolders.contains(path))) }
+                    if !excluded.covers(path) {
+                        folders.append((offset, path, noiseFolders.contains(path), searchableFolders.contains(path)))
+                    }
                 }
                 let ownNoise = names.withUnsafeBytes { IndexStore.ownNoise(items, nameBuffer: $0) }
                 batchScanned += items.count
@@ -375,6 +381,7 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
                     for child in folder.folders where child.offset < ids.count {
                         let childID = ids.lowerBound + Int32(child.offset)
                         if child.noise { store.flags[Int(childID)] |= IndexStore.Flag.noise }
+                        if child.searchable { store.flags[Int(childID)] &= ~IndexStore.Flag.outsideSearch }
                         childJobs.append(Job(id: childID, path: child.path))
                     }
                 }

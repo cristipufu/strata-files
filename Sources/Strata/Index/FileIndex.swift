@@ -885,8 +885,10 @@ extension Notification.Name {
         excluded.insert(RealPath.of(copies.clipboardRoot.path))
         // The encrypted index replaces the plain index.bin of earlier builds, and its formats one another.
         IndexPersistence.removeSuperseded(in: storage, preservingImport: true)
-        return IndexConfig(roots: roots, excluded: excluded, noise: [home + "/Library"],
-                           file: storage.url(IndexPersistence.cacheName), storage: storage)
+        var config = IndexConfig(roots: roots, excluded: excluded, noise: [home + "/Library"],
+                                 file: storage.url(IndexPersistence.cacheName), storage: storage)
+        config.searchable = Set(CloudFolders.holdingYourFiles(in: URL(filePath: home, directoryHint: .isDirectory)).map(\.path))
+        return config
     }
 
 
