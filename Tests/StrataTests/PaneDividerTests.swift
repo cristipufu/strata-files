@@ -130,7 +130,7 @@ struct PaneDividerTests {
         panes.splitView.setPosition(400, ofDividerAt: 0)
         let hosts = panes.splitViewItems.map(\.viewController)
         for order in [[1, 0], [0, 1]] {
-            panes.moveAcross(hosts[moving])
+            #expect(panes.moveAcross(hosts[moving]))
             #expect(panes.splitView.arrangedSubviews.elementsEqual(order.map { hosts[$0].view }) { $1.isDescendant(of: $0) })
             #expect(widths(panes) == [400, 600])
             let edges = panes.splitView.arrangedSubviews.map(\.frame.minX)
@@ -139,8 +139,25 @@ struct PaneDividerTests {
         panes.splitView.setPosition(100, ofDividerAt: 0)
         #expect(widths(panes) == [300, 700], "Each pane keeps its minimum width.")
         panes.remove(hosts[1])
-        panes.moveAcross(hosts[0])
+        #expect(!panes.moveAcross(hosts[0]))
         #expect(panes.splitViewItems.map(\.viewController).elementsEqual([hosts[0]]) { $0 === $1 })
+    }
+
+    @Test func swappingAfterAResizePreservesANearCenterDivider() async throws {
+        let (window, panes) = try await twoPanes(width: 1201)
+        defer { window.contentViewController = nil }
+        let split = panes.splitView, snap = PaneContainerViewController.snapDistance
+        split.setPosition(600 - snap - 1, ofDividerAt: 0)
+        split.layoutSubtreeIfNeeded()
+        // A resize can bring an off-center divider inside the range where a drag would snap.
+        window.setContentSize(NSSize(width: 841, height: 600))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let before = widths(panes)
+        try #require(before[0] < before[1] && before[1] - before[0] <= 2 * snap)
+        #expect(panes.moveAcross(panes.splitViewItems[1].viewController))
+        #expect(widths(panes) == before)
+        split.setPosition(before[0], ofDividerAt: 0)
+        #expect(widths(panes) == [420, 420])
     }
 
     private func twoPanes(width: CGFloat) async throws -> (NSWindow, PaneContainerViewController) {

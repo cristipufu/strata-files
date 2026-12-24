@@ -345,6 +345,7 @@ private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
 /// Holds one or two sides of panes side by side.
 final class PaneContainerViewController: NSSplitViewController {
     static let snapDistance: CGFloat = 10
+    private var restoringDivider = false
 
     init(first: NSViewController) {
         super.init(nibName: nil, bundle: nil)
@@ -378,18 +379,23 @@ final class PaneContainerViewController: NSSplitViewController {
 
     /// Puts `host` on the other side of its neighbor. The divider stays where it is, and the neighbor never leaves the
     /// window, so it keeps the focus.
-    func moveAcross(_ host: NSViewController) {
-        guard splitViewItems.count == 2, let index = splitViewItems.firstIndex(where: { $0.viewController === host }) else { return }
+    func moveAcross(_ host: NSViewController) -> Bool {
         splitView.layoutSubtreeIfNeeded()
+        guard splitViewItems.count == 2, splitView.arrangedSubviews.count == 2,
+              let index = splitViewItems.firstIndex(where: { $0.viewController === host }) else { return false }
         let item = splitViewItems[index], divider = splitView.arrangedSubviews[0].frame.width
         removeSplitViewItem(item)
         insertSplitViewItem(item, at: 1 - index)
         splitView.layoutSubtreeIfNeeded()
+        restoringDivider = true
+        defer { restoringDivider = false }
         splitView.setPosition(divider, ofDividerAt: 0)
+        return true
     }
 
-    /// NSSplitViewController has no implementation of its own to call.
+    /// A window resize can leave the divider inside the snap range without the user dragging it there.
     override func splitView(_ splitView: NSSplitView, constrainSplitPosition proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
+        guard !restoringDivider else { return proposed }
         let even = splitView.evenPosition
         return abs(proposed - even) <= Self.snapDistance ? even : proposed
     }

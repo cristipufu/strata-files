@@ -32,8 +32,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let imageComparison = ImageComparisonPanel()
     let services: BrowserServices
     private(set) lazy var navigationGestures = BrowserNavigation(owner: self)
-    /// The window's sides, left then right, each with its tabs. Changed only by toggling Dual Pane and the tab steps.
+    /// The window's sides, left then right, each with its tabs.
     var sides: [PaneSide]
+    private var isChangingSides = false
     var tabDrag: PaneTabDrag?
     var tabFileDrag: TabFileDrag?
     /// The panes on show, left then right.
@@ -264,6 +265,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Panes
 
+    var canChangeSides: Bool { !isClosed && !isChangingSides }
+
+    /// AppKit can call back into the window while its split view and the order used by Compare disagree.
+    func changeSides(_ change: () -> Void) {
+        guard canChangeSides else { return }
+        isChangingSides = true
+        defer { isChangingSides = false }
+        change()
+    }
+
     @objc func toggleDualPane(_ sender: Any?) {
         toggleDualPane(at: nil)
     }
@@ -275,7 +286,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func focusOtherPane(_ sender: Any?) {
-        guard let other = panes.first(where: { $0 !== pane }) else { return }
+        guard canChangeSides, let other = panes.first(where: { $0 !== pane }) else { return }
         activate(other)
         window?.makeFirstResponder(other.browser.focusView)
     }
@@ -298,13 +309,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return pair
     }
 
+    private var canComparePanes: Bool {
+        guard canChangeSides, let window else { return false }
+        return window.attachedSheet == nil
+    }
+
     @objc func compareImages(_ sender: Any?) {
-        guard !isClosed, window?.attachedSheet == nil, let pair = ImageComparisonPanel.Pair(panes: panes) else { return }
+        guard canComparePanes, let pair = ImageComparisonPanel.Pair(panes: panes) else { return }
         imageComparison.show(pair, from: browser.focusView, services: services)
     }
 
     @objc func compareSelectedFiles(_ sender: Any?) {
-        guard !isClosed, let window, window.attachedSheet == nil, let pair = SelectedFilePair(panes: panes) else { return }
+        guard canComparePanes, let pair = SelectedFilePair(panes: panes) else { return }
         if let captured = (sender as? NSMenuItem)?.representedObject as? SelectedFilePair, captured != pair { return }
         let sheet = SelectedFilesController(pair: pair, preferences: services.preferences)
         selectedFilesSheet = sheet
@@ -337,7 +353,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     /// View ▸ Compare with Other Pane: what differs between the two folders, and a sync.
     @objc func compareWithOtherPane(_ sender: Any?) {
-        guard let window, window.attachedSheet == nil else { return }
+        guard canComparePanes, let window else { return }
         if let pair = publishPair {
             let sheet = SFTPPublishController(pair: pair, files: services.remote.files, hidden: services.preferences.showHidden)
             publishSheet = sheet
@@ -1013,21 +1029,21 @@ extension BrowserWindowController: NSMenuItemValidation {
         case #selector(goForward(_:)): return pane.history.canGo(.forward)
         case #selector(toggleDualPane(_:)):
             item.state = isDualPane ? .on : .off
-            return true
+            return canChangeSides
         case #selector(toggleFolderTree(_:)):
             item.state = services.preferences.sidebarShowsTree ? .on : .off
             return true
         case #selector(focusOtherPane(_:)):
-            return isDualPane
+            return isDualPane && canChangeSides
         case #selector(swapPanes(_:)):
             return isDualPane && canChangeTabs
         case #selector(showGitChanges(_:)): return canShowGitChanges(item)
         case #selector(compareSelectedFiles(_:)):
-            return !isClosed && window?.attachedSheet == nil && SelectedFilePair(panes: panes) != nil
+            return canComparePanes && SelectedFilePair(panes: panes) != nil
         case #selector(compareImages(_:)):
-            return !isClosed && window?.attachedSheet == nil && ImageComparisonPanel.Pair(panes: panes) != nil
+            return canComparePanes && ImageComparisonPanel.Pair(panes: panes) != nil
         case #selector(compareWithOtherPane(_:)):
-            return paneFolders != nil || publishPair != nil
+            return canComparePanes && (paneFolders != nil || publishPair != nil)
         case #selector(ejectVolume(_:)):
             return !ejectTargets.isEmpty
         case #selector(askStrata(_:)):
