@@ -19,6 +19,7 @@ import Testing
         let queries: [(String, SettingID)] = [("zebra", .alternatingRows), ("settings zebra", .alternatingRows),
             ("gitignore", .dimIgnoredFiles),
             ("custom actions", .customActions), ("context menu", .customActions), ("scripts", .customActions),
+            ("confirmation", .confirmCustomActions),
             ("verify copies", .verifyCopies), ("filename extensions", .nameExtensions), ("font size", .textSize), ("auto fit width", .fitColumnWidths),
             ("full disk access", .fullDiskAccess), ("settings terminal", .terminalApp), ("icon size", .iconSize),
             ("autoplay", .autoplayVideoPreviews), ("quicklook", .quickLook), ("disks", .separateDevices), ("tabs in each pane", .tabsInPanes)]

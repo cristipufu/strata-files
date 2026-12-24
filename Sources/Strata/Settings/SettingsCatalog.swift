@@ -22,7 +22,7 @@ nonisolated enum SettingID: String, CaseIterable, Sendable {
     case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
     case newFileExtension, updates, verifyCopies, gitIntegration, dimIgnoredFiles, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
-    case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts, customActions
+    case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts, customActions, confirmCustomActions
     case folderView, folderGrouping, folderSort, iconSize, itemInfo, folderInfo, listColumns, nameExtensions, fitColumnWidths
 
     var requiresFolder: Bool { [.folderView, .folderGrouping, .folderSort, .iconSize].contains(self) }
@@ -87,6 +87,7 @@ enum SettingsCatalog {
         entry(.fitColumnWidths, .viewOptions, "Automatically fit columns to filenames", "column view auto fit width resize longest filename"),
         entry(.listColumns, .viewOptions, "List columns", "list columns visibility metadata dimensions duration"),
         entry(.nameExtensions, .viewOptions, "Show extensions in Name column", "filename extensions hide show name column"),
+        entry(.confirmCustomActions, .actions, "Ask before running custom actions", "custom actions confirmation prompt review run"),
     ]
 
     static func entry(for id: SettingID) -> SettingEntry? { entries.first { $0.id == id } }

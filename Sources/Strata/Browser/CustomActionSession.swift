@@ -29,6 +29,11 @@ import StrataActions
             return browser
         }
 
+        var canSkipConfirmation: Bool {
+            guard !request.origin.requiresConfirmation, let browser, window?.attachedSheet == nil else { return false }
+            return !browser.services.preferences.confirmCustomActions
+        }
+
         func verify() async throws -> ActionReview {
             try await ActionReview(actionID: request.id, revision: request.origin.revision,
                                    inputs: request.origin.inputs, store: store, isCurrent: { self.browser != nil })
@@ -90,11 +95,17 @@ import StrataActions
     private func verify(_ work: Pending, approved: ActionReview?) {
         task = Task { [weak self] in
             do {
-                let review = try await work.verify()
+                var review = try await work.verify()
+                var decision = approved
+                // Skipping the sheet still requires two matching observations before launch.
+                if decision == nil, work.canSkipConfirmation {
+                    decision = review
+                    review = try await work.verify()
+                }
                 guard let self, pending === work else { return }
                 task = nil
-                if let approved {
-                    handoff(work, invocation: try review.approved(by: approved))
+                if let decision, approved != nil || work.canSkipConfirmation {
+                    handoff(work, invocation: try review.approved(by: decision))
                 } else {
                     ask(work, review: review)
                 }

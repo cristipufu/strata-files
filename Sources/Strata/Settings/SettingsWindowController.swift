@@ -35,9 +35,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         settingsFocus = focus
         func pane(_ page: SettingsPage, _ symbol: String, _ view: some View) -> NSTabViewItem {
             let title = page.title
-            // Each pane reports its own height, so the window resizes to fit it (like System Settings panes) instead of
-            // leaving short panes floating; a longer pane scrolls (see `fitToScreen`). Its title names it.
-            let host = NSHostingController(rootView: SettingsPaneView(room: room, focus: focus, page: page, content: view))
+            let content = Self.paneContent(page, view, preferences: preferences)
+            // Each pane reports its own height. A pane taller than the screen scrolls (see `fitToScreen`).
+            let host = NSHostingController(rootView: SettingsPaneView(room: room, focus: focus, page: page, content: content))
             host.sizingOptions = [.preferredContentSize]
             host.title = title
             let item = NSTabViewItem(viewController: host)
@@ -440,5 +440,26 @@ private enum CommandLineTool {
             alert.informativeText = error.localizedDescription
         }
         alert.runModal()
+    }
+}
+
+private extension SettingsWindowController {
+    @ViewBuilder static func paneContent(_ page: SettingsPage, _ view: some View, preferences: Prefs) -> some View {
+        if page == .actions {
+            VStack(alignment: .leading, spacing: 0) {
+                view
+                VStack(alignment: .leading, spacing: 8) {
+                    PrefToggle(title: "Ask before running custom actions", caption: nil,
+                               get: { preferences.confirmCustomActions }, set: { preferences.confirmCustomActions = $0 })
+                        .toggleStyle(.switch)
+                        .settingAnchor(.confirmCustomActions)
+                    Text(String(localized: "Strata Files can’t undo changes made by custom actions."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding([.horizontal, .bottom], 20)
+            }
+        } else {
+            view
+        }
     }
 }
