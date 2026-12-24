@@ -325,6 +325,16 @@ struct CommandCatalogTests {
         }
     }
 
+    @Test func swapPanesTakesKeysNoOtherCommandHas() throws {
+        withMainMenu { menu in
+            let shortcuts = testEnvironment.services.shortcuts
+            shortcuts.install(menu)
+            #expect(keys("swapPanes:", in: menu) == "⌃⌘\\")
+            #expect(items(in: menu).filter { keys($0) == "⌃⌘\\" }.count == 1)
+            #expect(shortcuts.commands.contains { $0.id == "swapPanes:" })
+        }
+    }
+
     @Test func aSavedShortcutWinsOverANewDefault() throws {
         let preferences = testEnvironment.preferences
         let shiftCommand = NSEvent.ModifierFlags([.command, .shift]).rawValue

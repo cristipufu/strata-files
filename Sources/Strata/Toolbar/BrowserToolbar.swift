@@ -13,7 +13,7 @@ final class BrowserToolbar {
         .flexibleSpace, .viewMode, .dualPane, .share, .transfers, .search, .inspectorTrackingSeparator, .toggleInspector,
     ]
     static let commands: [StrataCommand] = [
-        .newFolder, .newFile, .moveToTrash, .copyToOtherPane, .moveToOtherPane, .compareWithOtherPane, .connectToServer,
+        .newFolder, .newFile, .moveToTrash, .copyToOtherPane, .moveToOtherPane, .swapPanes, .compareWithOtherPane, .connectToServer,
         .openInTerminal, .compress, .compressWithOptions, .toggleQuickLook, .reloadFolder, .toggleHiddenFiles, .showCommandPalette,
     ]
     static func identifier(_ command: StrataCommand) -> NSToolbarItem.Identifier { .init("command." + command.id) }

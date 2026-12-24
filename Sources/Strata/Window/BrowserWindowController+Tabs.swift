@@ -144,6 +144,19 @@ extension BrowserWindowController {
         return true
     }
 
+    /// View ▸ Swap Panes: each side goes where the other was, with its tabs and all they have and do. The focus stays with
+    /// its pane, so the next command reaches the same files.
+    @objc func swapPanes(_ sender: Any?) {
+        guard isDualPane, let focused = side(of: pane), prepareTabChange() else { return }
+        let moving = sides[1 - focused]
+        split.panes.moveAcross(moving.container)
+        sides.swapAt(0, 1)
+        moving.pane.browser.reattached()
+        keepFocusInFocusedPane()
+        invalidateComparisonsIfNeeded()
+        updateHeaders()
+    }
+
     /// Moves `tab` within its side to `index` (an index into the list without it); the tab on show stays on show.
     @discardableResult
     func reorderTab(_ tab: Pane, to index: Int) -> Bool {
