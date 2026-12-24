@@ -44,7 +44,8 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         package static let package: UInt16 = 1 << 1
         package static let symlink: UInt16 = 1 << 2
         package static let hidden: UInt16 = 1 << 3
-        /// Inside build output, caches, VCS internals or ~/Library: indexed for sizes, kept out of search by default.
+        /// Inside build output, caches, VCS internals or ~/Library (but not its cloud folders): indexed for sizes, kept
+        /// out of search by default.
         package static let noise: UInt16 = 1 << 4
         package static let deleted: UInt16 = 1 << 5
         /// The name has non-ASCII bytes, so search also compares it Unicode-aware (accents, NFC/NFD, non-Latin case).
@@ -53,6 +54,8 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         package static let unknownAllocation: UInt16 = 1 << 7
         package static let unreadDirectory: UInt16 = 1 << 8
         package static let mountPoint: UInt16 = 1 << 9
+        /// What search leaves out unless asked, and what the items of a folder take over from it.
+        static let outsideSearch = hidden | noise
     }
 
     private let persistenceLock = NSLock()
@@ -188,7 +191,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
                 return first..<first
             }
             let noise = ownNoise ?? Self.ownNoise(items, nameBuffer: nameBuffer)
-            var inherited = flags[Int(parentID)] & (Flag.hidden | Flag.noise)
+            var inherited = flags[Int(parentID)] & Flag.outsideSearch
             // The insides of apps and similar sealed packages aren't the user's files: keep them out of search.
             if isOpaquePackage(parentID) { inherited |= Flag.noise }
             for (index, item) in items.enumerated() {
@@ -213,6 +216,43 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             firstChild[Int(parentID)] = first
             unknownChildCounts.removeValue(forKey: parentID)
             return first..<last
+        }
+
+        /// Search covers the folder and what is in it from now on, whatever holds the folder. Its items are
+        /// classified again as a scan classifies them, from what is indexed. What the folder took over from a hidden
+        /// one looks like an item's own hidden attribute, so only names that start with a dot stay hidden then, until
+        /// the item's folder is read again.
+        package mutating func makeSearchable(_ id: Int32) {
+            let wasHidden = flags[Int(id)] & Flag.hidden != 0
+            flags[Int(id)] &= ~Flag.outsideSearch
+            var folders = [id]
+            while let folder = folders.popLast() {
+                var inherited = flags[Int(folder)] & Flag.outsideSearch
+                if isOpaquePackage(folder) { inherited |= Flag.noise }
+                let items = children(of: folder)
+                for (item, isNoise) in zip(items, ownNoise(of: items)) {
+                    var classified = flags[Int(item)] & ~Flag.noise
+                    if wasHidden, !nameStartsWithDot(item) { classified &= ~Flag.hidden }
+                    classified |= inherited
+                    if isNoise { classified |= Flag.noise }
+                    flags[Int(item)] = classified
+                    if isDirectory(item) { folders.append(item) }
+                }
+            }
+        }
+
+        private func nameStartsWithDot(_ id: Int32) -> Bool {
+            nameLength[Int(id)] > 0 && names[Int(nameStart[Int(id)])] == UInt8(ascii: ".")
+        }
+
+        /// `ownNoise(_:nameBuffer:)` for items already indexed, siblings all.
+        private func ownNoise(of items: [Int32]) -> [Bool] {
+            let listed = items.map { id in
+                ScannedItem(nameOffset: Int(nameStart[Int(id)]), nameLength: Int(nameLength[Int(id)]),
+                            isDirectory: isDirectory(id), isPackage: false, isSymlink: false, isHidden: false,
+                            isMountPoint: false, size: 0, mtime: 0)
+            }
+            return names.withUnsafeBufferPointer { Self.ownNoise(listed, nameBuffer: UnsafeRawBufferPointer($0)) }
         }
 
         private mutating func append(parent parentID: Int32, name: ArraySlice<UInt8>, flags f: UInt16, size bytes: Int64, files: UInt32, mtime time: UInt32) {
@@ -569,7 +609,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
 
         package func isLive(_ id: Int32) -> Bool { flags[Int(id)] & Flag.deleted == 0 }
         package func isDirectory(_ id: Int32) -> Bool { flags[Int(id)] & Flag.directory != 0 }
-        package func isHiddenOrNoise(_ id: Int32) -> Bool { flags[Int(id)] & (Flag.noise | Flag.hidden) != 0 }
+        package func isHiddenOrNoise(_ id: Int32) -> Bool { flags[Int(id)] & Flag.outsideSearch != 0 }
         package func isNoise(_ id: Int32) -> Bool { flags[Int(id)] & Flag.noise != 0 }
 
         package func name(_ id: Int32) -> String {

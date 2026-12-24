@@ -13699,8 +13699,8 @@
   },
   {
     "file": "Strata/Index/FileIndex.swift",
-    "find": "        IndexPersistence.removeSuperseded(in: storage, preservingImport: true)\n        return IndexConfig",
-    "replace": "        return IndexConfig",
+    "find": "        IndexPersistence.removeSuperseded(in: storage, preservingImport: true)\n        var config = IndexConfig",
+    "replace": "        var config = IndexConfig",
     "rule": "The saved index: the files of formats no copy still reads are removed",
     "tests": "IndexWorkerTests/anIndexRemovesTheFilesOfFormatsNoCopyStillReadsAndNothingElse|IndexWorkerTests/removingAnEarlierFormatsFileNeverRemovesWhatALinkInItsPlacePointsTo"
   },
@@ -13748,8 +13748,8 @@
   },
   {
     "file": "Strata/Index/IndexScanner.swift",
-    "find": "if !excluded.covers(path) { folders.append(",
-    "replace": "if !excluded.paths.contains(path) { folders.append(",
+    "find": "if !excluded.covers(path) {\n                        folders.append(",
+    "replace": "if !excluded.paths.contains(path) {\n                        folders.append(",
     "rule": "Excluded folders: a scan leaves a folder out in any letter case, as file events do",
     "tests": "IndexExclusionWorkerTests/aScanLeavesOutAFolderExcludedInAnotherLetterCase"
   },
@@ -15002,8 +15002,8 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "noiseFolders: config.noise, reads: reads) { [weak self] in",
-    "replace": "noiseFolders: config.noise) { [weak self] in",
+    "find": "searchableFolders: config.searchable, reads: reads) { [weak self] in",
+    "replace": "searchableFolders: config.searchable) { [weak self] in",
     "rule": "Folders that stop answering: a full scan goes on past a folder that never answers and leaves it unread",
     "tests": "IndexFolderReadsTests/aFolderGivenUpInAScanIsLeftUnreadInTheIndexItSavesAndReadAtItsNextChange"
   },
@@ -17040,5 +17040,89 @@
     "replace": "path == plan.root",
     "rule": "Exact remote names: a preview publishes into the other spelling of the target directory",
     "tests": "SFTPPublishTests/aDifferentSpellingCannot"
+  },
+  {
+    "file": "Strata/Model/CloudFolders.swift",
+    "find": "directoryHint: .isDirectory), iCloudDrive(in: home)]",
+    "replace": "directoryHint: .isDirectory)]",
+    "rule": "Cloud search: iCloud Drive is found like the accounts",
+    "tests": "CloudFolderSearchTests/cloudFoldersAreFoundEverywhereWhileTheRestOfLibraryStaysOut"
+  },
+  {
+    "file": "Strata/Model/CloudFolders.swift",
+    "find": "directoryHint: .isDirectory), iCloudDrive(in: home)]",
+    "replace": "directoryHint: .isDirectory), iCloudDrive(in: home).deletingLastPathComponent()]",
+    "rule": "Cloud search: apps' own folders in Mobile Documents stay out",
+    "tests": "CloudFolderSearchTests/cloudFoldersAreFoundEverywhereWhileTheRestOfLibraryStaysOut"
+  },
+  {
+    "file": "Strata/Index/IndexScanner.swift",
+    "find": "if child.searchable { store.flags[Int(childID)] &= ~IndexStore.Flag.outsideSearch }",
+    "replace": "if child.searchable { store.flags[Int(childID)] &= ~IndexStore.Flag.noise }",
+    "rule": "Cloud search: cloud folders are found though macOS hides the Library folder",
+    "tests": "CloudFolderSearchTests/cloudFoldersAreFoundEverywhereWhileTheRestOfLibraryStaysOut"
+  },
+  {
+    "file": "Strata/Index/IndexReconciler.swift",
+    "find": "let searchable = item.isDirectory && config.isSearchable(childPath)",
+    "replace": "let searchable = false",
+    "rule": "Cloud search: listing what holds a cloud folder leaves the folder as it is",
+    "tests": "CloudFolderSearchTests/whatChangesInACloudFolderIsClassifiedAsAScanWould"
+  },
+  {
+    "file": "Strata/Index/IndexReconciler.swift",
+    "find": "                if config.isSearchable(childPath) { store.flags[Int(childID)] &= ~IndexStore.Flag.outsideSearch }\n",
+    "replace": "",
+    "rule": "Cloud search: a cloud folder new to the index is searchable",
+    "tests": "CloudFolderSearchTests/anExcludedCloudFolderStaysOutUntilItIsAllowed"
+  },
+  {
+    "file": "Strata/Index/IndexWorker.swift",
+    "find": "searchable.contains(path) && !leavesOut(path)",
+    "replace": "searchable.contains(path)",
+    "rule": "Cloud search: an excluded cloud folder is no exception",
+    "tests": "CloudFolderSearchTests/anExcludedCloudFolderStaysOutUntilItIsAllowed"
+  },
+  {
+    "file": "Strata/Index/IndexWorker.swift",
+    "find": "if makeFoldersSearchable(config, in: store) { markChanged() }",
+    "replace": "",
+    "rule": "Cloud search: an index saved by an earlier version is corrected at launch",
+    "tests": "CloudFolderSearchTests/anIndexSavedByAnEarlierVersion"
+  },
+  {
+    "file": "Strata/Index/IndexWorker.swift",
+    "find": "if makeFoldersSearchable(config, in: store) { markChanged() }",
+    "replace": "_ = makeFoldersSearchable(config, in: store)",
+    "rule": "Cloud search: the correction at launch is told and saved",
+    "tests": "CloudFolderSearchTests/anIndexSavedByAnEarlierVersion"
+  },
+  {
+    "file": "Strata/Index/IndexStore.swift",
+    "find": "if isNoise { classified |= Flag.noise }",
+    "replace": "",
+    "rule": "Cloud search: the correction keeps dependencies and build output out",
+    "tests": "CloudFolderSearchTests/anIndexSavedByAnEarlierVersion"
+  },
+  {
+    "file": "Strata/Index/IndexStore.swift",
+    "find": "if wasHidden, !nameStartsWithDot(item) { classified",
+    "replace": "if wasHidden { classified",
+    "rule": "Cloud search: the correction keeps hidden items out",
+    "tests": "CloudFolderSearchTests/anIndexSavedByAnEarlierVersion"
+  },
+  {
+    "file": "Strata/Index/DuplicateFinder.swift",
+    "find": "info.st_size == size,\n                      !isDataless(file.path) else { continue }",
+    "replace": "info.st_size == size else { continue }",
+    "rule": "Cloud search: Duplicates leaves out files that are only in the cloud",
+    "tests": "DuplicateFinderTests/filesOnlyInTheCloudAreNeverReadToCompareThem"
+  },
+  {
+    "file": "Strata/Index/DuplicateFinder.swift",
+    "find": "        DatalessFile.withoutMaterializing {\n            groups(among: candidates, isDataless: isDataless, progress: progress, isCancelled: isCancelled)\n        }",
+    "replace": "        groups(among: candidates, isDataless: isDataless, progress: progress, isCancelled: isCancelled)",
+    "rule": "Cloud search: Duplicates opens files without fetching them",
+    "tests": "DuplicateFinderTests/filesOnlyInTheCloudAreNeverReadToCompareThem"
   }
 ]
