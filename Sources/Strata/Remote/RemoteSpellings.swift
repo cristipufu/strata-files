@@ -8,15 +8,14 @@ nonisolated final class RemoteSpellings: Sendable {
     private let folders = Mutex<[String: Names]>([:])
 
     func resolve(_ path: String, under top: URL, composeUnknown: Bool = false) -> String {
-        guard Self.needsSpelling(path) else { return path }
-        let parts = ContainerCopies.normalized(path)
+        // A server name can decompose entirely to ASCII in a file URL, including Greek punctuation.
+        let folders = self.folders.withLock { $0 }
+        guard !folders.isEmpty || composeUnknown else { return path }
         var local = top.path
-        return folders.withLock { folders in
-            parts.reduce("/") { parent, part in
-                let name = folders[local]?[part] ?? (composeUnknown ? part.precomposedStringWithCanonicalMapping : part)
-                local += "/" + name
-                return RemotePath.join(parent, name)
-            }
+        return ContainerCopies.normalized(path).reduce("/") { parent, part in
+            let name = folders[local]?[part] ?? (composeUnknown ? part.precomposedStringWithCanonicalMapping : part)
+            local += "/" + name
+            return RemotePath.join(parent, name)
         }
     }
 

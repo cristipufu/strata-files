@@ -16405,6 +16405,13 @@
     "tests": "CloudFoldersTests/remoteURLsCannot"
   },
   {
+    "file": "Strata/Remote/RemoteSpellings.swift",
+    "find": "guard !folders.isEmpty || composeUnknown else { return path }",
+    "replace": "guard Self.needsSpelling(path) else { return path }",
+    "rule": "Server accents: a file URL that becomes ASCII selects a different server item",
+    "tests": "ServerSpellingTests/anASCIIPathCanRepresentADifferentServerName"
+  },
+  {
     "file": "Strata/Remote/RemoteFiles.swift",
     "find": "let path = copies.serverPath(of: url, top: top),\n              !closing.contains(server.id) else { throw RemoteError.unknownServer }",
     "replace": "let path = RemoteCopies.remotePath(of: url, top: top),\n              !closing.contains(server.id) else { throw RemoteError.unknownServer }",

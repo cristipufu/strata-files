@@ -877,6 +877,23 @@ struct ServerSpellingTests {
         #expect(cache.text("other/keep") == "other/keep")
     }
 
+    @Test(arguments: ["\u{037E}", "\u{1FEF}"])
+    func anASCIIPathCanRepresentADifferentServerName(_ mark: String) async throws {
+        let name = "report" + mark + ".txt"
+        let local = name.decomposedStringWithCanonicalMapping
+        try #require(local.utf8.allSatisfy { $0 < 128 } && !local.utf8.elementsEqual(name.utf8))
+        let backend = ExactNameBackend(["/": [file(name), file(local)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let item = top.appending(path: local)
+        await files.refresh(top)
+        try await files.fetch([item])
+        #expect(backend.reads.map(FilePathKey.init) == [FilePathKey("/"), FilePathKey("/" + name)])
+        #expect(copies.displayPath(item)?.utf8.elementsEqual(("test.invalid:/" + name).utf8) == true)
+        try await files.delete([item])
+        #expect(backend.changes.map(FilePathKey.init) == [FilePathKey("remove /" + name)])
+        #expect(cache.text("other/keep") == "other/keep")
+    }
+
     @Test func aDifferentSpellingWithTheSameSizeAndDateNeedsItsOwnDownload() async throws {
         let backend = ExactNameBackend(["/": [file(composed)]])
         let files = RemoteFiles(copies: copies, backends: { _ in backend })
