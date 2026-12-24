@@ -2,10 +2,22 @@ import AppKit
 
 extension BrowserWindowController {
     func previewTab(_ tab: Pane, drag: Int) {
-        if let previous = tabFileDrag, previous.sequence != drag { endTabPreview(drag: previous.sequence) }
-        let session = tabFileDrag ?? TabFileDrag(sequence: drag, window: self)
-        guard focusTab(tab) else { return }
+        if let previous = tabFileDrag, previous.sequence != drag {
+            endTabPreview(drag: previous.sequence)
+            guard tabFileDrag == nil else { return }
+        }
+        guard canChangeTabs, side(of: tab) != nil else { return }
+        let previous = tabFileDrag
+        let session = TabFileDrag(sequence: drag, window: self, continuing: previous)
+        let revision = tab.browser.navigationRevision
         tabFileDrag = session
+        // Hiding the previous tab and focusing the next can both call back into the window.
+        previous?.dismiss()
+        guard tabFileDrag === session, focusTab(tab), tabFileDrag === session, pane === tab, isOnShow(tab),
+              canChangeTabs, tab.browser.navigationRevision == revision else {
+            if tabFileDrag === session { endTabPreview(drag: drag) }
+            return
+        }
         session.show(tab)
     }
 
@@ -13,47 +25,77 @@ extension BrowserWindowController {
         guard let session = tabFileDrag, session.sequence == drag else { return }
         tabFileDrag = nil
         session.dismiss()
-        guard canChangeTabs else { return }
-        for id in session.shown {
-            if let original = tab(withID: id), !isOnShow(original) { showTab(original) }
+        for origin in session.shown {
+            guard tabFileDrag == nil, canChangeTabs else { return }
+            if let original = origin.tab, let side = side(of: original), sides[side].container === origin.side,
+               !isOnShow(original) { showTab(original) }
         }
-        if let source = tab(withID: session.focused), isOnShow(source) { focusTab(source) }
+        if tabFileDrag == nil, let source = session.focused, isOnShow(source) { focusTab(source) }
     }
 }
 
 /// A drag can cross several tabs and both sides before it ends. Remember the initial tabs once.
-final class TabFileDrag {
+final class TabFileDrag: BrowserDropPreview {
+    struct Origin {
+        weak var tab: Pane?
+        weak var side: PaneSideViewController?
+    }
+
     let sequence: Int
-    let shown: [ObjectIdentifier]
-    let focused: ObjectIdentifier
+    let shown: [Origin]
+    private(set) weak var focused: Pane?
+    private weak var window: BrowserWindowController?
     private weak var target: Pane?
     private var revision = 0
     private(set) var folders: TabDropFolders?
 
-    init(sequence: Int, window: BrowserWindowController) {
+    init(sequence: Int, window: BrowserWindowController, continuing previous: TabFileDrag?) {
         self.sequence = sequence
-        shown = window.panes.map(ObjectIdentifier.init)
-        focused = ObjectIdentifier(window.pane)
+        self.window = window
+        if let previous {
+            shown = previous.shown
+            focused = previous.focused
+        } else {
+            shown = window.sides.map { Origin(tab: $0.pane, side: $0.container) }
+            focused = window.pane
+        }
     }
 
     func show(_ tab: Pane) {
-        dismiss()
         target = tab
         revision = tab.browser.navigationRevision
         tab.browser.tabFileDrag = self
     }
 
     func receiver(for drag: Int) -> BrowserViewController? {
-        guard drag == sequence, let browser = target?.browser, browser.navigationRevision == revision,
-              browser.isOnShow() else { return nil }
+        guard drag == sequence, let window, window.tabFileDrag === self, window.canChangeTabs,
+              let target, window.isOnShow(target), target.displayedFolder != nil else { return nil }
+        let browser = target.browser
+        guard browser.tabFileDrag === self, browser.navigationRevision == revision,
+              browser.isLoaded, !browser.isLoadingFolder, browser.loadError == nil else { return nil }
         return browser
+    }
+
+    func receiver(for drag: Int, from browser: BrowserViewController) -> BrowserViewController? {
+        guard browser === (folders?.browser ?? target?.browser) else { return nil }
+        return receiver(for: drag)
+    }
+
+    func browserLeft(_ browser: BrowserViewController) {
+        guard target?.browser === browser else { return }
+        if window?.tabFileDrag === self { window?.tabFileDrag = nil }
+        dismiss()
     }
 
     /// Keep the real tab's selection, columns, history and watches in place. It owns the drop, so taking
     /// down a temporary listing never cancels the disk checks for the files just released there.
-    func open(_ folder: URL, drag: Int) {
-        guard let browser = receiver(for: drag), let root = browser.displayedDirectory else { return }
-        if folders == nil { folders = TabDropFolders(over: browser, drag: self, root: root) }
+    func open(_ folder: URL, drag: Int, from source: BrowserViewController) {
+        guard let browser = receiver(for: drag, from: source), let root = browser.displayedDirectory else { return }
+        if folders == nil {
+            let overlay = TabDropFolders(over: browser, drag: self, root: root)
+            guard receiver(for: drag) === browser, folders == nil else { return overlay.stop() }
+            folders = overlay
+        }
         folders?.enter(folder)
     }
 
@@ -63,15 +105,18 @@ final class TabFileDrag {
     }
 
     private func closeFolders() {
-        folders?.browser.stopBackgroundWork()
-        folders?.removeFromSuperview()
+        let previous = folders
         folders = nil
+        previous?.stop()
     }
 
     func dismiss() {
-        closeFolders()
-        target?.browser.tabFileDrag = nil
+        if let browser = target?.browser, browser.tabFileDrag === self {
+            browser.tabFileDrag = nil
+            browser.springLoader.cancel()
+        }
         target = nil
+        closeFolders()
     }
 }
 
@@ -84,15 +129,10 @@ final class TabDropFolders: NSView {
 
     init(over owner: BrowserViewController, drag: TabFileDrag, root: URL) {
         path = [root]
-        browser = BrowserViewController(services: owner.services)
+        browser = BrowserViewController(services: owner.services, previewing: drag)
         super.init(frame: owner.view.bounds)
         autoresizingMask = [.width, .height]
         clipsToBounds = true
-        browser.tabFileDrag = drag
-        browser.previewDropReceiver = { [weak self, weak drag] sequence in
-            guard let self, drag?.folders === self else { return nil }
-            return drag?.receiver(for: sequence)
-        }
         upRow.drag = drag
         browser.loadViewIfNeeded()
         browser.restoreMode(owner.effectiveMode)
@@ -118,11 +158,18 @@ final class TabDropFolders: NSView {
 
     // With the system theme the usual surface binding is transparent. The tab's original
     // column headers must never show through the path or the temporary file list.
-    override var isOpaque: Bool { true }
+    nonisolated override var isOpaque: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         ThemeStyle.surface(.content).setFill()
         dirtyRect.fill()
+    }
+
+    func stop() {
+        browser.tabFileDrag = nil
+        upRow.drag = nil
+        browser.stopBackgroundWork()
+        removeFromSuperview()
     }
 
     func enter(_ folder: URL) {
@@ -138,8 +185,8 @@ final class TabDropFolders: NSView {
     }
 
     private func showFolder() {
-        let current = path[path.count - 1]
-        upRow.show(parent: path[path.count - 2], current: current)
+        guard let current = path.last, let parent = path.dropLast().last else { return }
+        upRow.show(parent: parent, current: current)
         browser.load(current)
     }
 }
@@ -148,10 +195,7 @@ final class TabDropParentRow: NSView {
     weak var drag: TabFileDrag?
     private let label = NSTextField(labelWithString: "")
     private(set) var parentFolder: URL?
-    var dragTime: () -> TimeInterval = { CACurrentMediaTime() }
-    var springDelay: () -> TimeInterval? = { SpringLoader.delay }
-    private var opensAt: TimeInterval?
-    private var entered: URL?
+    var hover = SpringLoader.Hover()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -179,6 +223,7 @@ final class TabDropParentRow: NSView {
     }
 
     func show(parent: URL, current: URL) {
+        clear()
         parentFolder = parent
         label.stringValue = "↑  ..    " + parent.lastPathComponent + "  ›  " + current.lastPathComponent
         label.setAccessibilityLabel(String(localized: "Enclosing Folder") + " " + parent.lastPathComponent)
@@ -187,22 +232,23 @@ final class TabDropParentRow: NSView {
     override func wantsPeriodicDraggingUpdates() -> Bool { true }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        entered = parentFolder
-        opensAt = springDelay().map { dragTime() + $0 }
+        guard drag?.sequence == sender.draggingSequenceNumber else { return [] }
+        hover.begin(sender)
+        hover.schedule()
         return draggingUpdated(sender)
     }
 
     // After springing up, the next parent can occupy the same spot. A still pointer must neither
     // climb again nor release into that new parent without first leaving and re-entering the row.
     private func drop(_ sender: NSDraggingInfo) -> PaneTabFileDrop? {
-        guard let entered, entered == parentFolder, drag?.folders?.upRow === self,
+        guard hover.owns(sender), let entered = parentFolder, drag?.folders?.upRow === self,
               let receiver = drag?.receiver(for: sender.draggingSequenceNumber) else { return nil }
         return PaneTabFileDrop(sender, into: entered, receiver: receiver)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard let drop = drop(sender) else { return [] }
-        if let opensAt, dragTime() >= opensAt {
+        if hover.takeOpening() {
             clear()
             drag?.up()
             return []
@@ -213,16 +259,18 @@ final class TabDropParentRow: NSView {
     }
 
     private func clear() {
-        entered = nil
-        opensAt = nil
+        hover.end()
         layer?.borderWidth = 0
     }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) { clear() }
-    override func draggingEnded(_ sender: NSDraggingInfo) { clear() }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        if let sender, !hover.owns(sender) { return }
+        clear()
+    }
+    override func draggingEnded(_ sender: NSDraggingInfo) { draggingExited(sender) }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        defer { clear() }
+        defer { draggingExited(sender) }
         return drop(sender)?.accept(sender) ?? false
     }
 }

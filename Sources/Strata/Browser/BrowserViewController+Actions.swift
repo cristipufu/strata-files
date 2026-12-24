@@ -165,11 +165,13 @@ extension BrowserViewController {
     }
 
     func stopBackgroundWork() {
+        preferences.notifications.removeObserver(self)
+        services.clipboard.notifications.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+        springLoader.cancel()
         columnFit.close()
         folderOptions?.detach(self)
         cancelPendingActions()
-        NotificationCenter.default.removeObserver(self, name: ServerCommands.FolderChange.notification, object: services.transfers)
-        NotificationCenter.default.removeObserver(self, name: .cloudStatusChanged, object: services.cloud)
         closeAccountBrowser(restorePresentation: false)
         requestedDiskUsage = false
         treemapController?.onCalculateSizes = nil

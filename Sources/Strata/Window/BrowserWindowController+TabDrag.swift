@@ -9,19 +9,21 @@ struct PaneTabDrag {
 /// Resolved afresh on each drag update and on release. The receiving browser owns pending disk checks,
 /// including cancellation if the tab closes or navigates away before they finish.
 struct PaneTabFileDrop {
-    private let browser: BrowserViewController
+    private weak var browser: BrowserViewController?
     private let urls: [URL]
     let folder: URL
+    let revision: Int
     let operation: NSDragOperation
 
     init?(_ info: NSDraggingInfo, on tab: Pane) {
         let browser = tab.browser
-        guard tab.deferred == nil, browser.isLoaded, browser.loadError == nil, !browser.isAtBucketDirectory,
+        guard tab.deferred == nil, browser.isLoaded, !browser.isLoadingFolder, browser.loadError == nil, !browser.isAtBucketDirectory,
               let folder = tab.displayedFolder, !Trash.isTrash(folder) else { return nil }
         self.init(info, into: folder, receiver: browser)
     }
 
     init?(_ info: NSDraggingInfo, into folder: URL, receiver browser: BrowserViewController) {
+        revision = browser.navigationRevision
         let copies = browser.services.copies
         let urls = FileDrop.urls(info, copies: copies)
         guard !urls.isEmpty || FileDrop.promises(info, copies: copies) else { return nil }
@@ -29,10 +31,12 @@ struct PaneTabFileDrop {
         self.urls = urls
         self.folder = folder
         operation = FileDrop.operation(urls, into: folder, info: info, copies: copies)
+        guard revision == browser.navigationRevision else { return nil }
     }
 
     func accept(_ info: NSDraggingInfo) -> Bool {
-        !operation.isEmpty && browser.acceptFileDrop(urls, into: folder, info: info)
+        guard let browser, revision == browser.navigationRevision, !operation.isEmpty else { return false }
+        return browser.receiveFileDrop(urls, into: folder, info: info)
     }
 }
 

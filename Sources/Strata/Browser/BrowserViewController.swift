@@ -52,6 +52,13 @@ extension NSUserInterfaceItemIdentifier {
     static let groupCell = Self("GroupCell")
 }
 
+/// A temporary browser can show a folder during a drag. Only the original pane can own its transfers.
+protocol BrowserDropPreview: AnyObject {
+    func receiver(for drag: Int, from browser: BrowserViewController) -> BrowserViewController?
+    func open(_ folder: URL, drag: Int, from browser: BrowserViewController)
+    func browserLeft(_ browser: BrowserViewController)
+}
+
 final class BrowserViewController: NSViewController {
     let services: BrowserServices
     var preferences: Prefs { services.preferences }
@@ -60,8 +67,10 @@ final class BrowserViewController: NSViewController {
     let loading: BrowserLoading
     var directoryReads: DirectoryReadSession { loading.reads }
 
-    init(services: BrowserServices) {
+    init(services: BrowserServices, previewing drag: (any BrowserDropPreview)? = nil) {
         self.services = services
+        isDropPreview = drag != nil
+        tabFileDrag = drag
         cloudCommands = CloudCommands(cloud: services.cloud, home: services.homeFolder)
         mode = BrowserViewMode(rawValue: services.preferences.viewMode) ?? .list
         iconSize = services.preferences.gridIconSize
@@ -124,11 +133,12 @@ final class BrowserViewController: NSViewController {
     let cloudCommands: CloudCommands
     let actionSession = CustomActionSession()
     let fileDrops = PendingFileDrops()
-    weak var tabFileDrag: TabFileDrag?
-    var previewDropReceiver: ((Int) -> BrowserViewController?)?
+    let isDropPreview: Bool
+    weak var tabFileDrag: (any BrowserDropPreview)?
     weak var compressionSheet: CompressionController?
 
     func tabWillHide() {
+        tabFileDrag?.browserLeft(self)
         columnFit.pause()
         visibilityRevision += 1
         cancelSelectionActions()
@@ -853,6 +863,7 @@ final class BrowserViewController: NSViewController {
     func ordered(_ a: FileEntry, _ b: FileEntry) -> Bool { ordering.ordered(a, b) }
 
     func noteNavigationContextChanged() {
+        tabFileDrag?.browserLeft(self)
         fileDrops.cancel()
         cloudCommands.cancel()
         cancelSelectionActions()

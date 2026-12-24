@@ -25,18 +25,16 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
     var fileDrop: ((ObjectIdentifier, NSDraggingInfo) -> PaneTabFileDrop?)?
     var onFileHover: ((ObjectIdentifier, Int) -> Void)?
     var onFileDragEnd: ((Int) -> Void)?
-    var dragTime: () -> TimeInterval = { CACurrentMediaTime() }
-    var springDelay: () -> TimeInterval? = { SpringLoader.delay }
+    var fileDrag = SpringLoader.Hover()
     private(set) var items: [PaneTabItem] = []
 
     private struct FileHover {
         let tab: ObjectIdentifier
-        let drag: Int
-        let folder: URL
-        var opensAt: TimeInterval?
+        let folder: FilePathKey
+        let revision: Int
 
-        func matches(_ id: ObjectIdentifier, _ info: NSDraggingInfo, _ target: URL) -> Bool {
-            tab == id && drag == info.draggingSequenceNumber && folder.fileViewKey == target.fileViewKey
+        func matches(_ id: ObjectIdentifier, _ drop: PaneTabFileDrop) -> Bool {
+            tab == id && revision == drop.revision && folder == drop.folder.fileViewKey
         }
     }
 
@@ -219,26 +217,28 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         clearFileHover()
+        fileDrag.begin(sender)
         return draggingUpdated(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard fileDrag.owns(sender) else { return [] }
         if sender.draggingPasteboard.types?.contains(.paneTab) == true {
             clearFileHover()
             return .move
         }
-        guard let (id, drop) = fileTarget(sender) else {
-            clearFileHover()
+        guard let (id, drop) = fileTarget(sender), fileDrag.owns(sender) else {
+            if fileDrag.owns(sender) { clearFileHover() }
             return []
         }
-        if fileHover?.matches(id, sender, drop.folder) != true {
+        if fileHover?.matches(id, drop) != true {
             clearFileHover()
-            let deadline = id == shown ? nil : springDelay().map { dragTime() + $0 }
-            fileHover = FileHover(tab: id, drag: sender.draggingSequenceNumber, folder: drop.folder, opensAt: deadline)
+            fileDrag.begin(sender)
+            if id != shown { fileDrag.schedule() }
+            fileHover = FileHover(tab: id, folder: drop.folder.fileViewKey, revision: drop.revision)
         }
         tabs[id]?.highlightDrop(!drop.operation.isEmpty)
-        if let deadline = fileHover?.opensAt, dragTime() >= deadline {
-            fileHover?.opensAt = nil
+        if fileDrag.takeOpening() {
             if id != shown { onFileHover?(id, sender.draggingSequenceNumber) }
         }
         return drop.operation
@@ -260,21 +260,26 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
         fileHover = nil
     }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) { clearFileHover() }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        if let sender, !fileDrag.owns(sender) { return }
+        fileDrag.end()
+        clearFileHover()
+    }
 
     // Exiting the strip for the file list is still part of the same drag.
     override func draggingEnded(_ sender: NSDraggingInfo) {
-        if fileHover?.drag == sender.draggingSequenceNumber { clearFileHover() }
+        draggingExited(sender)
         onFileDragEnd?(sender.draggingSequenceNumber)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        defer { clearFileHover() }
+        defer { draggingExited(sender) }
         if sender.draggingPasteboard.types?.contains(.paneTab) == true {
             guard let token = sender.draggingPasteboard.string(forType: .paneTab) else { return false }
             return onDrop?(token, position(at: convert(sender.draggingLocation, from: nil))) ?? false
         }
-        guard let (id, drop) = fileTarget(sender), fileHover?.matches(id, sender, drop.folder) == true else { return false }
+        guard fileDrag.owns(sender), let (id, drop) = fileTarget(sender),
+              fileDrag.owns(sender), fileHover?.matches(id, drop) == true else { return false }
         return drop.accept(sender)
     }
 

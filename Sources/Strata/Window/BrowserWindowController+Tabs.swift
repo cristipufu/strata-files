@@ -64,7 +64,12 @@ extension BrowserWindowController {
     func prepareTabChange() -> Bool {
         guard canChangeTabs else { return false }
         if let window, let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
-            guard window.makeFirstResponder(nil) else { return false }
+            // A field delegate can change the tabs or begin another drag before AppKit returns.
+            let previous = sides, focused = pane, preview = tabFileDrag
+            guard window.makeFirstResponder(nil), pane === focused, tabFileDrag === preview,
+                  sides.elementsEqual(previous, by: {
+                      $0.container === $1.container && $0.shown == $1.shown && $0.tabs.elementsEqual($1.tabs, by: ===)
+                  }) else { return false }
         }
         return canChangeTabs
     }

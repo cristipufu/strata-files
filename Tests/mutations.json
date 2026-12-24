@@ -1723,8 +1723,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Menus.swift",
-    "find": "return receiver.acceptFileDrop(urls, into: target, info: info)",
-    "replace": "return receiver.acceptFileDrop(urls, into: receiver.directory ?? target, info: info)",
+    "find": "return receiver.receiveFileDrop(urls, into: target, info: info)",
+    "replace": "return receiver.receiveFileDrop(urls, into: receiver.directory ?? target, info: info)",
     "rule": "Pane tab file drops: the tab root receives the files instead of the previewed subfolder",
     "tests": "PaneTabDropTests/aDropInsideThePreview"
   },
@@ -1765,22 +1765,22 @@
   },
   {
     "file": "Strata/Window/PaneTabStrip.swift",
-    "find": "tab == id && drag == info.draggingSequenceNumber",
-    "replace": "drag == info.draggingSequenceNumber",
+    "find": "tab == id && revision == drop.revision && folder == drop.folder.fileViewKey",
+    "replace": "revision == drop.revision && folder == drop.folder.fileViewKey",
     "rule": "Pane tab file drops: another tab showing the same folder inherits the delay",
     "tests": "PaneTabDropTests/theDelayRestarts"
   },
   {
     "file": "Strata/Window/PaneTabStrip.swift",
-    "find": "folder.fileViewKey == target.fileViewKey",
+    "find": "revision == drop.revision && folder == drop.folder.fileViewKey",
     "replace": "true",
     "rule": "Pane tab file drops: navigation redirects the drop to a different folder",
     "tests": "PaneTabDropTests/aTabDropNeverFallsBack"
   },
   {
     "file": "Strata/Window/BrowserWindowController+TabDrag.swift",
-    "find": "browser.acceptFileDrop(urls, into: folder, info: info)",
-    "replace": "browser.acceptFileDrop(Array(urls.prefix(1)), into: folder, info: info)",
+    "find": "browser.receiveFileDrop(urls, into: folder, info: info)",
+    "replace": "browser.receiveFileDrop(Array(urls.prefix(1)), into: folder, info: info)",
     "rule": "Pane tab file drops: only the first selected file arrives",
     "tests": "PaneTabDropTests/aDirectDropUses"
   },
@@ -1790,6 +1790,76 @@
     "replace": "guard !urls.isEmpty",
     "rule": "Pane tab file drops: a promised file cannot be dropped after hovering",
     "tests": "PaneTabDropTests/aPromisedFileCanLand"
+  },
+  {
+    "file": "Strata/Window/PaneTabStrip.swift",
+    "find": "revision == drop.revision && folder == drop.folder.fileViewKey",
+    "replace": "folder == drop.folder.fileViewKey",
+    "rule": "Pane tab file drops: returning to the same folder revives an outdated drop",
+    "tests": "PaneTabDropTests/leavingAndReturningToTheSameFolder"
+  },
+  {
+    "file": "Strata/Window/PaneTabStrip.swift",
+    "find": "if let sender, !fileDrag.owns(sender) { return }",
+    "replace": "_ = sender",
+    "rule": "Pane tab file drops: an old drag can clear the next tab hover",
+    "tests": "PaneTabDropTests/lateExitAndDrop"
+  },
+  {
+    "file": "Strata/Window/TabFileDrag.swift",
+    "find": "if let sender, !hover.owns(sender) { return }",
+    "replace": "_ = sender",
+    "rule": "Pane tab file drops: an old drag can cancel a parent row drop",
+    "tests": "PaneTabDropTests/staleCallbacksCannotCancel"
+  },
+  {
+    "file": "Strata/Window/TabFileDrag.swift",
+    "find": "guard target?.browser === browser else { return }",
+    "replace": "guard target == nil else { return }",
+    "rule": "Pane tab file drops: closing or leaving the receiving folder keeps a stale preview",
+    "tests": "PaneTabDropTests/losingTheTarget"
+  },
+  {
+    "file": "Strata/Window/TabFileDrag.swift",
+    "find": "browser.tabFileDrag = nil\n        upRow.drag = nil",
+    "replace": "upRow.drag = nil",
+    "rule": "Pane tab file drops: a dismissed browser keeps its route into a later tab",
+    "tests": "PaneTabDropTests/aDismissedPreview"
+  },
+  {
+    "file": "Strata/Window/BrowserWindowController+Tabs.swift",
+    "find": "            let previous = sides, focused = pane, preview = tabFileDrag\n            guard window.makeFirstResponder(nil), pane === focused, tabFileDrag === preview,\n                  sides.elementsEqual(previous, by: {\n                      $0.container === $1.container && $0.shown == $1.shown && $0.tabs.elementsEqual($1.tabs, by: ===)\n                  })",
+    "replace": "            guard window.makeFirstResponder(nil)",
+    "rule": "Pane tab file drops: ending a field edit reinstates an older hover",
+    "tests": "PaneTabDropTests/aPreviewStartedWhileEndingAnEdit"
+  },
+  {
+    "file": "Strata/Window/TabFileDrag.swift",
+    "find": "browser === (folders?.browser ?? target?.browser)",
+    "replace": "browser === folders?.browser || browser === target?.browser",
+    "rule": "Pane tab file drops: a folder behind the preview redirects the destination",
+    "tests": "PaneTabDropTests/aCoveredFolder"
+  },
+  {
+    "file": "Strata/Window/TabFileDrag.swift",
+    "find": "previous?.stop()",
+    "replace": "_ = previous",
+    "rule": "Pane tab file drops: the temporary browser outlives the drag",
+    "tests": "PaneTabDropTests/endingTheDragReleases"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Actions.swift",
+    "find": "preferences.notifications.removeObserver(self)",
+    "replace": "_ = preferences.notifications",
+    "rule": "Pane tab file drops: a retired preview restarts folder reads on settings changes",
+    "tests": "PaneTabDropTests/aRetiredPreview"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
+    "find": "guard let self, navigationRevision == revision else { return }",
+    "replace": "guard let self else { return }",
+    "rule": "Pane tab file drops: a late promised file still transfers after closing or revisiting the target",
+    "tests": "PaneTabDropTests/aPromiseDeliveredAfterClosing"
   },
   {
     "file": "Strata/Views/FileDrop.swift",
@@ -5961,8 +6031,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
-    "find": "    func stopBackgroundWork() {\n        columnFit.close()\n        folderOptions?.detach(self)\n        cancelPendingActions()",
-    "replace": "    func stopBackgroundWork() {\n        columnFit.close()\n        folderOptions?.detach(self)",
+    "find": "folderOptions?.detach(self)\n        cancelPendingActions()",
+    "replace": "folderOptions?.detach(self)",
     "rule": "Provider fetch ownership closing a pane leaves selection prefetch running",
     "tests": "ProviderFetchTests/changingSelectionAndLeavingThePaneCancelItsPrefetch"
   },
@@ -15950,7 +16020,7 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController+Tabs.swift",
-    "find": "            guard window.makeFirstResponder(nil) else { return false }\n",
+    "find": "window.makeFirstResponder(nil), ",
     "replace": "",
     "rule": "A tab is hidden before its rename ends",
     "tests": "BackgroundTabTests/anInlineRenameCommitsBeforeItsTabIsHidden"
@@ -16133,8 +16203,8 @@
   {
     "file": "Strata/Browser/BrowserViewController+Menus.swift",
     "rule": "Promised files dropped on a folder in Icons, Columns, Gallery or List go into the folder shown instead",
-    "find": "                self?.transfer(files, into: target, move: false)",
-    "replace": "                self?.transfer(files, into: self?.targetDirectory ?? target, move: false)",
+    "find": "transfer(files, into: target, move: false)",
+    "replace": "transfer(files, into: targetDirectory ?? target, move: false)",
     "tests": "TransferContextTests/everyViewDropsPromisedFilesIntoExactlyTheFolderItLandedOn"
   },
   {
@@ -16258,7 +16328,7 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
-    "find": "        NotificationCenter.default.removeObserver(self, name: .cloudStatusChanged, object: services.cloud)",
+    "find": "        NotificationCenter.default.removeObserver(self)",
     "replace": "",
     "rule": "Closed panes never restart media reads on a cloud event",
     "tests": "CloudAvailabilityTests/activeMediaSorting"

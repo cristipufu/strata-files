@@ -9,6 +9,35 @@ import AppKit
 /// before anything springs again, so a still pointer doesn't keep diving into whatever lands under it.
 @MainActor
 final class SpringLoader {
+    /// AppKit supplies periodic updates while the pointer is still. A tab or parent row consumes
+    /// its deadline once, and only the drag that entered can end it.
+    struct Hover {
+        var time: () -> TimeInterval = { CACurrentMediaTime() }
+        var delay: () -> TimeInterval? = { SpringLoader.delay }
+        private(set) var sequence: Int?
+        private var deadline: TimeInterval?
+
+        mutating func begin(_ sender: NSDraggingInfo) {
+            sequence = sender.draggingSequenceNumber
+            deadline = nil
+        }
+
+        func owns(_ sender: NSDraggingInfo) -> Bool { sequence == sender.draggingSequenceNumber }
+
+        mutating func schedule() { deadline = delay().map { time() + $0 } }
+
+        mutating func takeOpening() -> Bool {
+            guard let deadline, time() >= deadline else { return false }
+            self.deadline = nil
+            return true
+        }
+
+        mutating func end() {
+            sequence = nil
+            deadline = nil
+        }
+    }
+
     private weak var view: NSView?
     private let open: (_ folder: URL, _ drag: Int) -> Void
     private let frame: (URL) -> NSRect?
@@ -30,6 +59,7 @@ final class SpringLoader {
 
     /// The folder under the pointer; nil over anything else (a file, the background, one of the dragged items).
     func hover(_ url: URL?, drag: Int) {
+        if drag != self.drag { cancel() }
         if let openedAt {
             let now = NSEvent.mouseLocation
             guard hypot(now.x - openedAt.x, now.y - openedAt.y) > 4 else { return }
