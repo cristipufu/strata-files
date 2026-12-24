@@ -330,54 +330,81 @@ package enum Trash {
         return [.EPERM, .EACCES, .ENOTSUP, .EOPNOTSUPP].contains(posix.code)
     }
 
-    /// A volume can deny listing its Trash and even fail access(W_OK) while allowing a rename.
-    /// Open for traversal only and let the exclusive move decide. Never create a Trash on a share.
+    private nonisolated static let retryDelay = Duration.milliseconds(250)
+    private nonisolated static let lastNumberedName = 100
+
+    /// A mount can deny listing its Trash and fail access(W_OK) while allowing a rename.
+    /// Open for traversal only. A missing or inaccessible Trash may warrant asking about deletion.
     @concurrent static func move(_ item: ChosenFile, on root: URL, deniedRoots: inout Set<FilePathKey>,
-                                 pause: @Sendable () async throws -> Void = { try await Task.sleep(for: .milliseconds(250)) })
-        async throws -> URL? {
+                                 using attempt: @escaping ExclusiveRename.Attempt = ExclusiveRename.native,
+                                 pause: @Sendable () async throws -> Void = { try await Task.sleep(for: retryDelay) }) async throws -> URL? {
+        try Task.checkCancellation()
         let folder = root.appending(path: ".Trashes/\(uid)", directoryHint: .isDirectory)
-        func openTrash() -> Int32 { open(folder.path, O_SEARCH | O_NOFOLLOW_ANY | O_CLOEXEC) }
-        // A failed native move can briefly deny traversal on gocryptfs. Retry only the open.
-        // A persistent denial costs one wait per volume in this selection.
+        guard let directory = try await openVolumeTrash(folder, root: root, deniedRoots: &deniedRoots, pause: pause) else { return nil }
+        return try place(item, in: directory, at: folder, using: attempt)
+    }
+
+    private nonisolated static func openTrash(_ folder: URL) -> Int32 {
+        open(folder.path, O_SEARCH | O_NOFOLLOW_ANY | O_CLOEXEC)
+    }
+
+    /// A native failure can briefly block traversal on gocryptfs. Wait at most once per persistently denied mount.
+    private nonisolated static func openVolumeTrash(_ folder: URL, root: URL, deniedRoots: inout Set<FilePathKey>,
+                                                    pause: @Sendable () async throws -> Void) async throws -> OpenDirectory? {
         let key = FilePathKey(root)
         let retry = !deniedRoots.contains(key)
-        var destination = openTrash()
+        var destination = openTrash(folder)
         if destination < 0, errno == EACCES, retry {
             try await pause()
             try Task.checkCancellation()
-            destination = openTrash()
+            destination = openTrash(folder)
         }
         guard destination >= 0 else {
             let code = errno
             if code == EACCES { deniedRoots.insert(key) }
-            if [ENOENT, EACCES, EPERM, ENOTDIR, ELOOP, ENOTSUP].contains(code) { return nil }
+            if [ENOENT, EACCES, EPERM, ENOTSUP].contains(code) { return nil }
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
-        defer { close(destination) }
         deniedRoots.remove(key)
+        return try OpenDirectory(taking: destination)
+    }
+
+    private nonisolated static func verifyTrash(_ descriptor: Int32, for item: ChosenFile) throws {
         var trash = stat()
-        guard fstat(destination, &trash) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        guard trash.st_uid == getuid(), trash.st_dev == item.identity.device,
-              trash.st_mode & (S_IWGRP | S_IWOTH) == 0 else { return nil }
-        return try item.withParent { parent, name, info in
-            // The Trash's Finder records are never an available item name.
-            let start = name.lowercased() == ".ds_store" ? 2 : 1
-            let keepExtension = info.st_mode & S_IFMT != S_IFDIR
-            for number in start...101 {
-                // Avoid a long series of round trips on shares with many collisions.
-                let suffix = number > 100 ? UUID().uuidString : String(number)
-                let target = number == 1 ? name : FileOps.name(name, adding: " " + suffix, keepingExtension: keepExtension)
-                do {
-                    try ExclusiveRename.move(name, in: parent, to: target, in: destination, expected: item.identity)
+        guard fstat(descriptor, &trash) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard trash.st_mode & S_IFMT == S_IFDIR, trash.st_uid == getuid(), trash.st_dev == item.identity.device,
+              trash.st_mode & (S_IWGRP | S_IWOTH) == 0 else { throw FileIdentity.Mismatch() }
+    }
+
+    private nonisolated static func place(_ item: ChosenFile, in directory: OpenDirectory, at folder: URL,
+                                          using attempt: @escaping ExclusiveRename.Attempt) throws -> URL? {
+        // The Trash's Finder records are never an available item name.
+        let start = item.url.lastPathComponent.lowercased() == ".ds_store" ? 2 : 1
+        for number in start...(lastNumberedName + 1) {
+            try Task.checkCancellation()
+            // A collision on a share can take long enough for either parent to have changed.
+            let current = openTrash(folder)
+            guard current >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            defer { close(current) }
+            try directory.verify(reopened: current)
+            try verifyTrash(current, for: item)
+            do {
+                return try item.withParent { parent, name, info in
+                    let keepExtension = info.st_mode & S_IFMT != S_IFDIR
+                    let suffix = number > lastNumberedName ? UUID().uuidString : String(number)
+                    let target = number == 1 ? name : FileOps.name(name, adding: " " + suffix, keepingExtension: keepExtension)
+                    try ExclusiveRename.move(name, in: parent, to: target, in: current, expected: item.identity, using: attempt)
                     return folder.appending(path: target, directoryHint: .notDirectory)
-                } catch let error as POSIXError where error.code == .EEXIST || error.code == .ENOTEMPTY {
-                    continue
-                } catch where unavailable(error) {
-                    return nil
                 }
+            } catch let error as POSIXError where error.code == .EEXIST || error.code == .ENOTEMPTY {
+                continue
+            } catch where unavailable(error) {
+                // Source permissions can also deny a rename. They do not prove this Trash is unavailable.
+                guard faccessat(current, ".", W_OK | X_OK, 0) != 0, errno == EACCES || errno == EPERM else { throw error }
+                return nil
             }
-            throw POSIXError(.EEXIST)
         }
+        throw POSIXError(.EEXIST)
     }
 
     package nonisolated static func canDelete(_ item: ChosenFile) -> Bool {

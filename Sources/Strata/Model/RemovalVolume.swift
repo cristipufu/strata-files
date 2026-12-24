@@ -18,16 +18,18 @@ nonisolated package enum RemovalVolume: Sendable, Equatable {
         return .mounted(URL(filePath: path, directoryHint: .isDirectory))
     }
 
-    package static func refusal(in items: [URL], read: (URL) -> RemovalVolume, mounted: (URL, URL) -> Void = { _, _ in }) -> Refusal? {
+    package static func refusal(in items: [URL], read: Reader) -> Refusal? {
         for item in items {
-            let volume = read(item)
-            switch volume {
-            case .writable: break
-            case .mounted(let root): mounted(item, root)
-            case .readOnly, .protectedSystem: return Refusal(item: item, volume: volume)
-            }
+            if let refusal = read(item).refusal(for: item) { return refusal }
         }
         return nil
+    }
+
+    package func refusal(for item: URL) -> Refusal? {
+        switch self {
+        case .writable, .mounted: nil
+        case .readOnly, .protectedSystem: Refusal(item: item, volume: self)
+        }
     }
 
     package struct Refusal: LocalizedError {

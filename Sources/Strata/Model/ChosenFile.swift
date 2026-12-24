@@ -16,24 +16,28 @@ nonisolated package final class ChosenFile: Sendable {
     /// closed, both original birth times must match exactly, even on a volume with mutable creation dates.
     package struct Snapshot: Sendable {
         package let url: URL
-        fileprivate let item: FileIdentity
+        package let identity: FileIdentity
         fileprivate let parent: FileIdentity
 
         /// Keep the native Trash fast path free of directory walks. Only a fallback opens and verifies both names.
         package static func capture(_ url: URL) -> Self? {
             guard let parent = FileIdentity.read(url.deletingLastPathComponent().path),
                   let item = FileIdentity.read(url.path) else { return nil }
-            return Self(url: url, item: item, parent: parent)
+            return Self(url: url, identity: item, parent: parent)
+        }
+
+        package var isCurrent: Bool {
+            FileIdentity.read(url.deletingLastPathComponent().path) == parent && FileIdentity.read(url.path) == identity
         }
 
         package func reopen() throws -> ChosenFile {
             let current = try ChosenFile(url, resolveParent: false)
-            guard current.identity == item, current.parent.original == parent else { throw FileIdentity.Mismatch() }
+            guard current.identity == identity, current.parent.original == parent else { throw FileIdentity.Mismatch() }
             return current
         }
     }
 
-    package var snapshot: Snapshot { Snapshot(url: url, item: identity, parent: parent.original) }
+    package var snapshot: Snapshot { Snapshot(url: url, identity: identity, parent: parent.original) }
 
     /// The same, opened away from the main thread.
     @concurrent package static func choose(_ url: URL) async throws -> ChosenFile { try ChosenFile(url) }

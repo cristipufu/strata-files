@@ -80,6 +80,7 @@ let appModelSources = [
     "TagCatalog.swift",
     "FinderTagCatalogReader.swift",
     "Trash.swift",
+    "TrashBatch.swift",
 ]
 
 let modelSources = [

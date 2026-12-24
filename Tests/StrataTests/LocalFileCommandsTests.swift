@@ -222,6 +222,29 @@ struct LocalFileCommandsTests {
         #expect(tree.snapshot() == (before + ["a/" + created.lastPathComponent + (folder ? "/" : "")]).sorted())
     }
 
+    @Test(arguments: [false, true])
+    func cancelledTrashCannotAskAboutDeletionOrShowAnError(fallback: Bool) async throws {
+        let tree = try TestTree("a", "ab", "other/a")
+        let environment = try IndependentEnvironment()
+        let context = Context(), item = tree.url("a")
+        context.rowURLs = [item, tree.url("ab")]
+        context.selectedURLs = [item]
+        context.presentAlert = { _, _, answer in
+            Issue.record("A cancelled request cannot ask about permanent deletion")
+            answer(.alertSecondButtonReturn)
+        }
+        let original = try ChosenFile(item).snapshot
+        let commands = LocalFileCommands(context: context, files: environment.services.files)
+        let work = try #require(commands.trash([item]) { _, _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            if fallback { throw FileOps.NoTrash(items: [original]) }
+            throw CancellationError()
+        })
+        await work.value
+        #expect(context.errors.isEmpty && context.selections.isEmpty && context.refreshes == 1)
+        #expect(tree.snapshot() == ["a", "ab", "other/", "other/a"])
+    }
+
     @Test func pendingTrashDoesNotKeepItsClosedPaneAlive() async throws {
         let tree = try TestTree("a/inner.txt", "ab.txt", "other/a.txt", "link -> other")
         let env = try IndependentEnvironment(), peer = try IndependentEnvironment()

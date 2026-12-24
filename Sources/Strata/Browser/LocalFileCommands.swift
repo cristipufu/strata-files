@@ -155,7 +155,7 @@ final class LocalFileCommands {
             do {
                 try await move(urls, undo)
                 guard let context, context.navigationRevision == revision else { return }
-                if let next, TrashedSelection.stillTrashed(context.selectedURLs, removed, listed: context.rowURLs) {
+                if !Task.isCancelled, let next, TrashedSelection.stillTrashed(context.selectedURLs, removed, listed: context.rowURLs) {
                     context.selectWhenShown([next])
                 } else {
                     context.refresh()
@@ -173,10 +173,13 @@ final class LocalFileCommands {
                         context.refresh()
                     }
                 }()
-                await confirming?.value
+                guard let confirming else { return }
+                await withTaskCancellationHandler {
+                    await confirming.value
+                } onCancel: { confirming.cancel() }
             } catch {
                 guard let context, context.navigationRevision == revision else { return }
-                context.presentFileError(error)
+                if !Task.isCancelled, !(error is CancellationError) { context.presentFileError(error) }
                 context.refresh()
             }
         }

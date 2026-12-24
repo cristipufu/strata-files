@@ -95,6 +95,34 @@ import Testing
         withExtendedLifetime(environment) {}
     }
 
+    @Test(arguments: ["APFS", "ExFAT", "MS-DOS FAT32"])
+    func aMountedDiskKeepsItsOwnTrashAndHistoryCanUndoTheFallback(_ format: String) async throws {
+        let environment = try IndependentEnvironment()
+        let files = environment.services.files
+        try await onDisk(format) { volume in
+            let bin = volume.url(".Trashes/\(getuid())")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let chosen = volume.url("chosen.txt"), sibling = volume.url("chosen.txt.bak")
+            let parked = bin.appending(path: "chosen.txt")
+            let selected = Data("selected".utf8), untouched = Data("sibling".utf8)
+            try selected.write(to: chosen)
+            try untouched.write(to: sibling)
+            let original = try #require(FileIdentity.read(chosen.path))
+            try await FileOps.trashInBackground([chosen], undo: nil, copies: files.copies, history: files.history, move: { _ in
+                throw CocoaError(.fileWriteNoPermission)
+            })
+            #expect(FileIdentity.read(parked.path) == original && FileIdentity.read(chosen.path) == nil)
+            #expect(try Data(contentsOf: sibling) == untouched)
+            let saved = OperationLog(storage: environment.storage, copies: files.copies)
+            let entry = try #require(saved.entries.first)
+            try #require(await saved.canUndo(entry))
+            try await saved.undo(entry, undoManager: nil)
+            #expect(try Data(contentsOf: chosen) == selected)
+            #expect(try Data(contentsOf: sibling) == untouched)
+            #expect(FileIdentity.read(parked.path) == nil)
+        }
+    }
+
     @Test func aMixedBatchOffersOnlyTheFailuresAndCanUndoOnlyWhatMoved() async throws {
         let tree = try TestTree("chosen.txt", "chosen.txt.bak", "other/chosen.txt")
         let environment = try IndependentEnvironment(), undo = UndoManager()

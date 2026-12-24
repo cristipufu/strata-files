@@ -20,6 +20,111 @@ import Testing
         throw CocoaError(.fileWriteUnknown)
     }
 
+    @Test(arguments: [CocoaError.Code.fileReadNoPermission, .fileWriteNoPermission])
+    func aStartupDiskPermissionErrorRemainsAPermissionError(_ code: CocoaError.Code) async throws {
+        let tree = try TestTree("chosen", "chosen.txt", "other/chosen")
+        let environment = try IndependentEnvironment()
+        let files = environment.services.files
+        let error = try await #require(throws: CocoaError.self) {
+            try await FileOps.trashInBackground([tree.url("chosen")], undo: nil, copies: files.copies,
+                                               history: files.history, volume: { _ in .writable }) { _ in
+                throw CocoaError(code)
+            }
+        }
+        #expect(error.code == code && files.history.entries.isEmpty)
+        #expect(tree.snapshot() == ["chosen", "chosen.txt", "other/", "other/chosen"])
+    }
+
+    @Test(arguments: [false, true])
+    func aReplacedTrashResultBelongsToNeitherUndoNorHistory(synchronous: Bool) async throws {
+        let tree = try TestTree("chosen", "chosen.txt", "spare", "other/chosen")
+        let environment = try IndependentEnvironment(), undo = UndoManager()
+        let files = environment.services.files
+        let item = tree.url("chosen"), parked = tree.url("parked"), saved = tree.url("saved"), spare = tree.url("spare")
+        let move: @Sendable (URL) throws -> URL? = { source in
+            try FileManager.default.moveItem(at: source, to: parked)
+            try FileManager.default.moveItem(at: parked, to: saved)
+            try FileManager.default.moveItem(at: spare, to: parked)
+            return parked
+        }
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        if synchronous {
+            try FileOps.trash([item], undo: undo, copies: files.copies, history: files.history, move: move)
+        } else {
+            try await FileOps.trashInBackground([item], undo: undo, copies: files.copies, history: files.history, move: move)
+        }
+        undo.endUndoGrouping()
+        let entry = try #require(files.history.entries.first)
+        #expect(await !files.history.canUndo(entry))
+        let reopened = OperationLog(storage: environment.storage, copies: files.copies)
+        let savedEntry = try #require(reopened.entries.first)
+        #expect(await !reopened.canUndo(savedEntry))
+        if undo.canUndo {
+            undo.undo()
+            await FileOps.undoWork?.value
+        }
+        #expect(tree.text("parked") == "spare" && tree.text("saved") == "chosen")
+        #expect(tree.snapshot() == ["chosen.txt", "other/", "other/chosen", "parked", "saved"])
+    }
+
+    @Test func aReplacedMemberInvalidatesTheEntireFallback() async throws {
+        let tree = try TestTree("chosen", "chosen.txt", "spare", "other/chosen")
+        let environment = try IndependentEnvironment()
+        let files = environment.services.files
+        let item = tree.url("chosen"), selected = [item, tree.url("chosen.txt")]
+        let pending = try await denied(selected, on: tree.root, files: files)
+        try FileManager.default.moveItem(at: item, to: tree.url("saved"))
+        try FileManager.default.moveItem(at: tree.url("spare"), to: item)
+        let plan = await Deletion.plan(.noTrash(pending), copies: files.copies)
+        #expect(plan.candidates.isEmpty && plan.refused == selected)
+        #expect(tree.text("chosen") == "spare" && tree.text("saved") == "chosen")
+        #expect(tree.snapshot() == ["chosen", "chosen.txt", "other/", "other/chosen", "saved"])
+    }
+
+    @Test(arguments: [false, true])
+    func aCancelledRequestCannotStartAnotherVolumeMove(mounted: Bool) async throws {
+        let tree = try TestTree(bin + "/", "chosen", "chosen.txt", "other/chosen")
+        let environment = try IndependentEnvironment()
+        let files = environment.services.files
+        let item = tree.url("chosen"), before = tree.snapshot(), root = tree.root
+        let move = Task {
+            try await FileOps.trashInBackground([item], undo: nil, copies: files.copies, history: files.history,
+                                               volume: { _ in mounted ? .mounted(root) : .writable }) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                throw CocoaError(mounted ? .fileWriteNoPermission : .featureUnsupported)
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await move.value }
+        #expect(files.history.entries.isEmpty && tree.snapshot() == before)
+    }
+
+    @Test func aLaterSelectionCannotBeReplacedDuringAnEarlierMove() async throws {
+        let tree = try TestTree("first", "later", "later.txt", "spare", "other/later")
+        let environment = try IndependentEnvironment()
+        let files = environment.services.files
+        let first = tree.url("first"), later = tree.url("later"), parked = tree.url("parked")
+        let saved = tree.url("saved"), spare = tree.url("spare"), unexpected = tree.url("unexpected")
+        await #expect(throws: FileIdentity.Mismatch.self) {
+            try await FileOps.trashInBackground([first, later], undo: nil, copies: files.copies, history: files.history,
+                                                volume: { _ in .writable }) { item in
+                if item == first {
+                    try FileManager.default.moveItem(at: later, to: saved)
+                    try FileManager.default.moveItem(at: spare, to: later)
+                }
+                let destination = item == first ? parked : unexpected
+                try FileManager.default.moveItem(at: item, to: destination)
+                return destination
+            }
+        }
+        let entry = try #require(files.history.entries.first)
+        #expect(entry.moves.map(\.from) == [first.path])
+        #expect(tree.text("later") == "spare" && tree.text("saved") == "later")
+        try await files.history.undo(entry, undoManager: nil)
+        #expect(tree.snapshot() == ["first", "later", "later.txt", "other/", "other/later", "saved"])
+        #expect(tree.text("first") == "first" && tree.text("later") == "spare")
+    }
+
     @Test func nativeFailureMovesToTheVolumesTrashWithoutReplacingAnythingAndUndoRestoresTheSelection() async throws {
         let tree = try TestTree(bin + "/a.txt", "a.txt", "ab.txt", "other/a.txt", "folder/child", "link -> ab.txt")
         let environment = try IndependentEnvironment()
@@ -55,9 +160,9 @@ import Testing
         var denied: Set<FilePathKey> = []
         try #require(chmod(path, 0o600) == 0)
         defer { chmod(path, 0o700) }
-        let moved = try await Trash.move(item, on: tree.root, deniedRoots: &denied) {
+        let moved = try await Trash.move(item, on: tree.root, deniedRoots: &denied, pause: {
             try #require(chmod(path, 0o700) == 0)
-        }
+        })
         #expect(moved?.path == tree.url(bin + "/a 2.txt").path && denied.isEmpty)
         #expect(tree.text(bin + "/a.txt") == bin + "/a.txt" && tree.text("ab.txt") == "ab.txt")
         #expect(FileIdentity.read(tree.url(bin + "/a 2.txt").path) == item.identity)
@@ -69,10 +174,10 @@ import Testing
         var denied: Set<FilePathKey> = []
         try #require(chmod(path, 0o600) == 0)
         defer { chmod(path, 0o700) }
-        let first = try await Trash.move(ChosenFile(tree.url("a")), on: tree.root, deniedRoots: &denied) {}
-        let second = try await Trash.move(ChosenFile(tree.url("ab")), on: tree.root, deniedRoots: &denied) {
+        let first = try await Trash.move(ChosenFile(tree.url("a")), on: tree.root, deniedRoots: &denied, pause: {})
+        let second = try await Trash.move(ChosenFile(tree.url("ab")), on: tree.root, deniedRoots: &denied, pause: {
             Issue.record("A persistent denial should not delay every item")
-        }
+        })
         try #require(chmod(path, 0o700) == 0)
         #expect(first == nil && second == nil && tree.snapshot() == before)
     }
@@ -85,11 +190,11 @@ import Testing
         try #require(chmod(path, 0o600) == 0)
         defer { chmod(path, 0o700) }
         do {
-            _ = try await Trash.move(ChosenFile(chosen), on: tree.root, deniedRoots: &denied) {
+            _ = try await Trash.move(ChosenFile(chosen), on: tree.root, deniedRoots: &denied, pause: {
                 try FileManager.default.moveItem(at: chosen, to: saved)
                 try FileManager.default.moveItem(at: replacement, to: chosen)
                 try #require(chmod(path, 0o700) == 0)
-            }
+            })
             Issue.record("A replacement must not move")
         } catch let error as POSIXError {
             #expect(error.code == .ESTALE)
@@ -97,13 +202,68 @@ import Testing
         #expect(tree.text("chosen") == "replacement" && tree.text("saved") == "chosen" && tree.text("sibling") == "sibling")
     }
 
+    @Test func aSharedTrashCannotReceiveTheSelectionOrAuthorizeDeletion() async throws {
+        let tree = try TestTree(bin + "/keep", "chosen", "chosen.txt")
+        let environment = try IndependentEnvironment()
+        let folder = tree.url(bin)
+        try #require(chmod(folder.path, 0o720) == 0)
+        defer { chmod(folder.path, 0o700) }
+        let before = tree.snapshot()
+        await #expect(throws: FileIdentity.Mismatch.self) {
+            _ = try await denied([tree.url("chosen")], on: tree.root, files: environment.services.files)
+        }
+        #expect(environment.services.files.history.entries.isEmpty && tree.snapshot() == before)
+    }
+
+    @Test func aSourceDenialDoesNotMakeAWritableTrashUnavailable() async throws {
+        let tree = try TestTree(bin + "/keep", "chosen", "chosen.txt")
+        let before = tree.snapshot()
+        var denied: Set<FilePathKey> = []
+        let item = try ChosenFile(tree.url("chosen"))
+        let error = try await #require(throws: POSIXError.self) {
+            _ = try await Trash.move(item, on: tree.root, deniedRoots: &denied, using: { _, _, _, _ in
+                throw POSIXError(.EACCES)
+            })
+        }
+        #expect(error.code == .EACCES)
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test(arguments: [false, true])
+    func aCollisionCannotRedirectTheRetry(replaceTrash: Bool) async throws {
+        let tree = try TestTree(bin + "/chosen", "source/keep", "source/chosen", "other/chosen")
+        let kept = tree.url(bin + "/chosen")
+        let item = try ChosenFile(tree.url("source/chosen"))
+        let replacing = tree.url(replaceTrash ? bin : "source")
+        let saved = tree.url("saved")
+        var denied: Set<FilePathKey> = []
+        let attempt: ExclusiveRename.Attempt = { parent, name, destination, target in
+            if target == "chosen" {
+                try FileManager.default.moveItem(at: replacing, to: saved)
+                try FileManager.default.createDirectory(at: replacing, withIntermediateDirectories: false)
+                throw POSIXError(.EEXIST)
+            }
+            try ExclusiveRename.native(parent, name, destination, target)
+        }
+        await #expect(throws: FileIdentity.Mismatch.self) {
+            _ = try await Trash.move(item, on: tree.root, deniedRoots: &denied, using: attempt)
+        }
+        let prior = replaceTrash ? saved.appending(path: "chosen") : kept
+        #expect(try String(contentsOf: prior, encoding: .utf8) == bin + "/chosen")
+        #expect(tree.text(replaceTrash ? "source/chosen" : "saved/chosen") == "source/chosen")
+        #expect(tree.text("other/chosen") == "other/chosen")
+        #expect(!tree.snapshot().contains(where: { $0.hasSuffix("chosen 2") }))
+    }
+
     @Test func aLinkedTrashNeverReceivesTheSelection() async throws {
         let tree = try TestTree("outside/\(getuid())/keep", ".Trashes -> outside", "chosen", "sibling")
         let environment = try IndependentEnvironment()
         let files = environment.services.files
         let before = tree.snapshot(), item = tree.url("chosen")
-        let pending = try await denied([item], on: tree.root, files: files)
-        #expect(pending.urls == [item] && tree.snapshot() == before && files.history.entries.isEmpty)
+        await #expect(throws: POSIXError.self) {
+            _ = try await denied([item], on: tree.root, files: files)
+        }
+        #expect(tree.snapshot() == before && files.history.entries.isEmpty)
     }
 
     @Test func aReplacementDuringTheNativeAttemptNeverMovesOrGetsOffered() async throws {
@@ -204,6 +364,12 @@ import Testing
         }
         try #require(chflags(item.path, UInt32(UF_IMMUTABLE)) == 0)
         defer { chflags(item.path, 0) }
+        let error = try await #require(throws: POSIXError.self) {
+            _ = try await denied([item], on: root, files: files)
+        }
+        #expect(error.code == .EPERM || error.code == .EACCES)
+        try #require(chmod(tree.url(bin).path, 0o500) == 0)
+        defer { chmod(tree.url(bin).path, 0o700) }
         let pending = try await denied([item], on: root, files: files)
         let plan = await Deletion.plan(.noTrash(pending), copies: files.copies)
         #expect(plan.refused == [item] && plan.choices.isEmpty)
