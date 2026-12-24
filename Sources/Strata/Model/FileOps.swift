@@ -385,6 +385,14 @@ package enum FileOps {
     package struct NoTrash: LocalizedError {
         package let urls: [URL]
 
+        /// Whether a failed move to the Trash says the disk has no usable Trash: the system calls it unsupported, or a
+        /// device left a file where the disk's Trash folder belongs (`.Trashes`, "Expected a folder, got a file").
+        package nonisolated static func explains(_ error: CocoaError) -> Bool {
+            if error.code == .featureUnsupported { return true }
+            let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
+            return underlying?.domain == NSOSStatusErrorDomain && underlying?.code == Int(errFSNotAFolder)
+        }
+
         package nonisolated var errorDescription: String? {
             String(localized: "The disk has no Trash.", comment: "Error when a disk cannot move files to the Trash")
         }
@@ -447,7 +455,7 @@ package enum FileOps {
                     moved.append((from: url, to: result as URL))
                     identities.append(FileIdentity.read(result.path ?? ""))
                 }
-            } catch let error as CocoaError where error.code == .featureUnsupported {
+            } catch let error as CocoaError where NoTrash.explains(error) {
                 return (moved, identities, NoTrash(urls: [url]))
             } catch {
                 return (moved, identities, error)
@@ -526,7 +534,7 @@ package enum FileOps {
                     moved.append((from: url, to: result as URL))
                     identities.append(FileIdentity.read(result.path ?? ""))
                 }
-            } catch let error as CocoaError where error.code == .featureUnsupported {
+            } catch let error as CocoaError where NoTrash.explains(error) {
                 noTrash.append(url)
             } catch {
                 return (moved, identities, noTrash, error)
