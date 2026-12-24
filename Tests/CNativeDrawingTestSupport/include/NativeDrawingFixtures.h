@@ -15,7 +15,7 @@ FOUNDATION_EXPORT BOOL STBadgeFontSurvivesTextRelease(void);
 FOUNDATION_EXPORT BOOL STReadViewIsFlipped(NSView *view);
 FOUNDATION_EXPORT BOOL STReadViewIsOpaque(NSView *view);
 FOUNDATION_EXPORT NSRect STConvertViewRect(NSView *view, NSRect rect);
-FOUNDATION_EXPORT BOOL STDrawingProbeIsMainThread(void);
+FOUNDATION_EXPORT void STProbeViewGeometry(NSView *view, void (^read)(NSView *));
 FOUNDATION_EXPORT NSError *_Nullable STDrawLegacyBadgeText(NSString *text, NSColor *color, NSRect tile);
 
 NS_ASSUME_NONNULL_END

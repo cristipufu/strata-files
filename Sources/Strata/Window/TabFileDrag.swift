@@ -154,7 +154,7 @@ final class TabDropFolders: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { nil }
 
     // With the system theme the usual surface binding is transparent. The tab's original
     // column headers must never show through the path or the temporary file list.
@@ -213,7 +213,7 @@ final class TabDropParentRow: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { nil }
 
     override func draw(_ dirtyRect: NSRect) {
         ThemeStyle.surface(.alternatingRow).setFill()

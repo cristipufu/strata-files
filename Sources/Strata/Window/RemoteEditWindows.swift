@@ -82,7 +82,7 @@ final class RemoteEditPanel: NSWindowController, NSWindowDelegate {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { nil }
 
     func prepare(editor: URL, current: @escaping () -> Bool, checkout: @escaping () async throws -> SFTPEditDocument,
                  publish: @escaping (SFTPEditDocument, SFTPEditDocument.Revision) async throws -> SFTPEditDocument.Save) {

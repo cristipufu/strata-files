@@ -1,5 +1,4 @@
 import AppKit
-import CNativeDrawingTestSupport
 import Testing
 @testable import Strata
 @testable import StrataFiles
@@ -595,11 +594,8 @@ struct PaneTabDropDecisionTests {
         #expect(background.alphaComponent == 1)
         #expect(preview.isOpaque)
         // AppKit reads only this constant during background drag-image conversion.
-        nonisolated(unsafe) let view = preview
-        let geometry = await Task.detached {
-            (STDrawingProbeIsMainThread(), view.isOpaque, STReadViewIsOpaque(view))
-        }.value
-        #expect(!geometry.0 && geometry.1 && geometry.2)
+        let opaque = await NativeGeometryProbe.opaque(preview) { $0.isOpaque }
+        #expect(opaque)
         fixture.strip(0).draggingEnded(drag)
     }
 
