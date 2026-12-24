@@ -79,6 +79,22 @@ struct RemoteServerTests {
         #expect(!RemoteServer.isValidBucket("ab"))
     }
 
+    @Test func s3AcceptsAnUnderscoreInTheAccessKeyID() {
+        #expect(s3Server(accessKeyID: "tid_exampleKey_123").validate() == nil)
+    }
+
+    /// The ID goes into the signed `Authorization` header, where "/", "," and "=" separate the fields.
+    @Test(arguments: ["", "tid_abc", "tid_example/key", "tid_example,key", "tid_example=key", "tid_example key",
+                      "tid_example\nkey", "tid_exämple", String(repeating: "a", count: 129)])
+    func s3RefusesWhatIsNotAnAccessKeyID(_ key: String) {
+        #expect(s3Server(accessKeyID: key).validate() == .accessKey)
+    }
+
+    private func s3Server(accessKeyID: String) -> RemoteServer {
+        RemoteServer(id: UUID().uuidString, kind: .s3, name: "b", host: "t3.storage.dev",
+                     bucket: "my-bucket", region: "auto", accessKeyID: accessKeyID)
+    }
+
     @Test func addressesNeverCarryASecret() {
         let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "w", host: "web-1", user: "deploy", port: 2222, path: "/srv")
         #expect(server.address == "sftp://deploy@web-1:2222/srv")
