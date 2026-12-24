@@ -3627,8 +3627,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Results.swift",
-    "find": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        loading.showResults()\n        sizer.cancelPending()\n        mediaInfo.cancelPending()\n        results.tally = .matched(total)",
-    "replace": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        sizer.cancelPending()\n        mediaInfo.cancelPending()\n        results.tally = .matched(total)",
+    "find": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        loading.showResults()\n        cancelMetadataReads()\n        results.tally = .matched(total)",
+    "replace": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        cancelMetadataReads()\n        results.tally = .matched(total)",
     "rule": "Directory read ownership a folder response replaces search results",
     "tests": "DirectoryReadSessionTests/resultsAndMessagesInvalidateOutstandingFolderReads"
   },
@@ -6116,8 +6116,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Actions.swift",
-    "find": "        loading.invalidate()\n        sizer.cancelPending()\n        mediaInfo.cancelPending()",
-    "replace": "        loading.invalidate()\n        sizer.cancelPending()",
+    "find": "        mediaInfo.onUpdate = nil\n        cancelMetadataReads()",
+    "replace": "        mediaInfo.onUpdate = nil\n        sizer.cancelPending()",
     "rule": "Provider media ownership closing a pane leaves media reads running",
     "tests": "ProviderMediaInfoTests/resultsMessagesAndClosingPanesCancelPendingMediaReads"
   },
@@ -14540,7 +14540,14 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "        tellingOfSizes.send(())\n",
+    "find": "        sizesArrived = []\n",
+    "replace": "",
+    "rule": "Pending folder sizes reach a closed tab or a later visit to the same folder",
+    "tests": "PaneTabsTests/closingATabOrWindowWithdrawsItsQueuedFolderSizes|PaneTabsTests/revisitingAFolderDoesNotPublishSizesFromItsPreviousVisit"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController.swift",
+    "find": "        sizeNotification?.send(())\n",
     "replace": "        tellOfSizesArrived()\n",
     "rule": "Folder sizes you ask for: the window hears once of the sizes that arrive in a stretch",
     "tests": "FolderSizerAskedTests/theWindowHearsOnceOfTheSizesThatArriveInAStretch"

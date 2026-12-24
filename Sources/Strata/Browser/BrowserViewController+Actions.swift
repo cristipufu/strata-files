@@ -184,8 +184,9 @@ extension BrowserViewController {
         expandedWatches.removeAll()
         watching.stop()
         loading.invalidate()
-        sizer.cancelPending()
-        mediaInfo.cancelPending()
+        sizer.onUpdate = nil
+        mediaInfo.onUpdate = nil
+        cancelMetadataReads()
         columnController?.stopBackgroundWork()
         galleryController?.stopBackgroundWork()
     }
