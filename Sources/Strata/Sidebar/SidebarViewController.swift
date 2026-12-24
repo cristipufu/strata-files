@@ -123,9 +123,8 @@ final class SidebarViewController: NSViewController {
         outline.target = self
         outline.action = #selector(rowClicked)
         outline.onReturn = { [weak self] in
-            guard let self, let item = outline.item(atRow: outline.selectedRow) as? SidebarItem, item.opensOnlyWhenAsked else { return false }
-            openAskedRow(item)
-            return true
+            guard let self else { return false }
+            return openAskedRow(outline.selectedRow)
         }
         outline.registerForDraggedTypes(FileDrop.types + [.sidebarFavorite, .sidebarSection])
         outline.onDragEnd = { [weak self] in
@@ -204,12 +203,20 @@ final class SidebarViewController: NSViewController {
                                  symbol: "clock", hideKey: SidebarItem.recentsKey)
         let favorites = [recents] + Places.favorites(preferences: preferences, checks: services.places).map { SidebarItem($0) }
         let pinned = Set(favorites.compactMap(\.url?.fileViewKey))
+        let waiting = waitingTarget
         displaySections([
             SidebarSection(id: "favorites", title: String(localized: "Favorites", comment: "Sidebar section title"), items: favorites),
             workspacesSection(), searchesSection(), frequentSection(besides: pinned), insightsSection(),
         ] + locationSections(besides: pinned) + [serversSection(), networkSection(), tagsSection()]) {
             if let current { highlight(current) }
+            if let waiting, let row = matchingRow(for: waiting) { selectRow(row) }
         }
+    }
+
+    /// The selected row, when it still waits for Return: nothing is shown for it yet, so only the outline knows it.
+    private var waitingTarget: SidebarTarget? {
+        guard let item = outline.item(atRow: outline.selectedRow) as? SidebarItem, item.opensOnlyWhenAsked else { return nil }
+        return item.target
     }
 
     @objc private func sectionOrderChanged() {
@@ -614,6 +621,7 @@ final class SidebarViewController: NSViewController {
         case (.workspace(let x), .workspace(let y)?): x == y
         case (.server(let x), .server(let y)?): x == y
         case (.share(let x), .share(let y)?): x.id == y.id
+        case (.nearby(let x), .nearby(let y)?): x == y
         case (.share(let share), .folder(let url)?): shareLocations.volume(for: share)?.url.fileViewKey == url.fileViewKey
         // Anywhere in that server's files.
         case (.server(let id), .folder(let url)?): services.remote.copies.server(containing: url)?.server.id == id
@@ -1140,21 +1148,21 @@ final class SidebarCellView: NSTableCellView {
 /// Clicks on a workspace or found server, the Trash's symbol and what's dropped on it, and adding favorites.
 extension SidebarViewController {
     @objc private func rowClicked() {
-        guard let item = outline.item(atRow: outline.clickedRow) as? SidebarItem, item.opensOnlyWhenAsked else { return }
-        openAskedRow(item)
+        openAskedRow(outline.clickedRow)
     }
 
-    /// Opens the workspace or found server in `item` (click, Return, VoiceOver's press); the row for where this window
-    /// is gets the selection back.
-    private func openAskedRow(_ item: SidebarItem) {
+    /// Opens the workspace or found server at `row` (click, Return, VoiceOver's press); the row for where this window
+    /// is gets the selection back. False when the row opens as soon as it's selected.
+    @discardableResult
+    private func openAskedRow(_ row: Int) -> Bool {
+        guard let item = outline.item(atRow: row) as? SidebarItem, item.opensOnlyWhenAsked else { return false }
+        restoreLocation()
         if case .workspace(let name) = item.target {
-            guard let workspace = services.workspaces.named(name) else { return }
-            restoreLocation()
-            services.workspaces.open(workspace, from: view.window)
+            if let workspace = services.workspaces.named(name) { services.workspaces.open(workspace, from: view.window) }
         } else {
-            restoreLocation()
             onSelect?(item.target)
         }
+        return true
     }
 
     @objc private func trashMayHaveChanged() {

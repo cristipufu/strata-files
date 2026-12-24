@@ -43,7 +43,7 @@ struct NearbyServer: Hashable {
 }
 
 @MainActor protocol NearbyBrowsing: AnyObject, Sendable {
-    /// The name this Mac advertises its own services under.
+    /// The name this Mac advertises its own services under, once `start` has found it out.
     var thisComputer: String? { get }
     func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void)
     /// Finishes with `CancellationError` when stopped or replaced by another resolution.
@@ -73,7 +73,8 @@ extension NearbyBrowsing {
 
 /// DNS-SD publishes names. Only the service the user picks gets resolved, and only the connection form can log in.
 @MainActor final class BonjourServers: NSObject, NearbyBrowsing, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
-    var thisComputer: String? { SCDynamicStoreCopyComputerName(nil, nil) as String? }
+    private(set) var thisComputer: String?
+    private var starting: Task<Void, Never>?
     private var browsers: [NetServiceBrowser] = []
     private var servers: Set<NearbyServer> = []
     private var update: (([NearbyServer]) -> Void)?
@@ -84,6 +85,17 @@ extension NearbyBrowsing {
         stop()
         self.update = update
         self.failed = failed
+        starting = Task { [weak self] in
+            let name = await Self.computerName()
+            guard let self, !Task.isCancelled else { return }
+            thisComputer = name
+            browse()
+        }
+    }
+
+    @concurrent private static func computerName() async -> String? { SCDynamicStoreCopyComputerName(nil, nil) as String? }
+
+    private func browse() {
         for service in NearbyServer.Service.allCases {
             let browser = NetServiceBrowser()
             browser.delegate = self
@@ -93,6 +105,8 @@ extension NearbyBrowsing {
     }
 
     func stop() {
+        starting?.cancel()
+        starting = nil
         let old = browsers
         browsers.removeAll()
         for browser in old { browser.delegate = nil; browser.stop() }

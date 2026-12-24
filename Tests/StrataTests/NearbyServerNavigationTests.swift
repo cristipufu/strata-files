@@ -69,6 +69,22 @@ import Testing
         }
     }
 
+    @Test func aRowChosenWithTheArrowKeysStaysChosenWhileServersComeAndGo() throws {
+        let fixture = try fixture()
+        defer { fixture.close() }
+        let outline = fixture.window.split.sidebar.outline
+        let newcomer = NearbyServer(name: "Basement", type: .smb, domain: "local.")
+        func chosen() -> SidebarTarget? { (outline.item(atRow: outline.selectedRow) as? SidebarItem)?.target }
+        let before = chosen()
+        try fixture.select(Self.share)
+        for found in [[Self.login, newcomer, Self.share], [Self.share]] {
+            fixture.network.find(found)
+            #expect(chosen() == .nearby(Self.share))
+        }
+        fixture.network.find([Self.login])
+        #expect(chosen() == before && fixture.network.resolved.isEmpty)
+    }
+
     @Test func aLoginIsNotAskedForOverAnotherTab() async throws {
         let fixture = try fixture()
         defer { fixture.close() }
