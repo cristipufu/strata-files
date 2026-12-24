@@ -6,13 +6,30 @@ package nonisolated struct UploadTicket: Codable, Sendable {
     let source: URL
     let folder: URL
     let server: RemoteServer
+    // Older versions sent the path derived directly from the two file URLs.
+    let destination: String?
     let mayReplace: Bool
     package let fingerprint: UploadFingerprint
+
+    var replacements: Set<String> {
+        mayReplace ? [destination.map(RemotePath.name) ?? source.lastPathComponent] : []
+    }
+
+    func approvedPath(under top: URL) throws -> String {
+        guard let parent = RemoteCopies.remotePath(of: folder, top: top) else { throw S3Error.changed }
+        let local = RemotePath.join(parent, source.lastPathComponent)
+        // The local representation may decompose accents. Keep the exact server spelling for the write.
+        guard let destination else { return local }
+        guard destination == local else { throw S3Error.changed }
+        return destination
+    }
 
     package static func decode(_ data: Data, id: UUID) -> Self? {
         guard let ticket = try? JSONDecoder().decode(Self.self, from: data), ticket.id == id,
               ticket.source.isFileURL, ticket.folder.isFileURL,
               ticket.server.kind.isObjectStorage, ticket.server.validate() == nil else { return nil }
+        if let path = ticket.destination,
+           RemotePath.checkedComponents(path)?.last != ticket.source.lastPathComponent { return nil }
         return ticket
     }
 }
@@ -29,11 +46,12 @@ package actor UploadTickets {
 
     private func url(_ id: UUID) -> URL { UploadJournal.ticketURL(id, in: storage) }
 
-    func create(source: URL, folder: URL, server: RemoteServer, mayReplace: Bool) throws -> UploadTicket? {
+    func create(source: URL, folder: URL, server: RemoteServer, destination: String, mayReplace: Bool) throws -> UploadTicket? {
         var info = stat()
         guard lstat(source.path, &info) == 0 else { throw CocoaError(.fileReadNoSuchFile) }
         guard info.st_mode & S_IFMT == S_IFREG, info.st_size >= S3Client.multipartThreshold else { return nil }
-        let ticket = UploadTicket(id: UUID(), source: source, folder: folder, server: server, mayReplace: mayReplace, fingerprint: UploadFingerprint(info))
+        let ticket = UploadTicket(id: UUID(), source: source, folder: folder, server: server, destination: destination,
+                                  mayReplace: mayReplace, fingerprint: UploadFingerprint(info))
         try storage.write(JSONEncoder().encode(ticket), to: url(ticket.id))
         return ticket
     }

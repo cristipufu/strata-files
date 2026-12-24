@@ -172,12 +172,12 @@ package actor RemoteFiles {
     private func readFolder(_ path: String, startingPath: String?, on server: RemoteServer, top: URL,
                             backend: any RemoteBackend) async throws -> (String, [ListedEntry]) {
         let requested = startingPath.flatMap { $0 == path ? $0 : nil } ?? path
-        let exact = copies.spellings.resolve(requested, under: top)
+        let exact = copies.nameSnapshot.resolve(requested, under: top)
         do { return (exact, try await backend.list(exact)) }
         catch {
             guard startingPath != nil, case SFTPError.status(SFTPError.noSuchFile, _) = error else { throw error }
             try ensureCurrent(server, top: top)
-            let composed = copies.spellings.resolve(requested, under: top, composeUnknown: true)
+            let composed = copies.nameSnapshot.resolve(requested, under: top, composeUnknown: true)
             guard !composed.utf8.elementsEqual(exact.utf8) else { throw error }
             return (composed, try await backend.list(composed))
         }
@@ -399,9 +399,10 @@ package actor RemoteFiles {
     // MARK: - Changes on the server
 
     /// The server's path for `url` and its server's ID; throws outside a server's copy.
-    private func target(_ url: URL) throws -> Target {
+    private func target(_ url: URL, selected: RemoteNameSnapshot? = nil) throws -> Target {
         guard let (server, top) = copies.server(containing: url), let path = copies.serverPath(of: url, top: top),
               !closing.contains(server.id) else { throw RemoteError.unknownServer }
+        if let selected, !selected.matches(url, path: path, top: top) { throw CancellationError() }
         return (server, top, path)
     }
 
@@ -419,10 +420,10 @@ package actor RemoteFiles {
     }
 
     private func verifySpelling(_ approved: String, under top: URL) throws {
-        guard copies.spellings.resolve(approved, under: top).utf8.elementsEqual(approved.utf8) else { throw CancellationError() }
+        guard copies.nameSnapshot.resolve(approved, under: top).utf8.elementsEqual(approved.utf8) else { throw CancellationError() }
     }
 
-    private typealias Target = (server: RemoteServer, top: URL, path: String)
+    fileprivate typealias Target = (server: RemoteServer, top: URL, path: String)
 
     /// Keep caller order. A sibling selection can be huge, so check only the ancestors on the same server.
     /// The server root can neither take part nor hide a selected child.
@@ -480,9 +481,12 @@ package actor RemoteFiles {
         return result
     }
 
-    package func discardUpload(_ source: URL, into folder: URL, expected: RemoteServer, journal: UploadJournal) async throws {
-        let destination = folder.appending(path: source.lastPathComponent)
-        try await withObject(destination, expected: expected) { try await $0.discardUpload(source, path: $1, journal: journal) }
+    package func discardUpload(_ source: URL, into folder: URL, expected: RemoteServer, destination: String, journal: UploadJournal) async throws {
+        try await withObject(folder, expected: expected) { backend, path in
+            guard RemotePath.parent(destination) == path, RemotePath.name(destination) == source.lastPathComponent else { throw S3Error.changed }
+            // The journal and the original key own the staged object even if the cached name was reused.
+            try await backend.discardUpload(source, path: destination, journal: journal)
+        }
     }
 
     package func downloadLink(for url: URL, expected: RemoteServer, expires: Int) async throws -> URL {
@@ -503,9 +507,9 @@ package actor RemoteFiles {
     }
 
     /// Lists `folder` again now (after a change).
-    private func relist(_ folder: URL) async {
+    private func relist(_ folder: URL, startingPath: String? = nil) async {
         invalidate(folder)
-        await refresh(folder)
+        try? await update(folder, startingPath: startingPath)
     }
 
     package nonisolated func needsReload(_ urls: [URL]) -> Bool {
@@ -573,8 +577,8 @@ package actor RemoteFiles {
     }
 
     /// The names in `folder` on the server now (not as last listed); the copy is brought up to date too.
-    package func names(in folder: URL, expected: RemoteServer? = nil) async throws -> Set<String> {
-        let (server, top, path) = try target(folder)
+    package func names(in folder: URL, expected: RemoteServer? = nil, selected: RemoteNameSnapshot? = nil) async throws -> Set<String> {
+        let (server, top, path) = try target(folder, selected: selected)
         if let expected, server != expected { throw CancellationError() }
         let backend = try await serverBackends(server)
         try ensureCurrent(server, top: top, mapping: folder, to: path)
@@ -585,10 +589,19 @@ package actor RemoteFiles {
         return names
     }
 
+    package func clashes(for urls: [URL], in folder: URL, expected: RemoteServer, selected: RemoteUploadSelection) async throws -> [String] {
+        let existing = try await names(in: folder, expected: expected, selected: selected.names)
+        return try urls.compactMap { url in
+            try Task.checkCancellation()
+            return existing.firstIndex(of: url.lastPathComponent).map { existing[$0] }
+        }
+    }
+
     /// A new folder named `name` in `folder`; where it is in the copy.
     package func makeFolder(named name: String, in folder: URL, expected: RemoteServer? = nil,
+                            selected: RemoteNameSnapshot? = nil,
                             progress: RemoteChangeProgress = RemoteChangeProgress()) async throws -> URL {
-        let (server, _, _, newPath, backend) = try await newItem(named: name, in: folder, expected: expected)
+        let (server, _, _, newPath, backend) = try await newItem(named: name, in: folder, expected: expected, selected: selected)
         try await change(in: folder, on: server, progress: progress) {
             try await backend.makeFolder(newPath)
         }
@@ -598,8 +611,9 @@ package actor RemoteFiles {
     /// An empty file named `name` in `folder`, made on the server; where it is in the copy. Written under a temporary
     /// name, then renamed into place: like any rename here, never over something that's there.
     package func makeFile(named name: String, in folder: URL, expected: RemoteServer? = nil,
+                          selected: RemoteNameSnapshot? = nil,
                           progress: RemoteChangeProgress = RemoteChangeProgress()) async throws -> URL {
-        let (server, top, path, newPath, backend) = try await newItem(named: name, in: folder, expected: expected)
+        let (server, top, path, newPath, backend) = try await newItem(named: name, in: folder, expected: expected, selected: selected)
         try await change(in: folder, on: server, progress: progress) {
             try await publishEmptyFile(name, at: newPath, in: path, server: server, top: top, backend: backend)
         }
@@ -631,10 +645,10 @@ package actor RemoteFiles {
 
     /// Where a new item named `name` goes in `folder` on its server, checked free just before it's made. A name that
     /// can't be used, a folder of a server other than `expected`, or a name already there is refused.
-    private func newItem(named name: String, in folder: URL, expected: RemoteServer?) async throws
+    private func newItem(named name: String, in folder: URL, expected: RemoteServer?, selected: RemoteNameSnapshot?) async throws
         -> (server: RemoteServer, top: URL, folderPath: String, path: String, backend: any RemoteBackend) {
         guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: "That name can’t be used.")) }
-        let (server, top, path) = try target(folder)
+        let (server, top, path) = try target(folder, selected: selected)
         if let expected, server != expected { throw CancellationError() }
         let newPath = RemotePath.join(path, name)
         if server.browsesBuckets { _ = try ObjectAccountPath(newPath, provider: server.kind, requiresObject: true) }
@@ -647,9 +661,10 @@ package actor RemoteFiles {
 
     /// Renames the item at `url` on the server; where it is in the copy now.
     package func rename(_ url: URL, to name: String, expected: RemoteServer? = nil,
+                        selected: RemoteNameSnapshot? = nil,
                         progress: RemoteChangeProgress = RemoteChangeProgress()) async throws -> URL {
         guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: "That name can’t be used.")) }
-        let (server, top, path) = try target(url)
+        let (server, top, path) = try target(url, selected: selected)
         if let expected, server != expected { throw CancellationError() }
         guard path != "/" else { throw RemoteError.refused(String(localized: "The server’s top folder can’t be renamed.")) }
         if server.browsesBuckets { _ = try ObjectAccountPath(path, provider: server.kind, requiresObject: true) }
@@ -696,10 +711,11 @@ package actor RemoteFiles {
     /// Moves items within one server into `folder`: a rename there, nothing downloaded. Items on another server are
     /// refused (they'd have to come through this Mac). Returns where they are in the copy now.
     package func move(_ urls: [URL], into folder: URL, expected: RemoteServer? = nil,
+                      selected: RemoteNameSnapshot? = nil,
                       progress: RemoteChangeProgress = RemoteChangeProgress()) async throws -> [URL] {
-        let (server, top, destination) = try target(folder)
+        let (server, top, destination) = try target(folder, selected: selected)
         if let expected, server != expected { throw CancellationError() }
-        let sources = try urls.map { ($0, try target($0)) }
+        let sources = try urls.map { ($0, try target($0, selected: selected)) }
         guard sources.allSatisfy({ $0.1.server.id == server.id }) else {
             throw RemoteError.refused(String(localized: "Items can only be moved within one server. Copy them to this Mac first."))
         }
@@ -737,34 +753,129 @@ package actor RemoteFiles {
         return moved
     }
 
-    /// Returns nil for injected providers without streaming support, before changing any destination.
-    package func relay(_ url: URL, from expectedSource: RemoteServer, into folder: URL, expected: RemoteServer,
-                       replacing: Set<String>, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws -> URL? {
-        let input = try target(url), output = try target(folder)
-        guard input.server == expectedSource, output.server == expected else { throw CancellationError() }
-        let name = RemotePath.name(input.path)
-        guard input.path != "/", ContainerCopies.isSafeName(name) else { throw POSIXError(.EINVAL) }
+    /// Resolve every source and destination before preparing a provider or sending the first byte.
+    /// A plan carries only this selection, so a transfer needn't keep every listing in memory.
+    package nonisolated struct Upload: Sendable {
+        package nonisolated struct Item: Sendable {
+            package let source: URL
+            package let destination: String
+            package let mayReplace: Bool
+            fileprivate let origin: Target?
+            package var isRemote: Bool { origin != nil }
+        }
+
+        fileprivate let folder: URL
+        fileprivate let output: Target
+        fileprivate let savedFolder: String?
+        package let items: [Item]
+        package let usesRelay: Bool
+
+        fileprivate init(folder: URL, output: Target, savedFolder: String?, items: [Item]) {
+            self.folder = folder
+            self.output = output
+            self.savedFolder = savedFolder
+            self.items = items
+            usesRelay = items.contains(where: \.isRemote)
+        }
+
+        package var single: Item? { items.count == 1 ? items.first : nil }
+        package func individually() -> some Sequence<Upload> {
+            items.lazy.map { Upload(folder: folder, output: output, savedFolder: savedFolder, items: [$0]) }
+        }
+    }
+
+    package func planUpload(_ sources: [URL], into folder: URL, skipping: Set<String>, replacing: Set<String>,
+                            expected: RemoteServer?, selected: RemoteUploadSelection? = nil, resumingAt savedPath: String? = nil) throws -> Upload {
+        let output = try target(folder, selected: selected?.names)
+        if let expected, output.server != expected { throw CancellationError() }
+        // The user can resume before the first listing. The ticket supplies the server spelling.
+        // Any known spelling must still agree, including after connecting.
+        let savedFolder = savedPath.map(RemotePath.parent)
+        if let savedFolder {
+            guard savedFolder == output.path, sources.count == 1, output.server.kind.isObjectStorage else { throw S3Error.changed }
+            try verifySpelling(savedFolder, under: output.top)
+        }
+        let path = savedFolder ?? output.path
+        if output.server.browsesBuckets {
+            _ = try ObjectAccountPath(path, provider: output.server.kind, requiresObject: false)
+        }
+        var names = Set<String>()
+        let items = try sources.compactMap { url -> Upload.Item? in
+            try Task.checkCancellation()
+            guard !skipping.contains(url.lastPathComponent) else { return nil }
+            guard url.isFileURL else { throw POSIXError(.EINVAL) }
+            let input = copies.contains(url) ? try target(url, selected: selected?.names) : nil
+            if let input, let selected, selected.servers[input.server.id] != input.server { throw CancellationError() }
+            let name = input.map { RemotePath.name($0.path) } ?? url.lastPathComponent
+            guard ContainerCopies.isSafeName(name) else { throw POSIXError(.EINVAL) }
+            guard names.insert(name).inserted else { throw RemoteError.exists(name) }
+            let destination = try uploadDestination(name, in: path, top: output.top, replacing: replacing)
+            if let savedPath, !destination.path.utf8.elementsEqual(savedPath.utf8) { throw S3Error.changed }
+            if let input { try validateRelay(from: input, to: destination.path, on: output.server) }
+            return Upload.Item(source: url, destination: destination.path, mayReplace: destination.mayReplace, origin: input)
+        }
+        return Upload(folder: folder, output: output, savedFolder: savedFolder, items: items)
+    }
+
+    private func validateRelay(from input: Target, to targetPath: String, on expected: RemoteServer) throws {
+        guard input.path != "/" else { throw POSIXError(.EINVAL) }
         if input.server.browsesBuckets { _ = try ObjectAccountPath(input.path, provider: input.server.kind, requiresObject: true) }
-        let (targetPath, mayReplace) = try uploadDestination(name, in: output.path, top: output.top, replacing: replacing)
         if expected.browsesBuckets { _ = try ObjectAccountPath(targetPath, provider: expected.kind, requiresObject: true) }
         if input.server.containsCopyDestination(source: input.path, destination: targetPath, on: expected) {
             throw POSIXError(.EINVAL)
         }
+    }
+
+    private func validateFolder(_ plan: Upload) throws {
+        let output = plan.output
+        if let saved = plan.savedFolder {
+            try ensureCurrent(output.server, top: output.top)
+            try verifySpelling(saved, under: output.top)
+        } else {
+            try ensureCurrent(output.server, top: output.top, mapping: plan.folder, to: output.path)
+        }
+    }
+
+    private func validate(_ item: Upload.Item, in plan: Upload) throws {
+        try validateFolder(plan)
+        if let input = item.origin {
+            try ensureCurrent(input.server, top: input.top, mapping: item.source, to: input.path)
+        }
+        if item.mayReplace { try verifySpelling(item.destination, under: plan.output.top) }
+    }
+
+    package func validateUpload(_ plan: Upload) throws {
+        for item in plan.items { try validate(item, in: plan) }
+    }
+
+    func relay(_ url: URL, from expectedSource: RemoteServer, into folder: URL, expected: RemoteServer,
+               replacing: Set<String>, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws -> URL? {
+        let plan = try planUpload([url], into: folder, skipping: [], replacing: replacing, expected: expected)
+        guard plan.single?.origin?.server == expectedSource else { throw CancellationError() }
+        return try await relay(plan, stop: stop, progress: progress)
+    }
+
+    /// Returns nil for injected providers without streaming support, before changing any destination.
+    package func relay(_ plan: Upload, stop: StopFlag, progress: @escaping @Sendable (Int64) -> Void) async throws -> URL? {
+        guard let item = plan.single, let input = item.origin else { throw POSIXError(.EINVAL) }
+        let output = plan.output, folder = plan.folder
+        try validate(item, in: plan)
         guard let source = try await serverBackends(input.server) as? any RemoteRelaySource,
-              let destination = try await serverBackends(expected) as? any RemoteRelayDestination else { return nil }
+              let destination = try await serverBackends(output.server) as? any RemoteRelayDestination else {
+            try validate(item, in: plan)
+            return nil
+        }
         let relay = RemoteRelay(source: source, destination: destination, stop: stop, validate: {
-            try await self.ensureCurrent(input.server, top: input.top, mapping: url, to: input.path)
-            try await self.ensureCurrent(expected, top: output.top, mapping: folder, to: output.path)
-            if mayReplace { try await self.verifySpelling(targetPath, under: output.top) }
+            try await self.validate(item, in: plan)
         }, progress: progress)
-        do { try await relay.copy(input.path, to: targetPath, replacing: mayReplace, bytes: Counter()) }
+        do { try await relay.copy(input.path, to: item.destination, replacing: item.mayReplace, bytes: Counter()) }
         catch {
-            if (try? ensureCurrent(expected, top: output.top)) != nil { await relist(folder) }
+            if (try? ensureCurrent(output.server, top: output.top)) != nil { await relist(folder) }
             throw error
         }
-        try ensureCurrent(expected, top: output.top)
+        try ensureCurrent(output.server, top: output.top)
         await relist(folder)
-        return folder.appending(path: name)
+        return folder.appending(path: item.source.lastPathComponent)
     }
 
     /// The decision carries the spelling the server reported when it asked. A later listing can have
@@ -780,36 +891,35 @@ package actor RemoteFiles {
     /// Copies `sources` (files and folders on this Mac) into `folder` on the server. Items named in `skipping` are left
     /// out. Only names in `replacing` can replace a file or merge with an existing folder. `progress` gets the bytes
     /// sent so far. Returns where the items are in the copy.
-    package func upload(_ sources: [URL], into folder: URL, skipping: Set<String> = [], replacing: Set<String> = [], expected: RemoteServer? = nil, stop: StopFlag, journal: UploadJournal? = nil,
+    func upload(_ sources: [URL], into folder: URL, skipping: Set<String> = [], replacing: Set<String> = [],
+                expected: RemoteServer? = nil, stop: StopFlag, journal: UploadJournal? = nil,
                 progress: @escaping @Sendable (Int64) -> Void) async throws -> [URL] {
-        let (server, top, path) = try target(folder)
-        if let expected, server != expected { throw CancellationError() }
-        if server.browsesBuckets { _ = try ObjectAccountPath(path, provider: server.kind, requiresObject: false) }
-        var names = Set<String>()
-        let uploads = try sources.compactMap { source -> (URL, String, Bool)? in
-            let name = source.lastPathComponent
-            guard !skipping.contains(name), ContainerCopies.isSafeName(name) else { return nil }
-            guard names.insert(name).inserted else { throw RemoteError.exists(name) }
-            let destination = try uploadDestination(name, in: path, top: top, replacing: replacing)
-            return (source, destination.path, destination.mayReplace)
-        }
-        guard !uploads.isEmpty else { return [] }
+        let plan = try planUpload(sources, into: folder, skipping: skipping, replacing: replacing, expected: expected)
+        return try await upload(plan, stop: stop, journal: journal, progress: progress)
+    }
+
+    package func upload(_ plan: Upload, stop: StopFlag, journal: UploadJournal? = nil,
+                        progress: @escaping @Sendable (Int64) -> Void) async throws -> [URL] {
+        guard !plan.items.isEmpty else { return [] }
+        let (server, top, _) = plan.output, folder = plan.folder
+        try validateFolder(plan)
         let backend = try await serverBackends(server)
         let sent = Counter()
         var placed: [URL] = []
         do {
-            for (source, destination, mayReplace) in uploads {
+            try validateUpload(plan)
+            for (index, item) in plan.items.enumerated() {
                 if stop.isSet { throw SFTPError.stopped }
-                try ensureCurrent(server, top: top, mapping: folder, to: path)
-                if mayReplace { try verifySpelling(destination, under: top) }
-                try await send(source, to: destination, server: server, top: top, backend: backend, stop: stop, journal: journal, mayReplace: mayReplace, sent: sent, progress: progress)
-                placed.append(folder.appending(path: source.lastPathComponent))
+                if index > 0 { try validate(item, in: plan) }
+                try await send(item.source, to: item.destination, server: server, top: top, backend: backend, stop: stop,
+                               journal: journal, mayReplace: item.mayReplace, sent: sent, progress: progress)
+                placed.append(folder.appending(path: item.source.lastPathComponent))
             }
         } catch {
-            if (try? ensureCurrent(server, top: top)) != nil { await relist(folder) }
+            if (try? ensureCurrent(server, top: top)) != nil { await relist(folder, startingPath: plan.savedFolder) }
             throw error
         }
-        if (try? ensureCurrent(server, top: top)) != nil { await relist(folder) }
+        if (try? ensureCurrent(server, top: top)) != nil { await relist(folder, startingPath: plan.savedFolder) }
         return placed
     }
 

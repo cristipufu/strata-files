@@ -209,7 +209,7 @@ import StrataArchives
         self.homeFolder = homeFolder
         self.folderNames = FolderNames(read: FolderNames.read)
         self.remote = remote
-        remoteEditors = RemoteEditWindows(remote: remote, storage: transfers.history.storage)
+        remoteEditors = RemoteEditWindows(remote: remote, storage: transfers.history.storage, show: windows.show)
         self.remoteBrowsing = remoteBrowsing ?? remote.browsing
         self.containers = containers
         self.containerStore = containerStore

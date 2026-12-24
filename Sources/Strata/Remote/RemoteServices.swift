@@ -16,6 +16,9 @@ package final class RemoteServices {
     package let connections: RemoteConnections
     package let notifications: NotificationCenter
     package var copies: RemoteCopyStore { files.copies }
+    package var uploadSelection: RemoteUploadSelection {
+        RemoteUploadSelection(names: copies.nameSnapshot, servers: servers.registry.snapshot)
+    }
     package var browsing: RemoteBrowsing { RemoteBrowsing(sessions: sessions, files: files) }
 
     private init(servers: RemoteServerStore, status: RemoteStatus, sessions: RemoteSessions, files: RemoteFiles,

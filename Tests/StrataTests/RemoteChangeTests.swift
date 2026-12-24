@@ -370,6 +370,94 @@ import Testing
         #expect(fixture.volume.contents.withLock { $0["/drafts/a"] } == .file(Data("keep".utf8)))
     }
 
+    @Test func aDismissedServerDeleteCannotBeAnsweredAgain() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.windows.detach() }
+        let sheet = try fixture.confirmation(in: fixture.browser)
+        sheet.answer(.alertSecondButtonReturn)
+        sheet.answer(.alertFirstButtonReturn)
+        for job in fixture.queue.jobs { await job.finished() }
+        #expect(fixture.queue.jobs.isEmpty)
+        #expect(fixture.volume.contents.withLock { $0["/draft/a"] } == .file(Data()))
+        fixture.expectNeighborsIntact()
+    }
+
+    @Test func closingAPaneCancelsItsPendingUploadCheck() async throws {
+        let response = Reply(), pending = Mutex(false)
+        defer { response.release() }
+        let fixture = try await Fixture(beforeList: { path, _ in
+            if path == "/drafts", pending.withLock({ $0 }) { try response.hold() }
+        })
+        defer { fixture.windows.detach() }
+        let local = try TestTree("a")
+        pending.withLock { $0 = true }
+        fixture.browser.serverCommands.copy([local.url("a")], into: fixture.sibling, move: false)
+        let work = try #require(fixture.browser.commandWork)
+        try await response.wait()
+        fixture.browser.stopBackgroundWork()
+        pending.withLock { $0 = false }
+        response.release()
+        await work.value
+        #expect(work.isCancelled)
+        #expect(fixture.queue.jobs.isEmpty && fixture.windows.alerts.isEmpty)
+        fixture.expectNeighborsIntact()
+    }
+
+    enum UploadDecision: CaseIterable { case replace, dismiss, close, revisit, changeSpelling }
+
+    @Test(arguments: UploadDecision.allCases)
+    func aReplacementBelongsToOneAnswerInTheOriginalPane(_ choice: UploadDecision) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.windows.detach() }
+        let local = try TestTree("draft.txt")
+        let source = local.url("draft.txt")
+        try Data("new".utf8).write(to: source)
+        let browser = fixture.browser
+        let destination: URL
+        if choice == .changeSpelling {
+            fixture.volume.contents.withLock {
+                $0["/Café"] = .directory
+                $0["/Café/draft.txt"] = .file(Data("keep".utf8))
+            }
+            await fixture.services.remote.files.invalidate(fixture.top)
+            await fixture.services.remote.files.refresh(fixture.top)
+            destination = fixture.top.appending(path: "Café", directoryHint: .isDirectory)
+        } else {
+            destination = fixture.top
+        }
+        browser.serverCommands.copy([source], into: destination, move: false)
+        await browser.commandWork?.value
+        let sheet = try #require(fixture.windows.alerts.last)
+        try #require(fixture.queue.jobs.isEmpty)
+        switch choice {
+        case .replace: break
+        case .dismiss: sheet.answer(.alertThirdButtonReturn)
+        case .close: browser.stopBackgroundWork()
+        case .revisit:
+            browser.load(fixture.sibling)
+            await browser.directoryReads.task?.value
+            browser.load(fixture.top)
+            await browser.directoryReads.task?.value
+        case .changeSpelling:
+            let other = ListedEntry(name: "Cafe\u{301}", kind: .directory, size: 0, mode: 0o755, modified: nil, linkTarget: "")
+            fixture.services.remote.copies.spellings.record(.init(visible: [other]), at: "/", under: fixture.top)
+        }
+        sheet.answer(.alertFirstButtonReturn)
+        sheet.answer(.alertFirstButtonReturn)
+        for job in fixture.queue.jobs { await job.finished() }
+        let items = fixture.volume.contents.withLock { $0 }
+        if choice == .replace {
+            #expect(fixture.queue.jobs.count == 1 && fixture.queue.jobs.first?.state == .finished)
+            #expect(items["/draft.txt"] == .file(Data("new".utf8)))
+        } else {
+            #expect(fixture.queue.jobs.allSatisfy { $0.state == .cancelled })
+            if choice == .changeSpelling { #expect(items["/Café/draft.txt"] == .file(Data("keep".utf8))) }
+            fixture.expectNeighborsIntact()
+        }
+        #expect(items["/drafts/a"] == .file(Data("keep".utf8)))
+        #expect(try Data(contentsOf: source) == Data("new".utf8))
+    }
+
     @Test func aClosedPaneReleasesItsPendingCompletionWhileTheQueueFinishes() async throws {
         let sent = Reply()
         defer { sent.release() }

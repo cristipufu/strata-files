@@ -1,15 +1,34 @@
 import Foundation
 import Synchronization
 
-/// A file URL can decompose an accent at any level. Keep the server's bytes for the non-ASCII names
-/// represented in this copy. Lookups from menus and the Inspector never have to open a directory.
-nonisolated final class RemoteSpellings: Sendable {
-    private typealias Names = [String: String]
-    private let folders = Mutex<[String: Names]>([:])
+/// Take both snapshots before asking about replacements. A server can be edited in another window
+/// while the sheet is open, and an upload can read from more than one server.
+package nonisolated struct RemoteUploadSelection: Sendable {
+    package let names: RemoteNameSnapshot
+    let servers: [String: RemoteServer]
+
+    package init(names: RemoteNameSnapshot, servers: [String: RemoteServer]) {
+        self.names = names
+        self.servers = servers
+    }
+}
+
+/// Capture the mapping when the command is issued, even if a large selection will be resolved
+/// later on the server actor. The dictionary shares storage until a listing changes it.
+package nonisolated struct RemoteNameSnapshot: Sendable {
+    fileprivate let folders: [String: [String: String]]
+
+    package func path(of url: URL, top: URL) -> String? {
+        guard let path = RemoteCopies.remotePath(of: url, top: top) else { return nil }
+        return resolve(path, under: top)
+    }
+
+    func matches(_ url: URL, path: String, top: URL) -> Bool {
+        self.path(of: url, top: top)?.utf8.elementsEqual(path.utf8) == true
+    }
 
     func resolve(_ path: String, under top: URL, composeUnknown: Bool = false) -> String {
         // A server name can decompose entirely to ASCII in a file URL, including Greek punctuation.
-        let folders = self.folders.withLock { $0 }
         guard !folders.isEmpty || composeUnknown else { return path }
         var local = top.path
         return PathSpelling.normalizedComponents(path).reduce("/") { parent, part in
@@ -18,6 +37,15 @@ nonisolated final class RemoteSpellings: Sendable {
             return RemotePath.join(parent, name)
         }
     }
+}
+
+/// A file URL can decompose an accent at any level. Keep the server's bytes for the non-ASCII names
+/// represented in this copy. Lookups from menus and the Inspector never have to open a directory.
+nonisolated final class RemoteSpellings: Sendable {
+    private typealias Names = [String: String]
+    private let folders = Mutex<[String: Names]>([:])
+
+    var snapshot: RemoteNameSnapshot { folders.withLock { RemoteNameSnapshot(folders: $0) } }
 
     func record(_ listing: CopyWriter.Applied, at path: String, under top: URL) {
         var names: Names = [:]

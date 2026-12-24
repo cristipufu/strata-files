@@ -72,7 +72,7 @@ nonisolated extension RemoteBackend {
 
 package nonisolated enum RemotePath {
     /// Validate a protocol path as supplied. Normalizing it could silently change the target of a write.
-    static func checkedComponents(_ path: String, allowingTrailingSlash: Bool = false) -> [String]? {
+    package static func checkedComponents(_ path: String, allowingTrailingSlash: Bool = false) -> [String]? {
         let scalars = path.unicodeScalars
         guard scalars.first == "/" else { return nil }
         if path == "/" { return [] }

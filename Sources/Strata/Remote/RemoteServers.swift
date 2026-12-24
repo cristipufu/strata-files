@@ -79,6 +79,7 @@ package nonisolated final class RemoteServerRegistry: Sendable {
     }
 
     package func server(id: String) -> RemoteServer? { servers.withLock { $0[id] } }
+    var snapshot: [String: RemoteServer] { servers.withLock { $0 } }
 }
 
 package nonisolated enum RemoteRegistry {

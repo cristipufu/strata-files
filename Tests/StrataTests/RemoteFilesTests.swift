@@ -1033,6 +1033,101 @@ struct ServerSpellingTests {
 
     enum PendingChange: CaseIterable { case deletion, rename, moveSource, moveDestination, creation, upload, replacement, relay }
 
+    @Test func aQueuedRenameCannotSwitchToTheNextListing() async throws {
+        let env = try IndependentEnvironment(), queue = env.services.transfers
+        let backend = ExactNameBackend(["/": [file(composed), file("other")]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        await files.refresh(top)
+        let item = top.appending(path: composed)
+        let change = RemoteChange.rename(item, to: "changed")
+        let job = RemoteChangeJob(change, server: identity, files: files)
+        backend.set("/", to: [file(decomposed), file("other")])
+        await files.invalidate(top)
+        await files.refresh(top)
+        try #require(queue.add(job))
+        await job.finished()
+        #expect(job.state == .cancelled && backend.changes.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func aQueuedUploadKeepsBothEndsOfTheTransfer(remoteSource: Bool) async throws {
+        let backend = ExactNameBackend(["/": [.folder(composed), .folder("other")], "/" + composed: [file("item")], "/other": []])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let providers = CopyProviders(servers: files, containers: ContainerFiles(copies: ContainerCopyStore(root: cache.url("containers"))))
+        await files.refresh(top)
+        let selected = top.appending(path: composed)
+        let source = remoteSource ? selected.appending(path: "item") : cache.url("other/keep")
+        let destination = remoteSource ? top.appending(path: "other") : selected
+        let job = RemoteUploadJob([source], into: destination, expected: identity, files: files, copies: providers,
+                                  selected: .init(names: copies.nameSnapshot, servers: [identity.id: identity]))
+        backend.set("/", to: [.folder(decomposed), .folder("other")])
+        backend.set("/" + decomposed, to: [file("item")])
+        await files.invalidate(top)
+        await files.refresh(top)
+        job.start()
+        await job.finished()
+        #expect(job.state == .cancelled && backend.changes.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func anUploadKeepsItsQueueUntilItFinishesAndReleasesItsCallbacks(cancel: Bool) async throws {
+        let env = try IndependentEnvironment(), backend = RecordingBackend()
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let providers = CopyProviders(servers: files, containers: ContainerFiles(copies: ContainerCopyStore(root: cache.url("containers"))))
+        var queue: TransferQueue? = TransferQueue(preferences: env.preferences, history: env.services.transfers.history, copies: providers)
+        weak let owner = queue
+        let job = RemoteUploadJob([cache.url("other/keep")], into: top, expected: identity, files: files, copies: providers,
+                                  selected: .init(names: copies.nameSnapshot, servers: [identity.id: identity]))
+        var finishes = 0
+        job.onFinish = { _ in finishes += 1 }
+        queue?.add(job)
+        queue?.add(job)
+        queue = nil
+        #expect(owner?.jobs.count == 1)
+        if cancel { job.cancel() }
+        await job.finished()
+        #expect(finishes == 1 && job.onChange == nil && job.onFinish == nil)
+        #expect(job.state == (cancel ? .cancelled : .finished))
+        #expect(backend.changes == (cancel ? [] : ["upload /keep"]))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while owner != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(owner == nil)
+    }
+
+    enum SecondSource: CaseIterable { case original, changedName, changedServer, duplicate, webAddress }
+
+    @Test(arguments: SecondSource.allCases)
+    func mixedUploadsCheckTheWholeBatchBeforeSendingTheFirstFile(_ second: SecondSource) async throws {
+        let destination = top.appending(path: "other")
+        let backend = ExactNameBackend(["/": [.folder(composed), .folder("other")], "/" + composed: [file("item")], "/other": []])
+        let connections = Mutex(0)
+        let files = RemoteFiles(copies: copies, backends: { _ in
+            connections.withLock { $0 += 1 }
+            return backend
+        })
+        let providers = CopyProviders(servers: files, containers: ContainerFiles(copies: ContainerCopyStore(root: cache.url("containers"))))
+        let name = second == .duplicate ? "keep" : "item"
+        var remote = top.appending(path: composed).appending(path: name)
+        if second == .webAddress { remote = try #require(URL(string: "https://fixture.invalid" + remote.path(percentEncoded: true))) }
+        copies.spellings.record(.init(visible: [.folder(composed)]), at: "/", under: top)
+        var saved = identity
+        if second == .changedServer { saved.host = "old.invalid" }
+        let selection = RemoteUploadSelection(names: copies.nameSnapshot, servers: [identity.id: saved])
+        let job = RemoteUploadJob([cache.url("other/keep"), remote], into: destination, expected: identity,
+                                  files: files, copies: providers, selected: selection)
+        if second == .changedName { copies.spellings.record(.init(visible: [.folder(decomposed)]), at: "/", under: top) }
+        job.start()
+        await job.finished()
+        if second == .original {
+            #expect(job.state == .finished && backend.changes == ["upload /other/keep", "receive /other/item"])
+            #expect(job.createdItems.map(\.lastPathComponent) == ["keep", "item"])
+        } else {
+            #expect(job.state == (second == .duplicate || second == .webAddress ? .failed : .cancelled))
+            #expect(connections.withLock { $0 } == 0 && backend.changes.isEmpty)
+        }
+        #expect(cache.snapshot().contains("other/keep"))
+    }
+
     @Test(arguments: PendingChange.allCases)
     func aDifferentSpellingWhileConnectingCancelsThePendingChange(_ change: PendingChange) async throws {
         let original: ListedEntry = change == .replacement ? file(composed) : .folder(composed)
@@ -1066,6 +1161,47 @@ struct ServerSpellingTests {
         #expect(backend.changes.isEmpty)
     }
 
+    enum ReopenedTarget: CaseIterable { case original, notListedYet, otherFolder, otherFile }
+
+    @Test(arguments: ReopenedTarget.allCases)
+    func aResumedReplacementStillBelongsToTheApprovedPath(_ reopened: ReopenedTarget) async throws {
+        let env = try IndependentEnvironment(), queue = env.services.transfers
+        let server = RemoteServer(id: UUID().uuidString, kind: .s3, name: "test", host: "storage.example", bucket: "bucket",
+                                  region: "auto", accessKeyID: "test12345")
+        let store = RemoteCopyStore(root: cache.url("objects")) { _ in server }
+        let top = store.top(of: server.id), folder = top.appending(path: composed)
+        store.spellings.record(.init(visible: [file(composed)]), at: "/" + composed, under: top)
+        let source = cache.url(decomposed)
+        try Data().write(to: source)
+        let handle = try FileHandle(forWritingTo: source)
+        try handle.truncate(atOffset: UInt64(S3Client.multipartThreshold))
+        try handle.close()
+        let unavailable = RemoteFiles(copies: store, backends: { _ in throw RemoteError.unknownServer })
+        let providers = CopyProviders(servers: unavailable, containers: ContainerFiles(copies: ContainerCopyStore(root: cache.url("containers"))))
+        let original = TransferQueue(preferences: env.preferences, history: queue.history, copies: providers)
+        let upload = RemoteUploadJob([source], into: folder, expected: server, replacing: [composed], files: unavailable,
+                                     copies: providers, selected: .init(names: store.nameSnapshot, servers: [server.id: server]))
+        original.add(upload)
+        await upload.finished()
+        try #require(upload.state == .failed && upload.ticket != nil)
+
+        let restored = RemoteCopyStore(root: store.root) { _ in server }
+        let parent = reopened == .otherFolder ? decomposed : composed
+        let child = reopened == .otherFile ? decomposed : composed
+        if reopened != .notListedYet { restored.spellings.record(.init(visible: [file(child)]), at: "/" + parent, under: top) }
+        let backend = RecordingBackend()
+        try await queue.restoreUploads(files: RemoteFiles(copies: restored, backends: { _ in backend }))
+        let job = try #require(queue.jobs.first as? RemoteUploadJob)
+        job.resume()
+        await job.finished()
+        if reopened == .original || reopened == .notListedYet {
+            #expect(job.state == .finished)
+            #expect(backend.changes.map(FilePathKey.init) == [FilePathKey("upload /" + composed + "/" + composed)])
+        } else {
+            #expect(job.state == .failed && backend.changes.isEmpty)
+        }
+    }
+
     @MainActor @Test func deletionCannotSwitchToAReplacementBetweenConfirmationAndExecution() async throws {
         let backend = ExactNameBackend(["/": [.file("other"), file(composed)]])
         let files = RemoteFiles(copies: copies, backends: { _ in backend })
@@ -1077,7 +1213,7 @@ struct ServerSpellingTests {
         await files.invalidate(top)
         await files.refresh(top)
         await #expect(throws: CancellationError.self) {
-            _ = try await change.perform(files, identity, RemoteChangeProgress())
+            _ = try await change.perform(files, identity, RemoteChangeProgress(), copies.nameSnapshot)
         }
         #expect(backend.changes.isEmpty)
     }

@@ -321,8 +321,8 @@ struct RemoteCopyOwnershipTests {
             _ = try await browsing.open(original)
         }
         let copyProviders = CopyProviders(servers: files, containers: ContainerFiles(copies: ContainerCopyStore(root: tree.url("containers"))))
-        let upload = RemoteUploadJob([tree.url("local/sub")], into: destination, expected: original,
-                                     files: files, copies: copyProviders)
+        let upload = RemoteUploadJob([tree.url("local/sub")], into: destination, expected: original, files: files, copies: copyProviders,
+                                     selected: .init(names: files.copies.nameSnapshot, servers: [original.id: original]))
         let queue = TransferQueue(preferences: .shared, history: .shared, copies: copyProviders)
         queue.add(upload)
         await upload.finished()

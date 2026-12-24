@@ -3045,8 +3045,8 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: \"That name can’t be used.\")) }\n        let (server, top, path) = try target(url)",
-    "replace": "let (server, top, path) = try target(url)",
+    "find": "guard ContainerCopies.isSafeName(name) else { throw RemoteError.refused(String(localized: \"That name can’t be used.\")) }\n        let (server, top, path) = try target(url, selected: selected)",
+    "replace": "let (server, top, path) = try target(url, selected: selected)",
     "rule": "A rename on a server accepts a path and moves the item",
     "tests": "RemoteFilesTests/renamingOnAServer"
   },
@@ -5331,8 +5331,8 @@
   {
     "file": "Strata/Remote/RemoteFiles.swift",
     "rule": "Remote copy ownership moves validate only the first selected source",
-    "find": "let sources = try urls.map { ($0, try target($0)) }",
-    "replace": "let sources = try urls.prefix(1).map { ($0, try target($0)) }",
+    "find": "let sources = try urls.map { ($0, try target($0, selected: selected)) }",
+    "replace": "let sources = try urls.prefix(1).map { ($0, try target($0, selected: selected)) }",
     "tests": "RemoteCopyOwnershipTests/batchWritesValidateEverySourceOwnerBeforeChangingAnything"
   },
   {
@@ -6529,15 +6529,15 @@
   },
   {
     "file": "Strata/Queue/RemoteJobs.swift",
-    "find": "guard try await !copies.containsPlaceholderOffMain(in: otherProviders) else { throw CocoaError(.fileReadUnknown) }",
+    "find": "guard try !copies.containsPlaceholder(in: [source]) else { throw CocoaError(.fileReadUnknown) }",
     "replace": "guard true else { throw CocoaError(.fileReadUnknown) }",
     "rule": "Browser copy provider ownership upload job uploads an item that remained a placeholder",
     "tests": "BrowserCopyProviderTests/transfersAndUploadsUseTheirInjectedCopyProvidersAndRefusePlaceholders"
   },
   {
     "file": "Strata/Browser/ServerCommands.swift",
-    "find": "let job = RemoteUploadJob(urls, into: folder, skipping: skipping, expected: expected,\n                                      replacing: Set(clashing).subtracting(skipping), files: services.remote.files, copies: services.copies)",
-    "replace": "let job = RemoteUploadJob(urls, into: folder, skipping: skipping, files: .shared, copies: .live)",
+    "find": "let job = RemoteUploadJob(urls, into: folder, skipping: skipping, expected: expected,\n                                      replacing: Set(clashing).subtracting(skipping), files: services.remote.files,\n                                      copies: services.copies, selected: selected)",
+    "replace": "let job = RemoteUploadJob(urls, into: folder, skipping: skipping, files: .shared, copies: .live, selected: selected)",
     "rule": "Browser copy provider ownership upload job uses the global remote files and copy provider",
     "tests": "BrowserCopyProviderTests/transfersAndUploadsUseTheirInjectedCopyProvidersAndRefusePlaceholders"
   },
@@ -6550,15 +6550,15 @@
   },
   {
     "file": "Strata/Queue/RemoteChange.swift",
-    "find": "files.makeFolder(named: name, in: folder, expected: server, progress: progress)",
-    "replace": "RemoteFiles.shared.makeFolder(named: name, in: folder, expected: server, progress: progress)",
+    "find": "files.makeFolder(named: name, in: folder, expected: server, selected: selected, progress: progress)",
+    "replace": "RemoteFiles.shared.makeFolder(named: name, in: folder, expected: server, selected: selected, progress: progress)",
     "rule": "Browser copy provider ownership New Folder on a server uses the global remote files",
     "tests": "BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices"
   },
   {
     "file": "Strata/Queue/RemoteChange.swift",
-    "find": "files.rename(url, to: name, expected: server, progress: progress)",
-    "replace": "RemoteFiles.shared.rename(url, to: name, expected: server, progress: progress)",
+    "find": "files.rename(url, to: name, expected: server, selected: selected, progress: progress)",
+    "replace": "RemoteFiles.shared.rename(url, to: name, expected: server, selected: selected, progress: progress)",
     "rule": "Browser copy provider ownership server rename uses the global remote files",
     "tests": "BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices"
   },
@@ -16433,9 +16433,121 @@
     "tests": "CloudFoldersTests/remoteURLsCannot"
   },
   {
+    "file": "Strata/Queue/RemoteChangeJob.swift",
+    "find": "let selected = files.copies.nameSnapshot\n        work = { try await change.perform(files, server, $0, selected) }",
+    "replace": "work = { try await change.perform(files, server, $0, files.copies.nameSnapshot) }",
+    "rule": "Queued server commands: a queued rename adopts the next listing",
+    "tests": "ServerSpellingTests/aQueuedRename"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "let output = try target(folder, selected: selected?.names)",
+    "replace": "let output = try target(folder)",
+    "rule": "Queued server commands: an upload switches to a different destination folder",
+    "tests": "ServerSpellingTests/aQueuedUpload"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "let input = copies.contains(url) ? try target(url, selected: selected?.names) : nil",
+    "replace": "let input = copies.contains(url) ? try target(url) : nil",
+    "rule": "Queued server commands: a relay reads a replacement source",
+    "tests": "ServerSpellingTests/aQueuedUpload|ServerSpellingTests/mixedUploads"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "if let input, let selected, selected.servers[input.server.id] != input.server { throw CancellationError() }",
+    "replace": "",
+    "rule": "Queued server commands: a mixed batch starts after a source connection was edited",
+    "tests": "ServerSpellingTests/mixedUploads"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard url.isFileURL else { throw POSIXError(.EINVAL) }",
+    "replace": "",
+    "rule": "Queued server commands: a web address becomes a local source after another item was sent",
+    "tests": "ServerSpellingTests/mixedUploads"
+  },
+  {
+    "file": "Strata/Queue/RemoteJobs.swift",
+    "find": "task = Task { [queue] in\n            defer { withExtendedLifetime(queue) {} }\n            do {",
+    "replace": "task = Task { [weak queue] in\n            defer { withExtendedLifetime(queue) {} }\n            do {",
+    "rule": "Queued server commands: a running upload loses its queue",
+    "tests": "ServerSpellingTests/anUploadKeepsItsQueue"
+  },
+  {
+    "file": "Strata/Queue/RemoteJobs.swift",
+    "find": "if ticket == nil {\n            onChange = nil\n            onFinish = nil\n        }",
+    "replace": "",
+    "rule": "Queued server commands: a finished upload keeps its completion callbacks",
+    "tests": "ServerSpellingTests/anUploadKeepsItsQueue"
+  },
+  {
+    "file": "Strata/Queue/RemoteJobs.swift",
+    "find": "replacing = ticket.replacements",
+    "replace": "replacing = []",
+    "rule": "Queued server commands: a restored replacement loses the name that was approved",
+    "tests": "ServerSpellingTests/aResumedReplacement"
+  },
+  {
+    "file": "Strata/Queue/UploadTickets.swift",
+    "find": "guard destination == local else { throw S3Error.changed }\n        return destination",
+    "replace": "return local",
+    "rule": "Queued server commands: a resume silently uses the local spelling instead of its original key",
+    "tests": "ServerSpellingTests/aResumedReplacement|UploadQueueRecoveryTests/anOlderTicket"
+  },
+  {
+    "file": "Strata/Queue/UploadTickets.swift",
+    "find": "RemotePath.checkedComponents(path)?.last != ticket.source.lastPathComponent",
+    "replace": "RemotePath.name(path) != ticket.source.lastPathComponent",
+    "rule": "Queued server commands: a malformed saved key is admitted to the queue",
+    "tests": "UploadQueueRecoveryTests/anOlderTicket"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "let savedFolder = savedPath.map(RemotePath.parent)",
+    "replace": "let savedFolder: String? = nil",
+    "rule": "Queued server commands: resuming before the first listing loses the saved folder",
+    "tests": "ServerSpellingTests/aResumedReplacement"
+  },
+  {
+    "file": "Strata/Browser/ServerCommands.swift",
+    "find": "let answer = self?.decisions.removeValue(forKey: id)",
+    "replace": "let answer = self?.decisions[id]",
+    "rule": "Queued server commands: a sheet can submit twice or after dismissal",
+    "tests": "RemoteChangeTests/aDismissedServerDelete|RemoteChangeTests/aReplacementBelongs"
+  },
+  {
+    "file": "Strata/Browser/ServerCommands.swift",
+    "find": "for check in checks { check.cancel() }",
+    "replace": "_ = checks",
+    "rule": "Queued server commands: closing a pane leaves its upload check running",
+    "tests": "RemoteChangeTests/closingAPaneCancels"
+  },
+  {
+    "file": "Strata/Browser/ServerCommands.swift",
+    "find": "copies: services.copies, selected: selected)",
+    "replace": "copies: services.copies, selected: services.remote.uploadSelection)",
+    "rule": "Queued server commands: the prompt forgets which destination was selected",
+    "tests": "RemoteChangeTests/aReplacementBelongs"
+  },
+  {
+    "file": "Strata/Window/RemoteEditWindows.swift",
+    "find": "let key = Key(server: server, path: FilePathKey(path))",
+    "replace": "let key = Key(server: server, path: FilePathKey(path.decomposedStringWithCanonicalMapping))",
+    "rule": "Queued server commands: a second server name reopens the other draft",
+    "tests": "RemoteEnvironmentTests/remoteEditorsReopen"
+  },
+  {
+    "file": "Strata/Window/RemoteEditWindows.swift",
+    "find": "guard windows[key] === panel else { return nil }\n        guard origin(), windows[key] === panel else { panel.close(); return nil }",
+    "replace": "",
+    "rule": "Queued server commands: a closed draft starts a checkout after presentation",
+    "tests": "RemoteEnvironmentTests/closingAnEditor"
+  },
+  {
     "file": "Strata/Remote/RemoteSpellings.swift",
     "find": "guard !folders.isEmpty || composeUnknown else { return path }",
-    "replace": "guard Self.needsSpelling(path) else { return path }",
+    "replace": "guard path.utf8.contains(where: { $0 >= 0x80 }) else { return path }",
     "rule": "Server accents: a file URL that becomes ASCII selects a different server item",
     "tests": "ServerSpellingTests/anASCIIPathCanRepresentADifferentServerName"
   },
@@ -16463,7 +16575,7 @@
   {
     "file": "Strata/Remote/RemoteFiles.swift",
     "find": "else { return (requested, false) }",
-    "replace": "else { return (copies.spellings.resolve(requested.lowercased(), under: top), true) }",
+    "replace": "else { return (copies.nameSnapshot.resolve(requested.lowercased(), under: top), true) }",
     "rule": "Server accents: an upload replaces an item whose name differs in case",
     "tests": "RemoteFilesTests/uploadingANameThat"
   },
@@ -16476,7 +16588,7 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "guard copies.spellings.resolve(approved, under: top).utf8.elementsEqual(approved.utf8) else { throw CancellationError() }",
+    "find": "guard copies.nameSnapshot.resolve(approved, under: top).utf8.elementsEqual(approved.utf8) else { throw CancellationError() }",
     "replace": "",
     "rule": "Server accents: replacement follows an obsolete confirmation",
     "tests": "ServerSpellingTests/anUploadDecision"
@@ -16532,8 +16644,8 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "relay.copy(input.path, to: targetPath, replacing: mayReplace",
-    "replace": "relay.copy(input.path, to: RemotePath.join(output.path, name), replacing: mayReplace",
+    "find": "relay.copy(input.path, to: item.destination, replacing: item.mayReplace",
+    "replace": "relay.copy(input.path, to: RemotePath.join(output.path, RemotePath.name(input.path)), replacing: item.mayReplace",
     "rule": "Server accents: a relay publishes under the source spelling on the other server",
     "tests": "ServerSpellingTests/aRelayReads"
   },
@@ -16805,7 +16917,7 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "if mayReplace { try verifySpelling(destination, under: top) }",
+    "find": "if item.mayReplace { try verifySpelling(item.destination, under: plan.output.top) }",
     "replace": "",
     "rule": "Exact remote names: a transfer skips the last check of an approved replacement",
     "tests": "ServerSpellingTests/aDifferentSpellingWhileConnecting"

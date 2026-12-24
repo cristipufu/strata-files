@@ -456,7 +456,7 @@ struct BrowserCopyProviderTests {
         #expect(try String(contentsOf: tree.url("local/dest/folder/nested.txt"), encoding: .utf8) == "first/provider/folder/nested.txt")
 
         // RemoteUploadJob refuses a provider source that remains a placeholder after prepareForCopying.
-        let blockedUpload = RemoteUploadJob([missing], into: top, skipping: [], files: env.remote.files, copies: env.copies)
+        let blockedUpload = RemoteUploadJob([missing], into: top, files: env.remote.files, copies: env.copies, selected: env.remote.uploadSelection)
         env.queue.add(blockedUpload)
         await blockedUpload.finished()
         #expect(blockedUpload.state == .failed)
@@ -465,7 +465,7 @@ struct BrowserCopyProviderTests {
 
         // RemoteUploadJob can be cancelled immediately after start() before its upload finishes.
         await env.backend.holdUploads()
-        let cancelledUpload = RemoteUploadJob([ready], into: top, skipping: [], files: env.remote.files, copies: env.copies)
+        let cancelledUpload = RemoteUploadJob([ready], into: top, files: env.remote.files, copies: env.copies, selected: env.remote.uploadSelection)
         cancelledUpload.start()
         cancelledUpload.cancel()
         await env.backend.releaseUploads()

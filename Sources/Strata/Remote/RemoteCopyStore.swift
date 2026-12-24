@@ -97,13 +97,14 @@ package nonisolated struct RemoteCopyStore: Sendable {
         return child
     }
 
+    package var nameSnapshot: RemoteNameSnapshot { spellings.snapshot }
+
     package func serverPath(of url: URL, top: URL) -> String? {
-        guard let path = RemoteCopies.remotePath(of: url, top: top) else { return nil }
-        return spellings.resolve(path, under: top)
+        nameSnapshot.path(of: url, top: top)
     }
 
-    func matches(_ url: URL, path: String, top: URL) -> Bool {
-        serverPath(of: url, top: top)?.utf8.elementsEqual(path.utf8) == true
+    package func matches(_ url: URL, path: String, top: URL) -> Bool {
+        nameSnapshot.matches(url, path: path, top: top)
     }
 
     package func displayPath(_ url: URL) -> String? {

@@ -83,7 +83,7 @@ extension BrowserViewController {
         let current = { [weak self, weak window] in
             guard let self, let window, viewIfLoaded?.window === window, target.matches(self) else { return false }
             let copies = services.remote.copies
-            return copies.server(containing: url)?.server == server && copies.serverPath(of: url, top: top)?.utf8.elementsEqual(path.utf8) == true
+            return copies.server(containing: url)?.server == server && copies.matches(url, path: path, top: top)
         }
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [.applicationBundle]

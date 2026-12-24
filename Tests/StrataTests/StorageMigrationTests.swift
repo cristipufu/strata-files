@@ -262,7 +262,8 @@ extension StorageMigrationTests {
         try handle.close()
         let folder = tree.url("copies").appending(path: server.id)
         let tickets = UploadTickets(storage: storage)
-        return try #require(try await tickets.create(source: source, folder: folder, server: server, mayReplace: false))
+        return try #require(try await tickets.create(source: source, folder: folder, server: server,
+                                                     destination: "/" + source.lastPathComponent, mayReplace: false))
     }
 
     private func recordPart(_ ticket: UploadTicket, in storage: SecureStorage.Context) throws -> UUID {
