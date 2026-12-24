@@ -10,6 +10,10 @@ extension CustomAction {
         .filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }
 
     var icon: String { Self.symbols.contains(symbol) ? symbol : Self.defaultSymbol }
+
+    func menuTitle(requiresConfirmation: Bool) -> String {
+        requiresConfirmation ? name + "…" : name
+    }
 }
 
 extension CustomAction.Scope {

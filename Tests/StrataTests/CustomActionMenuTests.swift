@@ -289,6 +289,29 @@ import Testing
         #expect(tree.snapshot() == ["chosen", "other"])
     }
 
+    @Test func aResolvedSearchResultCannotPassItsReplacementToAnAction() async throws {
+        let tree = try TestTree("first/a", "first/ab", "second/a")
+        let owner = try await ActionBrowser(tree.root)
+        defer { owner.close() }
+        owner.environment.preferences.confirmCustomActions = false
+        let browser = owner.browser, chosen = tree.url("first/a")
+        browser.showResults([ActionFixtures.entry(chosen, listed: false)], total: 1)
+        browser.select([chosen])
+        let item = try #require(browser.contextMenu().items.first { $0.representedObject is CustomActionsMenu })
+        let submenu = try #require(item.submenu), delegate = try #require(item.representedObject as? CustomActionsMenu)
+        delegate.menuNeedsUpdate(submenu)
+        await delegate.loading?.value
+        let command = try #require(submenu.items.first { $0.representedObject is CustomActionRequest })
+        try FileManager.default.moveItem(at: chosen, to: tree.url("original"))
+        try tree.add(["first/a"])
+        let replaced = tree.snapshot()
+        browser.runCustomAction(command)
+        await owner.settle()
+        #expect(await owner.recording.calls.isEmpty)
+        #expect(owner.environment.services.transfers.jobs.isEmpty)
+        #expect(tree.snapshot() == replaced)
+    }
+
     @Test func unlistedResultsWaitForTheSubmenuAndRejectLinksAndClosedLookups() async throws {
         let tree = try TestTree("first/a", "second/a", "link -> first/a")
         let before = tree.snapshot()

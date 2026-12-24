@@ -16,12 +16,33 @@ struct ActionSettings: View {
     }
 
     @ObservedObject var store: CustomActionStore
+    let preferences: Prefs
     @State private var selection: UUID?
     @State private var editing: Editing?
     @State private var removing: Removal?
     @State private var retry = UUID()
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            actions.settingAnchor(.customActions)
+            confirmation
+        }
+    }
+
+    private var confirmation: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PrefToggle(title: "Ask before running custom actions", caption: nil,
+                       get: { preferences.confirmCustomActions }, set: { preferences.confirmCustomActions = $0 },
+                       updates: preferences.notifications.publisher(for: .confirmCustomActionsChanged, object: preferences))
+                .toggleStyle(.switch)
+                .settingAnchor(.confirmCustomActions)
+            Text(String(localized: "Strata Files can’t undo changes made by custom actions."))
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding([.horizontal, .bottom], 20)
+    }
+
+    private var actions: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "Custom Actions")).font(.headline)
             Text(String(localized: "Add scripts, tools, and shortcuts to the context menu for matching files and folders."))

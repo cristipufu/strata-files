@@ -34,7 +34,23 @@ import StrataActions
             return !browser.services.preferences.confirmCustomActions
         }
 
-        func verify() async throws -> ActionReview {
+        enum Decision {
+            case ask(ActionReview)
+            case launch(ActionInvocation)
+        }
+
+        func decision(after approved: ActionReview?) async throws -> Decision {
+            let review = try await verify()
+            if let approved { return .launch(try review.approved(by: approved)) }
+            guard canSkipConfirmation else { return .ask(review) }
+
+            // Even when confirmation returns during the second read, reject a replacement before offering Run.
+            let final = try await verify()
+            let invocation = try final.approved(by: review)
+            return canSkipConfirmation ? .launch(invocation) : .ask(final)
+        }
+
+        private func verify() async throws -> ActionReview {
             try await ActionReview(actionID: request.id, revision: request.origin.revision,
                                    inputs: request.origin.inputs, store: store, isCurrent: { self.browser != nil })
         }
@@ -95,19 +111,12 @@ import StrataActions
     private func verify(_ work: Pending, approved: ActionReview?) {
         task = Task { [weak self] in
             do {
-                var review = try await work.verify()
-                var decision = approved
-                // Skipping the sheet still requires two matching observations before launch.
-                if decision == nil, work.canSkipConfirmation {
-                    decision = review
-                    review = try await work.verify()
-                }
+                let decision = try await work.decision(after: approved)
                 guard let self, pending === work else { return }
                 task = nil
-                if let decision, approved != nil || work.canSkipConfirmation {
-                    handoff(work, invocation: try review.approved(by: decision))
-                } else {
-                    ask(work, review: review)
+                switch decision {
+                case .ask(let review): ask(work, review: review)
+                case .launch(let invocation): handoff(work, invocation: invocation)
                 }
             } catch {
                 guard let self, pending === work else { return }

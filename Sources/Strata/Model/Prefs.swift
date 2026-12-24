@@ -6,6 +6,7 @@ extension Notification.Name {
     package static let gitDiffWrappingChanged = Notification.Name("StrataGitDiffWrappingChanged")
     package static let gitIntegrationChanged = Notification.Name("StrataGitIntegrationChanged")
     package static let dimsIgnoredFilesChanged = Notification.Name("StrataDimsIgnoredFilesChanged")
+    package static let confirmCustomActionsChanged = Notification.Name("StrataConfirmCustomActionsChanged")
     package static let fitColumnWidthsChanged = Notification.Name("StrataFitColumnWidthsChanged")
     package static let listNamesChanged = Notification.Name("StrataListNamesChanged")
     package static let prefsChanged = Notification.Name("StrataPrefsChanged")
@@ -491,8 +492,17 @@ package final class Prefs: PreviewTextSettings {
     }
 
     package var confirmCustomActions: Bool {
-        get { defaults.object(forKey: Key.confirmCustomActions) as? Bool ?? true }
-        set { defaults.set(newValue, forKey: Key.confirmCustomActions) }
+        get {
+            // NSNumber zero also bridges to Bool. Only a stored Boolean can opt out of review.
+            guard let value = defaults.object(forKey: Key.confirmCustomActions) as? NSNumber,
+                  CFGetTypeID(value) == CFBooleanGetTypeID() else { return true }
+            return value.boolValue
+        }
+        set {
+            guard newValue != confirmCustomActions else { return }
+            defaults.set(newValue, forKey: Key.confirmCustomActions)
+            notifications.post(name: .confirmCustomActionsChanged, object: self)
+        }
     }
 
     /// Git status badges, the branch in the path bar and the project inspector's Git card. On unless turned off.

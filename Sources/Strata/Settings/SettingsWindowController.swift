@@ -35,9 +35,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         settingsFocus = focus
         func pane(_ page: SettingsPage, _ symbol: String, _ view: some View) -> NSTabViewItem {
             let title = page.title
-            let content = Self.paneContent(page, view, preferences: preferences)
             // Each pane reports its own height. A pane taller than the screen scrolls (see `fitToScreen`).
-            let host = NSHostingController(rootView: SettingsPaneView(room: room, focus: focus, page: page, content: content))
+            let host = NSHostingController(rootView: SettingsPaneView(room: room, focus: focus, page: page, content: view))
             host.sizingOptions = [.preferredContentSize]
             host.title = title
             let item = NSTabViewItem(viewController: host)
@@ -52,7 +51,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs.addTabViewItem(pane(.appearance, "paintbrush", AppearanceSettings(themes: themeChoices, preferences: preferences)))
         tabs.addTabViewItem(pane(.tags, "tag", TagSettings(editing: TagEditing(management: tagManagement))))
         tabs.addTabViewItem(pane(.shortcuts, "keyboard", ShortcutSettings(store: shortcuts)))
-        tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions).settingAnchor(.customActions)))
+        tabs.addTabViewItem(pane(.actions, "play.circle", ActionSettings(store: actions, preferences: preferences)))
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
         // Settings joins Strata’s full-screen Space instead of taking focus back to its old desktop.
@@ -151,7 +150,7 @@ private struct SettingsPaneView<Content: View>: View {
 }
 
 /// A switch can have other writers, such as a browser menu in another window.
-private struct PrefToggle: View {
+struct PrefToggle: View {
     let title: String.LocalizationValue
     let caption: String.LocalizationValue?
     let get: () -> Bool
@@ -440,26 +439,5 @@ private enum CommandLineTool {
             alert.informativeText = error.localizedDescription
         }
         alert.runModal()
-    }
-}
-
-private extension SettingsWindowController {
-    @ViewBuilder static func paneContent(_ page: SettingsPage, _ view: some View, preferences: Prefs) -> some View {
-        if page == .actions {
-            VStack(alignment: .leading, spacing: 0) {
-                view
-                VStack(alignment: .leading, spacing: 8) {
-                    PrefToggle(title: "Ask before running custom actions", caption: nil,
-                               get: { preferences.confirmCustomActions }, set: { preferences.confirmCustomActions = $0 })
-                        .toggleStyle(.switch)
-                        .settingAnchor(.confirmCustomActions)
-                    Text(String(localized: "Strata Files can’t undo changes made by custom actions."))
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding([.horizontal, .bottom], 20)
-            }
-        } else {
-            view
-        }
     }
 }

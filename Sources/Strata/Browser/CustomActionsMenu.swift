@@ -6,9 +6,10 @@ import StrataActions
 @MainActor struct ActionOrigin {
     let selection: BrowserViewController.SelectionTarget
     let decision: PaneSelectionDecision
-    let inputs: ActionSelection
+    fileprivate(set) var inputs: ActionSelection
     let revision: UUID
     let requiresConfirmation: Bool
+
     func matches(_ browser: BrowserViewController) -> Bool {
         guard selection.matches(browser), decision.isCurrent() else { return false }
         let current: [URL]
@@ -18,7 +19,8 @@ import StrataActions
         } else {
             current = browser.selectedURLs
         }
-        return current.count == inputs.paths.count && zip(current, inputs.paths).allSatisfy {
+        let paths = inputs.paths
+        return current.count == paths.count && zip(current, paths).allSatisfy {
             FilePathKey($0.path) == FilePathKey($1) && browser.actionAvailableLocally($0)
         }
     }
@@ -68,7 +70,7 @@ import StrataActions
 @MainActor final class CustomActionsMenu: NSObject, NSMenuDelegate {
     private let menu: NSMenu
     private weak var toolbarItem: ActionMenuToolbarItem?
-    private let origin: ActionOrigin
+    private var origin: ActionOrigin
     private let actions: [CustomAction]
     private var resolved = false
     private var observation: AnyCancellable?
@@ -128,11 +130,13 @@ import StrataActions
         guard loading == nil else { return }
         browser.actionSession.replaceLookup(with: self)
         loading = Task { [weak self, inputs = origin.inputs] in
-            let verified = try? await inputs.verify()
+            let verified = try? await inputs.resolvingIdentities()
             guard !Task.isCancelled, let self else { return }
             loading = nil
             guard let browser = origin.selection.browser, origin.currentCatalog(in: browser) != nil else { return }
-            populate(verified == nil ? [] : actions)
+            guard let verified else { return populate([]) }
+            origin.inputs = verified
+            populate(actions)
         }
     }
 
@@ -158,7 +162,7 @@ import StrataActions
             menu.addItem(withTitle: ActionError.selection.localizedDescription, action: nil, keyEquivalent: "").isEnabled = false
         }
         for action in actions {
-            let item = menu.addItem(withTitle: origin.title(for: action), action: #selector(BrowserViewController.runCustomAction(_:)), keyEquivalent: "")
+            let item = menu.addItem(withTitle: action.menuTitle(requiresConfirmation: origin.requiresConfirmation), action: #selector(BrowserViewController.runCustomAction(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName: action.icon, accessibilityDescription: nil)
             item.target = browser
             if let toolbarItem {
@@ -212,7 +216,7 @@ extension BrowserViewController {
     }
 
     private var localActionCatalog: ActionCatalog? {
-        guard !isOnServer, !isInsideArchive, accountBrowser == nil else { return nil }
+        guard !isLoadingFolder, !isOnServer, !isInsideArchive, accountBrowser == nil else { return nil }
         return services.customActions.available
     }
 
@@ -234,7 +238,8 @@ extension BrowserViewController {
         let folder = background ? actionBackground : nil
         guard background == entries.isEmpty, !background || folder != nil,
               let inputs = ActionSelection(entries: entries, backgroundFolder: folder, copies: services.copies) else { return nil }
-        let origin = ActionOrigin(selection: selection, decision: currentSelectionDecision(), inputs: inputs, revision: revision)
+        let origin = ActionOrigin(selection: selection, decision: currentSelectionDecision(), inputs: inputs,
+                                  revision: revision, requiresConfirmation: preferences.confirmCustomActions)
         return origin.matches(self) ? origin : nil
     }
 
@@ -252,16 +257,5 @@ extension BrowserViewController {
     @objc func manageCustomActions(_ item: NSMenuItem) {
         guard item.target === self else { return }
         services.showSetting(.customActions)
-    }
-}
-
-extension ActionOrigin {
-    init(selection: BrowserViewController.SelectionTarget, decision: PaneSelectionDecision, inputs: ActionSelection, revision: UUID) {
-        self.init(selection: selection, decision: decision, inputs: inputs, revision: revision,
-                  requiresConfirmation: selection.browser?.services.preferences.confirmCustomActions ?? true)
-    }
-
-    func title(for action: CustomAction) -> String {
-        requiresConfirmation ? action.name + "…" : action.name
     }
 }

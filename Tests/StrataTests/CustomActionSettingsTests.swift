@@ -5,6 +5,20 @@ import Testing
 @testable import StrataActions
 
 @MainActor struct CustomActionSettingsTests {
+    @Test func onlyAnExplicitBooleanCanTurnOffConfirmation() throws {
+        let preferences = try Prefs.isolated()
+        #expect(preferences.confirmCustomActions)
+        for invalid in [0, 0.0, "false", Data(), []] as [Any] {
+            preferences.defaults.set(invalid, forKey: "confirmCustomActions")
+            #expect(preferences.confirmCustomActions)
+        }
+        preferences.confirmCustomActions = false
+        let reopened = Prefs(defaults: preferences.defaults, domainName: preferences.domainName)
+        #expect(!reopened.confirmCustomActions)
+        preferences.confirmCustomActions = true
+        #expect(reopened.confirmCustomActions)
+    }
+
     @Test func settingsOpensTheActionsPageAndSwitchesOnlyItsOwnAction() async throws {
         _ = NSApplication.shared
         let first = try IndependentEnvironment(), second = try IndependentEnvironment()
@@ -39,6 +53,9 @@ import Testing
         await layout(view)
         let reopened = Prefs(defaults: first.defaults, domainName: first.preferences.domainName)
         #expect(!reopened.confirmCustomActions && second.preferences.confirmCustomActions)
+        first.preferences.confirmCustomActions = true
+        await layout(view)
+        #expect(confirmation.state == .on)
         #expect(store.available?.actions == [original])
         toggle.performClick(nil)
         for _ in 0..<100 where store.available?.actions.first?.enabled != false { await layout(view) }

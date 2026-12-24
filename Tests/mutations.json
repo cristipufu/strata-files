@@ -752,8 +752,8 @@
   },
   {
     "file": "Strata/Actions/ActionSelection.swift",
-    "find": "paths = entries.map(\\.url.path)",
-    "replace": "paths = entries.map { $0.url.path.precomposedStringWithCanonicalMapping }",
+    "find": "path = entry.url.path",
+    "replace": "path = entry.url.path.precomposedStringWithCanonicalMapping",
     "rule": "Custom action changes the spelling of a selected path before approval",
     "tests": "CustomActionSessionTests/theRealRunnerReceivesExactlyTheItemsInTheNativeReview"
   },
@@ -787,8 +787,8 @@
   },
   {
     "file": "Strata/Actions/ActionSelection.swift",
-    "find": "kinds.allSatisfy { $0.matches(action) }",
-    "replace": "kinds.contains { $0.matches(action) }",
+    "find": "inputs.allSatisfy { $0.kind.matches(action) }",
+    "replace": "inputs.contains { $0.kind.matches(action) }",
     "rule": "Custom action accepts a partial selection",
     "tests": "CustomActionRuleTests/allInputsMustMatchUsingOnlyTheLastRealSuffix"
   },
@@ -814,6 +814,34 @@
     "tests": "CustomActionSessionTests/menuAndApprovalExpireWhenTheSelectionOrVisitChangesAndReturns"
   },
   {
+    "file": "Strata/Model/Prefs.swift",
+    "find": "CFGetTypeID(value) == CFBooleanGetTypeID() else { return true }",
+    "replace": "true else { return true }",
+    "rule": "Custom action confirmation accepts a number as permission to run",
+    "tests": "CustomActionSettingsTests/onlyAnExplicitBooleanCanTurnOffConfirmation"
+  },
+  {
+    "file": "Strata/Actions/ActionSelection.swift",
+    "find": "case .listed(let number, let created): receipt.item.matchesListing(number: number, created: created)",
+    "replace": "case .listed: true",
+    "rule": "Custom action identity accepts a different file at the listed path before the first check",
+    "tests": "CustomActionSessionTests/aFileReplacedBeforeTheFirstCheckCannotRunWithoutReview"
+  },
+  {
+    "file": "Strata/Actions/ActionSelection.swift",
+    "find": "case .verified(let expected): receipt == expected",
+    "replace": "case .verified: true",
+    "rule": "Custom action identity forgets a resolved search result before launch",
+    "tests": "CustomActionMenuTests/aResolvedSearchResultCannotPassItsReplacementToAnAction"
+  },
+  {
+    "file": "Strata/Browser/CustomActionSession.swift",
+    "find": "let invocation = try final.approved(by: review)",
+    "replace": "if !canSkipConfirmation { return .ask(final) }\n            let invocation = try final.approved(by: review)",
+    "rule": "Custom action confirmation offers Run for a replaced parent when review returns",
+    "tests": "CustomActionSessionTests/skippingConfirmationStillRejectsAReplacementBeforeLaunch"
+  },
+  {
     "file": "Strata/Browser/CustomActionSession.swift",
     "find": "guard !request.origin.requiresConfirmation, let browser",
     "replace": "guard let browser",
@@ -822,15 +850,15 @@
   },
   {
     "file": "Strata/Browser/CustomActionSession.swift",
-    "find": "review.approved(by: decision)",
-    "replace": "review.approved(by: review)",
+    "find": "let invocation = try final.approved(by: review)",
+    "replace": "let invocation = try final.approved(by: final)",
     "rule": "Custom action confirmation setting lets a replacement inherit the original file’s approval",
     "tests": "CustomActionSessionTests/skippingConfirmationStillRejectsAReplacementBeforeLaunch"
   },
   {
     "file": "Strata/Browser/CustomActionSession.swift",
-    "find": "if let decision, approved != nil || work.canSkipConfirmation {",
-    "replace": "if let decision {",
+    "find": "return canSkipConfirmation ? .launch(invocation) : .ask(final)",
+    "replace": "return .launch(invocation)",
     "rule": "Custom action confirmation is ignored when enabled during the final check",
     "tests": "CustomActionSessionTests/enablingConfirmationDuringTheFinalCheckRequiresReview"
   },
