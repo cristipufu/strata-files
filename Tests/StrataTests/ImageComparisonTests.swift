@@ -179,6 +179,24 @@ struct ImageComparisonTests {
         #expect(owner.imageComparison.panel?.isVisible == false)
     }
 
+    @Test func swappingThePanesClosesAComparisonThatShowsThemTheOldWayRound() async throws {
+        let tree = try TestTree("a/left.png", "b/right.png")
+        let bytes = try TestPictures.blank(256)
+        for path in ["a/left.png", "b/right.png"] { try bytes.write(to: tree.url(path)) }
+        let environment = try PreviewEnvironment(tree)
+        let owner = BrowserWindowController(location: tree.url("a"), secondPane: tree.url("b"), services: environment.services)
+        defer { owner.window?.close() }
+        for pane in owner.panes { await pane.browser.directoryReads.task?.value }
+        owner.panes[0].browser.select([tree.url("a/left.png")])
+        owner.panes[1].browser.select([tree.url("b/right.png")])
+        owner.compareImages(nil)
+        try #require(owner.imageComparison.pair?.left == tree.url("a/left.png"))
+        owner.swapPanes(nil)
+        #expect(owner.imageComparison.panel == nil)
+        owner.compareImages(nil)
+        #expect(owner.imageComparison.pair?.left == tree.url("b/right.png") && owner.imageComparison.pair?.right == tree.url("a/left.png"))
+    }
+
     @Test func aDeclinedComparisonCannotCloseOneOpenedDuringPresentation() async throws {
         let tree = try TestTree("a/left.png", "b/one.png", "b/two.png")
         var windows = BrowserWindows.headless

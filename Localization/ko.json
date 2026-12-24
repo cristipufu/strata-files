@@ -1713,6 +1713,8 @@
     "Summarize Again": "다시 요약",
     "Summary": "요약",
     "Svelte component": "Svelte 컴포넌트",
+    "Swap Panes": "패널 맞바꾸기",
+    "Swap the two panes": "두 패널 맞바꾸기",
     "Sync": "동기화",
     "Sync %@": "%@ 동기화",
     "Sync %lld Items": {

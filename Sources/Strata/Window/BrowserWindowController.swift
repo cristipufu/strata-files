@@ -1019,6 +1019,8 @@ extension BrowserWindowController: NSMenuItemValidation {
             return true
         case #selector(focusOtherPane(_:)):
             return isDualPane
+        case #selector(swapPanes(_:)):
+            return isDualPane && canChangeTabs
         case #selector(showGitChanges(_:)): return canShowGitChanges(item)
         case #selector(compareSelectedFiles(_:)):
             return !isClosed && window?.attachedSheet == nil && SelectedFilePair(panes: panes) != nil

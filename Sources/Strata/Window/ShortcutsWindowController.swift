@@ -87,6 +87,7 @@ final class ShortcutsWindowController: NSWindowController, NSSearchFieldDelegate
         (String(localized: "Panes, Tabs & Windows", comment: "Keyboard shortcuts section"), [
             Shortcut(keys: ["⌘", "\\"], action: "Dual pane on or off"),
             Shortcut(keys: ["tab"], action: "In dual pane: switch pane (also ⌥⌘\\)"),
+            Shortcut(keys: ["⌃", "⌘", "\\"], action: "Swap the two panes"),
             Shortcut(keys: ["F5"], action: "Copy selection to the other pane"),
             Shortcut(keys: ["F6"], action: "Move selection to the other pane"),
             Shortcut(keys: ["⌘", "T"], action: "New tab"),
