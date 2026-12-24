@@ -84,7 +84,7 @@ struct PreviewProviderListingTests {
                                       status: "Up", created: nil, mounts: [], ports: [], compose: nil)
         let top = try store.prepare(container, on: engine), item = entry("public.txt")
         let files = ContainerFiles(copies: store, readListing: { _, _ in
-            ContainerListingResult(entries: [item], contents: ["public.txt": Data("embedded".utf8)], freshFor: 10)
+            ContainerListingResult(entries: [item], contents: [FilePathKey("public.txt"): Data("embedded".utf8)], freshFor: 10)
         }, readFile: { _, _, _, _ in Issue.record("A preview listed a folder by downloading a file.") },
            readTree: { _, _, _, _ in Issue.record("A preview downloaded a whole container folder.") })
         try await files.previewFolder(top)

@@ -157,16 +157,17 @@ package actor ContainerFiles {
         let topKey = top.lexicallyStandardized.path
         do {
             let result = try await readListing(source, path)
-            let entries = result.entries, contents = result.contents, fresh = result.freshFor
             guard !closing.contains(topKey) else { return nil }
-            let listed = entries, files = contents
-            let applied = try await blocking { try CopyWriter.apply(listed, contents: files, to: folder, containerPath: path, top: top) }
+            let applied = try await blocking {
+                try CopyWriter.apply(result.entries, contents: result.contents, to: folder, containerPath: path, top: top)
+            }
+            guard !closing.contains(topKey) else { return nil }
             if modes.count > 200_000 { modes.removeAll() }
             for entry in applied.visible where entry.kind == .file {
                 modes[folder.appending(path: entry.name).lexicallyStandardized.path] = entry.mode
             }
             let eager = applied.eager
-            if !contents.isEmpty { await Self.announce(Array(contents.keys).map { folder.appending(path: $0) }) }
+            if !applied.fetched.isEmpty { await Self.announce(applied.fetched) }
             if !eager.isEmpty, !closing.contains(topKey) {
                 let task = UUID()
                 self.eager[topKey, default: [:]][task] = Task {
@@ -174,7 +175,7 @@ package actor ContainerFiles {
                     self.eager[topKey]?[task] = nil
                 }
             }
-            return fresh
+            return result.freshFor
         } catch {
             await Self.report(error, folder: folder, source: source, copyRoot: copies.root.path)
             return nil
@@ -220,7 +221,7 @@ package actor ContainerFiles {
 
     private func drainAndRemove(_ top: URL) async {
         let path = top.lexicallyStandardized.path
-        let inside: (String) -> Bool = { $0 == path || $0.hasPrefix(path + "/") }
+        let parent = FilePathKey(path)
         let background = Array((eager.removeValue(forKey: path) ?? [:]).values)
         let fetching = fetches.tasks(under: path)
         background.forEach { $0.cancel() }
@@ -235,7 +236,7 @@ package actor ContainerFiles {
         previews.forget(under: path)
         fetches.forget(under: path)
         listings.forget(under: path)
-        modes = modes.filter { !inside($0.key) }
+        modes = modes.filter { !parent.contains(FilePathKey($0.key)) }
         await removeCopy(top)
     }
 
