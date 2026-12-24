@@ -127,6 +127,43 @@ struct ShelfPlacementTests {
         #expect(tree.snapshot() == ["a/", "one.txt", "two.txt"])
     }
 
+    @Test func onlyADragTheShelfCanTakeOpensItWhileCollapsed() async throws {
+        let tree = try TestTree("a/", "one.txt"), environment = try IndependentEnvironment()
+        environment.preferences.shelfInSidebar = true
+        environment.preferences.sidebarShelfCollapsed = true
+        let owner = controller(tree.url("a"), environment.services)
+        defer { close(owner) }
+        let shelf = try #require(sidebarShelf(owner)), file = tree.url("one.txt")
+
+        let ownFiles = FileDrag(file)
+        ownFiles.draggingSource = shelf.well
+        #expect(shelf.draggingEntered(ownFiles) == [])
+        #expect(shelf.draggingEntered(FileDrag([file], offering: .move)) == [])
+        #expect(shelf.well.isHidden && environment.preferences.sidebarShelfCollapsed)
+
+        let drag = FileDrag([file], offering: [.copy, .move])
+        #expect(shelf.draggingEntered(drag) == .copy)
+        #expect(!shelf.well.isHidden && !environment.preferences.sidebarShelfCollapsed)
+        #expect(shelf.performDragOperation(drag))
+        await environment.services.shelf.checking?.value
+        #expect(environment.services.shelf.items.map(\.lastPathComponent) == ["one.txt"])
+        #expect(tree.snapshot() == ["a/", "one.txt"])
+    }
+
+    @Test func theControlsBesideTheTitleShowWithTheKeyboardOnThem() throws {
+        let tree = try TestTree("a/"), environment = try IndependentEnvironment()
+        environment.preferences.shelfInSidebar = true
+        let owner = controller(tree.url("a"), environment.services)
+        defer { close(owner) }
+        let button = try #require(sidebarShelf(owner)).collapseButton
+        #expect(button.alphaValue == 0)
+        owner.window?.makeFirstResponder(button)
+        #expect(button.alphaValue == 1)
+        owner.window?.makeFirstResponder(nil)
+        #expect(button.alphaValue == 0)
+        withExtendedLifetime((tree, environment)) {}
+    }
+
     @Test func theSidebarsShelfMovesItsFilesIntoItsOwnWindowsFolder() async throws {
         let tree = try TestTree("from/a.txt", "from/ab.txt", "left/", "right/stays.txt")
         let environment = try IndependentEnvironment(), services = environment.services

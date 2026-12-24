@@ -7,6 +7,7 @@ final class SidebarShelf: NSView {
     let count = NSTextField(labelWithString: "")
     private let preferences: Prefs
     private let detach: NSButton
+    private var focusObservation: NSKeyValueObservation?
     private var isHovered = false { didSet { showControls() } }
 
     init(services: BrowserServices) {
@@ -95,10 +96,19 @@ final class SidebarShelf: NSView {
         showControls()
     }
 
-    /// Under the pointer, as for the sidebar's sections; the way back stays in sight while collapsed.
+    /// Under the pointer, as for the sidebar's sections, or with the keyboard on one of them; the way back stays in
+    /// sight while collapsed.
     private func showControls() {
-        for button in [well.clearButton, detach] { button.alphaValue = isHovered ? 1 : 0 }
-        collapseButton.alphaValue = isHovered || preferences.sidebarShelfCollapsed ? 1 : 0
+        let inUse = isHovered || [well.clearButton, detach, collapseButton].contains { $0 === window?.firstResponder }
+        for button in [well.clearButton, detach] { button.alphaValue = inUse ? 1 : 0 }
+        collapseButton.alphaValue = inUse || preferences.sidebarShelfCollapsed ? 1 : 0
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focusObservation = window?.observe(\.firstResponder) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.showControls() }
+        }
     }
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }
@@ -107,6 +117,7 @@ final class SidebarShelf: NSView {
     // MARK: Drop in
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard sender.draggingSourceOperationMask.contains(.copy) else { return [] }
         let operation = well.draggingEntered(sender)
         if operation != [] { preferences.sidebarShelfCollapsed = false }
         return operation
