@@ -574,6 +574,142 @@ struct RemoteFilesTests {
         #expect(RemotePath.parent("/a") == "/")
         cleanUp()
     }
+
+    // MARK: - Accented names
+
+    // A Linux server tells "é" from "e" and a combining accent; a file URL always holds the second spelling, and
+    // Swift's `==` takes them for one. So these compare bytes (`FilePathKey`).
+
+    @Test(arguments: ["Caf\u{E9}", "Cafe\u{301}"])
+    func accentedNamesReachTheServerAsItSpellsThem(_ name: String) async throws {
+        defer { cleanUp() }
+        let backend = ExactNameBackend(["/": [.folder(name), .folder("Other")], "/\(name)": [.file("\(name).txt")]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let top = copies.top(of: remote.id)
+        let opened = top.appending(path: name, directoryHint: .isDirectory), item = opened.appending(path: "\(name).txt")
+        await files.refresh(top)
+        await files.refresh(opened)
+        #expect(copies.isPlaceholder(item))
+        try await files.fetch([item])
+        #expect(try Data(contentsOf: item) == Data("data".utf8))
+        try await files.previewFolder(opened)
+        #expect(try await files.names(in: opened) == ["\(name).txt"])
+
+        let local = try TestTree("\(name).txt")
+        _ = try await files.upload([local.url("\(name).txt")], into: opened, replacing: ["\(name).txt"], stop: StopFlag()) { _ in }
+        _ = try await files.makeFolder(named: "new", in: opened)
+        _ = try await files.rename(item, to: "renamed")
+        _ = try await files.move([item], into: top.appending(path: "Other"))
+        try await files.delete([item])
+        try await files.delete([opened])
+        let path = "/\(name)/\(name).txt"
+        #expect(backend.changes.map(FilePathKey.init) == [
+            "upload \(path)", "make /\(name)/new", "rename \(path) /\(name)/renamed", "rename \(path) /Other/\(name).txt",
+            "remove \(path)", "remove /\(name)",
+        ].map(FilePathKey.init))
+        #expect(Set(backend.reads.map(FilePathKey.init)) == Set(["/", "/Other", "/\(name)", path].map(FilePathKey.init)))
+    }
+
+    @Test func ofTwoNamesDifferingOnlyInSpellingTheOneShownIsDeleted() async throws {
+        defer { cleanUp() }
+        let composed = "Caf\u{E9}", decomposed = "Cafe\u{301}"
+        let backend = ExactNameBackend(["/": [.folder(composed), .folder(decomposed)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let top = copies.top(of: remote.id), shown = top.appending(path: composed)
+        await files.refresh(top)
+        try await files.delete([shown])
+        // The other one takes its place in the copy, under its own spelling.
+        backend.set("/", to: [.folder(decomposed)])
+        await files.invalidate(top)
+        await files.refresh(top)
+        try await files.delete([shown])
+        #expect(backend.changes.map(FilePathKey.init) == ["remove /\(composed)", "remove /\(decomposed)"].map(FilePathKey.init))
+    }
+
+    @Test func uploadingANameThatDiffersInCaseNeverReplacesTheOther() async throws {
+        defer { cleanUp() }
+        let backend = ExactNameBackend(["/": [.file("\u{E9}.txt")]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let top = copies.top(of: remote.id), local = try TestTree("\u{C9}.txt")
+        await files.refresh(top)
+        _ = try await files.upload([local.url("\u{C9}.txt")], into: top, stop: StopFlag()) { _ in }
+        #expect(backend.changes == ["upload /\u{C9}.txt"])
+    }
+
+    @Test func aNameNotOnTheServerIsMadeAsTyped() async throws {
+        defer { cleanUp() }
+        let backend = ExactNameBackend(["/": []])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        _ = try await files.makeFolder(named: "Caf\u{E9}", in: copies.top(of: remote.id))
+        #expect(backend.changes.map(FilePathKey.init) == [FilePathKey("make /Caf\u{E9}")])
+    }
+
+    @Test func anAccentedStartingFolderOpensBelowParentsThatCannotBeListed() async throws {
+        defer { cleanUp() }
+        let path = "/home/Caf\u{E9}", decomposed = "/home/Cafe\u{301}"
+        let backend = ExactNameBackend([path: [.file("a.txt")]], denied: ["/", "/home", "/home/Priv\u{E9}"])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let top = copies.top(of: remote.id)
+        let start = RemoteCopies.url(forRemotePath: path, top: top), item = start.appending(path: "a.txt")
+        #expect(try await files.reveal(start))
+        #expect(backend.reads.map(FilePathKey.init) == [decomposed, path].map(FilePathKey.init))
+        #expect(copies.isPlaceholder(item))
+        // The copy has the server's spelling from here on.
+        try await files.delete([item])
+        #expect(backend.changes.map(FilePathKey.init) == [FilePathKey("remove \(path)/a.txt")])
+        #expect(try await files.reveal(RemoteCopies.url(forRemotePath: "/home/Th\u{E9}", top: top)) == false)
+        await #expect(throws: SFTPError.self) {
+            try await files.reveal(RemoteCopies.url(forRemotePath: "/home/Priv\u{E9}", top: top))
+        }
+    }
+}
+
+private extension ListedEntry {
+    static func folder(_ name: String) -> ListedEntry {
+        ListedEntry(name: name, kind: .directory, size: 0, mode: 0o755, modified: nil, linkTarget: "")
+    }
+    static func file(_ name: String) -> ListedEntry {
+        ListedEntry(name: name, kind: .file, size: 4, mode: 0o600, modified: nil, linkTarget: "")
+    }
+}
+
+/// Finds folders byte by byte, as Linux does, and notes each path it's given. Changes nothing.
+private nonisolated final class ExactNameBackend: RemoteBackend, @unchecked Sendable {
+    private let lock = NSLock()
+    private var folders: [FilePathKey: [ListedEntry]]
+    private var changed: [String] = [], read: [String] = []
+    var changes: [String] { lock.withLock { changed } }
+    var reads: [String] { lock.withLock { read } }
+
+    private let denied: Set<FilePathKey>
+
+    init(_ folders: [String: [ListedEntry]], denied: [String] = []) {
+        self.folders = Dictionary(uniqueKeysWithValues: folders.map { (FilePathKey($0), $1) })
+        self.denied = Set(denied.map(FilePathKey.init))
+    }
+    func set(_ path: String, to entries: [ListedEntry]) { lock.withLock { folders[FilePathKey(path)] = entries } }
+    private func note(_ change: String) { lock.withLock { changed.append(change) } }
+
+    func home() async throws -> String { "/" }
+    func list(_ path: String) async throws -> [ListedEntry] {
+        try lock.withLock {
+            read.append(path)
+            if denied.contains(FilePathKey(path)) { throw SFTPError.status(SFTPError.permissionDenied, path) }
+            guard let entries = folders[FilePathKey(path)] else { throw SFTPError.status(SFTPError.noSuchFile, path) }
+            return entries
+        }
+    }
+    func download(_ path: String, to destination: URL, limit: Int64, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws {
+        lock.withLock { read.append(path) }
+        try Data("data".utf8).write(to: destination, options: .withoutOverwriting)
+    }
+    func upload(_ source: URL, to path: String, modified: Date?, progress: @escaping @Sendable (Int64) -> Void, stop: StopFlag) async throws { note("upload \(path)") }
+    func makeFolder(_ path: String) async throws { note("make \(path)") }
+    func rename(_ path: String, to newPath: String) async throws { note("rename \(path) \(newPath)") }
+    func remove(_ path: String, progress: RemoteChangeProgress) async throws { note("remove \(path)") }
+    func kind(of path: String) async throws -> RemoteItemKind? { nil }
+    var isAlive: Bool { true }
+    func close() {}
 }
 
 /// No network or filesystem operations: hold the first list response and answer subsequent lists immediately.

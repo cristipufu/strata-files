@@ -192,6 +192,11 @@ package nonisolated enum CopyWriter {
             guard entry.kind != .other, listed.insert(folded(name)).inserted else { continue }
             var info = stat()
             let found = fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? info : nil
+            if found != nil {
+                // The disk takes both spellings of an accent for one name; the copy keeps the one listed now.
+                let stored = DirectoryEntryName.stored(name, at: name, in: fd)
+                if !stored.utf8.elementsEqual(name.utf8) { renameat(fd, stored, fd, name) }
+            }
             switch entry.kind {
             case .directory:
                 writeFolder(entry, fd: fd, found: found)
