@@ -103,9 +103,7 @@ final class FolderTreeController: NSViewController {
 
     private let outline = SidebarOutlineView()
     private var roots: [FolderNode] = []
-    /// The home Trash's symbol as last read (`Trash.homeSymbol`), and which read that was.
     private var trashSymbol = "trash"
-    private var trashReads = 0
     private var generation = 0
     private var suppressSelection = false
     /// The folder shown in the window: revealed once the tree is on screen.
@@ -178,10 +176,16 @@ final class FolderTreeController: NSViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(volumesChanged), name: .placesChecked, object: places)
         remote.notifications.addObserver(self, selector: #selector(volumesChanged), name: .remoteServersChanged, object: remote.servers)
         remote.notifications.addObserver(self, selector: #selector(volumesChanged), name: .networkSharesChanged, object: remote.shares)
-        for name in [Notification.Name.trashChanged, .operationLogChanged, NSApplication.didBecomeActiveNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged), name: name, object: nil)
-        }
-        trashMayHaveChanged()
+    }
+
+    func stopBackgroundWork() {
+        workspace.removeObserver(self)
+        preferences.notifications.removeObserver(self)
+        remote.notifications.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+        isActive = false
+        springLoader.cancel()
+        fileDrops.cancel()
     }
 
     // MARK: - Contents
@@ -293,18 +297,11 @@ final class FolderTreeController: NSViewController {
         if isActive { rebuild() } else { roots = []; outline.reloadData() }
     }
 
-    /// Full or empty, like the Dock's.
-    @objc private func trashMayHaveChanged() {
-        trashReads += 1
-        let read = trashReads
-        Task { [weak self] in
-            let symbol = await Trash.homeSymbol()
-            guard let self, read == trashReads else { return }
-            trashSymbol = symbol
-            guard let trash = roots.first(where: { $0.kind == .trash }), trash.symbol != symbol else { return }
-            trash.symbol = symbol
-            outline.reloadItem(trash)
-        }
+    func showTrashSymbol(_ symbol: String) {
+        trashSymbol = symbol
+        guard isActive, let trash = roots.first(where: { $0.kind == .trash }), trash.symbol != symbol else { return }
+        trash.symbol = symbol
+        outline.reloadItem(trash)
     }
 
     /// Reads `node`'s subfolders (once) off the main thread, then shows them and runs what was waiting for them.

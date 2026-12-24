@@ -1,15 +1,16 @@
 import AppKit
 
 final class SidebarViewController: NSViewController {
-    /// The home Trash's symbol as last read (`Trash.homeSymbol`), and which read that was.
+    private let readTrashSymbol: @MainActor () async -> String
+    private(set) var trashRead: Task<Void, Never>?
     private var trashSymbol = "trash"
-    private var trashReads = 0
     let services: BrowserServices
     let fileDrops: SidebarFileDrops
     var preferences: Prefs { services.preferences }
 
-    init(services: BrowserServices) {
+    init(services: BrowserServices, readTrashSymbol: @escaping @MainActor () async -> String = { await Trash.homeSymbol() }) {
         self.services = services
+        self.readTrashSymbol = readTrashSymbol
         fileDrops = SidebarFileDrops(transfers: services.transfers, places: services.places, shares: services.remote.shares)
         shareLocations = ShareLocations(shares: [], snapshot: services.places.snapshot)
         tree = FolderTreeController(places: services.places, home: services.homeFolder, workspace: services.workspaceNotifications,
@@ -23,7 +24,10 @@ final class SidebarViewController: NSViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    isolated deinit { cloudRead?.cancel() }
+    isolated deinit {
+        cloudRead?.cancel()
+        trashRead?.cancel()
+    }
 
     var onSelect: ((SidebarTarget) -> Void)?
     /// "Open in New Tab" from the context menu.
@@ -176,7 +180,9 @@ final class SidebarViewController: NSViewController {
         for name in [Notification.Name.sidebarHiddenChanged, .sidebarDevicesChanged] {
             preferences.notifications.addObserver(self, selector: #selector(sidebarLayoutChanged(_:)), name: name, object: preferences)
         }
-        for name in [Notification.Name.trashChanged, .operationLogChanged, NSApplication.didBecomeActiveNotification] {
+        NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged),
+                                               name: .operationLogChanged, object: services.transfers.history)
+        for name in [Notification.Name.trashChanged, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(trashMayHaveChanged), name: name, object: nil)
         }
     }
@@ -359,9 +365,16 @@ final class SidebarViewController: NSViewController {
     }
 
     func stopBackgroundWork() {
-        fileDrops.cancel()
-        tree.fileDrops.cancel()
         stopped = true
+        preferences.notifications.removeObserver(self)
+        services.remote.notifications.removeObserver(self)
+        services.workspaceNotifications.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+        springLoader.cancel()
+        fileDrops.cancel()
+        tree.stopBackgroundWork()
+        trashRead?.cancel()
+        trashRead = nil
         cloudRead?.cancel()
         cloudRead = nil
         updateCloudActivity()
@@ -1082,16 +1095,23 @@ extension SidebarViewController {
     }
 
     @objc private func trashMayHaveChanged() {
-        trashReads += 1
-        let read = trashReads
-        Task { [weak self] in
-            let symbol = await Trash.homeSymbol()
-            guard let self, read == trashReads else { return }
-            trashSymbol = symbol
-            guard let item = sections.lazy.flatMap(\.items).first(where: { $0.url == Trash.home }), item.symbol != symbol else { return }
-            item.symbol = symbol
-            outline.reloadItem(item)
+        guard !stopped else { return }
+        trashRead?.cancel()
+        trashRead = Task { [weak self, readTrashSymbol] in
+            guard !Task.isCancelled else { return }
+            let symbol = await readTrashSymbol()
+            guard let self, !Task.isCancelled else { return }
+            trashRead = nil
+            showTrashSymbol(symbol)
         }
+    }
+
+    private func showTrashSymbol(_ symbol: String) {
+        trashSymbol = symbol
+        tree.showTrashSymbol(symbol)
+        guard let item = sections.lazy.flatMap(\.items).first(where: { $0.url == Trash.home }), item.symbol != symbol else { return }
+        item.symbol = symbol
+        outline.reloadItem(item)
     }
 
     /// Files dropped on the Trash go there like ⌘⌫: undoable, in History, and Put Back knows where they came from.

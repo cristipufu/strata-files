@@ -19,7 +19,8 @@ import Testing
         init(secondPane: String? = nil, reads: DirectoryReader? = nil,
              folderSizes: @escaping FolderSizer.Reader = FolderSizer.measureFolder) throws {
             tree = try TestTree(PaneTabsTests.files)
-            environment = try IndependentEnvironment(directories: reads, windows: windows.boundary, folderSizes: folderSizes)
+            environment = try IndependentEnvironment(directories: reads, windows: windows.boundary, folderSizes: folderSizes,
+                                                     homeFolder: tree.root)
             _ = NSApplication.shared
             controller = BrowserWindowController(location: tree.url("a"), secondPane: secondPane.map(tree.url),
                                                  services: environment.services)
@@ -300,6 +301,44 @@ import Testing
         #expect(closedPane == nil && closedBrowser == nil)
         #expect(controller.pane === a && controller.allPanes.count == 1 && controller.window?.title == title)
         #expect(a.browser.topLevelEntries.map(\.name) == ["one.txt"])
+        #expect(fixture.tree.snapshot() == Self.files)
+    }
+
+    @Test func closedTabsAndWindowsStopUpdatingTheirPathBars() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, preferences = controller.services.preferences
+        let closed = controller.pane, current = try #require(controller.openPaneTab(at: fixture.url("b")))
+        await fixture.loaded()
+        try #require(controller.closeTab(closed))
+        let retired = try #require(closed.host.pathBar.crumbButtons.last)
+        let live = try #require(current.host.pathBar.crumbButtons.last)
+        preferences.cloudRootCrumbs.toggle()
+        #expect(closed.host.pathBar.crumbButtons.last === retired)
+        #expect(current.host.pathBar.crumbButtons.last !== live)
+
+        controller.close()
+        let toolbar = try #require(controller.pathBar.crumbButtons.last)
+        let tab = try #require(current.host.pathBar.crumbButtons.last)
+        preferences.cloudRootCrumbs.toggle()
+        #expect(controller.pathBar.crumbButtons.last === toolbar)
+        #expect(current.host.pathBar.crumbButtons.last === tab)
+    }
+
+    @Test func closingAWindowStopsItsTreeEvenIfTheSidebarIsRetained() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, preferences = controller.services.preferences
+        await fixture.loaded()
+        let sidebar = controller.split.sidebar
+        let tree = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
+        preferences.sidebarShowsTree = true
+        try #require(tree.isActive)
+        controller.close()
+        #expect(!tree.isActive)
+        preferences.sidebarShowsTree = false
+        preferences.sidebarShowsTree = true
+        #expect(!tree.isActive)
         #expect(fixture.tree.snapshot() == Self.files)
     }
 

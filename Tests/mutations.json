@@ -2030,11 +2030,39 @@
     "tests": "TransferContextTests/closingAWindowDiscards"
   },
   {
-    "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "        tree.fileDrops.cancel()\n",
+    "file": "Strata/Sidebar/FolderTreeController.swift",
+    "find": "        fileDrops.cancel()\n",
     "replace": "",
     "rule": "Drop ownership: a closed window keeps the folder tree’s pending moves",
     "tests": "TransferContextTests/closingAWindowDiscards"
+  },
+  {
+    "file": "Strata/Toolbar/PathBar.swift",
+    "find": "preferences.notifications.removeObserver(self)",
+    "replace": "_ = preferences.notifications",
+    "rule": "Window teardown: a closed tab or window keeps rebuilding its path bar",
+    "tests": "PaneTabsTests/closedTabsAndWindowsStopUpdatingTheirPathBars"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "tree.stopBackgroundWork()",
+    "replace": "tree.fileDrops.cancel()",
+    "rule": "Window teardown: a retained sidebar keeps watching folders",
+    "tests": "PaneTabsTests/closingAWindowStopsItsTreeEvenIfTheSidebarIsRetained"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "name: .operationLogChanged, object: services.transfers.history",
+    "replace": "name: .operationLogChanged, object: nil",
+    "rule": "Window teardown: another History can replace the sidebar’s Trash read",
+    "tests": "SidebarTrashTests/bothModesShareOneRead"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarViewController.swift",
+    "find": "guard let self, !Task.isCancelled else { return }\n            trashRead = nil",
+    "replace": "guard let self else { return }\n            trashRead = nil",
+    "rule": "Window teardown: an old Trash read changes the sidebar after cancellation",
+    "tests": "SidebarTrashTests/bothModesShareOneRead"
   },
   {
     "file": "Strata/Model/Clipboard.swift",

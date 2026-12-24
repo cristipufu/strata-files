@@ -166,6 +166,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(containerCopyProblem(_:)), name: .containerCopyProblem, object: nil)
     }
 
+    private func stopObservingChanges() {
+        responderObservation = nil
+        inspectorObservation = nil
+        services.preferences.notifications.removeObserver(self)
+        services.remote.notifications.removeObserver(self)
+        services.workspaceNotifications.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+    }
+
     /// Clicking into a pane gives it focus, and the Inspector refreshes when it's shown again.
     private func observeFocus(in window: BrowserWindow) {
         responderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
@@ -833,6 +842,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         navigationGestures.cancel()
         cancelHiddenSideRestore()
         isClosed = true
+        stopObservingChanges()
+        pathBar.stopBackgroundWork()
         split.sidebar.stopBackgroundWork()
         split.inspector.stopPreviewing()
         stopClipboardMonitoring()

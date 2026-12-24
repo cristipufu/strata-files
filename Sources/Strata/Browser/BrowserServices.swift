@@ -328,6 +328,8 @@ import StrataArchives
     }
 
     isolated deinit {
+        preferences.notifications.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
         actionLoading?.cancel()
         cancelContentRefreshes()
         if let gitIntegrationObserver { preferences.notifications.removeObserver(gitIntegrationObserver) }

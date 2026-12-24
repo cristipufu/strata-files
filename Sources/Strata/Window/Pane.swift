@@ -103,7 +103,7 @@ final class Pane {
         notices.stop()
         scopeBar?.unbind()
         scopeBar = nil
-        host.pathBar.cancelEditing()
+        host.pathBar.stopBackgroundWork()
         browser.stopBackgroundWork()
         folderEntryRead?.cancel()
         search.stop()
