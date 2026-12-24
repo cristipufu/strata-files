@@ -107,6 +107,6 @@ package nonisolated struct CopyFetches: Sendable {
     }
 
     private static func contains(_ key: String, under path: String) -> Bool {
-        key == path || key.hasPrefix(path == "/" ? "/" : path + "/")
+        FilePathKey(path).contains(FilePathKey(key))
     }
 }

@@ -6,18 +6,13 @@ import Foundation
 /// downloaded. Strata's own commands change the server first and then list the folder again; anything else writing
 /// into a copy would be swept away, so the copies count as read-only everywhere else. Removed when Strata quits.
 package nonisolated enum RemoteCopies {
-    /// The server's own path for `url` in the copy at `top` ("/" for the top), without following links.
+    /// The local spelling within the copy. Server operations use the owning store's serverPath instead.
     package static func remotePath(of url: URL, top: URL) -> String? {
-        let path = url.lexicallyStandardized.path
-        let topPath = top.lexicallyStandardized.path
-        if path == topPath { return "/" }
-        guard path.hasPrefix(topPath + "/") else { return nil }
-        return String(path.dropFirst(topPath.count))
+        CopyPath.path(of: url, top: top)
     }
 
     /// Where the server's `path` is in the copy at `top`.
     package static func url(forRemotePath path: String, top: URL) -> URL {
-        let parts = ContainerCopies.normalized(path)
-        return parts.reduce(top) { $0.appending(path: $1) }
+        CopyPath.url(for: path, top: top)
     }
 }

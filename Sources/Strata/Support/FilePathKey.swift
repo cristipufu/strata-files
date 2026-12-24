@@ -33,4 +33,17 @@ package nonisolated struct FilePathKey: Sendable, Hashable, Comparable {
         guard path.starts(with: root) else { return false }
         return path.count == root.count || isRoot || path.dropFirst(root.count).first == UInt8(ascii: "/")
     }
+
+    /// The part below a folder, empty for the folder itself. A leading combining mark is part of
+    /// the first filename even when Swift treats it and the slash as one character.
+    package func relative(to folder: Self) -> Substring? {
+        guard folder.contains(self) else { return nil }
+        let prefix = folder.spelling.utf8.count + (folder.isRoot ? 0 : 1)
+        return Substring(spelling.utf8.dropFirst(prefix))
+    }
+
+    package func firstComponent(under folder: Self) -> String? {
+        guard let path = relative(to: folder), !path.isEmpty else { return nil }
+        return String(path.unicodeScalars.prefix { $0 != "/" })
+    }
 }

@@ -259,7 +259,7 @@ package nonisolated enum CopyWriter {
         let name = entry.name
         guard let target = ContainerCopies.copyLinkTarget(entry.linkTarget, at: base + "/" + name) else { return }
         if entry.targetIsDirectory, topFD >= 0 {
-            makeFolders(topFD, ContainerCopies.normalized(entry.linkTarget, from: ContainerCopies.normalized(base)))
+            makeFolders(topFD, PathSpelling.normalizedComponents(entry.linkTarget, from: PathSpelling.normalizedComponents(base)))
         }
         if let found, found.st_mode & S_IFMT == S_IFLNK, linkTarget(name, fd: fd) == target { return }
         if found != nil { removeAt(fd, name) }

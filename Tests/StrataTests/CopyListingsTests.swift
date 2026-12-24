@@ -59,7 +59,8 @@ struct CopyListingsTests {
     @Test func invalidationIncludesDescendantsButNeverLookalikesOrOtherCopies() async throws {
         for cached in [false, true] {
             var listings = CopyListings()
-            let keys = ["/copy/a", "/copy/a/child", "/copy/ab", "/copy/a.txt", "/other/a"]
+            let affected = ["/copy/a", "/copy/a/child", "/copy/a/\u{301}child"]
+            let keys = affected + ["/copy/ab", "/copy/a.txt", "/other/a"]
             let requests = try keys.map { key in try #require(listings.request(for: key, now: instant) { task(10) }) }
             if cached {
                 for (index, key) in keys.enumerated() {
@@ -73,10 +74,10 @@ struct CopyListingsTests {
                 if !cached {
                     let fresh = try await requests[index].task.value
                     let retry = listings.finish(requests[index], for: key, freshFor: fresh, now: instant)
-                    #expect(retry == (index < 2), "\(key)")
+                    #expect(retry == affected.contains(key), "\(key)")
                 }
                 let next = listings.request(for: key, now: instant) { task(10) }
-                #expect((next != nil) == (index < 2), "\(key), cached: \(cached)")
+                #expect((next != nil) == affected.contains(key), "\(key), cached: \(cached)")
                 if let next { _ = try await next.task.value }
             }
         }

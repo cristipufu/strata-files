@@ -616,7 +616,7 @@ struct RemoteFilesTests {
     // A Linux server tells "é" from "e" and a combining accent; a file URL always holds the second spelling, and
     // Swift's `==` takes them for one. So these compare bytes (`FilePathKey`).
 
-    @Test(arguments: ["Caf\u{E9}", "Cafe\u{301}"])
+    @Test(arguments: ["Caf\u{E9}", "Cafe\u{301}", "\u{301}Caf\u{E9}"])
     func accentedNamesReachTheServerAsItSpellsThem(_ name: String) async throws {
         defer { cleanUp() }
         let backend = ExactNameBackend(["/": [.folder(name), .folder("Other")], "/\(name)": [.file("\(name).txt")]])
@@ -862,6 +862,57 @@ struct ServerSpellingTests {
 
     private func file(_ name: String, mode: UInt32 = 0o600) -> ListedEntry {
         ListedEntry(name: name, kind: .file, size: 4, mode: mode, modified: Date(timeIntervalSince1970: 1_600_000_000), linkTarget: "")
+    }
+
+    @Test func aLeadingCombiningMarkKeepsTheChildInItsParentForMovesAndDeletion() async throws {
+        let name = "\u{301}" + composed
+        let backend = ExactNameBackend(["/": [.folder("chosen"), .folder("other")], "/chosen": [.folder(name)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let parent = top.appending(path: "chosen"), child = parent.appending(path: name)
+        await files.refresh(top)
+        await files.refresh(parent)
+        let path = "/chosen/" + name
+        #expect(copies.serverPath(of: child, top: top).map(FilePathKey.init) == FilePathKey(path))
+        #expect(RemotePath.parent(path) == "/chosen")
+        #expect(FilePathKey(RemotePath.name(path)) == FilePathKey(name))
+        #expect(try await files.move([parent], into: child).isEmpty)
+        #expect(backend.changes.isEmpty)
+        try await files.delete([child, parent])
+        #expect(backend.changes == ["remove /chosen"])
+        #expect(cache.snapshot().contains("other/keep"))
+    }
+
+    @Test func aSingleServerNameCannotIncludeASeparatorBeforeACombiningMark() async throws {
+        let backend = ExactNameBackend(["/": [.folder("other"), file("chosen")]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let name = "other/\u{301}leaf"
+        await #expect(throws: RemoteError.self) { try await files.makeFolder(named: name, in: top) }
+        await #expect(throws: RemoteError.self) { try await files.rename(top.appending(path: "chosen"), to: name) }
+        #expect(backend.changes.isEmpty && backend.reads.isEmpty)
+        #expect(cache.snapshot() == ["other/", "other/keep"])
+    }
+
+    @Test(arguments: [false, true])
+    func aRemovedFolderForgetsSpellingsUnderALeadingMark(disconnect: Bool) async throws {
+        let name = "\u{301}folder"
+        let backend = ExactNameBackend(["/": [.folder(name), .folder("other")], "/" + name: [file(composed)],
+                                        "/other": [file(composed)]])
+        let files = RemoteFiles(copies: copies, backends: { _ in backend })
+        let folder = top.appending(path: name), other = top.appending(path: "other")
+        for directory in [top, folder, other] { await files.refresh(directory) }
+        func spelling(in folder: URL) -> FilePathKey? {
+            copies.serverPath(of: folder.appending(path: decomposed), top: top).map(FilePathKey.init)
+        }
+        try #require(spelling(in: folder) == FilePathKey("/" + name + "/" + composed))
+        if disconnect {
+            await files.discard(identity.id)
+        } else {
+            backend.set("/", to: [.folder("other")])
+            await files.invalidate(top)
+            await files.refresh(top)
+        }
+        #expect(spelling(in: folder) == FilePathKey("/" + name + "/" + decomposed))
+        #expect(spelling(in: other) == FilePathKey("/other/" + (disconnect ? decomposed : composed)))
     }
 
     @Test func fetchingPreservesTheExactNameForTheNextChange() async throws {

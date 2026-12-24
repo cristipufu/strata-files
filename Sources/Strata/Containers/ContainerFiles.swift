@@ -142,7 +142,7 @@ package actor ContainerFiles {
     package func reveal(_ url: URL) async -> Bool {
         guard let (_, top) = copies.copy(containing: url), let path = ContainerCopies.containerPath(of: url, top: top) else { return false }
         var current = top
-        for part in ContainerCopies.normalized(path) {
+        for part in PathSpelling.normalizedComponents(path) {
             await refresh(current)
             current = current.appending(path: part)
             var info = stat()

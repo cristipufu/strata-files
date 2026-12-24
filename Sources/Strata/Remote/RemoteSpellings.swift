@@ -12,7 +12,7 @@ nonisolated final class RemoteSpellings: Sendable {
         let folders = self.folders.withLock { $0 }
         guard !folders.isEmpty || composeUnknown else { return path }
         var local = top.path
-        return ContainerCopies.normalized(path).reduce("/") { parent, part in
+        return PathSpelling.normalizedComponents(path).reduce("/") { parent, part in
             let name = folders[local]?[part] ?? (composeUnknown ? part.precomposedStringWithCanonicalMapping : part)
             local += "/" + name
             return RemotePath.join(parent, name)
@@ -22,7 +22,7 @@ nonisolated final class RemoteSpellings: Sendable {
     func record(_ listing: CopyWriter.Applied, at path: String, under top: URL) {
         var names: Names = [:]
         for entry in listing.visible where Self.needsSpelling(entry.name) { names[entry.name] = entry.name }
-        let parts = ContainerCopies.normalized(path)
+        let parts = PathSpelling.normalizedComponents(path)
         var local = top.path
         folders.withLock { folders in
             // A starting folder can be opened without ever listing its parents.
@@ -32,17 +32,18 @@ nonisolated final class RemoteSpellings: Sendable {
             }
             folders[local] = names.isEmpty ? nil : names
             guard !listing.removedFolders.isEmpty else { return }
-            for key in folders.keys where key.hasPrefix(local + "/") {
-                let first = key.dropFirst(local.count + 1).prefix { $0 != "/" }
-                if listing.removedFolders.contains(String(first)) { folders[key] = nil }
+            let parent = FilePathKey(local)
+            for key in folders.keys {
+                guard let first = FilePathKey(key).firstComponent(under: parent) else { continue }
+                if listing.removedFolders.contains(first) { folders[key] = nil }
             }
         }
     }
 
     func forget(under top: URL) {
-        let root = top.path
+        let root = FilePathKey(top)
         folders.withLock { folders in
-            for key in folders.keys where key == root || key.hasPrefix(root + "/") { folders[key] = nil }
+            for key in folders.keys where root.contains(FilePathKey(key)) { folders[key] = nil }
         }
     }
 

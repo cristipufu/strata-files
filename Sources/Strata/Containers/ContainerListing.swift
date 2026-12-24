@@ -159,10 +159,10 @@ package nonisolated enum ContainerListing {
             return !reader.isFinished
         }
         // Links leading to a folder in what streamed past.
-        let folder = ContainerCopies.normalized(path)
+        let folder = PathSpelling.normalizedComponents(path)
         entries = entries.map { entry in
             guard entry.kind == .symlink else { return entry }
-            let target = ContainerCopies.normalized(entry.linkTarget, from: folder)
+            let target = PathSpelling.normalizedComponents(entry.linkTarget, from: folder)
             guard target.count > folder.count, Array(target.prefix(folder.count)) == folder,
                   folders.contains(target.dropFirst(folder.count).joined(separator: "/")) else { return entry }
             var linked = entry

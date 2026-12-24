@@ -18,17 +18,15 @@ package nonisolated struct RemoteCopyStore: Sendable {
         lookup = server
     }
 
-    package func contains(_ url: URL) -> Bool { contains(path: url.lexicallyStandardized.path) }
+    package func contains(_ url: URL) -> Bool { url.isFileURL && contains(path: PathSpelling.short(url)) }
 
     func contains(path: String) -> Bool {
-        path == rootPath || path.hasPrefix(rootPath + "/")
+        FilePathKey(rootPath).contains(FilePathKey(path))
     }
 
     package func server(containing url: URL) -> (server: RemoteServer, top: URL)? {
-        let path = url.lexicallyStandardized.path
-        guard path.hasPrefix(rootPath + "/") else { return nil }
-        let id = path.dropFirst(rootPath.count + 1).split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
-        guard RemoteServer.isValidID(id), let server = lookup(id), server.id == id else { return nil }
+        guard url.isFileURL, let id = FilePathKey(url).firstComponent(under: FilePathKey(rootPath)),
+              RemoteServer.isValidID(id), let server = lookup(id), server.id == id else { return nil }
         return (server, top(of: id))
     }
 
@@ -57,7 +55,7 @@ package nonisolated struct RemoteCopyStore: Sendable {
     /// A directly opened folder may have no cached parents. Create only the path the server just listed,
     /// and bind the writer to the directory we reached without following a replacement link.
     func prepareListing(_ path: String, on server: RemoteServer) throws -> FileIdentity {
-        let parts = ContainerCopies.normalized(path)
+        let parts = PathSpelling.normalizedComponents(path)
         guard parts.allSatisfy(CopyWriter.acceptsName) else { throw CocoaError(.fileReadInvalidFileName) }
         return try withServerDirectory(server, subfolders: parts) { directory in
             var info = stat()

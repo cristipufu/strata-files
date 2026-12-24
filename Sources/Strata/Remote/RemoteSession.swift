@@ -77,13 +77,14 @@ package nonisolated enum RemotePath {
     }
 
     package static func parent(_ path: String) -> String {
-        let trimmed = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
-        guard let slash = trimmed.lastIndex(of: "/"), slash != trimmed.startIndex else { return "/" }
-        return String(trimmed[..<slash])
+        let scalars = path.unicodeScalars
+        let end = scalars.last == "/" ? scalars.index(before: scalars.endIndex) : scalars.endIndex
+        guard let slash = scalars[..<end].lastIndex(of: "/"), slash != scalars.startIndex else { return "/" }
+        return String(scalars[..<slash])
     }
 
     package static func name(_ path: String) -> String {
-        path.split(separator: "/").last.map(String.init) ?? path
+        path.unicodeScalars.split(separator: "/").last.map(String.init) ?? path
     }
 }
 

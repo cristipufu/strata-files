@@ -285,12 +285,14 @@ struct ContainerTests {
         #expect(ContainerCopies.copyLinkTarget("/", at: "/a/link") == "..")
         #expect(ContainerCopies.copyLinkTarget("/proc/mounts", at: "/etc/mtab") == "../proc/mounts")
         #expect(ContainerCopies.copyLinkTarget("", at: "/x") == nil)
-        #expect(ContainerCopies.normalized("/a/./b/../../../c") == ["c"])
-        for name in ["", ".", "..", "a/b", "a\0b", String(repeating: "x", count: 256)] {
+        #expect(PathSpelling.normalizedComponents("/a/./b/../../../c") == ["c"])
+        #expect(ContainerCopies.copyLinkTarget("/\u{301}name", at: "/a/b/link") == "../../\u{301}name")
+        for name in ["", ".", "..", "a/b", "a/\u{301}b", "a\0b", String(repeating: "x", count: 256)] {
             #expect(!ContainerCopies.isSafeName(name), "\(name.debugDescription)")
         }
         #expect(ContainerCopies.isSafeName("..hidden") && ContainerCopies.isSafeName("name with spaces"))
         let top = URL(fileURLWithPath: "/tmp/copy/files")
+        #expect(ContainerCopies.containerPath(of: top.appending(path: "\u{301}folder"), top: top) == "/\u{301}folder")
         #expect(ContainerCopies.containerPath(of: top.appending(path: "etc/hosts"), top: top) == "/etc/hosts")
         #expect(ContainerCopies.containerPath(of: top, top: top) == "/")
         #expect(ContainerCopies.containerPath(of: URL(fileURLWithPath: "/tmp/copy/filesX"), top: top) == nil)

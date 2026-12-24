@@ -2510,7 +2510,7 @@
   },
   {
     "file": "Strata/Remote/RemoteFiles.swift",
-    "find": "guard destination != path, !destination.hasPrefix(path + \"/\") else { return false }",
+    "find": "guard !FilePathKey(path).contains(FilePathKey(destination)) else { return false }",
     "replace": "// Allow moving into the source.",
     "rule": "A folder on a server is moved into itself",
     "tests": "RemoteFilesTests/movesOnAServer"
@@ -2672,7 +2672,7 @@
   },
   {
     "file": "Strata/Containers/ContainerCopies.swift",
-    "find": "        if depth == 3, source(of: folder.deletingLastPathComponent()) != nil { return }\n",
+    "find": "        if parts.count == 3, source(of: folder.deletingLastPathComponent()) != nil { return }\n",
     "replace": "",
     "rule": "A folder inside a container's own files is removed",
     "tests": "CacheRemovalTests/aContainers"
@@ -3802,7 +3802,7 @@
   },
   {
     "file": "Strata/Connections/CopyListings.swift",
-    "find": "key == path || key.hasPrefix(path == \"/\" ? \"/\" : path + \"/\")",
+    "find": "FilePathKey(path).contains(FilePathKey(key))",
     "replace": "key.hasPrefix(path)",
     "rule": "Copy listing coordination invalidates neighboring names as descendants",
     "tests": "CopyListingsTests/invalidationIncludesDescendantsButNeverLookalikesOrOtherCopies"
@@ -3893,7 +3893,7 @@
   },
   {
     "file": "Strata/Connections/CopyFetches.swift",
-    "find": "key == path || key.hasPrefix(path == \"/\" ? \"/\" : path + \"/\")",
+    "find": "FilePathKey(path).contains(FilePathKey(key))",
     "replace": "key.hasPrefix(path)",
     "rule": "Copy fetch coordination stops downloads in a neighboring copy",
     "tests": "CopyFetchesTests/teardownSelectsOnlyItsCopyAndTracksFilesAndTreesIndependently"
@@ -16578,5 +16578,110 @@
     "replace": "let key = url.path",
     "rule": "Server accents: an old download serves a different item at the same local URL",
     "tests": "ServerSpellingTests/anOldDownload"
+  },
+  {
+    "file": "Strata/Support/PathSpelling.swift",
+    "find": "for component in scalars.split(separator: \"/\") {",
+    "replace": "for component in path.split(separator: \"/\") {",
+    "rule": "Leading marks: a path component absorbs its separator",
+    "tests": "PathSpellingTests/entrySnapshotsKeep|RemoteFilesTests/accentedNames"
+  },
+  {
+    "file": "Strata/Support/FilePathKey.swift",
+    "find": "return String(path.unicodeScalars.prefix { $0 != \"/\" })",
+    "replace": "return String(path.prefix { $0 != \"/\" })",
+    "rule": "Leading marks: a server ID absorbs a filename starting with a combining mark",
+    "tests": "RemoteFilesTests/accentedNames"
+  },
+  {
+    "file": "Strata/Containers/ContainerCopies.swift",
+    "find": "!name.utf8.contains(UInt8(ascii: \"/\"))",
+    "replace": "!name.contains(\"/\")",
+    "rule": "Leading marks: a folder operation accepts two components as one name",
+    "tests": "ServerSpellingTests/aSingleServerName|ContainerTests/linksAlways"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "scalars[..<end].lastIndex(of: \"/\")",
+    "replace": "path.lastIndex(of: \"/\")",
+    "rule": "Leading marks: a nested selection sends a second delete for the child",
+    "tests": "ServerSpellingTests/aLeadingCombiningMark"
+  },
+  {
+    "file": "Strata/Remote/RemoteSession.swift",
+    "find": "path.unicodeScalars.split(separator: \"/\").last",
+    "replace": "path.split(separator: \"/\").last",
+    "rule": "Leading marks: a move includes the parent in the destination name",
+    "tests": "RemoteFilesTests/accentedNames"
+  },
+  {
+    "file": "Strata/Remote/RemoteSpellings.swift",
+    "find": "if listing.removedFolders.contains(first) { folders[key] = nil }",
+    "replace": "_ = first",
+    "rule": "Leading marks: a removed folder leaves its child spellings in the copy",
+    "tests": "ServerSpellingTests/aRemovedFolderForgets"
+  },
+  {
+    "file": "Strata/Connections/CopyFetches.swift",
+    "find": "FilePathKey(path).contains(FilePathKey(key))",
+    "replace": "key == path || key.hasPrefix(path == \"/\" ? \"/\" : path + \"/\")",
+    "rule": "Leading marks: disconnect overlooks a child download",
+    "tests": "CopyFetchesTests/teardownSelectsOnly"
+  },
+  {
+    "file": "Strata/Connections/CopyListings.swift",
+    "find": "FilePathKey(path).contains(FilePathKey(key))",
+    "replace": "key == path || key.hasPrefix(path == \"/\" ? \"/\" : path + \"/\")",
+    "rule": "Leading marks: reload misses a listing under a folder",
+    "tests": "CopyListingsTests/invalidationIncludesDescendants"
+  },
+  {
+    "file": "Strata/Remote/RemoteFiles.swift",
+    "find": "guard !FilePathKey(path).contains(FilePathKey(destination)) else { return false }",
+    "replace": "guard destination != path, !destination.hasPrefix(path + \"/\") else { return false }",
+    "rule": "Leading marks: a folder move accepts its own child as the destination",
+    "tests": "ServerSpellingTests/aLeadingCombiningMark"
+  },
+  {
+    "file": "Strata/Containers/ContainerCopies.swift",
+    "find": "relative.unicodeScalars.split(separator: \"/\").map(String.init)",
+    "replace": "relative.split(separator: \"/\").map(String.init)",
+    "rule": "Leading marks: a folder inside a container is removed as a whole copy",
+    "tests": "CacheRemovalTests/aContainersOwnFilesAreNeverRemovedAsAFolder"
+  },
+  {
+    "file": "Strata/Remote/RemoteCopyStore.swift",
+    "find": "guard url.isFileURL, let id = FilePathKey(url).firstComponent",
+    "replace": "guard let id = FilePathKey(url).firstComponent",
+    "rule": "Copy URL ownership: a web address belongs to a saved server by its path alone",
+    "tests": "RemoteCopyOwnershipTests/batchWritesValidateEverySourceOwnerBeforeChangingAnything"
+  },
+  {
+    "file": "Strata/Connections/CopyPath.swift",
+    "find": "guard url.isFileURL, top.isFileURL else { return nil }",
+    "replace": "guard top.isFileURL else { return nil }",
+    "rule": "Copy URL ownership: an unrelated URL becomes a provider path",
+    "tests": "RemoteCopyOwnershipTests/batchWritesValidateEverySourceOwnerBeforeChangingAnything"
+  },
+  {
+    "file": "Strata/Containers/ContainerCopies.swift",
+    "find": "guard let parts = components(folder), (1...3).contains(parts.count) else { return }",
+    "replace": "guard let parts = components(folder), (1...4).contains(parts.count) else { return }",
+    "rule": "Leading marks: a Compose container loses an inner folder during cleanup",
+    "tests": "CacheRemovalTests/aContainersOwnFilesAreNeverRemovedAsAFolder"
+  },
+  {
+    "file": "Strata/Remote/CopyProviders.swift",
+    "find": "    package func containsListedItem(_ entry: FileEntry) -> Bool {\n        entry.url.isFileURL && files.copies.contains(path: entry.locationKey)",
+    "replace": "    package func containsListedItem(_ entry: FileEntry) -> Bool {\n        files.copies.contains(path: entry.locationKey)",
+    "rule": "Copy URL ownership: a listing classifies a web address as a server copy",
+    "tests": "RemoteCopyOwnershipTests/listedAndDirectLookupsAgree"
+  },
+  {
+    "file": "Strata/Remote/CopyProviders.swift",
+    "find": "    func containsListedItem(_ entry: FileEntry) -> Bool {\n        entry.url.isFileURL && files.copies.contains(path: entry.locationKey)",
+    "replace": "    func containsListedItem(_ entry: FileEntry) -> Bool {\n        files.copies.contains(path: entry.locationKey)",
+    "rule": "Copy URL ownership: a listing classifies a web address as a container copy",
+    "tests": "RemoteCopyOwnershipTests/listedAndDirectLookupsAgree"
   }
 ]

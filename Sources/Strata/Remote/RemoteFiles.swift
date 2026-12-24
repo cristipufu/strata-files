@@ -147,14 +147,14 @@ package actor RemoteFiles {
     package func reveal(_ url: URL, startingPath: String? = nil) async throws -> Bool {
         guard let (server, top) = copies.server(containing: url), let path = copies.serverPath(of: url, top: top) else { return false }
         if server.kind == .sftp {
-            let start = startingPath.map { "/" + ContainerCopies.normalized($0).joined(separator: "/") } ?? path
+            let start = startingPath.map { "/" + PathSpelling.normalizedComponents($0).joined(separator: "/") } ?? path
             do { try await update(url, startingPath: start) }
             catch SFTPError.status(SFTPError.noSuchFile, _) where path != "/" { return false }
             try ensureCurrent(server, top: top)
             return true
         }
         var current = top
-        var parts = ContainerCopies.normalized(path)[...]
+        var parts = PathSpelling.normalizedComponents(path)[...]
         if server.browsesBuckets, let bucket = parts.popFirst() {
             guard let opened = try? await openBucket(bucket, on: server) else { return false }
             current = opened
@@ -377,7 +377,7 @@ package actor RemoteFiles {
 
     private func drainAndRemove(_ id: String) async {
         let top = copies.top(of: id).lexicallyStandardized.path
-        let inside: (String) -> Bool = { $0 == top || $0.hasPrefix(top + "/") }
+        let root = FilePathKey(top)
         let background = Array((eager.removeValue(forKey: id) ?? [:]).values)
         let fetching = fetches.tasks(under: top)
         let previewing = previews.tasks(under: top)
@@ -391,8 +391,8 @@ package actor RemoteFiles {
         previews.forget(under: top)
         fetches.forget(under: top)
         listings.forget(under: top)
-        unverifiedFolders.withLock { $0 = $0.filter { !inside($0.spelling) } }
-        modes = modes.filter { !inside($0.key) }
+        unverifiedFolders.withLock { $0 = $0.filter { !root.contains($0) } }
+        modes = modes.filter { !root.contains(FilePathKey($0.key)) }
         removeCopy(id)
     }
 
@@ -701,7 +701,7 @@ package actor RemoteFiles {
         }
         let normalized = Self.outermostTargets(sources).filter { _, source in
             let path = source.path
-            guard destination != path, !destination.hasPrefix(path + "/") else { return false }
+            guard !FilePathKey(path).contains(FilePathKey(destination)) else { return false }
             return RemotePath.join(destination, RemotePath.name(path)) != path
         }
         guard !normalized.isEmpty else { return [] }

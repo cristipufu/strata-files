@@ -8,6 +8,9 @@ import Testing
 struct PathSpellingTests {
     @Test func entrySnapshotsKeepTheirNormalizedLocationAndAllocatedBytesThroughLabelChanges() {
         for (path, expected) in [("/private/tmp/中文 😀/a/../b.txt", "/tmp/中文 😀/b.txt"),
+                                 ("/private/tmp/\u{301}folder/../leaf", "/tmp/leaf"),
+                                 ("/private/var/\u{301}folder/leaf", "/var/\u{301}folder/leaf"),
+                                 ("/var/parent/\u{301}folder/../leaf", "/var/parent/leaf"),
                                  ("/tmp/中文 😀/b.txt", "/tmp/中文 😀/b.txt"), ("/var/a//b/./", "/var/a/b"), ("/", "/")] {
             let url = URL(filePath: path)
             let entry = FileEntry(url: url, name: url.lastPathComponent, isDirectory: false, isPackage: false,
