@@ -506,6 +506,83 @@ struct BrowserCopyProviderTests {
         withExtendedLifetime((tree, env, window)) {}
     }
 
+    /// Every view files are dragged out of says itself what Command may do with them, within the limits of servers and
+    /// other copies. Pressing and releasing keys during one drag changes the answer each time.
+    @Test func everyFileViewSaysWhetherCommandMayMoveItsFiles() async throws {
+        let volume = try await ScratchVolume.make()
+        let volumeBefore = TestTree.listing(of: volume.root)
+        let tree = try TestTree("first/provider/doc.txt", "local/file", "local/to/")
+        let servers = ["one", "two"].map { RemoteServer(id: UUID().uuidString, kind: .sftp, name: $0, host: "\($0).invalid") }
+        let provider = Provider(root: tree.url("first/provider"), state: PlaceholderState(), clearOnPrepare: true)
+        let env = try Environment(tree, folder: "first", servers: servers, extraProviders: [provider])
+        let copies = env.copies
+        let tops = try servers.map(env.remote.copies.prepare)
+        for top in tops { try FileManager.default.createDirectory(at: top.appending(path: "in"), withIntermediateDirectories: true) }
+        let held = tops[0].appending(path: "r.txt")
+        try Data("r".utf8).write(to: held)
+        let archive = ArchiveCache.root.appending(path: "test-\(UUID().uuidString)/contents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: archive.deletingLastPathComponent()) }
+        let archived = archive.appending(path: "x.txt")
+        try Data("x".utf8).write(to: archived)
+        let window = BrowserWindowController(location: tree.url("local"), services: env.services)
+        defer {
+            window.close()
+            window.window?.contentViewController = nil
+        }
+        let shelf = ShelfWell(frame: .zero)
+        shelf.activeWindow = { window }
+        let folderTree = try #require(window.split.sidebar.children.compactMap { $0 as? FolderTreeController }.first)
+        let folders = try #require((folderTree.view as? NSScrollView)?.documentView as? SidebarOutlineView)
+        let views: [any FileDragSource] = [window.browser.outlineView, FileCollectionView(copies: copies), ColumnTableView(copies: copies),
+                                           TreemapView(copies: copies), shelf, folders]
+        let local = tree.url("local/file"), to = tree.url("local/to"), doc = tree.url("first/provider/doc.txt")
+        let before = TestTree.listing(of: tree.url("local"))
+        for view in views {
+            let name = "\(type(of: view))"
+            func drag(_ url: URL) -> FileDrag {
+                let drag = FileDrag([], from: view)
+                drag.draggingPasteboard.clearContents()
+                drag.draggingPasteboard.writeObjects([ContainerDragItem.writer(for: url, copies: copies)])
+                return drag
+            }
+            func check(_ url: URL, to target: URL, plain: NSDragOperation, command: NSDragOperation, narrowed: NSDragOperation) async {
+                let drag = drag(url), facts = DragFacts.of(drag)
+                let steps: [(NSEvent.ModifierFlags, NSDragOperation)] = [
+                    ([], plain), (.command, command), ([], plain), (.option, .copy), (.command, command), (.control, []), ([.control, .command], [])]
+                for (keys, expected) in steps {
+                    drag.dragModifiers = keys
+                    if keys == .command { #expect(drag.draggingSourceOperationMask == narrowed, "\(name)") }
+                    _ = FileDrop.operation([url], into: target, info: drag, copies: copies)
+                    await facts.settled()
+                    let context = "\(name): \(url.lastPathComponent) to \(target.path), \(keys.rawValue)"
+                    #expect(FileDrop.operation([url], into: target, info: drag, copies: copies) == expected, "\(context)")
+                    #expect(await FileDrop([url], into: target, info: drag, copies: copies).decided(using: facts) == expected, "\(context)")
+                }
+            }
+            await check(local, to: to, plain: .move, command: .move, narrowed: .generic)
+            await check(local, to: volume.root, plain: .copy, command: .move, narrowed: .generic)
+            await check(held, to: tops[0].appending(path: "in"), plain: .move, command: .move, narrowed: [])
+            await check(held, to: tops[1].appending(path: "in"), plain: .copy, command: .copy, narrowed: [])
+            for copy in [held, doc, archived] {
+                await check(copy, to: to, plain: .copy, command: .copy, narrowed: [])
+            }
+            // The view's own limits hold where the receiving side doesn't know the copy.
+            let foreign = drag(doc)
+            foreign.dragModifiers = .command
+            let decided = await FileDrop([doc], into: to, info: foreign, copies: .live).decided(using: DragFacts.of(foreign))
+            #expect(decided == .copy, "\(name)")
+            // Over a pane's tab too.
+            let tab = drag(local)
+            tab.dragModifiers = .command
+            #expect(PaneTabFileDrop(tab, into: to, receiver: window.browser)?.operation == .move, "\(name)")
+        }
+        #expect(TestTree.listing(of: volume.root) == volumeBefore)
+        #expect(TestTree.listing(of: tree.url("local")) == before)
+        #expect(env.queue.jobs.isEmpty)
+        await volume.eject()
+    }
+
     @Test func clipboardStagingCopyPathAndDragDropFollowInjectedCopyProviders() async throws {
         _ = NSApplication.shared
         let tree = try TestTree(

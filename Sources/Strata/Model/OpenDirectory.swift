@@ -25,7 +25,7 @@ nonisolated package final class OpenDirectory: Sendable {
 
     deinit { close(descriptor) }
 
-    func withDescriptor<T>(_ body: (Int32) throws -> T) rethrows -> T {
+    package func withDescriptor<T>(_ body: (Int32) throws -> T) rethrows -> T {
         try withExtendedLifetime(self) { try body(descriptor) }
     }
 

@@ -195,7 +195,7 @@ final class TreemapViewController: NSViewController, FileCollectionController {
 
 // MARK: - Map view
 
-final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
+final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource, FileDragSource {
     /// Folders stay blue (the legend's color) but each gets its own shade, so neighbours are easy to tell apart.
     /// The shade is picked from the name, so a folder keeps its color between visits.
     static func folderShade(for key: String) -> NSColor {
@@ -579,6 +579,8 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         FileDrop.sourceMask(FileDrop.sourceOperations(local: context == .withinApplication), session, copies: copies)
     }
+
+    func sourceMask(_ pasteboard: NSPasteboard) -> NSDragOperation { FileDrop.localSourceMask(pasteboard, copies: copies) }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard focusForFileContextMenu() else { return nil }

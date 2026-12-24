@@ -4,6 +4,7 @@
   "code": "zh-Hant",
   "maintainers": [],
   "strings": {
+    " alias": "的替身",
     " copy": "拷貝",
     " copy %@": "拷貝%@",
     "%@ (%lld bytes)": {
@@ -1080,6 +1081,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS 不允許將此系統項目移至垃圾桶或刪除。",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS會保護垃圾桶。請在「隱私權與安全性」▸「完全取用磁碟」中開啟Strata Files。",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS會保護此位置。請授予Strata Files「完全取用磁碟」權限以瀏覽此位置。",
+    "Make Alias": "製作替身",
     "Manage Actions…": "管理操作…",
     "Manage Connections…": "管理連線…",
     "Markup": "標示",

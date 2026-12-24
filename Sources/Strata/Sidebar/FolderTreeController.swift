@@ -69,7 +69,7 @@ final class FolderTreeController: NSViewController {
         didSet { if cloudFolders != oldValue { volumesChanged() } }
     }
 
-    init(places: PlaceChecks, home: URL, workspace: NotificationCenter, transfers: TransferQueue, preferences: Prefs, remote: RemoteServices,
+    init(places: PlaceChecks, home: URL, workspace: NotificationCenter, files: FileCommands, preferences: Prefs, remote: RemoteServices,
          copies: CopyProviders, containerStore: ContainerStore,
          clipboard: Clipboard, watchBudget: FolderWatchers.Budget) {
         watchers = FolderWatchers(budget: watchBudget)
@@ -80,7 +80,7 @@ final class FolderTreeController: NSViewController {
         self.copies = copies
         self.containerStore = containerStore
         self.clipboard = clipboard
-        fileDrops = SidebarFileDrops(transfers: transfers, places: places, shares: remote.shares)
+        fileDrops = SidebarFileDrops(files: files, places: places, shares: remote.shares)
         self.preferences = preferences
         showedHidden = preferences.showHidden
         super.init(nibName: nil, bundle: nil)
@@ -160,6 +160,7 @@ final class FolderTreeController: NSViewController {
         outline.registerForDraggedTypes(FileDrop.types)
         outline.onDragEnd = { [weak self] in self?.springLoader.cancel() }
         outline.setDraggingSourceOperationMask([.copy, .move, .link], forLocal: false)
+        outline.draggedCopies = copies
         outline.setAccessibilityLabel(String(localized: "Folder tree"))
         let menu = NSMenu()
         menu.delegate = self

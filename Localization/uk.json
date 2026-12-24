@@ -4,6 +4,7 @@
   "code": "uk",
   "maintainers": [],
   "strings": {
+    " alias": " псевдонім",
     " copy": " копія",
     " copy %@": " копія %@",
     "%@ (%lld bytes)": {
@@ -1407,6 +1408,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS не дозволяє перемістити цей системний об’єкт у Смітник або видалити його.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS захищає Смітник. Увімкніть Strata Files в розділі «Приватність і безпека» ▸ «Повний доступ до диска».",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS захищає це розташування. Щоб переглядати його, надайте Strata Files повний доступ до диска.",
+    "Make Alias": "Створити псевдонім",
     "Manage Actions…": "Керувати діями…",
     "Manage Connections…": "Керувати з’єднаннями…",
     "Markup": "Розмітка",

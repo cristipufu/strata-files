@@ -6,6 +6,7 @@
     "Da1m0s"
   ],
   "strings": {
+    " alias": " псевдоним",
     " copy": " копия",
     " copy %@": " копия %@",
     "%@ (%lld bytes)": {
@@ -1409,6 +1410,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS не позволяет переместить этот системный объект в Корзину или удалить его.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS защищает Корзину. Включите Strata Files в разделе «Конфиденциальность и безопасность» ▸ «Доступ ко всему диску».",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS защищает это место. Чтобы просматривать его, предоставьте Strata Files доступ ко всему диску.",
+    "Make Alias": "Создать псевдоним",
     "Manage Actions…": "Управление действиями…",
     "Manage Connections…": "Управлять подключениями…",
     "Markup": "Разметка",

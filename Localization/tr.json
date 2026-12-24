@@ -4,6 +4,7 @@
   "code": "tr",
   "maintainers": [],
   "strings": {
+    " alias": " arması",
     " copy": " kopyası",
     " copy %@": " kopyası %@",
     "%@ (%lld bytes)": {
@@ -1189,6 +1190,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS, bu sistem öğesinin Çöp Sepeti’ne taşınmasına veya silinmesine izin vermez.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS, Çöp Sepeti’ni korur. Gizlilik ve Güvenlik ▸ Tam Disk Erişimi’nde Strata Files’ı açın.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS bu konumu korur. Göz atmak için Strata Files’a Tam Disk Erişimi verin.",
+    "Make Alias": "Arma Oluştur",
     "Manage Actions…": "Eylemleri Yönet…",
     "Manage Connections…": "Bağlantıları yönet…",
     "Markup": "İşaretleme",

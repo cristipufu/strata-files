@@ -51,7 +51,7 @@ final class ShelfPanel: NSPanel {
     }
 }
 
-final class ShelfWell: NSView, NSDraggingSource {
+final class ShelfWell: NSView, NSDraggingSource, FileDragSource {
     private(set) var items: [URL] = []
     /// Each item's icon, and theirs together, as last read.
     private var icons: [URL: NSImage] = [:]

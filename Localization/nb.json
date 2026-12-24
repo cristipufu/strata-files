@@ -4,6 +4,7 @@
   "code": "nb",
   "maintainers": [],
   "strings": {
+    " alias": " alias",
     " copy": " kopi",
     " copy %@": " kopi %@",
     "%@ (%lld bytes)": {
@@ -1189,6 +1190,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS tillater ikke at dette systemobjektet flyttes til papirkurven eller slettes.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS beskytter papirkurven. Slå på Strata Files i Personvern og sikkerhet ▸ Full disktilgang.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS beskytter dette stedet. Gi Strata Files full disktilgang for å bla gjennom det.",
+    "Make Alias": "Lag alias",
     "Manage Actions…": "Administrer handlinger…",
     "Manage Connections…": "Administrer forbindelser…",
     "Markup": "Merking",

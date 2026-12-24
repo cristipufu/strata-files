@@ -26,6 +26,9 @@ final class DragFacts {
         return facts
     }
 
+    /// What the source offered and the keys held when a view last asked.
+    var offer: FileDrop.Offer?
+
     private let sequence: Int
     private var facts: [String: Fact] = [:]
     private let reader: @Sendable ([String]) -> [String: Fact]

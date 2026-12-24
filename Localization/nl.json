@@ -4,6 +4,7 @@
   "code": "nl",
   "maintainers": [],
   "strings": {
+    " alias": " alias",
     " copy": " kopie",
     " copy %@": " kopie %@",
     "%@ (%lld bytes)": {
@@ -1189,6 +1190,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS staat niet toe dat dit systeemonderdeel naar de prullenmand wordt verplaatst of wordt verwijderd.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS beschermt de prullenmand. Schakel Strata Files in bij Privacy en beveiliging ▸ Volledige schijftoegang.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS beschermt deze locatie. Geef Strata Files volledige schijftoegang om hem te bekijken.",
+    "Make Alias": "Maak alias",
     "Manage Actions…": "Beheer acties…",
     "Manage Connections…": "Beheer verbindingen…",
     "Markup": "Markeringen",

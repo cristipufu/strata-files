@@ -241,9 +241,16 @@ extension BrowserViewController {
             return FileDrop.dropPromised(info, into: target, copies: services.copies, then: promisedTransfer(into: target))
         }
         fileDrops.accept(urls, into: target, info: info, copies: services.copies) { [weak self] drop in
-            self?.transfer(drop.sources, into: drop.target, move: drop.mode == .move)
+            self?.perform(drop)
         }
         return true
+    }
+
+    private func perform(_ drop: FileDrop.Transfer) {
+        switch drop.action {
+        case .alias: localCommands.makeAliases(of: drop.sources, in: drop.target)
+        case .copy, .move: transfer(drop.sources, into: drop.target, move: drop.action == .move)
+        }
     }
 
     func promisedTransfer(into target: URL) -> @MainActor ([URL]) -> Void {
