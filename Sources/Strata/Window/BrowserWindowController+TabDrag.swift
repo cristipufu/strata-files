@@ -18,6 +18,10 @@ struct PaneTabFileDrop {
         let browser = tab.browser
         guard tab.deferred == nil, browser.isLoaded, browser.loadError == nil, !browser.isAtBucketDirectory,
               let folder = tab.displayedFolder, !Trash.isTrash(folder) else { return nil }
+        self.init(info, into: folder, receiver: browser)
+    }
+
+    init?(_ info: NSDraggingInfo, into folder: URL, receiver browser: BrowserViewController) {
         let copies = browser.services.copies
         let urls = FileDrop.urls(info, copies: copies)
         guard !urls.isEmpty || FileDrop.promises(info, copies: copies) else { return nil }

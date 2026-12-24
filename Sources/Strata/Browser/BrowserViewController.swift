@@ -148,6 +148,8 @@ final class BrowserViewController: NSViewController {
     let cloudCommands: CloudCommands
     let actionSession = CustomActionSession()
     let fileDrops = PendingFileDrops()
+    weak var tabFileDrag: TabFileDrag?
+    var previewDropReceiver: ((Int) -> BrowserViewController?)?
     weak var compressionSheet: CompressionController?
 
     func tabWillHide() {

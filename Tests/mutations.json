@@ -1540,6 +1540,34 @@
     "tests": "TransferJobTests/twoItemsWithTheSameName"
   },
   {
+    "file": "Strata/Window/TabFileDrag.swift",
+    "find": "!isOnShow(original) { showTab(original) }",
+    "replace": "isOnShow(original) { showTab(original) }",
+    "rule": "Pane tab file drops: releasing in a subfolder leaves the preview tab selected",
+    "tests": "PaneTabDropTests/hoveringShowsTheTab"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Menus.swift",
+    "find": "return receiver.acceptFileDrop(urls, into: target, info: info)",
+    "replace": "return receiver.acceptFileDrop(urls, into: receiver.directory ?? target, info: info)",
+    "rule": "Pane tab file drops: the tab root receives the files instead of the previewed subfolder",
+    "tests": "PaneTabDropTests/aDropInsideThePreview"
+  },
+  {
+    "file": "Strata/Window/TabFileDrag.swift",
+    "find": "return PaneTabFileDrop(sender, into: entered, receiver: receiver)",
+    "replace": "return PaneTabFileDrop(sender, into: receiver.directory ?? entered, receiver: receiver)",
+    "rule": "Pane tab file drops: releasing on the parent row skips the chosen parent",
+    "tests": "PaneTabDropTests/aDropOnTheParentRow"
+  },
+  {
+    "file": "Strata/Window/TabFileDrag.swift",
+    "find": "            drag?.up()",
+    "replace": "            _ = drag",
+    "rule": "Pane tab file drops: the temporary parent row never goes back",
+    "tests": "PaneTabDropTests/theParentRowOnly"
+  },
+  {
     "file": "Strata/Window/BrowserWindowController+TabDrag.swift",
     "find": "let folder = tab.displayedFolder",
     "replace": "let folder = browser.targetDirectory",
@@ -1555,8 +1583,8 @@
   },
   {
     "file": "Strata/Window/PaneTabStrip.swift",
-    "find": "if id != shown { onSelect?(id) }",
-    "replace": "if id == shown { onSelect?(id) }",
+    "find": "if id != shown { onFileHover?(id, sender.draggingSequenceNumber) }",
+    "replace": "if id == shown { onFileHover?(id, sender.draggingSequenceNumber) }",
     "rule": "Pane tab file drops: a stationary drag never brings the tab forward",
     "tests": "PaneTabDropTests/hoveringShowsTheTab"
   },

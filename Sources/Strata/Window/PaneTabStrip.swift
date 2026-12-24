@@ -23,6 +23,8 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
     var dragToken: ((ObjectIdentifier) -> String?)?
     var onDrop: ((_ token: String, _ position: Int) -> Bool)?
     var fileDrop: ((ObjectIdentifier, NSDraggingInfo) -> PaneTabFileDrop?)?
+    var onFileHover: ((ObjectIdentifier, Int) -> Void)?
+    var onFileDragEnd: ((Int) -> Void)?
     var dragTime: () -> TimeInterval = { CACurrentMediaTime() }
     var springDelay: () -> TimeInterval? = { SpringLoader.delay }
     private(set) var items: [PaneTabItem] = []
@@ -237,7 +239,7 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
         tabs[id]?.highlightDrop(!drop.operation.isEmpty)
         if let deadline = fileHover?.opensAt, dragTime() >= deadline {
             fileHover?.opensAt = nil
-            if id != shown { onSelect?(id) }
+            if id != shown { onFileHover?(id, sender.draggingSequenceNumber) }
         }
         return drop.operation
     }
@@ -259,7 +261,12 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) { clearFileHover() }
-    override func draggingEnded(_ sender: NSDraggingInfo) { clearFileHover() }
+
+    // Exiting the strip for the file list is still part of the same drag.
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        if fileHover?.drag == sender.draggingSequenceNumber { clearFileHover() }
+        onFileDragEnd?(sender.draggingSequenceNumber)
+    }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         defer { clearFileHover() }

@@ -17,6 +17,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     /// The folder the user is "in": the selected folder, or the folder of the focused column. Drive the path bar
     /// and window title from it (without reloading the browser).
     var onLocationChange: ((URL) -> Void)?
+    var previewDropFolder: ((URL, Int) -> Bool)?
     var onChildListingApplied: ((URL) -> Void)?
     /// Order for columns this view loads itself (the first column keeps the browser's order).
     var sortComparator: @MainActor (FileEntry, FileEntry) -> Bool
