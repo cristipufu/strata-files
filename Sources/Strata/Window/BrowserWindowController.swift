@@ -238,7 +238,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         pane.host.onActivate = { [weak self, weak pane] in
             guard let self, let pane else { return }
             activate(pane)
-            window?.makeFirstResponder(pane.browser.focusView)
+            pane.browser.focus(in: window)
         }
         pane.host.pathBar.onActivate = { [weak self, weak pane] in
             guard let self, let pane else { return }
@@ -248,11 +248,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             guard let self, let pane else { return }
             activate(pane)
             go(.folder(url.lexicallyStandardized), in: pane, select: select)
-            window?.makeFirstResponder(pane.browser.focusView)
+            pane.browser.focus(in: window)
         }
         pane.host.pathBar.onFinishEditing = { [weak self, weak pane] in
             guard let self, let pane else { return }
-            window?.makeFirstResponder(pane.browser.focusView)
+            pane.browser.focus(in: window)
         }
         let tab: () -> Bool = { [weak self] in
             guard let self, isDualPane else { return false }
@@ -288,7 +288,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     @objc func focusOtherPane(_ sender: Any?) {
         guard canChangeSides, let other = panes.first(where: { $0 !== pane }) else { return }
         activate(other)
-        window?.makeFirstResponder(other.browser.focusView)
+        other.browser.focus(in: window)
     }
 
     /// Both panes' folders, left then right, when two panes each show a folder and neither is inside the other as
@@ -614,7 +614,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func focusList() {
-        window?.makeFirstResponder(browser.focusView)
+        browser.focus(in: window)
     }
 
     private func setSearchField(_ text: String) {

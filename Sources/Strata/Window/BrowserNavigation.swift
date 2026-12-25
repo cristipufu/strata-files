@@ -50,7 +50,7 @@ final class BrowserNavigation {
 
     private func navigate(_ direction: Direction, owner: BrowserWindowController, pane: Pane) -> Bool {
         guard pane.history.canGo(direction) else { return false }
-        guard owner.window?.makeFirstResponder(pane.browser.focusView) == true else { return false }
+        guard pane.browser.focus(in: owner.window) else { return false }
         return owner.navigateHistory(direction, in: pane)
     }
 

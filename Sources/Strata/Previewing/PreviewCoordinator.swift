@@ -304,7 +304,7 @@ import Quartz
         panel = nil
         window?.delegate = nil
         window?.close()
-        if browser?.viewIfLoaded?.window?.isKeyWindow == true { browser?.view.window?.makeFirstResponder(browser?.focusView) }
+        if let window = browser?.viewIfLoaded?.window, window.isKeyWindow { browser?.focus(in: window) }
     }
 
     func windowWillClose(_ notification: Notification) {

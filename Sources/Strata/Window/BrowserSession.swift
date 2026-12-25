@@ -109,7 +109,7 @@ extension BrowserWindowController {
             p.browser.restoreMode(mode)
         }
         // Changing a view focuses it: the pane that had focus gets it back.
-        window?.makeFirstResponder(focused.browser.focusView)
+        focused.browser.focus(in: window)
         syncViewModeItem()
     }
 
@@ -122,7 +122,7 @@ extension BrowserWindowController {
         guard isOnShow(target) else { return target.browser.restoreMode(viewMode) }
         let focused = pane
         target.browser.restoreMode(viewMode)
-        window?.makeFirstResponder(focused.browser.focusView)
+        focused.browser.focus(in: window)
         syncViewModeItem()
     }
 
@@ -154,7 +154,7 @@ extension BrowserWindowController {
             go(current, in: pane, recordHistory: false, countVisit: false)
         }
         if let index = planned.firstIndex(where: \.active), panes.indices.contains(index) {
-            window?.makeFirstResponder(panes[index].browser.focusView)
+            panes[index].browser.focus(in: window)
         }
     }
 

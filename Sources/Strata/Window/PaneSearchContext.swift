@@ -28,7 +28,7 @@ struct PaneSearchContext {
         guard let owner = current, let pane else { return nil }
         // Clicking an AppKit button need not transfer first responder. Ending an edit can also refuse the change.
         if owner.pane !== pane {
-            guard owner.window?.makeFirstResponder(pane.browser.focusView) == true else { return nil }
+            guard pane.browser.focus(in: owner.window) else { return nil }
         }
         guard owner.pane === pane else { return nil }
         return current

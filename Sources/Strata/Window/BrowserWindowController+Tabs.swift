@@ -93,7 +93,7 @@ extension BrowserWindowController {
         guard let side = side(of: tab), prepareTabChange() else { return false }
         let sideHasFocus = sides[side].pane === pane
         putOnShow(tab, inSide: side)
-        if sideHasFocus { window?.makeFirstResponder(tab.browser.focusView) }
+        if sideHasFocus { tab.browser.focus(in: window) }
         keepFocusInFocusedPane()
         return true
     }
@@ -284,7 +284,7 @@ extension BrowserWindowController {
 
     private func focus(_ tab: Pane) {
         activate(tab)
-        window?.makeFirstResponder(tab.browser.focusView)
+        tab.browser.focus(in: window)
     }
 
     private func keepFocusInFocusedPane() {

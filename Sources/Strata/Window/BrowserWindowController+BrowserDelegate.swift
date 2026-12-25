@@ -92,7 +92,7 @@ extension BrowserWindowController: BrowserViewControllerDelegate {
     func browserShowInspector(_ browser: BrowserViewController) {
         guard !isClosed, let owner = panes.first(where: { $0.browser === browser }) else { return }
         activate(owner)
-        window?.makeFirstResponder(browser.focusView)
+        browser.focus(in: window)
         split.inspectorItem.isCollapsed = false
         refreshPanels()
     }

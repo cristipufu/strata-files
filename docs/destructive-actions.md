@@ -336,7 +336,8 @@ belong to.
 | `Browser/ArchiveOpening :: prepareCopy` (makes the copy's folder) | `ArchiveSafetyTests/*` |
 | `Browser/ServerCommands :: rename`, `Queue/RemoteChange :: rename` | `ServerSafetyTests/renamingOnAServerStaysInTheFolderAndReplacesNothing`, `BrowserCopyProviderTests/serverCommandsAndDeletionsStayInTheirOwnBrowserServices` |
 | `Browser/PutBack :: makeFolders` (remakes missing folders for Put Back); `Browser/Deletion :: deleteAll` | `PutBackTests/*`, `TrashUndoTests/undoingAPutBackRemovesOnlyTheFoldersItMadeOnceEmpty`, `FileCommandOwnershipTests/putBackFindsWhereAnItemCameFromInItsWindowsHistory`; `DeleteTests/*` |
-| `Browser/BrowserViewController :: resortAfterMetadata` (rows in a table, not files); `Browser/BrowserViewController+Actions :: renameItem` | `BrowserOrderingTests/*`; `InlineRenameTests/*` |
+| `Browser/ListSections :: moveListRoots` (reorders native outline rows) | `BrowserRowMovesTests/*`, `ProgressiveDirectoryTests/metadataReorderingOnlyMovesRowsInAnAttachedUngroupedList` |
+| `Browser/BrowserViewController+Actions :: renameItem` | `InlineRenameTests/*` |
 | `Containers/ContainerCopies :: prepare`, `stackFolder`, `record`, `setAttribute`, `finishCopyingOut`, `setAsideForRemoval` | `ContainerTests/theContainersFolderFollowsTheEngine` … `aContainerCalledLikeAProjectKeepsItsFiles`; `RemoteFilesTests/copiedOutLinksLeadingOutsideAreDropped`, `mergingOutLeavesWhatWasThereAlone`; `CacheRemovalTests/settingCopiesAsideRemovesOnlyThemAtQuit` |
 | `Remote/PromisedDropFolders :: make`, `removeExpired` | `PromisedDropTests/receivedFilesLand`, `aSweepRemovesOnlyOldDropFoldersOfItsOwn`, `aLaterDragAndAnotherInstance`, `UploadQueueRecoveryTests/restoringUploadsKeeps` |
 | `Views/ContainerDrag :: filePromiseProvider` | `ContainerCopyTests/aDraggedOutItemNeverReplacesWhatsAtTheDrop` |

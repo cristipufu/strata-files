@@ -67,7 +67,8 @@ final class BrowserViewController: NSViewController {
     let loading: BrowserLoading
     var directoryReads: DirectoryReadSession { loading.reads }
 
-    init(services: BrowserServices, previewing drag: (any BrowserDropPreview)? = nil) {
+    init(services: BrowserServices, previewing drag: (any BrowserDropPreview)? = nil,
+         makeOutline: @MainActor (CopyProviders) -> FileOutlineView = FileOutlineView.init(copies:)) {
         self.services = services
         isDropPreview = drag != nil
         tabFileDrag = drag
@@ -76,9 +77,13 @@ final class BrowserViewController: NSViewController {
         iconSize = services.preferences.gridIconSize
         loading = BrowserLoading(reader: services.directories, volumeSpace: services.volumeSpace)
         mediaInfo = MediaInfoLoader(copies: services.copies, cloud: services.cloud, reader: services.mediaReader)
-        outlineView = FileOutlineView(copies: services.copies)
+        outlineView = makeOutline(services.copies)
         sizer = FolderSizer(reader: services.folderSizes)
         super.init(nibName: nil, bundle: nil)
+        emptyState.isHidden = true
+        // These settings change the listing itself, including in a restored tab without a view.
+        preferences.notifications.addObserver(self, selector: #selector(prefsChanged), name: .prefsChanged, object: nil)
+        preferences.notifications.addObserver(self, selector: #selector(folderViewSettingsChanged(_:)), name: .folderViewSettingsChanged, object: preferences)
     }
 
     @available(*, unavailable)
@@ -101,7 +106,7 @@ final class BrowserViewController: NSViewController {
     var filter: String { listing.filter }
     private(set) lazy var filtering = BrowserFiltering(listing: listing, canPublish: { [weak self] in
         guard let self else { return false }
-        return !isLoadingFolder && !inlineRename.isEditing
+        return isViewLoaded && !isLoadingFolder && !inlineRename.isEditing
     }) { [weak self] in self?.showFilter($0, preservingSelection: $1) }
     var volumeSpace: VolumeSpace? { loading.space.value }
 
@@ -267,7 +272,6 @@ final class BrowserViewController: NSViewController {
         ThemeStyle.bind(scrollView, to: .content)
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         emptyState.translatesAutoresizingMaskIntoConstraints = false
-        emptyState.isHidden = true
         root.addSubview(scrollView)
         root.addSubview(emptyState)
         root.addSubview(filterPill)
@@ -288,14 +292,12 @@ final class BrowserViewController: NSViewController {
         sizer.onUpdate = { [weak self] url in self?.folderSizeArrived(url) }
         mediaInfo.onUpdate = { [weak self] entry in self?.mediaInfoArrived(entry) }
         installActiveView()
-        preferences.notifications.addObserver(self, selector: #selector(prefsChanged), name: .prefsChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(alternatingRowsChanged), name: .alternatingRowsChanged, object: preferences)
         preferences.notifications.addObserver(self, selector: #selector(listNamesChanged), name: .listNamesChanged, object: preferences)
         preferences.notifications.addObserver(self, selector: #selector(fitColumnWidthsChanged), name: .fitColumnWidthsChanged, object: preferences)
         preferences.notifications.addObserver(self, selector: #selector(appearanceChanged), name: .appearanceChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(listColumnsChanged), name: .listColumnsChanged, object: nil)
         preferences.notifications.addObserver(self, selector: #selector(viewOptionsChanged), name: .viewOptionsChanged, object: nil)
-        preferences.notifications.addObserver(self, selector: #selector(folderViewSettingsChanged(_:)), name: .folderViewSettingsChanged, object: preferences)
         services.clipboard.notifications.addObserver(self, selector: #selector(clipboardChanged), name: .clipboardChanged, object: services.clipboard)
         NotificationCenter.default.addObserver(self, selector: #selector(serverFilesChanged(_:)), name: ServerCommands.FolderChange.notification, object: services.transfers)
         NotificationCenter.default.addObserver(self, selector: #selector(capacityMountsChanged), name: VolumeCapacityCache.mountsChanged, object: services.volumeSpace)
@@ -310,6 +312,31 @@ final class BrowserViewController: NSViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(tagsChanged), name: .tagCatalogChanged, object: services.tags.catalog)
         NotificationCenter.default.addObserver(self, selector: #selector(iconsLoaded(_:)), name: .iconsLoaded, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudStatusChanged(_:)), name: .cloudStatusChanged, object: services.cloud)
+        showCurrentListing()
+    }
+
+    // A restored tab can have a partial or complete listing before it first needs a view.
+    private func showCurrentListing() {
+        guard accountBrowser == nil else { return }
+        guard isLoaded else {
+            if isLoadingFolder, effectiveMode == .columns { pushContent() }
+            return
+        }
+        let current = generation
+        let wasApplying = isApplyingListing
+        isApplyingListing = true
+        defer { isApplyingListing = wasApplying }
+        guard generation == current else { return }
+        // Sizes, tags and other cached metadata may have arrived before the view began observing them.
+        if ordering.choice != nil, ordering.snapshot == nil { listing.sort(using: sort) }
+        reloadList()
+        guard generation == current else { return }
+        pushContent()
+        guard generation == current else { return }
+        restoreListingSelection(pending.selection ?? [], scroll: true)
+        guard generation == current else { return }
+        updateEmptyState()
+        filtering.resumeDeferredMatch(preservingSelection: false)
     }
 
     private func configureOutline() {
@@ -468,6 +495,7 @@ final class BrowserViewController: NSViewController {
             columnFit.reset()
             cancelPendingActions()
             clearFilter()
+            if !isViewLoaded { listing.clear() }
             resorting.cancel()
             cancelMetadataReads()
             // Watched before it's read, so no change made while it's read is missed.
@@ -550,7 +578,7 @@ final class BrowserViewController: NSViewController {
     private func showLoading() {
         listing.clear()
         reloadList()
-        scrollToTop()
+        if listIsReady { scrollToTop() }
         pushContent()
         emptyState.show(symbol: "hourglass", title: String(localized: "Loading…"))
         delegate?.browserSelectionDidChange(self)
@@ -584,13 +612,7 @@ final class BrowserViewController: NSViewController {
             guard let self else { return }
             switch result {
             case .success(let delivery):
-                let generation = generation
-                settle(at: delivery.folder, asked: url, landed: delivery.landed)
-                guard self.generation == generation else { return }
-                if Privacy.markAccessible(delivery.folder) { services.index.refreshConfig() }
-                guard self.generation == generation else { return }
-                apply(delivery.entries, preservingState: !delivery.fromTop, fromTop: delivery.fromTop,
-                      sortedBy: delivery.sortedBy, complete: delivery.complete, progressive: delivery.progressive)
+                receive(delivery, asked: url)
             case .failure:
                 if loading.hasPartialListing {
                     cancelPendingActions()
@@ -603,26 +625,26 @@ final class BrowserViewController: NSViewController {
         }
     }
 
-    /// Where a read of `asked` found the browser to be: `folder`, where a link or alias led, or `asked` itself. What's
-    /// waiting to be selected follows it there, and the window hears where it has `landed`. A folder elsewhere is
-    /// watched in its place and read once more when it is, so a change made before that isn't missed.
-    private func settle(at folder: URL, asked: URL, landed: Bool) {
-        if folder != asked, watching.folder != folder {
-            if pendingFolderPresentation == nil { restoreFolderPresentation(at: folder, showing: false) }
+    private func receive(_ delivery: BrowserLoading.Delivery, asked: URL) {
+        let current = generation, folder = delivery.folder
+        let changedWatch = watching.folder != folder
+        if changedWatch { _ = watch(folder) }
+        if changedWatch, folder != asked {
             pending.selection = pending.selection?.map { item in
                 item.deletingLastPathComponent().fileViewKey == asked.fileViewKey
                     ? folder.appending(path: item.lastPathComponent) : item
             }
+            if pendingFolderPresentation == nil { restoreFolderPresentation(at: folder, showing: false) }
+            guard generation == current else { return }
         }
-        if landed { delegate?.browser(self, landedAt: folder, asked: asked) }
-        guard watching.folder != folder else { return }
-        // Owned by the folder shown, not the navigation: a deeper column chosen meanwhile keeps the first column's.
-        let watched = watch(folder)
-        Task { [weak self] in
-            await watched.value
-            guard let self, directory == folder else { return }
-            refresh()
-        }
+        if delivery.landed { delegate?.browser(self, landedAt: folder, asked: asked) }
+        guard generation == current else { return }
+        if Privacy.markAccessible(folder) { services.index.refreshConfig() }
+        guard generation == current else { return }
+        apply(delivery.entries, preservingState: !delivery.fromTop, fromTop: delivery.fromTop,
+              sortedBy: delivery.sortedBy, complete: delivery.complete, progressive: delivery.progressive)
+        // A link or alias led elsewhere. The read session owns the follow-up and waits for the new watch.
+        if changedWatch, generation == current { folderChanged() }
     }
 
     /// Watches `folder` (both Applications folders for Applications), and finds its repository, away from the main
@@ -672,52 +694,38 @@ final class BrowserViewController: NSViewController {
         // A typed query may first match in a later batch. Once matches have appeared, keep even a cleared selection.
         let awaitingFirstMatch = preservingState && loading.hasPartialListing && !filter.isEmpty && rows.isEmpty && pending.selection == nil
         let expanded = preservingState ? visibleExpandedFolders : []
-        let viewport = progressive && preservingState ? TableViewport.capture(outlineView, key: listSections.viewportKey) : nil
+        let viewport = progressive && preservingState && listIsReady ? TableViewport.capture(outlineView, key: listSections.viewportKey) : nil
         let presorted = sortedBy != nil && sortedBy == ordering.snapshot
         let metadataEntries = progressive && preservingState
             ? entries.filter { listing.node(forKey: $0.fileViewKey) == nil } : entries
-        let insertions = progressive && preservingState && presorted && filter.isEmpty && listGrouping == .none && listSections.roots == nil
-            ? FileInsertions.plan(from: nodes.map(\.entry), to: entries) : nil
         // Until the first match lands the outline is unfiltered. Its data source must include every new row
         // before AppKit inserts it. A match already in flight checks the listing generation before publishing.
         let deferredFilter = preservingState && !filter.isEmpty && entries.count > BrowserFiltering.matchedAwayAbove
-        listing.replace(entries, preservingNodes: preservingState, filterSynchronously: !deferredFilter,
-                        sort: presorted ? (progressive ? { _ in } : sortOpenFolders) : sort)
-        loading.applied(preservingChildren: progressive && preservingState, complete: complete)
+        replaceList(with: entries, incremental: progressive && preservingState && presorted) {
+            listing.replace(entries, preservingNodes: preservingState, filterSynchronously: !deferredFilter,
+                            sort: presorted ? (progressive ? { _ in } : sortOpenFolders) : sort)
+            loading.applied(preservingChildren: progressive && preservingState, complete: complete)
+        }
+        guard generation == appliedGeneration else { return }
         if let pendingFolderPresentation {
             self.pendingFolderPresentation = nil
             if canRememberFolderPresentation, let directory { services.folderViews.save(pendingFolderPresentation, for: directory) }
         }
         folderOptions?.refresh()
-        if let insertions {
-            outlineView.beginUpdates()
-            outlineView.insertItems(at: insertions, inParent: nil, withAnimation: [])
-            outlineView.endUpdates()
-        } else { reloadList() }
         guard generation == appliedGeneration else { return }
-        if fromTop { scrollToTop() }
-        for node in expanded where self.node(for: node.url) === node {
-            outlineView.expandItem(node)
-            if !progressive || node.children == nil {
-                let requested = pending.selection?.filter { $0.deletingLastPathComponent().fileViewKey == node.url.fileViewKey } ?? []
-                loadChildren(of: node, selecting: requested)
-            }
+        if isViewLoaded {
+            if fromTop { scrollToTop() }
+            restoreExpandedFolders(expanded, progressive: progressive)
+            // Every presentation needs the new rows before a reveal or a rename can find its item.
+            pushContent(animated: preservingState)
+            guard generation == appliedGeneration else { return }
+            let firstMatch = awaitingFirstMatch ? rows.first : nil
+            restoreListingSelection(firstMatch.map { [$0.url] } ?? selection,
+                                    scroll: firstMatch != nil || !progressive || pending.selection != nil, deferredFilter: deferredFilter)
+            guard generation == appliedGeneration else { return }
+            restoreListViewport(viewport)
         }
-        pruneExpandedWatches()
-        // Icons, columns and disk usage get the new rows first: selecting or renaming before that looked in the
-        // previous folder's items, so a revealed file or a new folder came up unselected outside the list.
-        pushContent(animated: preservingState)
-        guard generation == appliedGeneration else { return }
-        if awaitingFirstMatch, let first = rows.first {
-            restoreSelection([first.url], scroll: true)
-        } else {
-            restoreSelection(selection, scroll: !progressive || pending.selection != nil)
-        }
-        guard generation == appliedGeneration else { return }
-        appliedSelection = Set(selectedURLs.map(\.fileViewKey))
         if complete, let directory { serverCommands.listingApplied(in: directory) }
-        if !deferredFilter, complete || pending.selection?.allSatisfy({ node(for: $0) != nil }) == true { pending.selection = nil }
-        restoreListViewport(viewport)
         if let directory, !isShowingResults, !metadataEntries.isEmpty || !preservingState || !progressive {
             services.tags.load(metadataEntries)
             if progressive && preservingState { services.cloud.append(paths: metadataEntries.map(\.locationKey), in: directory) }
@@ -735,8 +743,30 @@ final class BrowserViewController: NSViewController {
         }
         guard generation == appliedGeneration else { return }
         delegate?.browserContentDidChange(self)
+        guard generation == appliedGeneration else { return }
         delegate?.browserSelectionDidChange(self)
         if complete, generation == appliedGeneration { refreshChangedFiles([]) }
+    }
+
+    private func restoreExpandedFolders(_ expanded: [FileNode], progressive: Bool) {
+        for node in expanded where self.node(for: node.url) === node {
+            outlineView.expandItem(node)
+            if !progressive || node.children == nil {
+                let requested = pending.selection?.filter { $0.deletingLastPathComponent().fileViewKey == node.url.fileViewKey } ?? []
+                loadChildren(of: node, selecting: requested)
+            }
+        }
+        pruneExpandedWatches()
+    }
+
+    private func restoreListingSelection(_ urls: [URL], scroll: Bool, deferredFilter: Bool = false) {
+        let current = generation
+        restoreSelection(urls, scroll: scroll)
+        guard generation == current else { return }
+        appliedSelection = Set(selectedURLs.map(\.fileViewKey))
+        if !deferredFilter, !loading.hasPartialListing || pending.selection?.allSatisfy({ node(for: $0) != nil }) == true {
+            pending.selection = nil
+        }
     }
 
     func loadChildren(of node: FileNode, selecting requested: [URL] = [], invalidateCopy: Bool = false) {
@@ -769,7 +799,7 @@ final class BrowserViewController: NSViewController {
     /// The new item waiting to be renamed, once its row is shown. In a tab in the background it stays selected and
     /// no editing starts.
     private func beginPendingRename() {
-        guard let rename = pending.takeRename(ifShown: { node(for: $0) != nil }), isOnShow() else { return }
+        guard let rename = pending.takeRename(ifShown: { node(for: $0) != nil }), isViewLoaded, isOnShow() else { return }
         beginRename(rename.url, commit: rename.commit)
     }
 
@@ -804,6 +834,7 @@ final class BrowserViewController: NSViewController {
     }
 
     func updateEmptyState() {
+        guard isViewLoaded else { return }
         if loading.hasPartialListing { emptyState.isHidden = true; return }
         if let error = loadError as NSError? {
             let posix = (error.userInfo[NSUnderlyingErrorKey] as? NSError)?.code
@@ -876,6 +907,7 @@ final class BrowserViewController: NSViewController {
     }
 
     func syncSortDescriptor() {
+        guard outlineView.dataSource === self else { return }
         let descriptors = ordering.choice.map { [NSSortDescriptor(key: $0.key.rawValue, ascending: $0.ascending)] } ?? []
         guard outlineView.sortDescriptors != descriptors else { return }
         outlineView.sortDescriptors = descriptors
@@ -887,7 +919,7 @@ final class BrowserViewController: NSViewController {
 
     func clearFilter() {
         filtering.clear()
-        filterPill.update(query: "", matches: 0)
+        if isViewLoaded { filterPill.update(query: "", matches: 0) }
     }
 
     private func showFilter(_ text: String, preservingSelection: Bool = false) {
@@ -912,10 +944,8 @@ final class BrowserViewController: NSViewController {
         pushContent()
         guard generation == appliedGeneration else { return }
         if preservingSelection {
-            restoreSelection(selection, scroll: requestedSelection)
+            restoreListingSelection(selection, scroll: requestedSelection)
             guard generation == appliedGeneration else { return }
-            appliedSelection = Set(selectedURLs.map(\.fileViewKey))
-            if !loading.hasPartialListing || pending.selection?.allSatisfy({ node(for: $0) != nil }) == true { pending.selection = nil }
             beginPendingRename()
             restoreListViewport(viewport)
         } else if let activeView {
@@ -954,25 +984,16 @@ final class BrowserViewController: NSViewController {
         var sorted = nodes
         let changedParents = ordering.sort(&sorted)
         if changedParents.isEmpty, sorted.elementsEqual(rows, by: { $0 === $1 }) { return }
-        let moves = changedParents.isEmpty && activeView == nil && listSections.roots == nil ? BrowserRowMoves.plan(from: rows, to: sorted) : nil
-        if let moves {
-            guard !moves.isEmpty else { return }
-            outlineView.beginUpdates()
-            for move in moves {
-                outlineView.moveItem(at: move.from, inParent: nil, to: move.to, inParent: nil)
-            }
-            listing.reorderRoots(sorted)
-            outlineView.endUpdates()
-        } else {
-            let expanded = (0..<outlineView.numberOfRows).compactMap { outlineView.item(atRow: $0) as? FileNode }
-                .filter { outlineView.isItemExpanded($0) }
-            // Large changes and descendant orders use one reload. Cached presentations need no row animations.
-            listing.reorderRoots(sorted)
-            reloadList()
-            for node in expanded { outlineView.expandItem(node) }
-            restoreSelection(selection)
-            pushContent()
-        }
+        guard isViewLoaded else { return listing.reorderRoots(sorted) }
+        if changedParents.isEmpty, moveListRoots(to: sorted) { return }
+        let expanded = (0..<outlineView.numberOfRows).compactMap { outlineView.item(atRow: $0) as? FileNode }
+            .filter { outlineView.isItemExpanded($0) }
+        // Large changes and descendant orders use one reload. Cached presentations need no row animations.
+        listing.reorderRoots(sorted)
+        reloadList()
+        for node in expanded { outlineView.expandItem(node) }
+        restoreSelection(selection)
+        pushContent()
     }
 
     func cancelMetadataReads() {
@@ -1035,7 +1056,8 @@ final class BrowserViewController: NSViewController {
     // MARK: - Selection
 
     private var selectedNodes: [FileNode] {
-        outlineView.selectedRowIndexes.compactMap { outlineView.item(atRow: $0) as? FileNode }.filter { $0.groupTitle == nil }
+        guard listIsReady else { return [] }
+        return outlineView.selectedRowIndexes.compactMap { outlineView.item(atRow: $0) as? FileNode }.filter { $0.groupTitle == nil }
     }
 
     /// The selection in whichever presentation is active.
@@ -1107,6 +1129,7 @@ final class BrowserViewController: NSViewController {
     }
 
     private func selectRows(_ urls: [URL], scroll: Bool) {
+        guard listIsReady else { return }
         let indexes = IndexSet(urls.compactMap { node(for: $0) }.map { outlineView.row(forItem: $0) }.filter { $0 >= 0 })
         outlineView.selectRowIndexes(indexes, byExtendingSelection: false)
         if scroll, let first = indexes.first { outlineView.scrollRowToVisible(first) }

@@ -70,6 +70,154 @@ import Testing
 
     // MARK: - The session
 
+    @Test func aLargeRestoredFolderFinishesInTheBackgroundBeforeItsListIsShown() async throws {
+        let names = (0..<1_510).map { String(format: "item-%04d.txt", $0) }
+        let files = ["shown/", "large/", "home/"] + names.map { "large/" + $0 }
+        let fixture = try Fixture(files, reads: nil)
+        defer { fixture.close() }
+        fixture.services.preferences.showHidden = true
+        let background = SavedPaneTab(path: fixture.path("large"), mode: BrowserViewMode.list.rawValue)
+        let saved = Workspace(name: "", tabs: [[fixture.path("shown")]], paneTabs: [[SavedPaneTabs(after: [background])]])
+        let session = try #require(SessionStorage.encode([saved]))
+        fixture.environment.defaults.set(session, forKey: "lastSession")
+        await fixture.services.windowSession.reopen(at: fixture.url("home"))?.value
+        let owner = try #require(fixture.windows.opened.first)
+        let shown = owner.pane
+        let tab = try #require(owner.allPanes.first { $0 !== shown })
+        let browser = tab.browser
+        await fixture.loaded()
+        #expect(owner.pane === shown && !owner.isOnShow(tab))
+        #expect(!browser.isViewLoaded && browser.outlineView.dataSource == nil)
+        #expect(browser.isLoaded && !browser.loading.hasPartialListing && browser.loadError == nil)
+        #expect(browser.topLevelEntries.map(\.name) == names)
+        let generation = browser.generation
+
+        try #require(owner.showTab(tab))
+        let outline = browser.outlineView
+        try #require(outline.dataSource === browser && outline.numberOfRows == names.count)
+        let native = (0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? FileNode }
+        #expect(native.elementsEqual(browser.rows, by: { $0 === $1 }))
+        browser.view.layoutSubtreeIfNeeded()
+        #expect(outline.rowView(atRow: 0, makeIfNecessary: true) != nil)
+        browser.select([fixture.url("large/" + names[767])])
+        try #require(owner.showTab(shown))
+        try #require(owner.showTab(tab))
+        #expect(browser.selectedEntries.map(\.name) == [names[767]])
+        #expect(browser.generation == generation && browser.directoryReads.task == nil)
+        #expect(fixture.environment.defaults.data(forKey: "lastSession") == session)
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+
+    @Test(arguments: BrowserViewMode.allCases)
+    func aRestoredTabBuildsItsSavedPresentationOnFirstDisplay(_ mode: BrowserViewMode) async throws {
+        let files = ["shown/", "saved/", "saved/a.txt", "saved/b.txt", "home/"]
+        let fixture = try Fixture(files, reads: nil)
+        defer { fixture.close() }
+        let saved = SavedPaneTab(path: fixture.path("saved"), mode: mode.rawValue)
+        let workspace = Workspace(name: "", tabs: [[fixture.path("shown")]], paneTabs: [[SavedPaneTabs(after: [saved])]])
+        let plan = WorkspacePlan(workspace, exists: { _ in true })
+        let owner = try #require(fixture.services.workspaces.openWindows(plan, name: "").first)
+        let tab = try #require(owner.allPanes.first { $0 !== owner.pane })
+        let browser = tab.browser
+        let requested = fixture.url("saved/b.txt")
+        browser.pending.selection = [requested]
+        await fixture.loaded()
+        #expect(browser.isLoaded && browser.itemCount == 2 && browser.effectiveMode == mode)
+        try #require(!browser.isViewLoaded && browser.presentations.cached.isEmpty)
+        let generation = browser.generation
+
+        try #require(owner.showTab(tab))
+        #expect(tab.host.children.count == 1 && browser.parent === tab.host)
+        #expect(browser.isViewLoaded && browser.effectiveMode == mode)
+        #expect(browser.presentations.cached.count == (mode == .list ? 0 : 1))
+        #expect(owner.window?.firstResponder === browser.focusView)
+        #expect(browser.selectedURLs == [requested] && browser.pending.selection == nil)
+        #expect(browser.generation == generation && browser.directoryReads.task == nil)
+        #expect(fixture.tree.snapshot() == files.sorted())
+    }
+
+    @Test func firstSelectionCanUpdateTheHostWhileItsBrowserLoads() throws {
+        let fixture = try Fixture(["a.txt", "home/"])
+        let entry = try #require(FileEntry(url: fixture.url("a.txt")))
+        let browser = BrowserViewController(services: fixture.services)
+        let host = PaneHostViewController(browser: browser)
+        defer { browser.stopBackgroundWork(); fixture.close() }
+        browser.pending.selection = [entry.url]
+        browser.apply([entry], preservingState: false)
+        let observer = BrowserContentObserver { _ in }
+        observer.onSelection = { browser in
+            // Calling the setters before the host has its root would reenter loadView and add the same child twice.
+            guard host.isViewLoaded else { Issue.record("The host is still waiting for its own view"); return }
+            host.setHeader(visible: true, title: "Folder", symbol: "folder", active: true)
+            host.setStatus(browser.footer)
+        }
+        browser.delegate = observer
+        withExtendedLifetime(observer) { host.loadViewIfNeeded() }
+        browser.delegate = nil
+        try #require(host.showsHeader && host.children.count == 1 && browser.parent === host)
+        host.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        host.view.layoutSubtreeIfNeeded()
+        let inset = browser.view.frame
+        host.setHeader(visible: false, title: "", symbol: "folder", active: true)
+        host.setStatus(nil)
+        host.view.layoutSubtreeIfNeeded()
+        #expect(inset.height > 0 && inset.minY > browser.view.frame.minY && inset.maxY < browser.view.frame.maxY)
+        #expect(browser.selectedURLs == [entry.url])
+        #expect(fixture.tree.snapshot() == ["a.txt", "home/"])
+    }
+
+    @Test(arguments: BrowserViewMode.allCases, [false, true])
+    func closingARestoredTabReleasesItsBrowserWhileTheReaderIsStillWaiting(_ mode: BrowserViewMode, showFirst: Bool) async throws {
+        let reads = ControlledDirectoryBatches()
+        let fixture = try Fixture(["shown/", "large/first", "large/last", "home/"], reads: reads.reader)
+        defer { fixture.close(); reads.stop() }
+        let saved = Workspace(name: "", tabs: [[fixture.path("shown")]], paneTabs: [[
+            SavedPaneTabs(before: [SavedPaneTab(path: fixture.path("large"), mode: mode.rawValue)])
+        ]])
+        let plan = WorkspacePlan(saved, exists: { _ in true })
+        let owner = try #require(fixture.services.workspaces.openWindows(plan, name: "").first)
+        let shown = owner.pane
+        let active = try #require(shown.browser.directoryReads.task)
+        var tab = owner.allPanes.first { $0 !== shown }
+        weak let pane = tab
+        weak let host = tab?.host
+        weak let browser = tab?.browser
+        weak let outline = browser?.outlineView
+        weak var presentation: NSViewController?
+        let background = try #require(browser?.directoryReads.task)
+        var started = reads.started.makeAsyncIterator()
+        #expect(await started.next() == 0)
+        #expect(await started.next() == 1)
+        let held = try #require(reads.requests.first { $0.folder.path == fixture.path("large") })
+        let visible = try #require(reads.requests.first { $0.folder.path == fixture.path("shown") })
+        let first = try #require(FileEntry(url: fixture.url("large/first")))
+        let last = try #require(FileEntry(url: fixture.url("large/last")))
+        try await held.send([first])
+        #expect(browser?.effectiveMode == mode && browser?.isViewLoaded == false && browser?.loading.hasPartialListing == true)
+
+        try autoreleasepool {
+            let closing = try #require(tab)
+            if showFirst {
+                try #require(owner.showTab(closing))
+                presentation = closing.browser.activeView
+                #expect((presentation == nil) == (mode == .list))
+            }
+            try #require(owner.closeTab(closing))
+            #expect(background.isCancelled && browser?.watching.folder == nil)
+            tab = nil
+        }
+        try await until { pane == nil && host == nil && browser == nil && outline == nil && presentation == nil }
+        try await held.send([last], complete: true)
+        held.finish()
+        await background.value
+        try await visible.send([], complete: true)
+        visible.finish()
+        await active.value
+        #expect(!active.isCancelled && owner.pane === shown && shown.browser.isLoaded)
+        #expect(shown.browser.topLevelEntries.isEmpty && shown.browser.loadError == nil)
+        #expect(fixture.tree.snapshot() == ["home/", "large/", "large/first", "large/last", "shown/"])
+    }
+
     @Test func aSessionBringsBackEachPanesTabs() async throws {
         let files = ["a/", "a/one.txt", "b/", "c/", "c/earlier/", "d/", "e/", "home/"]
         let fixture = try Fixture(files)

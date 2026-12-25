@@ -119,6 +119,11 @@ class CheckDiagnosticsTests(unittest.TestCase):
     def test_swallowed_native_exception_diagnostics_fail_a_successful_process(self):
         messages = [
             "[com.apple.hiservices:HIExceptions] FAULT: NSInternalInconsistencyException: invalid column",
+            "FAULT: NSOutlineView: <private>",
+            "NSOutlineView error inserting child indexes <NSIndexSet: ...> in parent 0x0 (which has 0 children).",
+            "ERROR: Setting <private> as the first responder for window 1, but it is in a different window ((null))! "
+            "This would eventually crash when the view is freed.",
+            "[com.apple.AppKit:General] <Strata.PaneHostViewController: 0x1> already has child <Strata.BrowserViewController: 0x2>",
             "[com.apple.AppKit:General] An uncaught exception was raised",
             "SOME_OTHER_THREAD_SWALLOWED_AT_LEAST_ONE_EXCEPTION",
             "*** Terminating app due to uncaught exception 'NSRangeException'",
@@ -144,6 +149,7 @@ class CheckDiagnosticsTests(unittest.TestCase):
     def test_handled_preview_errors_and_layout_warnings_do_not_fail_a_check(self):
         messages = [
             "[com.apple.AppKit:Layout] Unable to simultaneously satisfy constraints",
+            "NSOutlineView finished inserting child indexes",
             "NSRangeException was handled within the native reader boundary",
             "[com.apple.hiservices:HIExceptions] no fault reported",
         ]
