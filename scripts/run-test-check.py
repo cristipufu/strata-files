@@ -17,6 +17,12 @@ OUTPUT_CHUNK_BYTES = 64 * 1024
 DIAGNOSTIC_OVERLAP_BYTES = 256
 NATIVE_EXCEPTIONS = (
     (re.compile(rb"HIExceptions[^\r\n]{0,128}FAULT:"), "AppKit reported an unhandled native exception"),
+    (re.compile(rb"FAULT: NSOutlineView:|NSOutlineView error (?:inserting|removing|moving) child index"),
+     "AppKit reported an outline view fault"),
+    (re.compile(rb"but it is in a different window [^\r\n]{0,128}This would eventually crash"),
+     "AppKit reported a first responder outside its window"),
+    (re.compile(rb"\[com\.apple\.AppKit:General\] [^\r\n]{0,128}already has child <"),
+     "AppKit reported a view controller added twice"),
     (re.compile(rb"SOME_OTHER_THREAD_SWALLOWED_AT_LEAST_ONE_EXCEPTION"), "macOS reported a swallowed native exception"),
     (re.compile(rb"An uncaught exception was raised"), "AppKit reported an uncaught native exception"),
     (re.compile(rb"Terminating app due to uncaught exception"), "A process reported an uncaught native exception"),

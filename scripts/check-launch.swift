@@ -15,7 +15,8 @@ guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hoste
       CommandLine.arguments.count == 2 else { fail("requires a GitHub-hosted Mac and an unpacked app") }
 
 let url = URL(filePath: CommandLine.arguments[1], directoryHint: .isDirectory)
-guard let bundle = Bundle(url: url), bundle.bundleIdentifier == "dev.strata.app",
+let appIdentifier = "dev.strata.app"
+guard let bundle = Bundle(url: url), bundle.bundleIdentifier == appIdentifier,
       bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Strata Files",
       let executable = bundle.executableURL, executable.lastPathComponent == "Strata Files" else {
     fail("expected Strata Files.app")
@@ -38,6 +39,7 @@ func reportNativeDiagnostics(for pid: pid_t, since start: TimeInterval) throws {
         processID == \(pid) AND
         (category == "HIExceptions" OR
          (subsystem == "com.apple.AppKit" AND category == "General" AND (messageType == error OR messageType == fault)) OR
+         eventMessage CONTAINS "NSOutlineView error" OR eventMessage CONTAINS "FAULT: NSOutlineView:" OR
          eventMessage CONTAINS[c] "uncaught exception" OR eventMessage CONTAINS[c] "assertion failure")
         """
     let log = Process()
@@ -78,11 +80,20 @@ func launchProblem(_ process: Process) -> String? {
     return nil
 }
 
+func launchOptions(restoring session: Data?) -> [String] {
+    var options = ["-welcomeShown", "YES", "-reopenWindows", session == nil ? "NO" : "YES", "-SUEnableAutomaticChecks", "NO"]
+    if let session {
+        // The argument domain parses an OpenStep data literal as the Data WindowSession reads.
+        options += ["-lastSession", "<" + session.map { String(format: "%02x", $0) }.joined() + ">"]
+    }
+    return options
+}
+
 // Start this executable directly so another copy can never receive the request.
-func checkLaunch(of executable: URL, scenario: String, arguments: [String] = []) throws {
+func checkLaunch(of executable: URL, scenario: String, restoring session: Data? = nil, arguments: [String] = []) throws {
     let process = Process()
     process.executableURL = executable
-    process.arguments = ["-welcomeShown", "YES", "-reopenWindows", "NO", "-SUEnableAutomaticChecks", "NO"] + arguments
+    process.arguments = launchOptions(restoring: session) + arguments
     let start = ProcessInfo.processInfo.systemUptime
     try process.run()
     let context = "\(scenario) in Strata Files[\(process.processIdentifier)]"
@@ -93,15 +104,51 @@ func checkLaunch(of executable: URL, scenario: String, arguments: [String] = [])
     if let problem { throw LaunchFailure(description: "\(context) — \(problem)") }
 }
 
+func populate(_ folder: URL, count: Int) throws {
+    for index in 0..<count {
+        try Data("test".utf8).write(to: folder.appending(path: "item-\(index).txt"), options: .withoutOverwriting)
+    }
+}
+
+func sessionData(showing folder: URL, background: URL) throws -> Data {
+    let tab: [String: Any] = ["path": background.path, "mode": 0]
+    let window: [String: Any] = ["name": "", "tabs": [[folder.path]], "paneTabs": [[["after": [tab]]]]]
+    return try JSONSerialization.data(withJSONObject: [window])
+}
+
+// Check what the app wrote on quit. A launch that silently fell back to the default folder misses the regression.
+func savedBackgroundTab(_ expected: URL, in data: Data?) -> Bool {
+    guard let data,
+          let session = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+          let panes = session.first?["paneTabs"] as? [[[String: Any]]],
+          let tabs = panes.first?.first?["after"] as? [[String: Any]],
+          let path = tabs.first?["path"] as? String else { return false }
+    return URL(filePath: path).resolvingSymlinksInPath().path == expected.resolvingSymlinksInPath().path
+}
+
+func checkRestoredTab(of executable: URL, showing folder: URL) throws {
+    let background = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: background, withIntermediateDirectories: false)
+    try populate(background, count: 1_510)
+    let session = try sessionData(showing: folder, background: background)
+    try checkLaunch(of: executable, scenario: "a restored background List tab", restoring: session, arguments: [
+        "-viewMode", "0", "-showHiddenFiles", "YES", "-dockSearch", "NO", "-indexesFiles", "NO",
+    ])
+    guard wait(until: {
+        let data = UserDefaults.standard.persistentDomain(forName: appIdentifier)?["lastSession"] as? Data
+        return savedBackgroundTab(background, in: data)
+    }, timeout: 5) else {
+        throw LaunchFailure(description: "the restored background tab was missing from the session saved at quit")
+    }
+}
+
 func checkFolderPresentations(of executable: URL) throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: folder) }
     // One file beyond DirectoryEnumeration's first batch exercises insertion during the initial layout.
     let firstBatchSize = 256
-    for index in 0...firstBatchSize {
-        try Data("test".utf8).write(to: folder.appending(path: "item-\(index).txt"), options: .withoutOverwriting)
-    }
+    try populate(folder, count: firstBatchSize + 1)
 
     // Keep the order of BrowserViewMode's saved values.
     let modes = ["List", "Icons", "Columns", "Disk Usage", "Gallery"]
@@ -114,6 +161,7 @@ func checkFolderPresentations(of executable: URL) throws {
             ])
         }
     }
+    try checkRestoredTab(of: executable, showing: folder)
 }
 
 // Query this bundle directly. Launch Services can leave apps in a temporary directory out of its global list.

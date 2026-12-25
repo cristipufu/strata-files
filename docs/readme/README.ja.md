@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/cristipufu/strata-files/releases/latest"><img src="https://img.shields.io/github/v/release/cristipufu/strata-files?style=flat&amp;label=release&amp;color=8150cf" alt="最新リリース" height="20"></a>
+  <a href="https://github.com/cristipufu/strata-files/releases"><img src="https://img.shields.io/github/downloads/cristipufu/strata-files/Strata.dmg?displayAssetName=false&amp;style=flat&amp;label=downloads&amp;color=8150cf" alt="全バージョンのDMGの累計ダウンロード数" height="20"></a>
   <a href="#get-strata"><img src="https://img.shields.io/badge/macOS-26%2B-555555?style=flat&amp;logo=apple&amp;logoColor=white" alt="macOS 26 以降が必要です" height="20"></a>
   <a href="#get-strata"><img src="https://img.shields.io/badge/Apple%20silicon-555555?style=flat" alt="Apple silicon 搭載 Mac 向け" height="20"></a>
 </p>

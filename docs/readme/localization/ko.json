@@ -79,6 +79,7 @@
     "Connect to SMB, AFP, NFS and WebDAV shares (⌥⌘K), with macOS's own login and your keychain; SFTP servers and S3 buckets are covered above.": "macOS 기본 로그인과 키체인을 사용해 SMB, AFP, NFS 및 WebDAV 공유에 연결합니다(⌥⌘K). SFTP 서버와 S3 버킷은 위에서 설명합니다.",
     "Containers": "컨테이너",
     "Cover thumbnails for EPUB, CBZ, CBR, CB7 and CBT. Browse comic pages with Space, read EPUB chapters in Quick Look or the inspector, and search with `kind:book` or `kind:comic`.": "EPUB, CBZ, CBR, CB7, CBT의 표지 축소판을 표시합니다. 스페이스 키로 만화 페이지를 둘러보고, 훑어보기나 정보 패널에서 EPUB의 각 장을 읽고, `kind:book` 또는 `kind:comic`으로 검색하세요.",
+    "DMG downloads across all releases": "모든 버전의 DMG 누적 다운로드 수",
     "Describe a bulk change (`rename these photos by date taken`) and review the plan before anything happens. Runs on your Mac: built-in rules handle common requests, and Apple Intelligence handles the rest.": "일괄 변경할 내용을 설명하고(`rename these photos by date taken` 등) 실행 전에 계획을 검토하세요. 모든 처리는 Mac에서 이루어집니다. 일반적인 요청은 기본 규칙으로 처리하고 나머지는 Apple Intelligence를 사용합니다.",
     "Disk Usage view mapping folders by size": "폴더를 크기별로 보여 주는 디스크 사용량 지도",
     "Disk Usage · ⌘5": "디스크 사용량 · ⌘5",

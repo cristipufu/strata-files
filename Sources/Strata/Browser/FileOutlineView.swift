@@ -1,7 +1,7 @@
 import AppKit
 
 /// The file list. Typing filters the folder instead of jumping to the first match; Return and Space follow Finder.
-final class FileOutlineView: NSOutlineView {
+class FileOutlineView: NSOutlineView {
     var onType: ((String) -> Void)?
     var onBackspace: (() -> Bool)?
     var onEscape: (() -> Bool)?

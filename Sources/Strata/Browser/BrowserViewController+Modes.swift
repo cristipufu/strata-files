@@ -10,11 +10,21 @@ extension BrowserViewController {
     func supportsMode(_ mode: BrowserViewMode) -> Bool { accountBrowser == nil && (!isShowingResults || PaneResults.supports(mode)) }
 
     var activeView: FileCollectionController? {
-        presentations.controller(for: effectiveMode, in: self)
+        guard isViewLoaded else { return nil }
+        return presentations.controller(for: effectiveMode, in: self)
     }
 
     /// The view that should have keyboard focus.
     var focusView: NSView { accountBrowser?.table ?? activeView?.focusView ?? outlineView }
+
+    /// A tab can be on show in its side while the side itself is detached from the window.
+    @discardableResult
+    func focus(in window: NSWindow?) -> Bool {
+        guard let window, isOnShow(), viewIfLoaded?.window === window else { return false }
+        let target = focusView
+        guard target.window === window else { return false }
+        return window.makeFirstResponder(target)
+    }
 
     /// The view is back in the window: restores what leaving it cleared (Gallery's preview of its selection).
     func reattached() {
@@ -81,12 +91,14 @@ extension BrowserViewController {
                 folderOptions?.refresh()
             }
         }
+        // Restoring a tab records its mode before the tab has a view to attach it to.
+        guard isViewLoaded else { return }
         installActiveView()
         updateListGrouping()
         if !applyHeldListing() { pushContent() }
         guard navigationRevision == revision, effectiveMode == newMode else { return }
         restoreSelection(selection, scroll: true)
-        view.window?.makeFirstResponder(focusView)
+        focus(in: view.window)
         delegate?.browserVisibleFoldersDidChange(self)
         delegate?.browserSelectionDidChange(self)
     }
@@ -114,6 +126,7 @@ extension BrowserViewController {
 
     /// Shows the active presentation's view on top of the list (the list's scroll view hides).
     func installActiveView() {
+        guard isViewLoaded else { return }
         presentations.install(effectiveMode, in: self)
         pruneExpandedWatches()
         if effectiveMode == .list {

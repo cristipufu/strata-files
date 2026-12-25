@@ -139,8 +139,8 @@ nonisolated struct StoredDocument: Encodable, Sendable {
     }
 }
 
-extension StoredDocument: DecodableWithConfiguration {
-    nonisolated init(from decoder: Decoder, configuration maxChunks: Int) throws {
+nonisolated extension StoredDocument: DecodableWithConfiguration {
+    init(from decoder: Decoder, configuration maxChunks: Int) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         path = try values.decode(String.self, forKey: .path)
         size = try values.decode(Int64.self, forKey: .size)

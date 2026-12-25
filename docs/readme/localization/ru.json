@@ -79,6 +79,7 @@
     "Connect to SMB, AFP, NFS and WebDAV shares (⌥⌘K), with macOS's own login and your keychain; SFTP servers and S3 buckets are covered above.": "Подключайтесь к ресурсам SMB, AFP, NFS и WebDAV (⌥⌘K), используя стандартный вход macOS и Связку ключей. О серверах SFTP и бакетах S3 рассказано выше.",
     "Containers": "Контейнеры",
     "Cover thumbnails for EPUB, CBZ, CBR, CB7 and CBT. Browse comic pages with Space, read EPUB chapters in Quick Look or the inspector, and search with `kind:book` or `kind:comic`.": "Миниатюры обложек для EPUB, CBZ, CBR, CB7 и CBT. Просматривайте страницы комиксов клавишей пробела, читайте главы EPUB в Быстром просмотре или инспекторе и ищите с помощью `kind:book` или `kind:comic`.",
+    "DMG downloads across all releases": "Количество скачиваний DMG-файла за все версии",
     "Describe a bulk change (`rename these photos by date taken`) and review the plan before anything happens. Runs on your Mac: built-in rules handle common requests, and Apple Intelligence handles the rest.": "Опишите массовое изменение (`rename these photos by date taken`) и проверьте план до начала действий. Всё выполняется на вашем Mac: типовые запросы обрабатывают встроенные правила, остальные — Apple Intelligence.",
     "Disk Usage view mapping folders by size": "Карта папок по размеру в режиме использования диска",
     "Disk Usage · ⌘5": "Использование диска · ⌘5",

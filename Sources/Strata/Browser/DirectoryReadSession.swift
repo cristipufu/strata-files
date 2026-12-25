@@ -125,7 +125,8 @@ nonisolated struct DirectoryReader: Sendable {
             guard let self, generation == self.generation, !Task.isCancelled else { return }
             task = nil
             receive(result, generation)
-            // A read started while delivering has dropped it: that read answers the change.
+            // Delivery can start a new read and queue a change of its own. Only that read may take it.
+            guard generation == self.generation else { return }
             readAgain.take()?()
         }
         task = work

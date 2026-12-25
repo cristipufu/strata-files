@@ -169,12 +169,9 @@ final class PaneHostViewController: NSViewController {
         ThemeStyle.bind(root, to: .content)
         ThemeStyle.bind(header, to: .content)
         ThemeStyle.bind(statusBar, to: .content)
-        addChild(browser)
         header.translatesAutoresizingMaskIntoConstraints = false
         header.isHidden = true
         header.onClick = { [weak self] in self?.onActivate?() }
-        browser.view.translatesAutoresizingMaskIntoConstraints = false
-        browser.view.clipsToBounds = true
         status.translatesAutoresizingMaskIntoConstraints = false
         let hairline = NSBox()
         hairline.boxType = .separator
@@ -183,6 +180,12 @@ final class PaneHostViewController: NSViewController {
         statusBar.isHidden = true
         statusBar.addSubview(hairline)
         statusBar.addSubview(status)
+        // The browser can restore a selection synchronously and ask this host to update its bars.
+        // Give those callbacks the same root instead of entering loadView a second time.
+        view = root
+        addChild(browser)
+        browser.view.translatesAutoresizingMaskIntoConstraints = false
+        browser.view.clipsToBounds = true
         root.addSubview(browser.view)
         root.addSubview(header)
         root.addSubview(statusBar)
@@ -207,12 +210,10 @@ final class PaneHostViewController: NSViewController {
         ])
         aboveBottom = browser.view.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         aboveStatus = browser.view.bottomAnchor.constraint(equalTo: statusBar.topAnchor)
-        aboveBottom?.isActive = true
         // Clip scrolling files below the toolbar instead of letting them show through gaps in its native glass.
         underToolbar = browser.view.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor)
         underHeader = browser.view.topAnchor.constraint(equalTo: header.bottomAnchor)
-        underToolbar?.isActive = true
-        view = root
+        updateBrowserInsets()
     }
 
     /// A per-pane status line (dual-pane mode), or nil to hide it.
@@ -220,18 +221,23 @@ final class PaneHostViewController: NSViewController {
         loadViewIfNeeded()
         status.show(footer ?? BrowserFooter(), for: footer == nil ? nil : browser)
         statusBar.isHidden = footer == nil
-        hold(footer == nil ? aboveBottom : aboveStatus, over: footer == nil ? aboveStatus : aboveBottom)
+        updateBrowserInsets()
     }
 
     func setHeader(visible: Bool, title: String, symbol: String, active: Bool, showsPathBar: Bool = false) {
         loadViewIfNeeded()
         header.isHidden = !visible
         header.configure(title: title, symbol: symbol, active: active, showsPathBar: showsPathBar)
-        hold(visible ? underHeader : underToolbar, over: visible ? underToolbar : underHeader)
+        updateBrowserInsets()
     }
 
     var headerControls: PaneHeaderControls { header.controls }
     var showsHeader: Bool { !header.isHidden }
+
+    private func updateBrowserInsets() {
+        hold(header.isHidden ? underToolbar : underHeader, over: header.isHidden ? underHeader : underToolbar)
+        hold(statusBar.isHidden ? aboveBottom : aboveStatus, over: statusBar.isHidden ? aboveStatus : aboveBottom)
+    }
 
     /// Switches from one of two contradicting constraints to the other, letting go of the old one first: with both
     /// active for a moment, Auto Layout breaks one of the bar's own constraints to recover.

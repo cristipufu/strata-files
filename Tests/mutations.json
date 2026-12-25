@@ -8005,8 +8005,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "return !isLoadingFolder && !inlineRename.isEditing",
-    "replace": "return !inlineRename.isEditing",
+    "find": "return isViewLoaded && !isLoadingFolder && !inlineRename.isEditing",
+    "replace": "return isViewLoaded && !inlineRename.isEditing",
     "rule": "Type-to-filter: typing from the sidebar searches the previous folder while the new one loads",
     "tests": "SidebarPendingFolderTests/typingCannotOpenAnItemFromThePreviousFolder"
   },
@@ -11688,6 +11688,48 @@
     "find": "if entry.isFolder { return .kind(.folders) }",
     "replace": "// Classify a folder by its suffix.",
     "tests": "ExtensionGroupingTests/storedNamesDecideTheGroupEvenWhenExtensionsAreHidden"
+  },
+  {
+    "file": "Strata/Browser/ListSections.swift",
+    "rule": "Restored lists: a second batch inserts into the outline before it has a data source",
+    "find": "listIsReady && !rows.isEmpty && listGrouping == .none && listSections.roots == nil\n            && outlineView.numberOfChildren(ofItem: nil) == rows.count",
+    "replace": "!rows.isEmpty && listGrouping == .none && listSections.roots == nil",
+    "tests": "ProgressiveDirectoryTests/aListFirstShownBetweenBatchesStartsWithAllItsRowsAndTheRequestedSelection"
+  },
+  {
+    "file": "Strata/Browser/ListSections.swift",
+    "rule": "Restored lists: an attached outline gets an insertion against a stale root count",
+    "find": "\n            && outlineView.numberOfChildren(ofItem: nil) == rows.count",
+    "replace": "",
+    "tests": "ProgressiveDirectoryTests/aListFirstShownBetweenBatchesStartsWithAllItsRowsAndTheRequestedSelection"
+  },
+  {
+    "file": "Strata/Browser/BrowserViewController+Modes.swift",
+    "rule": "Restored lists: a detached view receives a focus request",
+    "find": "        guard target.window === window else { return false }\n",
+    "replace": "",
+    "tests": "BackgroundTabTests/onlyAnAttachedBrowserAndItsCurrentViewCanTakeFocus"
+  },
+  {
+    "file": "Strata/Window/Pane.swift",
+    "rule": "Restored lists: the pane host is still unloaded when selection restoration updates its bars",
+    "find": "        view = root\n        addChild(browser)\n        browser.view.translatesAutoresizingMaskIntoConstraints = false",
+    "replace": "        addChild(browser)\n        browser.view.translatesAutoresizingMaskIntoConstraints = false\n        view = root",
+    "tests": "PaneTabSessionTests/firstSelectionCanUpdateTheHostWhileItsBrowserLoads"
+  },
+  {
+    "file": "Strata/Browser/DirectoryReadSession.swift",
+    "rule": "Restored lists: a delivery takes the follow-up belonging to its replacement",
+    "find": "            guard generation == self.generation else { return }\n            readAgain.take()?()",
+    "replace": "            readAgain.take()?()",
+    "tests": "ProgressiveDirectoryTests/landingCallbacksCannotPublishTheOldBatchAfterNavigating"
+  },
+  {
+    "file": "Strata/Browser/ListSections.swift",
+    "rule": "Restored lists: a metadata reorder skips the native moves after first display",
+    "find": "guard !moves.isEmpty else { return true }",
+    "replace": "guard moves.isEmpty else { return true }",
+    "tests": "ProgressiveDirectoryTests/metadataReorderingOnlyMovesRowsInAnAttachedUngroupedList"
   },
   {
     "file": "Strata/Browser/ListSections.swift",
@@ -16195,8 +16237,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "node(for: $0) != nil }), isOnShow() else { return }",
-    "replace": "node(for: $0) != nil }) else { return }",
+    "find": "node(for: $0) != nil }), isViewLoaded, isOnShow() else { return }",
+    "replace": "node(for: $0) != nil }), isViewLoaded else { return }",
     "rule": "A new item's rename begins in a tab that is not on show",
     "tests": "BackgroundTabTests/aNewFoldersRenameIsCancelledWhenItsListingLandsHidden"
   },

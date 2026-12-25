@@ -52,13 +52,49 @@ extension BrowserViewController {
         customizeFolderPresentation { $0.grouping = grouping }
     }
 
+    var listIsReady: Bool { isViewLoaded && outlineView.dataSource === self }
+
+    // Expanded folders add visible rows, but insertions and moves address only the root's children.
+    private var canUpdateListRoots: Bool {
+        listIsReady && !rows.isEmpty && listGrouping == .none && listSections.roots == nil
+            && outlineView.numberOfChildren(ofItem: nil) == rows.count
+    }
+
     func reloadList() {
+        guard listIsReady else { return }
         listSections.update(rows, grouping: listGrouping)
         outlineView.reloadData()
     }
 
+    func replaceList(with entries: [FileEntry], incremental: Bool, install: () -> Void) {
+        guard incremental, filter.isEmpty, canUpdateListRoots,
+              let inserted = FileInsertions.plan(from: rows.map(\.entry), to: entries) else {
+            install()
+            reloadList()
+            return
+        }
+        guard !inserted.isEmpty else { return install() }
+        // AppKit may first ask for the old children in beginUpdates. Publish the new ones inside the batch.
+        outlineView.beginUpdates()
+        install()
+        outlineView.insertItems(at: inserted, inParent: nil, withAnimation: [])
+        outlineView.endUpdates()
+    }
+
+    func moveListRoots(to sorted: [FileNode]) -> Bool {
+        guard effectiveMode == .list, canUpdateListRoots, let moves = BrowserRowMoves.plan(from: rows, to: sorted) else { return false }
+        guard !moves.isEmpty else { return true }
+        outlineView.beginUpdates()
+        for move in moves {
+            outlineView.moveItem(at: move.from, inParent: nil, to: move.to, inParent: nil)
+        }
+        listing.reorderRoots(sorted)
+        outlineView.endUpdates()
+        return true
+    }
+
     func updateListGrouping() {
-        guard !inlineRename.isEditing, listSections.grouping != listGrouping else { return }
+        guard listIsReady, !inlineRename.isEditing, listSections.grouping != listGrouping else { return }
         let revision = navigationRevision
         let selection = selectedURLs
         let expanded = visibleExpandedFolders
