@@ -35,7 +35,8 @@ struct DropTests {
     @Test func cancellingAReceiverReleasesOnlyItsOwnUndecidedDrops() async throws {
         let tree = try TestTree("file", "target/")
         let source = tree.url("file"), target = tree.url("target")
-        let request = FileDrop([source], into: target, mask: .move, modifiers: .command, copies: .live)
+        let drag = FileDrag([source], from: OfferingSource(.move), modifiers: .command)
+        let request = FileDrop([source], into: target, info: drag, copies: .live)
         let started = OSAllocatedUnfairLock(initialState: false)
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
@@ -61,7 +62,7 @@ struct DropTests {
             captures[name] = Capture(token: token)
             return receiver.accept(request, using: facts) { drop in
                 withExtendedLifetime(token) { delivered.append(name) }
-                #expect(drop.mode == .move && drop.sources == [source] && drop.target == target)
+                #expect(drop.action == .move && drop.sources == [source] && drop.target == target)
             }
         }
 
@@ -89,7 +90,8 @@ struct DropTests {
         let facts = DragFacts(sequence: 12) { _ in [:] }
         let source = URL(filePath: "/source/item", directoryHint: .notDirectory)
         let target = URL(filePath: "/target", directoryHint: .isDirectory)
-        let request = FileDrop([source], into: target, mask: every, modifiers: .command, copies: .live)
+        let drag = FileDrag([source], from: OfferingSource(every), modifiers: .command)
+        let request = FileDrop([source], into: target, info: drag, copies: .live)
         let receiver = PendingFileDrops()
         let task = receiver.accept(request, using: facts) { _ in Issue.record("A missing disk answer authorized a transfer") }
         await task.value
@@ -103,7 +105,7 @@ struct DropTests {
         try #require(TransferEngine.device(source) != TransferEngine.device(target))
 
         func check(_ mask: NSDragOperation, _ modifiers: NSEvent.ModifierFlags, _ expected: NSDragOperation) async {
-            let drag = FileDrag([source], offering: mask, modifiers: modifiers)
+            let drag = FileDrag([source], from: OfferingSource(mask), modifiers: modifiers)
             let facts = DragFacts.of(drag)
             _ = FileDrop.operation([source], into: target, info: drag, copies: .live)
             await facts.settled()
@@ -123,14 +125,40 @@ struct DropTests {
         await check(.generic, .command, .copy)
         await check([], .command, [])
         await check(both, .option, .copy)
-        await check(both, [.command, .option], .copy)
-        await check(.link, [.command, .option], [])
+        await check(both, [.command, .option], .link)
+        await check([], [.command, .option], [])
         // A whole volume is never a move source. Exercise the decision alone.
         let selection = [source, volume.root]
         #expect(await FileDrop.dropped(selection, into: tree.url("other"), mask: .move, modifiers: .command, copies: .live) == [])
         #expect(TestTree.listing(of: target).isEmpty)
         await volume.eject()
         #expect(tree.snapshot() == ["file", "other/", "sibling"])
+    }
+
+    /// While Command is held, macOS leaves only `.generic` of what a source offers, or nothing. Neither says that the
+    /// files may be moved: only the Strata view they come from does.
+    @Test func commandMovesNothingThatDoesntComeFromAStrataFileView() async throws {
+        let tree = try TestTree("file", "target/")
+        let source = tree.url("file"), target = tree.url("target")
+        let preview = NSOutlineView()
+        let cases: [(from: NSView?, offering: NSDragOperation, plain: NSDragOperation, commanded: NSDragOperation)] = [
+            (nil, every, .move, .copy),
+            (nil, .generic, .copy, .copy),
+            (nil, [.copy, .move], .move, []),
+            (DraggableAppIcon(), [.copy, .link, .generic], .copy, .copy),
+            (preview, .copy, .copy, []),
+            (SidebarOutlineView(), .move, .move, []),
+        ]
+        for (from, offering, plain, commanded) in cases {
+            let steps: [(NSEvent.ModifierFlags, NSDragOperation)] = [([], plain), (.command, commanded)]
+            for (keys, expected) in steps {
+                let drag = FileDrag([source], offering: offering, modifiers: keys)
+                drag.draggingSource = from
+                let decided = await FileDrop([source], into: target, info: drag, copies: .live).decided(using: DragFacts.of(drag))
+                #expect(decided == expected, "\(String(describing: from)), \(offering.rawValue), \(keys.rawValue)")
+            }
+        }
+        #expect(tree.snapshot() == ["file", "target/"])
     }
 
     @Test func commandNeverMovesABatchWithAnUnavailableSource() async throws {
@@ -187,10 +215,110 @@ struct DropTests {
                 })
             }
             let automatic = FileDrop(urls, into: target, mask: [.copy, .move], modifiers: [], copies: .live)
-            let commanded = FileDrop(urls, into: target, mask: [.copy, .move], modifiers: .command, copies: .live)
+            let drag = FileDrag(urls, from: OfferingSource([.copy, .move]), modifiers: .command)
+            let commanded = FileDrop(urls, into: target, info: drag, copies: .live)
             #expect(await automatic.decided(using: facts) == .copy)
             #expect(await commanded.decided(using: facts) == .move)
         }
+    }
+
+    /// Command and Option ask for an alias. A drop that can't be one does nothing: it never copies or moves instead.
+    /// While both are held, macOS narrows what the source offers to a copy and generic, never a link (`held`).
+    @Test func commandAndOptionMakeAnAliasOrNothing() async throws {
+        let tree = try TestTree("a.txt", "dir/", "dir/sub/", "dir/f.txt", "locked/", "locked/x.txt", "to/", "far -> to")
+        try #require(chmod(tree.url("locked").path, 0o555) == 0)
+        defer { chmod(tree.url("locked").path, 0o755) }
+        func dropped(_ sources: [String], _ target: String, _ mask: NSDragOperation, _ keys: NSEvent.ModifierFlags = [.command, .option]) async -> NSDragOperation {
+            await FileDrop.dropped(sources.map { tree.url($0) }, into: tree.url(target), mask: mask, modifiers: keys, copies: .live)
+        }
+        let held: NSDragOperation = [.copy, .generic]
+        for mask in [held, .generic, every] {
+            #expect(await dropped(["a.txt"], "to", mask) == .link)
+            #expect(await dropped(["a.txt", "dir"], "far", mask) == .link)
+            // Beside the original, and out of a folder that only can't be changed itself.
+            #expect(await dropped(["dir/f.txt"], "dir", mask) == .link)
+            #expect(await dropped(["locked/x.txt"], "to", mask) == .link)
+            #expect(await dropped(["a.txt"], "locked", mask) == [])
+            #expect(await dropped(["dir"], "dir", mask) == [])
+            #expect(await dropped(["a.txt", "dir"], "dir/sub", mask) == [])
+        }
+        #expect(await dropped(["a.txt"], "to", []) == [])
+        #expect(await dropped(["a.txt"], "to", held, [.command, .option, .shift]) == .link)
+        #expect(await dropped(["a.txt"], "to", .link, .control) == [])
+        #expect(tree.snapshot() == ["a.txt", "dir/", "dir/f.txt", "dir/sub/", "far -> to", "locked/", "locked/x.txt", "to/"])
+    }
+
+    @Test func noAliasGoesIntoOrComesOutOfACopy() async throws {
+        let tree = try TestTree("a.txt", "to/", "Containers/c/x.txt", "Clipboard/", "Servers/")
+        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "Server", host: "server.invalid")
+        let servers = RemoteCopyStore(root: tree.url("Servers"), server: { $0 == server.id ? server : nil })
+        let copies = CopyProviders([], remoteCopies: servers, containerCopies: ContainerCopyStore(root: tree.url("Containers")),
+                                   clipboardRoot: tree.url("Clipboard"))
+        let remote = servers.top(of: server.id)
+        try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
+        try Data("r".utf8).write(to: remote.appending(path: "r.txt"))
+        try tree.add(["into -> \(remote.path)", "contained -> \(tree.url("Containers/c").path)"])
+        let before = tree.snapshot()
+        func dropped(_ sources: [URL], _ target: URL) async -> NSDragOperation {
+            await FileDrop.dropped(sources, into: target, mask: [.copy, .generic], modifiers: [.command, .option], copies: copies)
+        }
+        let local = tree.url("a.txt"), to = tree.url("to"), held = remote.appending(path: "r.txt")
+        #expect(await dropped([local], to) == .link)
+        #expect(await FileDrop.dropped([local], into: remote, mask: every, modifiers: .option, copies: copies) == .copy)
+        for target in [remote, tree.url("into"), tree.url("Containers/c"), tree.url("contained"), servers.root] {
+            #expect(await dropped([local], target) == [], "\(target.lastPathComponent)")
+        }
+        // On one server too, where an item can otherwise be renamed.
+        #expect(await dropped([held], remote) == [])
+        for source in [held, tree.url("Containers/c/x.txt"), tree.url("into/r.txt"), tree.url("contained/x.txt")] {
+            #expect(await dropped([local, source], to) == [], "\(source.path)")
+        }
+        #expect(tree.snapshot() == before)
+    }
+
+    /// A promised file doesn't exist yet, so it can't be an alias's original, and it isn't copied instead.
+    @Test func promisedFilesNeverBecomeAliasesOrCopiesWithCommandAndOption() async throws {
+        let tree = try TestTree("to/")
+        let env = try IndependentEnvironment()
+        let copies = env.services.copies, target = tree.url("to")
+        for mask: NSDragOperation in [.copy, [.copy, .generic], every] {
+            let drag = FileDrag(promising: ["a.txt": "promised"], offering: mask)
+            drag.dragModifiers = [.command, .option]
+            #expect(FileDrop.operation([], into: target, info: drag, copies: copies) == [])
+            // The drag's folder was made before the keys were held.
+            copies.promisedDrops.prepare(for: drag.draggingSequenceNumber)
+            for _ in 0..<500 where copies.promisedDrops.readyFolder(for: drag.draggingSequenceNumber) == nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let staged = try #require(copies.promisedDrops.readyFolder(for: drag.draggingSequenceNumber))
+            defer { try? FileManager.default.removeItem(at: staged) }
+            #expect(!FileDrop.dropPromised(drag, into: target, copies: copies) { _ in Issue.record("A promised file was received") })
+        }
+        #expect(tree.snapshot() == ["to/"])
+        withExtendedLifetime(env) {}
+    }
+
+    /// The keys go up right after the button, before a busy main thread takes the drop.
+    @Test func aDropDoesWhatThePointerShowedWhenTheKeysGoUpBeforeItIsTaken() async throws {
+        let tree = try TestTree("a.txt", "to/")
+        let urls = [tree.url("a.txt")], target = tree.url("to")
+        func shownAndDropped(_ drag: FileDrag, _ keys: NSEvent.ModifierFlags) async -> [NSDragOperation] {
+            // Pressed during the drag: only what was held last counts.
+            _ = FileDrop.operation(urls, into: target, info: drag, copies: .live)
+            drag.dragModifiers = keys
+            let shown = FileDrop.operation(urls, into: target, info: drag, copies: .live)
+            drag.isButtonDown = false
+            drag.dragModifiers = []
+            // AppKit can ask once more before it hands over the drop.
+            let asked = FileDrop.operation(urls, into: target, info: drag, copies: .live)
+            let drop = FileDrop(urls, into: target, info: drag, copies: .live)
+            return [shown, asked, await drop.decided(using: DragFacts(sequence: 0, read: DragFacts.read))]
+        }
+        #expect(await shownAndDropped(FileDrag(urls, from: OfferingSource(every)), [.command, .option]) == [.link, .link, .link])
+        #expect(await shownAndDropped(FileDrag(urls, from: OfferingSource(every)), .option) == [.copy, .copy, .copy])
+        // Another app's files are never moved with Command, though it offers a move again once Command is up.
+        #expect(await shownAndDropped(FileDrag(urls, offering: every), .command) == [.copy, .copy, .copy])
+        #expect(tree.snapshot() == ["a.txt", "to/"])
     }
 
     @Test func aDropMovesOnTheSameDiskAndCopiesWithOption() async throws {
@@ -198,6 +326,11 @@ struct DropTests {
         let urls = [tree.url("a.txt")]
         #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: every, modifiers: [], copies: .live) == .move)
         #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: every, modifiers: .option, copies: .live) == .copy)
+        // Option pressed after macOS last narrowed the offer, which still allows a move.
+        for (offered, expected) in [(every, .copy), (.move, [])] as [(NSDragOperation, NSDragOperation)] {
+            let drop = FileDrop(urls, into: tree.url("to"), mask: offered, modifiers: .option, copies: .live)
+            #expect(await drop.decided(using: DragFacts(sequence: 13, read: DragFacts.read)) == expected)
+        }
         // What the source allows decides too: a copy when it can't be moved, nothing when neither.
         #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: .copy, modifiers: [], copies: .live) == .copy)
         #expect(await FileDrop.dropped(urls, into: tree.url("to"), mask: .move, modifiers: .option, copies: .live) == [])

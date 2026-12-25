@@ -23,6 +23,7 @@ package final class OperationLog {
         case "New Folder": String(localized: "New Folder", comment: "Undo and History action name")
         case SelectionFolder.actionName: String(localized: "New Folder with Selection", comment: "Group selected items in a new folder")
         case "New File": String(localized: "New File", comment: "Undo and History action name")
+        case AliasMaker.actionName: String(localized: "Make Alias", comment: "Undo and History action name")
         case "Compress": String(localized: "Compress", comment: "Undo and History action name: making a zip")
         case "Extract": String(localized: "Extract", comment: "Undo and History action name: unpacking an archive")
         case "Put Back": String(localized: "Put Back", comment: "Undo and History action name: items taken out of the Trash")

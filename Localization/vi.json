@@ -8,6 +8,7 @@
     "other"
   ],
   "strings": {
+    " alias": " bí danh",
     " copy": " bản sao",
     " copy %@": " bản sao %@",
     "%@ (%lld bytes)": {
@@ -1193,6 +1194,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS không cho phép chuyển mục hệ thống này vào Thùng rác hoặc xóa mục này.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS bảo vệ Thùng rác. Hãy bật Strata Files trong Quyền riêng tư & Bảo mật ▸ Quyền truy cập đầy đủ vào ổ đĩa.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS bảo vệ vị trí này. Hãy cấp Quyền truy cập đầy đủ vào ổ đĩa cho Strata Files để duyệt.",
+    "Make Alias": "Tạo bí danh",
     "Manage Actions…": "Quản lý tác vụ…",
     "Manage Connections…": "Quản lý kết nối…",
     "Markup": "Đánh dấu",

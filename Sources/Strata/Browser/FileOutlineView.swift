@@ -1,7 +1,7 @@
 import AppKit
 
 /// The file list. Typing filters the folder instead of jumping to the first match; Return and Space follow Finder.
-class FileOutlineView: NSOutlineView {
+class FileOutlineView: NSOutlineView, FileDragSource {
     var onType: ((String) -> Void)?
     var onBackspace: (() -> Bool)?
     var onEscape: (() -> Bool)?
@@ -86,6 +86,8 @@ class FileOutlineView: NSOutlineView {
     override func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         FileDrop.sourceMask(super.draggingSession(session, sourceOperationMaskFor: context), session, copies: copies)
     }
+
+    func sourceMask(_ pasteboard: NSPasteboard) -> NSDragOperation { FileDrop.localSourceMask(pasteboard, copies: copies) }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         isReceivingDrag = true

@@ -33,6 +33,25 @@ struct LocalFileCommandsTests {
         func presentFileError(_ error: Error) { errors.append(error) }
     }
 
+    @Test(arguments: [false, true])
+    func finishedAliasesAreSelectedAndTheirErrorsShownOnlyInTheirOwnVisit(leaving: Bool) async throws {
+        let tree = try TestTree("a.txt", "target/")
+        let env = try IndependentEnvironment(), context = Context(), undo = try #require(context.undoManager)
+        let commands = LocalFileCommands(context: context, files: env.services.files)
+        context.targetDirectory = tree.url("target")
+        undo.beginUndoGrouping()
+        for source in ["a.txt", "gone"] {
+            commands.makeAliases(of: [tree.url(source)], in: tree.url("target"))
+            if leaving { context.navigationRevision += 2 }
+            await context.commandWork?.value
+        }
+        undo.endUndoGrouping()
+        #expect(context.selections.map { $0.map(\.lastPathComponent) } == (leaving ? [] : [["a.txt"]]))
+        #expect(context.errors.count == (leaving ? 0 : 1) && context.refreshes == 0)
+        #expect(undo.canUndo && env.services.files.history.entries.count == 1)
+        #expect(tree.snapshot() == ["a.txt", "target/", "target/a.txt"])
+    }
+
     @Test(arguments: ["copy", "move", "duplicate"])
     func completedTransfersKeepTheirSelectionWithTheirOriginalVisit(_ operation: String) async throws {
         let tree = try TestTree("source/a.txt", "source/ab.txt", "source/a.txtx", "other/a.txt", "target/keep.txt")

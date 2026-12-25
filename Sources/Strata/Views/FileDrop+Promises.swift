@@ -32,6 +32,7 @@ extension FileDrop {
     /// `promisedOperation` while the drag moves, which also has the folder the files will be received into made, away
     /// from the main thread.
     static func promisedOperation(into target: URL, info: NSDraggingInfo, copies: CopyProviders) -> NSDragOperation {
+        guard !asksForAlias(info) else { return [] }
         let operation = promisedOperation(into: target, mask: info.draggingSourceOperationMask, copies: copies)
         if !operation.isEmpty { copies.promisedDrops.prepare(for: info.draggingSequenceNumber) }
         return operation
@@ -42,7 +43,7 @@ extension FileDrop {
     /// only lets files be received while the drop is taken, and the main thread doesn't make folders.
     static func dropPromised(_ info: NSDraggingInfo, into target: URL, copies: CopyProviders,
                              then act: @escaping @MainActor ([URL]) -> Void) -> Bool {
-        guard promises(info, copies: copies),
+        guard promises(info, copies: copies), !asksForAlias(info),
               !promisedOperation(into: target, mask: info.draggingSourceOperationMask, copies: copies).isEmpty,
               let folder = copies.promisedDrops.takeFolder(for: info.draggingSequenceNumber) else { return false }
         let receivers = (info as? PromisedDrag)?.promised

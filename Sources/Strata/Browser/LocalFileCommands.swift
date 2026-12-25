@@ -133,9 +133,29 @@ final class LocalFileCommands {
     private func selectWhenFinished(_ job: TransferJob, in target: URL?, revision: Int) {
         job.onFinish = { [weak context] job in
             guard let context, context.navigationRevision == revision else { return }
-            let shown = target == nil || target?.lexicallyStandardized == context.targetDirectory?.lexicallyStandardized
-            if shown, !job.createdItems.isEmpty { context.selectWhenShown(job.createdItems) }
-            else { context.refresh() }
+            Self.show(job.createdItems, in: target, of: context)
+        }
+    }
+
+    private static func show(_ created: [URL], in target: URL?, of context: any LocalFileCommandContext) {
+        let shown = target == nil || target?.lexicallyStandardized == context.targetDirectory?.lexicallyStandardized
+        if shown, !created.isEmpty { context.selectWhenShown(created) }
+        else { context.refresh() }
+    }
+
+    func makeAliases(of urls: [URL], in target: URL) {
+        guard let context, !urls.isEmpty else { return }
+        let revision = context.navigationRevision
+        let undo = context.undoManager ?? context.transferWindow?.undoManager
+        context.commandWork = Task { [weak context, files] in
+            do {
+                let made = try await files.makeAliases(of: urls, in: target, undo: undo)
+                guard let context, context.navigationRevision == revision else { return }
+                Self.show(made, in: target, of: context)
+            } catch {
+                guard let context, context.navigationRevision == revision else { return }
+                context.presentFileError(error)
+            }
         }
     }
 

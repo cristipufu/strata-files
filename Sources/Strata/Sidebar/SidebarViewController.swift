@@ -11,10 +11,10 @@ final class SidebarViewController: NSViewController {
     init(services: BrowserServices, readTrashSymbol: @escaping @MainActor () async -> String = { await Trash.homeSymbol() }) {
         self.services = services
         self.readTrashSymbol = readTrashSymbol
-        fileDrops = SidebarFileDrops(transfers: services.transfers, places: services.places, shares: services.remote.shares)
+        fileDrops = SidebarFileDrops(files: services.files, places: services.places, shares: services.remote.shares)
         shareLocations = ShareLocations(shares: [], snapshot: services.places.snapshot)
         tree = FolderTreeController(places: services.places, home: services.homeFolder, workspace: services.workspaceNotifications,
-                                    transfers: services.transfers, preferences: services.preferences,
+                                    files: services.files, preferences: services.preferences,
                                     remote: services.remote, copies: services.copies,
                                     containerStore: services.containerStore, clipboard: services.clipboard,
                                     watchBudget: .shared)
@@ -1167,8 +1167,10 @@ final class SavedSearchBox: NSObject {
 }
 
 /// The sidebar's outline, telling the controller when a drag leaves or ends (to stop spring loading).
-final class SidebarOutlineView: NSOutlineView {
+final class SidebarOutlineView: NSOutlineView, FileDragSource {
     var onDragEnd: (() -> Void)?
+    /// Set by the folder tree, whose folders are dragged as files. Places are only rearranged.
+    var draggedCopies: CopyProviders?
     /// Return (or Enter) on the selected row; true when it was handled.
     var onReturn: (() -> Bool)?
 
@@ -1189,6 +1191,10 @@ final class SidebarOutlineView: NSOutlineView {
             return nil
         }
         return cell.shownEjectButton(at: convert(point, to: cell))
+    }
+
+    func sourceMask(_ pasteboard: NSPasteboard) -> NSDragOperation {
+        draggedCopies.map { FileDrop.localSourceMask(pasteboard, copies: $0) } ?? []
     }
 
     override func keyDown(with event: NSEvent) {

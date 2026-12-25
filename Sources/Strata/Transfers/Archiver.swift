@@ -598,11 +598,13 @@ package nonisolated enum Archiver {
 
     /// Moves `item` into `folder` as `name`, or `name 2`, `name 3`… when taken, claiming the name atomically (nothing
     /// that appears meanwhile is ever replaced). Disks without exclusive renames (exFAT) claim the name first with an
-    /// empty placeholder.
-    package static func place(_ item: URL, in folder: URL, as name: String, supportsExclusiveRename: Bool = true) throws -> URL {
+    /// empty placeholder. `keepsExtension` when the name isn't the item's own kind (an alias of a folder is a file).
+    package static func place(_ item: URL, in folder: URL, as name: String, keepsExtension: Bool? = nil,
+                              supportsExclusiveRename: Bool = true) throws -> URL {
         let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true && !isSymlink(item)
         // Folders have no extension to keep, except packages ("Foo.app" → "Foo 2.app").
-        let keepsExtension = !isFolder || (try? item.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
+        let keepsExtension = keepsExtension
+            ?? (!isFolder || (try? item.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true)
         for n in 1...10_000 {
             let candidate = n == 1 ? name : FileOps.name(name, adding: " \(n)", keepingExtension: keepsExtension)
             let destination = folder.appending(path: candidate, directoryHint: isFolder ? .isDirectory : .notDirectory)

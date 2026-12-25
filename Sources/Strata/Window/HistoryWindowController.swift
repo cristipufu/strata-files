@@ -227,6 +227,7 @@ private final class HistoryCell: NSTableCellView {
         case "Copy", "Duplicate": symbol = "plus.square.on.square"
         case "New Folder", SelectionFolder.actionName: symbol = "folder.badge.plus"
         case "New File": symbol = "doc.badge.plus"
+        case AliasMaker.actionName: symbol = "arrowshape.turn.up.right"
         case "Compress": symbol = "doc.zipper"
         case "Extract": symbol = "archivebox"
         case "Put Back": symbol = "tray.and.arrow.up"
