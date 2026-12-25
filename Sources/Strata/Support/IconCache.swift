@@ -15,7 +15,12 @@ package final class IconCache {
     final class PathIcon {
         let image: NSImage
         let canTint: Bool
-        init(_ image: NSImage, canTint: Bool) { self.image = image; self.canTint = canTint }
+        let linkedFolder: URL?
+        init(_ image: NSImage, canTint: Bool, linkedFolder: URL? = nil) {
+            self.image = image
+            self.canTint = canTint
+            self.linkedFolder = linkedFolder
+        }
     }
 
     private let byPath: NSCache<NSString, PathIcon>
@@ -147,6 +152,8 @@ package final class IconCache {
         await reads.settled()
     }
 
+    package func linkedFolder(at path: String) -> URL? { cachedIcon(at: path)?.linkedFolder }
+
     /// Color is supplied by the caller's environment. Custom icons and unknown metadata are left intact.
     package func tintedFolder(_ original: NSImage, at path: String, color: NSColor) -> NSImage {
         guard let icon = cachedIcon(at: path) else {
@@ -199,10 +206,10 @@ package final class IconCache {
                 resolved = PathIcon(documentIcon(known), canTint: false)
             case .made(let made):
                 let image = made.pixels != nil && made.pixels == pixels(of: kind) ? shown : made.image
-                resolved = PathIcon(image, canTint: !made.custom)
+                resolved = PathIcon(image, canTint: !made.custom, linkedFolder: made.linkedFolder)
             }
             byPath.setObject(resolved, forKey: path as NSString)
-            if awaitingTint.remove(path) != nil || resolved.image !== shown {
+            if awaitingTint.remove(path) != nil || resolved.image !== shown || resolved.linkedFolder != nil {
                 delivering[path] = resolved
                 changed.insert(path)
             }
@@ -231,6 +238,23 @@ package final class IconCache {
         let image: NSImage
         let pixels: [UInt8]?
         let custom: Bool
+        var linkedFolder: URL?
+    }
+
+    nonisolated private static func linkedFolder(_ path: String) -> URL? {
+        let url = URL(filePath: path, directoryHint: .notDirectory)
+        guard let link = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isAliasFileKey]) else { return nil }
+        let target: URL
+        if link.isSymbolicLink == true {
+            target = url.resolvingSymlinksInPath()
+        } else if link.isAliasFile == true,
+                  let resolved = try? URL(resolvingAliasFileAt: url, options: [.withoutUI, .withoutMounting]) {
+            target = resolved
+        } else { return nil }
+        guard let values = try? target.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isVolumeKey]),
+              values.isDirectory == true, values.isPackage == false, values.isVolume == false,
+              !hasCustomIcon(target.path) else { return nil }
+        return target
     }
 
     nonisolated private static func read(_ paths: [String]) -> [String: Found] {
@@ -240,7 +264,8 @@ package final class IconCache {
                 found[path] = .known(known)
             } else {
                 let image = NSWorkspace.shared.icon(forFile: path)
-                found[path] = .made(MadeElsewhere(image: image, pixels: pixels(image), custom: hasCustomIcon(path)))
+                found[path] = .made(MadeElsewhere(image: image, pixels: pixels(image), custom: hasCustomIcon(path),
+                                                  linkedFolder: linkedFolder(path)))
             }
         }
         return found
