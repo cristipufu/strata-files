@@ -9,6 +9,7 @@ extension Notification.Name {
     package static let confirmCustomActionsChanged = Notification.Name("StrataConfirmCustomActionsChanged")
     package static let fitColumnWidthsChanged = Notification.Name("StrataFitColumnWidthsChanged")
     package static let listNamesChanged = Notification.Name("StrataListNamesChanged")
+    package static let paneLayoutChanged = Notification.Name("StrataPaneLayoutChanged")
     package static let prefsChanged = Notification.Name("StrataPrefsChanged")
     /// Theme, density or text size changed (Settings ▸ Appearance): views restyle, nothing reloads.
     package static let appearanceChanged = Notification.Name("StrataAppearanceChanged")
@@ -128,6 +129,7 @@ package final class Prefs: PreviewTextSettings {
         static let sidebarSeparatesDevices = "sidebarSeparatesDevices"
         static let newFileExtension = "newFileExtension"
         static let dualPaneAddressBars = "dualPaneAddressBars"
+        static let stackedPanes = "stackedPanes"
         static let tabsInPanes = "tabsInPanes"
         static let indexExcludedFolders = "indexExcludedFolders"
         static let indexesFiles = "indexesFiles"
@@ -162,6 +164,15 @@ package final class Prefs: PreviewTextSettings {
     package var dualPaneAddressBars: Bool {
         get { bool(forKey: Key.dualPaneAddressBars, default: true) }
         set { defaults.set(newValue, forKey: Key.dualPaneAddressBars); notifications.post(name: .prefsChanged, object: nil) }
+    }
+
+    package var stackedPanes: Bool {
+        get { defaults.bool(forKey: Key.stackedPanes) }
+        set {
+            guard newValue != stackedPanes else { return }
+            defaults.set(newValue, forKey: Key.stackedPanes)
+            notifications.post(name: .paneLayoutChanged, object: self)
+        }
     }
 
     /// New tabs open in the focused pane unless the user chose native window tabs.

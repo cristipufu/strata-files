@@ -335,7 +335,35 @@ struct CommandCatalogTests {
         }
     }
 
-    @Test func backslashDispatchesTheThreePaneCommandsIndependently() throws {
+    @Test func theViewMenuAndPaletteSwitchLayoutOnlyInDualPane() throws {
+        let tree = try TestTree("a/", "b/")
+        let controller = try window(at: tree.url("a"), other: tree.url("b"))
+        defer { controller.close() }
+        let command = StrataCommand.paneLayout(stacked: true)
+        try withMainMenu { menu in
+            let entry = try #require(item(command.id, in: menu))
+            #expect(entry.menu === item(StrataCommand.toggleDualPane.id, in: menu)?.menu)
+            #expect(entry.target == nil && entry.keyEquivalent.isEmpty)
+            #expect(controller.validateMenuItem(entry) && entry.state == .off)
+            #expect(NSApp.sendAction(command.action, to: controller, from: entry))
+            #expect(controller.validateMenuItem(entry) && entry.state == .on)
+            #expect(!controller.split.panes.splitView.isVertical)
+            let sideBySide = try #require(controller.commandItems().first { $0.commandID == command.id })
+            #expect(sideBySide.title != entry.title)
+            sideBySide.run()
+            #expect(controller.validateMenuItem(entry) && entry.state == .off)
+            #expect(controller.split.panes.splitView.isVertical)
+            controller.toggleDualPane(nil)
+            #expect(!controller.validateMenuItem(entry) && !offered(command, by: controller))
+            sideBySide.run()
+            #expect(!testEnvironment.preferences.stackedPanes)
+        }
+        #expect(tree.snapshot() == ["a/", "b/"])
+    }
+
+    @Test(arguments: [false, true])
+    func backslashDispatchesTheThreePaneCommandsIndependently(stacked: Bool) throws {
+        testEnvironment.preferences.stackedPanes = stacked
         let tree = try TestTree("left/a", "right/b")
         let before = tree.snapshot()
         let controller = try window(at: tree.url("left"), other: tree.url("right"))
@@ -350,10 +378,11 @@ struct CommandCatalogTests {
                 // An unshown window is outside the key-window responder chain.
                 entry.target = controller
             }
+            let windowNumber = controller.window?.windowNumber ?? 0
             func press(_ flags: NSEvent.ModifierFlags) throws -> Bool {
                 // Control-backslash sends U+001C but still has backslash as its unmodified key.
                 let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
-                    timestamp: 0, windowNumber: controller.window?.windowNumber ?? 0, context: nil,
+                    timestamp: 0, windowNumber: windowNumber, context: nil,
                     characters: flags.contains(.control) ? "\u{1C}" : "\\", charactersIgnoringModifiers: "\\",
                     isARepeat: false, keyCode: 42))
                 return menu.performKeyEquivalent(with: event)

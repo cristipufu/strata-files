@@ -1,3 +1,13 @@
+# Dual Pane
+
+Choose **View ▸ Dual Pane** (⌘\\) to open a second folder. The two panes start side by side.
+Choose **View ▸ Stack Panes Vertically** to put the first pane above the second. Choose it again to return
+to side by side. Strata Files remembers the layout for all windows. Each pane keeps its tabs and selection.
+
+Drag the divider to resize the panes. It snaps near the middle. Double-click it to give both panes equal space.
+Tab switches focus. **Swap Panes** (⌃⌘\\) trades their positions and keeps the focus with the same folder.
+In Compare and Sync, the top folder appears on the left and the bottom folder on the right.
+
 # Pointer navigation
 
 Strata Files uses mouse side buttons 3 and 4 for Back and Forward. They act on the pane under the pointer and give that

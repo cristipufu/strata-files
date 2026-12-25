@@ -138,12 +138,16 @@ extension BrowserWindowController: NSToolbarDelegate, NSToolbarItemValidation {
         }
     }
 
+    var dualPaneImage: NSImage? {
+        let symbol = split.panes.isStacked ? "rectangle.split.1x2" : "rectangle.split.2x1"
+        return NSImage(systemSymbolName: isDualPane ? symbol + ".fill" : symbol, accessibilityDescription: StrataCommand.toggleDualPane.title)
+    }
+
     private func makeDualPaneItem(_ id: NSToolbarItem.Identifier, inserted flag: Bool) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: id)
-        item.label = String(localized: "Dual Pane")
-        item.toolTip = String(localized: "Show two folders side by side (⌘\\). Tab switches sides; F5 copies and F6 moves to the other side.")
-        item.image = NSImage(systemSymbolName: isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                             accessibilityDescription: String(localized: "Dual Pane"))
+        item.label = StrataCommand.toggleDualPane.title
+        item.toolTip = String(localized: "Show two folders (⌘\\). Tab switches panes. F5 copies and F6 moves to the other pane.")
+        item.image = dualPaneImage
         item.target = self
         item.action = #selector(toggleDualPane(_:))
         item.isBordered = true

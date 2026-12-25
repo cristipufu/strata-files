@@ -12,7 +12,7 @@ final class MainSplitViewController: NSSplitViewController, ThemeSplitWindowCont
     init(firstPane: NSViewController, services: BrowserServices) {
         status = StatusBarController(clipboard: services.clipboard)
         sidebar = SidebarViewController(services: services)
-        panes = PaneContainerViewController(first: firstPane)
+        panes = PaneContainerViewController(first: firstPane, stacked: services.preferences.stackedPanes)
         inspector = InspectorViewController(services: services)
         inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
         let content = NSViewController()

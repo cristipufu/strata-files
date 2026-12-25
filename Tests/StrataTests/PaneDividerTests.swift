@@ -124,6 +124,47 @@ struct PaneDividerTests {
         #expect(widths(panes) == [500, 500])
     }
 
+    @Test func stackedPanesDivideTheVisibleHeightAndKeepTheDividerWhenSwapped() async throws {
+        let (window, panes) = try await twoPanes(width: 1001)
+        defer { window.contentViewController = nil }
+        let split = panes.splitView
+        split.additionalSafeAreaInsets.top = 59
+        split.layoutSubtreeIfNeeded()
+        panes.isStacked = true
+        func heights() -> [CGFloat] {
+            split.layoutSubtreeIfNeeded()
+            return panes.splitViewItems.map { $0.viewController.view.safeAreaRect.height }
+        }
+        try #require(!split.isVertical && heights() == [270, 270])
+        split.setPosition(329 - PaneContainerViewController.snapDistance, ofDividerAt: 0)
+        #expect(heights() == [270, 270])
+        split.setPosition(20, ofDividerAt: 0)
+        #expect(heights() == [150, 390])
+        split.setPosition(590, ofDividerAt: 0)
+        #expect(heights() == [390, 150])
+        split.setPosition(279, ofDividerAt: 0)
+        #expect(heights() == [220, 320])
+        let first = panes.splitViewItems[0].viewController
+        #expect(panes.moveAcross(first))
+        #expect(heights() == [220, 320])
+        #expect(first.view.convert(first.view.bounds, to: split).minY == 280)
+
+        func doubleClick(y: CGFloat) throws {
+            let point = split.convert(NSPoint(x: 200, y: y), to: nil)
+            split.mouseDown(with: try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 2, pressure: 1)))
+        }
+        try doubleClick(y: 345)
+        #expect(heights() == [220, 320])
+        try doubleClick(y: 279.5)
+        #expect(heights() == [270, 270])
+        panes.isStacked = false
+        #expect(widths(panes) == [500, 500])
+        split.setPosition(10, ofDividerAt: 0)
+        #expect(widths(panes) == [300, 700])
+    }
+
     @Test(arguments: [0, 1]) func swappingThePanesLeavesTheDividerWhereItIs(moving: Int) async throws {
         let (window, panes) = try await twoPanes(width: 1001)
         defer { window.contentViewController = nil }
@@ -161,7 +202,10 @@ struct PaneDividerTests {
     }
 
     private func twoPanes(width: CGFloat) async throws -> (NSWindow, PaneContainerViewController) {
-        func pane() -> PaneHostViewController { PaneHostViewController(browser: BrowserViewController(services: testEnvironment.services)) }
+        func pane() -> PaneSideViewController {
+            let browser = BrowserViewController(services: testEnvironment.services)
+            return PaneSideViewController(host: PaneHostViewController(browser: browser))
+        }
         let panes = PaneContainerViewController(first: pane())
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled, .resizable],
                               backing: .buffered, defer: false)
