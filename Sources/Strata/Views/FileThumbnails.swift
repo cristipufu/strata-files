@@ -74,9 +74,14 @@ import os
 
     func icon(for entry: FileEntry) -> NSImage {
         let original = IconCache.shared.icon(for: entry, containerCopies: copies.containerCopies, containerStore: containerStore)
-        guard entry.isFolder, !entry.isSymlink, !entry.isPackage, !entry.isVolume, !copies.contains(entry.url),
-              let tags, tags.catalog.tintFolders,
-              let color = tags.tags(for: entry.url).first(where: { $0.color != 0 })?.displayColor else { return original }
+        guard entry.isFolder || entry.isAlias, !entry.isVolume, !copies.contains(entry.url),
+              let tags, tags.catalog.tintFolders else { return original }
+        let folder: URL
+        if entry.isSymlink || entry.isAlias {
+            guard let target = IconCache.shared.linkedFolder(at: entry.url.path), !copies.contains(target) else { return original }
+            folder = target
+        } else { folder = entry.url }
+        guard let color = tags.tags(for: folder).first(where: { $0.color != 0 })?.displayColor else { return original }
         return IconCache.shared.tintedFolder(original, at: entry.url.path, color: color)
     }
 
@@ -357,7 +362,7 @@ extension IconCache {
             let mark = ContainerIconMark.stack(states: members.map(\.state), anyBusy: members.contains { containerStore.busy[$0.id] != nil })
             return markedIcon(mark.stackSymbol, mark)
         }
-        if !entry.isDirectory, !entry.isSymlink, let type = entry.contentType,
+        if !entry.isDirectory, !entry.isSymlink, !entry.isAlias, let type = entry.contentType,
            !type.conforms(to: .application), !type.conforms(to: .bundle) {
             return icon(forType: type)
         }

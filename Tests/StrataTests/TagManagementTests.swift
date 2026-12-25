@@ -393,6 +393,37 @@ struct TagManagementTests {
         #expect(thumbnails.icon(for: normal) === normalIcon)
     }
 
+    @Test func folderLinksShowTheFolderColorWithoutInheritingItsTags() async throws {
+        let tree = try TestTree("folder/", "links/link -> ../folder", "file.txt")
+        let yellow = FinderTag(name: "Yellow", color: 5)
+        for name in ["folder", "file.txt"] {
+            try write([yellow], tree.url(name))
+            let bookmark = try tree.url(name).bookmarkData(options: .suitableForBookmarkFile)
+            try URL.writeBookmarkData(bookmark, to: tree.url("links/\(name) alias"))
+        }
+        let services = try IndependentEnvironment().services
+        let entries = try ["link", "folder alias", "file.txt alias"].map { name in
+            try #require(FileEntry(url: tree.url("links/\(name)")))
+        }
+        services.tags.catalog.setTintFolders(false)
+        for entry in entries { _ = services.thumbnails.icon(for: entry) }
+        await IconCache.shared.loaded()
+        let originals = entries.map { services.thumbnails.icon(for: $0) }
+        services.tags.catalog.setTintFolders(true)
+        for entry in entries { _ = services.thumbnails.icon(for: entry) }
+        await services.tags.settled()
+        for (entry, original) in zip(entries, originals) {
+            let icon = services.thumbnails.icon(for: entry)
+            #expect(services.tags.cachedTags(for: entry.url).isEmpty)
+            if entry.name == "file.txt alias" {
+                #expect(icon === original)
+            } else {
+                #expect(icon !== original)
+                #expect(icon === IconCache.shared.tintedFolder(original, at: entry.url.path, color: .systemYellow))
+            }
+        }
+    }
+
     @Test func aTaggedFolderRedrawsWhenItsIconMetadataArrives() async throws {
         let tree = try TestTree("folder/")
         let environment = try IndependentEnvironment()
