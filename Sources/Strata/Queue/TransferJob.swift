@@ -107,7 +107,7 @@ package final class TransferJob {
     /// An expectation supplied by the caller takes precedence over what planning finds.
     package init(mode: TransferMode, moves: [TransferMove], destination: URL, options: TransferEngine.Options,
          undo: UndoManager?, conflicts: ConflictResolver, queue: TransferQueue,
-         expected: [String: FileIdentity]? = nil) {
+         expected: [String: FileIdentity]? = nil, expectedFolder: FileIdentity? = nil) {
         self.mode = mode
         self.sources = moves.map(\.from)
         self.destination = destination
@@ -123,7 +123,7 @@ package final class TransferJob {
         requiresRecordedIdentity = expected != nil
         self.items = moves.map {
             TransferItem(source: $0.from.lexicallyStandardized, destination: $0.to, operation: .copy,
-                         expected: expected?[$0.from.path])
+                         expected: expected?[$0.from.path], expectedFolder: expectedFolder)
         }
     }
 
@@ -421,9 +421,9 @@ package final class TransferJob {
     }
 
     nonisolated private static func facts(_ source: URL, _ destination: URL) -> Facts {
-        let folder = destination.deletingLastPathComponent()
-        return Facts(source: FileIdentity.read(source.path), folder: FileIdentity.read(folder.path),
-                     inside: isInside(folder.lexicallyStandardized.path, source.path))
+        let folder = RealPath.of(destination.deletingLastPathComponent().path)
+        return Facts(source: FileIdentity.read(source.path), folder: FileIdentity.read(folder),
+                     inside: isInside(resolvedFolder: folder, source.path))
     }
 
     /// Checks an item can be transferred at all and picks how: rename, copy, or copy then delete.
@@ -437,13 +437,18 @@ package final class TransferJob {
         }
         // Even a missing destination can be retried after another file took the source's name.
         if mode == .move { items[index].expected = item.expected ?? identity }
+        guard let destination = facts.folder else {
+            return fail(index, String(localized: "The destination folder couldn’t be found"))
+        }
+        if let expected = item.expectedFolder, destination != expected {
+            return fail(index, TransferEngine.changedSince)
+        }
+        if mode == .move { items[index].expectedFolder = destination }
         let source = item.source
         let parent = source.deletingLastPathComponent().lexicallyStandardized.path
         let folder = item.destination.deletingLastPathComponent().lexicallyStandardized.path
         let sameFolder = parent == folder
-        if facts.folder == nil {
-            fail(index, String(localized: "The destination folder couldn’t be found"))
-        } else if facts.inside {
+        if facts.inside {
             fail(index, mode == .copy ? String(localized: "A folder can’t be copied into itself")
                 : String(localized: "A folder can’t be moved into itself"))
         } else if mode == .move, sameFolder, item.destination.lastPathComponent == source.lastPathComponent {
@@ -453,7 +458,7 @@ package final class TransferJob {
             items[index].operation = .copy
             items[index].copyStyleName = sameFolder && item.destination.lastPathComponent == source.lastPathComponent
         } else {
-            items[index].operation = identity.device == facts.folder?.device ? .rename : .copyThenDelete
+            items[index].operation = identity.device == destination.device ? .rename : .copyThenDelete
         }
     }
 

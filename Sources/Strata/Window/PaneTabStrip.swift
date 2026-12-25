@@ -268,6 +268,7 @@ final class PaneTabStrip: NSView, ColorThemeUpdating, NSDraggingSource {
 
     // Exiting the strip for the file list is still part of the same drag.
     override func draggingEnded(_ sender: NSDraggingInfo) {
+        DragFacts.end(sender)
         draggingExited(sender)
         onFileDragEnd?(sender.draggingSequenceNumber)
     }

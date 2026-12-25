@@ -49,8 +49,9 @@ package final class FileCommands {
 
     /// One History entry for all of them, also when only some could be made.
     @discardableResult
-    package func makeAliases(of items: [URL], in folder: URL, undo: UndoManager?) async throws -> [URL] {
-        let (made, failure) = try await AliasMaker.make(of: items, in: folder, copies: copies)
+    package func makeAliases(of items: [URL], in folder: URL, undo: UndoManager?,
+                             expected: TransferSelection? = nil) async throws -> [URL] {
+        let (made, failure) = try await AliasMaker.make(of: items, in: folder, copies: copies, expected: expected)
         let urls = made.map(\.url), landed = LandedFiles()
         for alias in made { landed.set(alias.identity, at: alias.url) }
         TransferUndo.register(created: urls, moved: [], replaced: [], actionName: AliasMaker.actionName, undo: undo,
@@ -59,7 +60,7 @@ package final class FileCommands {
         return urls
     }
 
-    package func transfer(_ urls: [URL], into directory: URL, move: Bool, expected: [String: FileIdentity]?,
+    package func transfer(_ urls: [URL], into directory: URL, move: Bool, expected: TransferSelection?,
                           undo: UndoManager?, conflicts: ConflictResolver) -> TransferJob {
         transfers.enqueue(urls, to: directory, mode: move ? .move : .copy, undo: undo, conflicts: conflicts, expected: expected)
     }

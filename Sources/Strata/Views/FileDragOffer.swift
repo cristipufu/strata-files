@@ -25,11 +25,11 @@ extension FileViewDragSource {
 /// interpret that permission as a local move of the cached file.
 struct FileDragPermissions {
     let mask: NSDragOperation
-    let serverRoot: FilePathKey?
+    let serverOwner: UUID?
 
     init(_ mask: NSDragOperation) {
         self.mask = mask
-        serverRoot = nil
+        serverOwner = nil
     }
 
     init(_ pasteboard: NSPasteboard, copies: CopyProviders) {
@@ -41,11 +41,11 @@ struct FileDragPermissions {
     init(_ urls: [URL], allowing operations: NSDragOperation = FileDrop.sourceOperations(local: true), copies: CopyProviders) {
         if !urls.isEmpty, urls.allSatisfy({ copies.remoteCopies.server(containing: $0) != nil }) {
             mask = operations.intersection([.copy, .move])
-            serverRoot = copies.remoteCopies.root.fileViewKey
+            serverOwner = copies.remoteCopies.ownerID
         } else {
             let restricted = urls.contains { ReadOnlyCopies.contains($0, copies: copies) }
             mask = restricted ? operations.intersection(.copy) : operations
-            serverRoot = nil
+            serverOwner = nil
         }
     }
 }
@@ -54,7 +54,7 @@ struct FileDragPermissions {
 /// providers are retained while a disk answers.
 struct FileDragOffer {
     private let mask: NSDragOperation
-    private let serverRoot: FilePathKey?
+    private let serverOwner: UUID?
     let modifiers: NSEvent.ModifierFlags
 
     init(_ info: NSDraggingInfo) {
@@ -65,16 +65,16 @@ struct FileDragOffer {
         guard keys.contains(.command) || native.contains(.move),
               let source = info.draggingSource as? any FileDragSource else {
             mask = command ? native.subtracting(.move) : native
-            serverRoot = nil
+            serverOwner = nil
             return
         }
         let allowed = source.permissions(for: info.draggingPasteboard)
         mask = command ? allowed.mask : native.intersection(allowed.mask)
-        serverRoot = allowed.serverRoot
+        serverOwner = allowed.serverOwner
     }
 
     func operations(in copies: CopyProviders) -> NSDragOperation {
-        if let serverRoot, serverRoot != copies.remoteCopies.root.fileViewKey { return mask.intersection(.copy) }
+        if let serverOwner, serverOwner != copies.remoteCopies.ownerID { return mask.intersection(.copy) }
         return mask
     }
 }

@@ -17197,7 +17197,7 @@
   },
   {
     "file": "Strata/Views/FileDrop.swift",
-    "find": "        if Self.asksForAlias(modifiers) { return alias }\n",
+    "find": "        if Self.asksForAlias(modifiers) { return alias(using: disk) }\n",
     "replace": "",
     "rule": "Alias drop: Command and Option fall back to a copy",
     "tests": "DropTests/commandAndOptionMake|DropTests/commandMovesAcross"
@@ -17225,8 +17225,8 @@
   },
   {
     "file": "Strata/Views/FileDrop.swift",
-    "find": "return urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) ? [] : .link",
-    "replace": "return .link",
+    "find": "        guard !urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) else { return [] }\n",
+    "replace": "",
     "rule": "Alias drop: an item of a temporary copy becomes an original",
     "tests": "DropTests/noAliasGoesInto"
   },
@@ -17260,7 +17260,7 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Menus.swift",
-    "find": "case .alias: localCommands.makeAliases(of: drop.sources, in: drop.target)",
+    "find": "case .alias: localCommands.makeAliases(of: drop.sources, in: drop.target, expected: drop.expected)",
     "replace": "case .alias: transfer(drop.sources, into: drop.target, move: false)",
     "rule": "Alias drop: a pane copies instead",
     "tests": "TransferContextTests/commandOptionDrop"
@@ -17288,8 +17288,8 @@
   },
   {
     "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "let plans = try items.map { try Plan(for: $0, in: destination.resolved.path, copies: copies) }",
-    "replace": "let plans = items.compactMap { try? Plan(for: $0, in: destination.resolved.path, copies: copies) }",
+    "find": "let plans = try items.map { try Plan(for: $0, in: destination.resolved.path, copies: copies, expected: expected) }",
+    "replace": "let plans = items.compactMap { try? Plan(for: $0, in: destination.resolved.path, copies: copies, expected: expected) }",
     "rule": "Alias drop: a missing item no longer refuses the whole drop",
     "tests": "AliasDropTests/aMissingItem"
   },
@@ -17428,10 +17428,10 @@
   },
   {
     "file": "Strata/Views/FileDragOffer.swift",
-    "find": "        if let serverRoot, serverRoot != copies.remoteCopies.root.fileViewKey { return mask.intersection(.copy) }\n",
+    "find": "        if let serverOwner, serverOwner != copies.remoteCopies.ownerID { return mask.intersection(.copy) }\n",
     "replace": "",
     "rule": "Drop ownership: a server rename permission becomes a local move in a different window",
-    "tests": "BrowserCopyProviderTests/everyFileView"
+    "tests": "BrowserCopyProviderTests/aServerDragKeepsItsOwner|BrowserCopyProviderTests/everyFileView"
   },
   {
     "file": "Strata/Views/FileDragOffer.swift",
@@ -17456,21 +17456,21 @@
   },
   {
     "file": "Strata/Sidebar/SidebarFileDrops.swift",
-    "find": "        guard !FileDrop.asksForAlias(info) else { return [] }\n",
+    "find": "        guard allowsTrash(info) else { return [] }\n",
     "replace": "",
     "rule": "Drop ownership: Trash offers deletion when the keys request an alias",
     "tests": "TransferContextTests/bothSidebarModesRefuseAlias"
   },
   {
     "file": "Strata/Sidebar/FolderTreeController.swift",
-    "find": "guard !FileDrop.asksForAlias(info), ",
+    "find": "guard fileDrops.allowsTrash(info), ",
     "replace": "guard ",
     "rule": "Drop ownership: the folder tree accepts an alias request on Trash",
     "tests": "TransferContextTests/bothSidebarModesRefuseAlias"
   },
   {
     "file": "Strata/Sidebar/SidebarViewController.swift",
-    "find": "guard !FileDrop.asksForAlias(info), ",
+    "find": "guard fileDrops.allowsTrash(info), ",
     "replace": "guard ",
     "rule": "Drop ownership: Places accepts an alias request on Trash",
     "tests": "TransferContextTests/bothSidebarModesRefuseAlias"
@@ -17516,5 +17516,68 @@
     "replace": "private var drag: NSDraggingInfo?",
     "rule": "Drop ownership: keeping a displayed operation retains its source and pasteboard",
     "tests": "DropTests/theDisplayedOfferDoesNotKeep"
+  },
+  {
+    "file": "Strata/Transfers/AliasMaker.swift",
+    "find": "            if let expected, expected.sources[item.lexicallyStandardized.path] != source.identity { throw FileIdentity.Mismatch() }\n",
+    "replace": "",
+    "rule": "Drop destination: alias creation accepts a new file under the chosen name",
+    "tests": "TransferContextTests/aDropNeverUsesAReplacement"
+  },
+  {
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "        if let expected, directory.original != expected { throw FileIdentity.Mismatch() }\n",
+    "replace": "",
+    "rule": "Drop destination: alias creation accepts a new folder at the chosen path",
+    "tests": "TransferContextTests/aDropNeverUsesAReplacement"
+  },
+  {
+    "file": "Strata/Queue/TransferJob.swift",
+    "find": "        if let expected = item.expectedFolder, destination != expected {\n            return fail(index, TransferEngine.changedSince)\n        }\n",
+    "replace": "",
+    "rule": "Drop destination: planning adopts a new folder after the preview",
+    "tests": "TransferContextTests/aDropNeverUsesAReplacement|TransferTests/aMoveWaitingForOneConflict"
+  },
+  {
+    "file": "Strata/Transfers/TransferEngine.swift",
+    "find": "                guard FileIdentity.read(folder) == expected else { return false }\n",
+    "replace": "",
+    "rule": "Drop destination: a second item follows a redirected folder during another item’s conflict",
+    "tests": "TransferTests/aMoveWaitingForOneConflict"
+  },
+  {
+    "file": "Strata/Queue/TransferJob.swift",
+    "find": "        if mode == .move { items[index].expectedFolder = destination }\n",
+    "replace": "",
+    "rule": "Drop destination: an item without a name conflict forgets its destination while waiting",
+    "tests": "TransferTests/aMoveWaitingForOneConflict"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarFileDrops.swift",
+    "find": " && !offer.operations(in: files.copies).isDisjoint(with: [.move, .delete])",
+    "replace": "",
+    "rule": "Drop ownership: Trash ignores a copy-only offer",
+    "tests": "TransferContextTests/bothSidebarModesRefuseAlias"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "        active[info.draggingSequenceNumber] = nil\n",
+    "replace": "",
+    "rule": "Drop ownership: ending a native drag retains the last disk reads",
+    "tests": "FileOutlineViewDragTests/nativeDragEnd"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "active[info.draggingSequenceNumber] = nil",
+    "replace": "active.removeAll()",
+    "rule": "Drop ownership: ending a native drag discards another sequence",
+    "tests": "FileOutlineViewDragTests/nativeDragEnd"
+  },
+  {
+    "file": "Strata/Sidebar/SidebarFileDrops.swift",
+    "find": "guard let self, self.generation == generation, !Task.isCancelled,",
+    "replace": "guard let self, !Task.isCancelled,",
+    "rule": "Drop ownership: stopping a sidebar during History registration still presents a late alias failure",
+    "tests": "TransferTests/aSidebarStoppedWhileLogging"
   }
 ]

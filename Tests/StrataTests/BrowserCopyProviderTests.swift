@@ -506,6 +506,31 @@ struct BrowserCopyProviderTests {
         withExtendedLifetime((tree, env, window)) {}
     }
 
+    @Test func aServerDragKeepsItsOwnerEvenWhenTwoLookupsUseTheSameCacheFolder() async throws {
+        let tree = try TestTree("servers/", "containers/", "clipboard/")
+        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: "test", host: "test.invalid")
+        let root = tree.url("servers")
+        func providers() -> CopyProviders {
+            let remote = RemoteCopyStore(root: root) { id in id == server.id ? server : nil }
+            return CopyProviders([], remoteCopies: remote, containerCopies: ContainerCopyStore(root: tree.url("containers")),
+                                 clipboardRoot: tree.url("clipboard"))
+        }
+        let owner = providers(), other = providers()
+        let top = try owner.remoteCopies.prepare(server)
+        let source = top.appending(path: "a"), destination = top.appending(path: "target")
+        try Data("a".utf8).write(to: source)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        let view = FileOutlineView(copies: owner)
+        let drag = FileDrag([source], from: view, modifiers: .command)
+        let facts = DragFacts.of(drag)
+        let here = FileDrop([source], into: destination, info: drag, copies: owner)
+        drag.isButtonDown = false
+        let elsewhere = FileDrop([source], into: destination, info: drag, copies: other)
+        #expect(await here.decided(using: facts) == .move)
+        #expect(await elsewhere.decided(using: facts) == .copy)
+        #expect(TestTree.listing(of: top) == ["a", "target/"])
+    }
+
     /// Every view files are dragged out of says itself what Command may do with them, within the limits of servers and
     /// other copies. Pressing and releasing keys during one drag changes the answer each time.
     @Test func everyFileViewSaysWhetherCommandMayMoveItsFiles() async throws {

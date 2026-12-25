@@ -188,6 +188,44 @@ struct AliasDropTests {
 }
 
 extension TransferTests {
+    @Test(arguments: [false, true])
+    func aSidebarStoppedWhileLoggingAnAliasDoesNotPresentALateError(stop: Bool) async throws {
+        let tree = try TestTree("a", "b", "to/", "other/b")
+        var windows = BrowserWindows.headless
+        var shown: [ObjectIdentifier] = []
+        windows.sheet = { _, window, done in
+            shown.append(ObjectIdentifier(window))
+            done(.OK)
+        }
+        let env = try IndependentEnvironment(windows: windows)
+        let owner = BrowserWindowController(location: tree.url("to"), services: env.services)
+        defer { owner.close(); owner.window?.contentViewController = nil }
+        let window = try #require(owner.window), view = try #require(window.contentView)
+        try #require(FileAlerts.canStillAsk(in: window))
+        let drops = owner.split.sidebar.fileDrops, history = env.services.files.history
+        let token = NotificationCenter.default.addObserver(forName: .operationLogChanged, object: history, queue: nil) { _ in
+            if stop { MainActor.assumeIsolated { drops.cancel() } }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        let first = tree.url("to/a").path, second = tree.url("b"), parked = tree.url("parked")
+        TransferEngine.hooks.afterLanding = { url in
+            guard url.path == first else { return }
+            do { try FileManager.default.moveItem(at: second, to: parked) }
+            catch { Issue.record(error) }
+        }
+        defer { TransferEngine.hooks = .init() }
+        let sources = [tree.url("a"), second]
+        let drag = FileDrag(sources, from: owner.browser.outlineView, modifiers: [.command, .option])
+        try #require(drops.accept(sources, into: SidebarFolder(tree.url("to")), info: drag, in: view))
+        DragFacts.end(drag)
+        await drops.settled()
+        #expect(shown == (stop ? [] : [ObjectIdentifier(window)]))
+        #expect(history.entries.count == 1 && history.entries.first?.created == [first])
+        #expect(await history.canUndo(try #require(history.entries.first)))
+        #expect(tree.text("parked") == "b" && tree.text("other/b") == "other/b")
+        #expect(tree.snapshot() == ["a", "other/", "other/b", "parked", "to/", "to/a"])
+    }
+
     @Test func replacingAnOriginalAfterPlanningStopsTheAliasBatch() async throws {
         let tree = try TestTree("a", "b", "to/", "other/b", "bb")
         let env = try IndependentEnvironment()

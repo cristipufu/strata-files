@@ -17,7 +17,7 @@ package nonisolated enum AliasMaker {
         let name: String
         let keepsExtension: Bool
 
-        init(for item: URL, in destination: String, copies: CopyProviders) throws {
+        init(for item: URL, in destination: String, copies: CopyProviders, expected: TransferSelection?) throws {
             try Task.checkCancellation()
             guard item.isFileURL, DirectoryEntryName.isChild(item.lastPathComponent),
                   !item.path.utf8.contains(0) else { throw CocoaError(.fileReadInvalidFileName) }
@@ -27,6 +27,7 @@ package nonisolated enum AliasMaker {
                 throw FileOps.insideArchiveError
             }
             guard let source = ChosenFile.Snapshot.capture(item) else { throw FileIdentity.Mismatch() }
+            if let expected, expected.sources[item.lexicallyStandardized.path] != source.identity { throw FileIdentity.Mismatch() }
             self.source = source
             bookmark = try item.bookmarkData(options: .suitableForBookmarkFile)
             let kind = try item.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
@@ -46,11 +47,12 @@ package nonisolated enum AliasMaker {
     /// Check every original before making anything. On a later failure the caller still owns the
     /// aliases already installed, including the responsibility to register their Undo.
     @concurrent
-    package static func make(of items: [URL], in folder: URL, copies: CopyProviders) async throws -> (made: [Made], failure: Error?) {
+    package static func make(of items: [URL], in folder: URL, copies: CopyProviders,
+                             expected: TransferSelection?) async throws -> (made: [Made], failure: Error?) {
         guard !items.isEmpty else { return ([], nil) }
         try Task.checkCancellation()
-        let destination = try AliasDestination(folder, copies: copies)
-        let plans = try items.map { try Plan(for: $0, in: destination.resolved.path, copies: copies) }
+        let destination = try AliasDestination(folder, copies: copies, expected: expected?.folder)
+        let plans = try items.map { try Plan(for: $0, in: destination.resolved.path, copies: copies, expected: expected) }
         return try destination.withStagingFolder { staging in
             var made: [Made] = []
             for plan in plans {

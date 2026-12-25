@@ -25,8 +25,6 @@ struct FileDrop {
     }
 
     /// Command and Option request an alias even when the source cannot supply one.
-    static func asksForAlias(_ info: NSDraggingInfo) -> Bool { asksForAlias(DragFacts.of(info).offer(for: info).modifiers) }
-
     static func asksForAlias(_ modifiers: NSEvent.ModifierFlags) -> Bool { modifiers.contains([.command, .option]) }
 
     static func operation(_ urls: [URL], into target: URL, info: NSDraggingInfo, copies: CopyProviders) -> NSDragOperation {
@@ -42,7 +40,7 @@ struct FileDrop {
         let sources: [URL]
         let target: URL
         let action: Action
-        let expected: [String: FileIdentity]?
+        let expected: TransferSelection?
     }
 
     func prepare(using facts: DragFacts) async -> Transfer? {
@@ -50,8 +48,8 @@ struct FileDrop {
         guard let action = Self.action(for: operation) else { return nil }
         let sources = urls.count > 1 ? await Self.outermost(urls) : urls
         guard !Task.isCancelled else { return nil }
-        if action == .move, !copies.remoteCopies.contains(target) {
-            guard let expected = facts.moveIdentities(for: sources) else { return nil }
+        if action != .copy, !copies.remoteCopies.contains(target) {
+            guard let expected = await facts.selection(of: sources, into: target), !Task.isCancelled else { return nil }
             return Transfer(sources: sources, target: target, action: action, expected: expected)
         }
         return Transfer(sources: sources, target: target, action: action, expected: nil)
@@ -107,7 +105,7 @@ struct FileDrop {
         if copies.remoteCopies.contains(target) { return Self.asksForAlias(modifiers) ? [] : serverOperation() }
         if ReadOnlyCopies.contains(target, copies: copies) { return [] }
         guard disk.allowsChanges(in: target) else { return [] }
-        if Self.asksForAlias(modifiers) { return alias }
+        if Self.asksForAlias(modifiers) { return alias(using: disk) }
         guard allowsMove, !urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) else { return copy }
 
         switch disk.location(of: urls, relativeTo: target) {
@@ -119,10 +117,11 @@ struct FileDrop {
 
     private var allowsMove: Bool { mask.contains(.move) && !modifiers.contains(.option) }
 
-    private var alias: NSDragOperation {
+    private func alias(using disk: DragFacts) -> NSDragOperation {
         // AppKit can remove .link while both keys are held. A copy-only offer is still binding.
         guard !mask.isDisjoint(with: [.generic, .link]), !Trash.isTrash(target), !Trash.isInTrash(target) else { return [] }
-        return urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) ? [] : .link
+        guard !urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) else { return [] }
+        return disk.canIdentify(urls, into: target) ? .link : []
     }
 
     private var copy: NSDragOperation { mask.contains(.copy) || mask.contains(.generic) ? .copy : [] }

@@ -108,10 +108,12 @@ package nonisolated struct TransferItem: Sendable {
     /// What the item must be (for an undo or redo, the item it means): one put in its place since is left where it
     /// is. Nil for any item there.
     package var expected: FileIdentity?
+    /// The resolved folder for a move. Even a name with no conflict may wait on another item's sheet.
+    package var expectedFolder: FileIdentity?
 
     package init(source: URL, destination: URL, operation: Operation, decision: ConflictDecision? = nil,
                  copyStyleName: Bool = false, bytes: Int64 = 0, files: Int = 1, expected: FileIdentity? = nil,
-                 outcome: Outcome = .pending) {
+                 expectedFolder: FileIdentity? = nil, outcome: Outcome = .pending) {
         self.source = source
         self.destination = destination
         self.operation = operation
@@ -120,6 +122,7 @@ package nonisolated struct TransferItem: Sendable {
         self.bytes = bytes
         self.files = files
         self.expected = expected
+        self.expectedFolder = expectedFolder
         self.outcome = outcome
     }
 

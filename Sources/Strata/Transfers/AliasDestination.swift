@@ -9,7 +9,7 @@ nonisolated struct AliasDestination {
     let resolved: URL
     private let directory: OpenDirectory
 
-    init(_ folder: URL, copies: CopyProviders) throws {
+    init(_ folder: URL, copies: CopyProviders, expected: FileIdentity?) throws {
         guard folder.isFileURL, !folder.path.utf8.contains(0) else { throw CocoaError(.fileWriteInvalidFileName) }
         let path = RealPath.of(folder.path)
         let resolved = URL(filePath: path, directoryHint: .isDirectory)
@@ -20,6 +20,7 @@ nonisolated struct AliasDestination {
         self.folder = folder
         self.resolved = resolved
         directory = try OpenDirectory(taking: ChosenFile.openDirectory(path))
+        if let expected, directory.original != expected { throw FileIdentity.Mismatch() }
     }
 
     private func verify() throws {

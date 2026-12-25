@@ -119,7 +119,7 @@ final class LocalFileCommands {
     }
 
     @discardableResult
-    func transfer(_ urls: [URL], into target: URL, move: Bool, expected: [String: FileIdentity]? = nil) -> TransferJob? {
+    func transfer(_ urls: [URL], into target: URL, move: Bool, expected: TransferSelection? = nil) -> TransferJob? {
         guard let context, !urls.isEmpty else { return nil }
         let revision = context.navigationRevision
         // A tab can receive a drop while its view is outside the window's responder chain.
@@ -143,13 +143,13 @@ final class LocalFileCommands {
         else { context.refresh() }
     }
 
-    func makeAliases(of urls: [URL], in target: URL) {
+    func makeAliases(of urls: [URL], in target: URL, expected: TransferSelection? = nil) {
         guard let context, !urls.isEmpty else { return }
         let revision = context.navigationRevision
         let undo = context.undoManager ?? context.transferWindow?.undoManager
         context.commandWork = Task { [weak context, files] in
             do {
-                let made = try await files.makeAliases(of: urls, in: target, undo: undo)
+                let made = try await files.makeAliases(of: urls, in: target, undo: undo, expected: expected)
                 guard !Task.isCancelled, let context, context.navigationRevision == revision else { return }
                 Self.show(made, in: target, of: context)
             } catch {

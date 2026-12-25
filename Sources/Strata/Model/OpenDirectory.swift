@@ -4,7 +4,7 @@ import Foundation
 /// A saved identity, including one used for Undo, must keep matching its original birth time.
 nonisolated package final class OpenDirectory: Sendable {
     private let descriptor: Int32
-    let original: FileIdentity
+    package let original: FileIdentity
 
     package init(taking descriptor: Int32) throws {
         do {

@@ -574,7 +574,7 @@ extension BrowserViewController {
         transfer(urls, into: target, move: move, expected: nil)
     }
 
-    func transfer(_ urls: [URL], into target: URL, move: Bool, expected: [String: FileIdentity]?) {
+    func transfer(_ urls: [URL], into target: URL, move: Bool, expected: TransferSelection?) {
         if services.remote.copies.contains(target) { return serverCommands.copy(urls, into: target, move: move) }
         localCommands.transfer(urls, into: target, move: move, expected: expected)
     }

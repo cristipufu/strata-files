@@ -46,7 +46,11 @@ class FileCollectionView: NSCollectionView, FileViewDragSource {
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
-        super.draggingEnded(sender)
+        DragFacts.end(sender)
+        // This destination callback is optional. NSView has no implementation to fall back to.
+        if NSCollectionView.instancesRespond(to: #selector(NSDraggingDestination.draggingEnded(_:))) {
+            super.draggingEnded(sender)
+        }
         host?.endDrop()
     }
 

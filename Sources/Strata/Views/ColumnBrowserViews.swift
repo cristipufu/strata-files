@@ -107,6 +107,7 @@ final class ColumnTableView: NSTableView, FileViewDragSource {
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
+        DragFacts.end(sender)
         // No super: NSTableView doesn't implement this optional NSDraggingDestination method, and calling it throws
         // inside the drag's completion, which leaves the app unable to start another drag.
         pane?.springLoader.cancel()

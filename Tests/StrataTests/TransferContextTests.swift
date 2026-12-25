@@ -385,7 +385,8 @@ struct TransferContextTests {
         await volume.eject()
     }
 
-    @Test func bothSidebarModesRefuseAliasDropsOnTrashEvenAfterTheKeysGoUp() throws {
+    @Test(arguments: [[.command, .option], [.option], []] as [NSEvent.ModifierFlags])
+    func bothSidebarModesRefuseAliasAndCopyDropsOnTrashEvenAfterTheKeysGoUp(_ keys: NSEvent.ModifierFlags) throws {
         let tree = try TestTree("a", "ab", "state/")
         let env = try Environment(tree)
         let sidebar = SidebarViewController(services: env.services)
@@ -394,16 +395,17 @@ struct TransferContextTests {
         let trash = SidebarItem(title: "Trash", target: .folder(Trash.home), symbol: "trash")
         let node = FolderNode(url: Trash.home, title: "Trash", kind: .trash)
         let outline = NSOutlineView(), on = NSOutlineViewDropOnItemIndex
-        folders.onTrash = { _ in Issue.record("An alias request reached Trash") }
+        folders.onTrash = { _ in Issue.record("An alias or copy request reached Trash") }
         let before = tree.snapshot()
         for isTree in [false, true] {
-            let drag = FileDrag([tree.url("a")], from: FileOutlineView(copies: env.services.copies))
+            let drag = keys.isEmpty ? FileDrag([tree.url("a")], offering: .copy)
+                : FileDrag([tree.url("a")], from: FileOutlineView(copies: env.services.copies))
             func hover() -> NSDragOperation {
                 if isTree { return folders.outlineView(outline, validateDrop: drag, proposedItem: node, proposedChildIndex: on) }
                 return sidebar.outlineView(outline, validateDrop: drag, proposedItem: trash, proposedChildIndex: on)
             }
-            #expect(hover() == .delete)
-            drag.dragModifiers = [.command, .option]
+            if !keys.isEmpty { #expect(hover() == .delete) }
+            drag.dragModifiers = keys
             #expect(hover().isEmpty)
             drag.isButtonDown = false
             drag.dragModifiers = []
@@ -553,6 +555,35 @@ struct TransferContextTests {
         #expect(job.failures.count == 1 && job.createdItems.isEmpty && env.history.entries.isEmpty)
         #expect(tree.text("a") == "new" && tree.text("parked") == "a")
         #expect(tree.snapshot() == before)
+    }
+
+    @Test(arguments: [false, true], ["file", "folder", "link"])
+    func aDropNeverUsesAReplacementFileOrFolderAfterPreview(alias: Bool, replaced: String) async throws {
+        let tree = try TestTree("a", "ab", "target/keep", "other/keep", "link -> target", "state/")
+        let env = try Environment(tree)
+        let services = env.services, copies = services.copies
+        let source = tree.url("a"), folder = tree.url(replaced == "link" ? "link" : "target")
+        let sidebar = SidebarViewController(services: services)
+        _ = sidebar.view
+        let place = SidebarItem(title: "Destination", target: .folder(folder), symbol: "folder")
+        let drag = FileDrag([source], from: FileOutlineView(copies: copies), modifiers: alias ? [.command, .option] : .command)
+        let proposal = FileDrop([source], into: folder, info: drag, copies: copies)
+        try #require(await proposal.decided(using: DragFacts.of(drag)) == (alias ? .link : .move))
+        let original = replaced == "file" ? source : folder
+        try FileManager.default.moveItem(at: original, to: tree.url("parked"))
+        if replaced == "file" { try Data("new".utf8).write(to: source) }
+        else if replaced == "link" { try tree.add(["link -> other"]) }
+        else { try tree.add(["target/new"]) }
+        let before = tree.snapshot()
+        drag.isButtonDown = false
+        drag.dragModifiers = []
+        try #require(sidebar.outlineView(sidebar.outline, acceptDrop: drag, item: place, childIndex: NSOutlineViewDropOnItemIndex))
+        await sidebar.fileDrops.settled()
+        await finishRelatedJobs(env.queue, tree: tree)
+        #expect(env.history.entries.isEmpty)
+        #expect(tree.snapshot() == before)
+        #expect(tree.text("a") == (replaced == "file" ? "new" : "a"))
+        #expect(tree.text("ab") == "ab" && tree.text("other/keep") == "other/keep")
     }
 
     @Test func commandDropKeepsItsMoveAndUndoAcrossDisksInEveryReceivingView() async throws {

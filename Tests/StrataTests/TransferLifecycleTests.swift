@@ -36,8 +36,10 @@ extension TransferTests {
         let tree = try TestTree("source/item", "source/item-more", "destination/keep")
         let environment = try IndependentEnvironment(), queue = environment.services.transfers
         let before = tree.snapshot()
-        let job = queue.enqueue([tree.url("source/item")], to: tree.url("destination"), mode: .move,
-                                undo: nil, conflicts: .keepBoth, expected: [:])
+        let target = tree.url("destination")
+        let selection = TransferSelection(sources: [:], folder: try #require(FileIdentity.read(target.path)))
+        let job = queue.enqueue([tree.url("source/item")], to: target, mode: .move,
+                                undo: nil, conflicts: .keepBoth, expected: selection)
         await job.finished()
         try #require(job.failures.count == 1 && job.canRetry)
         job.retryFailed()
@@ -61,6 +63,29 @@ extension TransferTests {
         await job.finished()
         #expect(job.failures.count == 1 && job.createdItems.isEmpty)
         #expect(queue.history.entries.isEmpty && tree.snapshot() == before)
+        withExtendedLifetime(environment) {}
+    }
+
+    @Test func aMoveWaitingForOneConflictNeverSendsOtherItemsIntoAReplacementFolder() async throws {
+        let tree = try TestTree("source/a", "source/ab", "destination/a", "other/keep")
+        let environment = try IndependentEnvironment(), queue = environment.services.transfers
+        let gate = TransferConflictGate()
+        defer { gate.reply(ConflictResolution(decision: .stop)) }
+        let destination = tree.url("destination")
+        let job = queue.enqueue([tree.url("source/a"), tree.url("source/ab")], to: destination, mode: .move,
+                                undo: nil, conflicts: ConflictResolver { _ in await gate.read() })
+        await gate.waitUntilStarted()
+        try FileManager.default.moveItem(at: destination, to: tree.url("parked"))
+        try tree.add(["destination -> other"])
+        let before = tree.snapshot()
+        gate.reply(ConflictResolution(decision: .skip))
+        await job.finished()
+        try #require(job.failures.count == 1 && job.canRetry)
+        job.retryFailed()
+        await job.finished()
+        #expect(job.failures.count == 1 && job.createdItems.isEmpty && queue.history.entries.isEmpty)
+        #expect(tree.snapshot() == before)
+        #expect(tree.text("source/ab") == "source/ab" && tree.text("parked/a") == "destination/a")
         withExtendedLifetime(environment) {}
     }
 

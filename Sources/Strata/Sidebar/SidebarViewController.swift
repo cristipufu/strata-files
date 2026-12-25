@@ -780,7 +780,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard let folder = (item as? SidebarItem)?.folder else { return false }
         let urls = FileDrop.urls(info, copies: copies)
         if Trash.isTrash(folder.url) {
-            guard !FileDrop.asksForAlias(info), Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) else { return false }
+            guard fileDrops.allowsTrash(info), Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) else { return false }
             moveToTrash(urls)
             return true
         }
@@ -1232,6 +1232,7 @@ final class SidebarOutlineView: NSOutlineView, FileDragSource {
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
+        DragFacts.end(sender)
         // No super: NSTableView doesn't implement this optional NSDraggingDestination method, and calling it throws
         // inside the drag's completion, which leaves the app unable to start another drag.
         onDragEnd?()

@@ -3,6 +3,8 @@ import Foundation
 /// A server environment's copy locations and server lookup travel together. Paths from another environment never
 /// resolve here, even when both environments use the same saved server ID.
 package nonisolated struct RemoteCopyStore: Sendable {
+    /// Copies of the same store keep this identity. A path alone cannot identify its server lookup.
+    package let ownerID = UUID()
     package let root: URL
     private let rootPath: String
     private let lookup: @Sendable (String) -> RemoteServer?

@@ -23,9 +23,14 @@ final class SidebarFileDrops {
         self.receivePromises = receivePromises
     }
 
+    func allowsTrash(_ info: NSDraggingInfo) -> Bool {
+        let offer = DragFacts.of(info).offer(for: info)
+        return !offer.modifiers.contains(.option) && !offer.operations(in: files.copies).isDisjoint(with: [.move, .delete])
+    }
+
     /// Cache only the eligibility of the items. The requested operation can change on every drag update.
     func trashOperation(_ info: NSDraggingInfo, canTrash: () -> Bool) -> NSDragOperation {
-        guard !FileDrop.asksForAlias(info) else { return [] }
+        guard allowsTrash(info) else { return [] }
         if let verdict = trashVerdict, verdict.drag == info.draggingSequenceNumber { return verdict.operation }
         let operation: NSDragOperation = canTrash() ? .delete : []
         trashVerdict = (info.draggingSequenceNumber, operation)
@@ -59,7 +64,7 @@ final class SidebarFileDrops {
             let id = UUID()
             aliases[id] = Task { [weak self, files, weak window, generation] in
                 defer { self?.aliases[id] = nil }
-                do { try await files.makeAliases(of: drop.sources, in: drop.target, undo: undo) }
+                do { try await files.makeAliases(of: drop.sources, in: drop.target, undo: undo, expected: drop.expected) }
                 catch {
                     guard let self, self.generation == generation, !Task.isCancelled, !(error is CancellationError),
                           let window, FileAlerts.canStillAsk(in: window) else { return }

@@ -267,7 +267,10 @@ final class TabDropParentRow: NSView {
         if let sender, !hover.owns(sender) { return }
         clear()
     }
-    override func draggingEnded(_ sender: NSDraggingInfo) { draggingExited(sender) }
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        DragFacts.end(sender)
+        draggingExited(sender)
+    }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         defer { draggingExited(sender) }

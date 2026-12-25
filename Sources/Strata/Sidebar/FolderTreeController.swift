@@ -711,7 +711,7 @@ extension FolderTreeController: NSOutlineViewDataSource, NSOutlineViewDelegate {
         guard let node = item as? FolderNode, let folder = node.folder else { return false }
         let urls = FileDrop.urls(info, copies: copies)
         if node.kind == .trash {
-            guard !FileDrop.asksForAlias(info), !urls.isEmpty, canTrash?(urls) == true else { return false }
+            guard fileDrops.allowsTrash(info), !urls.isEmpty, canTrash?(urls) == true else { return false }
             onTrash?(urls)
             return true
         }

@@ -34,6 +34,12 @@ final class DragFacts {
         return facts
     }
 
+    /// Leaving a view can lead into another one. Only the end of the drag releases
+    /// the cache. An accepted drop still holds its own reads until its decision.
+    static func end(_ info: NSDraggingInfo) {
+        active[info.draggingSequenceNumber] = nil
+    }
+
     private var displayed: FileDragOffer?
 
     /// The keys can go up before a busy main thread takes the drop. Keep what the
@@ -120,7 +126,7 @@ final class DragFacts {
     /// cannot hide a later source from the batch that the drop waits for.
     func location(of urls: [URL], relativeTo target: URL) -> Location {
         // A drop through a link writes to the resolved folder. A dragged link moves as an item itself.
-        let destination = fact(target.path).flatMap { fact($0.realPath) }
+        let destination = resolvedFolder(target)
         var result = Location.sameVolume
         for url in urls {
             let source = fact(url.path)
@@ -135,16 +141,35 @@ final class DragFacts {
         return result
     }
 
-    /// Reuse the identities from the volume check. A missing or ambiguous name
-    /// cannot authorize a move, even if a different file appears before planning.
-    func moveIdentities(for sources: [URL]) -> [String: FileIdentity]? {
+    private func resolvedFolder(_ target: URL) -> Fact? {
+        fact(target.path).flatMap { fact($0.realPath) }
+    }
+
+    /// Alias originals can be in read-only folders. Ask for their identities without
+    /// requiring permission to remove them or comparing the disks.
+    func canIdentify(_ sources: [URL], into target: URL) -> Bool {
+        if let folder = resolvedFolder(target), folder.identity == nil { return false }
+        for source in sources {
+            if let original = fact(source.path), original.identity == nil { return false }
+        }
+        return true
+    }
+
+    func selection(of sources: [URL], into target: URL) async -> TransferSelection? {
+        guard let path = facts[target.path]?.realPath, let folder = facts[path]?.identity else { return nil }
+        return await Self.selection(of: sources, into: folder, using: facts)
+    }
+
+    @concurrent private static func selection(of sources: [URL], into folder: FileIdentity,
+                                             using facts: [String: Fact]) async -> TransferSelection? {
         var selected: [String: FileIdentity] = [:]
         for source in sources {
+            guard !Task.isCancelled else { return nil }
             let key = source.lexicallyStandardized.path
             guard let identity = facts[source.path]?.identity, selected[key] == nil else { return nil }
             selected[key] = identity
         }
-        return selected
+        return TransferSelection(sources: selected, folder: folder)
     }
 
     /// Whether `folder` can be read into; not until that's known.
