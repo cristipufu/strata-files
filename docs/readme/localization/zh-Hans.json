@@ -78,6 +78,7 @@
     "Connect to SMB, AFP, NFS and WebDAV shares (⌥⌘K), with macOS's own login and your keychain; SFTP servers and S3 buckets are covered above.": "使用 macOS 原生登录和钥匙串连接 SMB、AFP、NFS 和 WebDAV 共享（⌥⌘K）。SFTP 服务器和 S3 存储桶见上文。",
     "Containers": "容器",
     "Cover thumbnails for EPUB, CBZ, CBR, CB7 and CBT. Browse comic pages with Space, read EPUB chapters in Quick Look or the inspector, and search with `kind:book` or `kind:comic`.": "显示 EPUB、CBZ、CBR、CB7 和 CBT 的封面缩略图。按空格键浏览漫画页面，在快速查看或检查器中阅读 EPUB 章节，并使用 `kind:book` 或 `kind:comic` 搜索。",
+    "DMG downloads across all releases": "所有版本的 DMG 文件总下载次数",
     "Describe a bulk change (`rename these photos by date taken`) and review the plan before anything happens. Runs on your Mac: built-in rules handle common requests, and Apple Intelligence handles the rest.": "描述批量操作（如 `rename these photos by date taken`），并在执行前审核计划。所有处理均在 Mac 上完成：常见请求由内置规则处理，其余交给 Apple Intelligence。",
     "Disk Usage view mapping folders by size": "磁盘使用情况视图按大小映射文件夹",
     "Disk Usage · ⌘5": "磁盘使用情况 · ⌘5",
