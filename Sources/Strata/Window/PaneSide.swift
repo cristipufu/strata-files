@@ -45,6 +45,10 @@ final class PaneSideViewController: NSViewController {
         root.addSubview(strip)
         tabControls.attach(to: root, centeredOn: strip.centerYAnchor)
         NSLayoutConstraint.activate([
+            // NSSplitViewItem keeps minimumThickness on the original axis when the divider turns.
+            // Only the top pane extends behind the toolbar when stacked.
+            root.widthAnchor.constraint(greaterThanOrEqualToConstant: 300),
+            root.safeAreaLayoutGuide.heightAnchor.constraint(greaterThanOrEqualToConstant: 150),
             strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             strip.trailingAnchor.constraint(equalTo: tabControls.leadingAnchor),
             strip.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),

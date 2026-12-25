@@ -112,6 +112,41 @@ import Testing
         #expect(fixture.tree.snapshot() == Self.files)
     }
 
+    @Test func stackedPanesKeepBothFileViewsUsableAtTheMinimumWindowSize() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let controller = fixture.controller, window = try #require(controller.window)
+        let top = controller.panes[0], bottom = controller.panes[1]
+        _ = try #require(controller.openPaneTab(at: fixture.url("c"), inSide: 0))
+        await fixture.loaded()
+        try #require(controller.showTab(top) && controller.focusTab(bottom))
+        controller.toggleStackedPanes(nil)
+        window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: false)
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        func frame(_ pane: Pane) -> NSRect {
+            let view = pane.browser.view
+            return view.convert(view.bounds, to: nil)
+        }
+        for mode in BrowserViewMode.ordered {
+            for pane in controller.panes { pane.browser.setMode(mode, remember: false) }
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+            let upper = frame(top), lower = frame(bottom)
+            #expect(upper.minY > lower.maxY && upper.minX == lower.minX && upper.width == lower.width, "\(mode)")
+            #expect(upper.height > 50 && lower.height > 50 && abs(upper.height - lower.height) <= 1, "\(mode): \(upper), \(lower)")
+        }
+        try #require(controller.focusTab(bottom))
+        controller.swapPanes(nil)
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        #expect(frame(bottom).minY > frame(top).maxY && controller.pane === bottom && fixture.hasFocus(bottom))
+        #expect(controller.paneFolders?.left == bottom.location && controller.paneFolders?.right == top.location)
+        #expect(controller.sides.map(names) == [["b"], ["a", "c"]])
+        controller.toggleStackedPanes(nil)
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        #expect(frame(bottom).maxX < frame(top).minX)
+        #expect(window.frame.size == window.minSize)
+        #expect(fixture.tree.snapshot() == Self.files)
+    }
+
     /// Compare and Sync name the panes by their side, and a session saves them left then right.
     @Test func whatIsLeftAndRightFollowsTheSwap() async throws {
         let fixture = try Fixture()
@@ -152,6 +187,9 @@ import Testing
             removals += 1
             #expect(!window.validateMenuItem(StrataCommand.swapPanes.menuItem()))
             #expect(!window.validateMenuItem(StrataCommand.toggleDualPane.menuItem()))
+            #expect(!window.validateMenuItem(StrataCommand.paneLayout(stacked: true).menuItem()))
+            window.services.preferences.stackedPanes = true
+            #expect(!window.split.panes.isStacked)
             #expect(!window.validateMenuItem(StrataCommand.compareWithOtherPane.menuItem()))
             window.swapPanes(nil)
         }
@@ -159,6 +197,7 @@ import Testing
         observation.invalidate()
 
         #expect(removals == 1)
+        #expect(controller.split.panes.isStacked)
         #expect(fixture.showsSidesInOrder)
         let after = try #require(controller.paneFolders)
         #expect(after.left == before.right && after.right == before.left)

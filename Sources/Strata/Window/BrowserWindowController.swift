@@ -32,12 +32,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let imageComparison = ImageComparisonPanel()
     let services: BrowserServices
     private(set) lazy var navigationGestures = BrowserNavigation(owner: self)
-    /// The window's sides, left then right, each with its tabs.
+    /// The window's sides in reading order, each with its tabs.
     var sides: [PaneSide]
     private var isChangingSides = false
     var tabDrag: PaneTabDrag?
     var tabFileDrag: TabFileDrag?
-    /// The panes on show, left then right.
+    /// The panes on show, left to right or top to bottom.
     var panes: [Pane] { sides.map(\.pane) }
     /// Every tab of every side, on show or not.
     var allPanes: [Pane] { sides.flatMap(\.tabs) }
@@ -153,6 +153,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(folderNamesRead), name: .folderNamesRead,
                                                object: services.folderNames)
         services.preferences.notifications.addObserver(self, selector: #selector(sidebarModePrefChanged), name: .prefsChanged, object: nil)
+        services.preferences.notifications.addObserver(self, selector: #selector(paneLayoutChanged), name: .paneLayoutChanged,
+                                                       object: services.preferences)
         services.remote.notifications.addObserver(self, selector: #selector(serverDisconnected(_:)), name: .remoteServerDisconnected, object: services.remote.servers)
         for (name, action) in [(Notification.Name.volumeEjectionStarting, #selector(volumeEjectionStarting(_:))),
                                (.volumeEjected, #selector(volumeEjected(_:)))] {
@@ -271,12 +273,29 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func changeSides(_ change: () -> Void) {
         guard canChangeSides else { return }
         isChangingSides = true
-        defer { isChangingSides = false }
+        defer {
+            isChangingSides = false
+            // Another window may have changed the layout during a swap.
+            paneLayoutChanged()
+        }
         change()
     }
 
     @objc func toggleDualPane(_ sender: Any?) {
         toggleDualPane(at: nil)
+    }
+
+    @objc func toggleStackedPanes(_ sender: Any?) {
+        guard isDualPane, canChangeSides else { return }
+        services.preferences.stackedPanes.toggle()
+    }
+
+    @objc private func paneLayoutChanged() {
+        guard canChangeSides, split.panes.isStacked != services.preferences.stackedPanes else { return }
+        changeSides {
+            split.panes.isStacked = services.preferences.stackedPanes
+            toolbarItems.dualPane?.image = dualPaneImage
+        }
     }
 
     /// View ▸ Folder Tree in Sidebar: the tree of folders instead of Favorites, Locations and the rest (every window).
@@ -291,7 +310,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         other.browser.focus(in: window)
     }
 
-    /// Both panes' folders, left then right, when two panes each show a folder and neither is inside the other as
+    /// Compare shows the first folder on the left, even when stacked. Both panes must show folders, neither inside the other as
     /// spelled (a sync between them would copy a folder into itself, or trash one side's own folder; the compare checks
     /// where they really are as it reads them).
     var paneFolders: (left: URL, right: URL)? {
@@ -1030,6 +1049,9 @@ extension BrowserWindowController: NSMenuItemValidation {
         case #selector(toggleDualPane(_:)):
             item.state = isDualPane ? .on : .off
             return canChangeSides
+        case #selector(toggleStackedPanes(_:)):
+            item.state = split.panes.isStacked ? .on : .off
+            return isDualPane && canChangeSides
         case #selector(toggleFolderTree(_:)):
             item.state = services.preferences.sidebarShowsTree ? .on : .off
             return true

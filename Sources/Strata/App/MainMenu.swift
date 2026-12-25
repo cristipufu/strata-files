@@ -109,6 +109,7 @@ enum MainMenu {
             StrataCommand.toggleFoldersFirst.menuItem(),
             .separator(),
             StrataCommand.toggleDualPane.menuItem(),
+            StrataCommand.paneLayout(stacked: true).menuItem(),
             StrataCommand.focusOtherPane.menuItem(),
             StrataCommand.swapPanes.menuItem(),
             StrataCommand.compareWithOtherPane.menuItem(),

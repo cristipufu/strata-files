@@ -348,15 +348,15 @@ private final class PaneHeaderView: NSVisualEffectView, ColorThemeUpdating {
     }
 }
 
-/// Holds one or two sides of panes side by side.
+/// The first pane is on the left or, when stacked, at the top.
 final class PaneContainerViewController: NSSplitViewController {
     static let snapDistance: CGFloat = 10
     private var restoringDivider = false
 
-    init(first: NSViewController) {
+    init(first: NSViewController, stacked: Bool = false) {
         super.init(nibName: nil, bundle: nil)
         splitView = PaneSplitView()
-        splitView.isVertical = true
+        splitView.isVertical = !stacked
         splitView.dividerStyle = .thin
         add(first)
     }
@@ -364,18 +364,27 @@ final class PaneContainerViewController: NSSplitViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    var isStacked: Bool {
+        get { !splitView.isVertical }
+        set {
+            guard newValue != isStacked else { return }
+            splitView.isVertical = !newValue
+            centerDivider()
+        }
+    }
+
     func add(_ host: NSViewController, at index: Int? = nil) {
         let item = NSSplitViewItem(viewController: host)
-        item.minimumThickness = 300
         insertSplitViewItem(item, at: index ?? splitViewItems.count)
-        // A new second pane starts as an even split, not squeezed to its minimum width.
+        // Wait for the window's toolbar and status bars to settle.
         guard splitViewItems.count == 2 else { return }
-        DispatchQueue.main.async { [weak self] in
-            // The pane may have been closed again before this runs.
-            guard let self, splitViewItems.count == 2 else { return }
-            splitView.layoutSubtreeIfNeeded()
-            splitView.setPosition(splitView.evenPosition, ofDividerAt: 0)
-        }
+        DispatchQueue.main.async { [weak self] in self?.centerDivider() }
+    }
+
+    private func centerDivider() {
+        guard splitViewItems.count == 2 else { return }
+        splitView.layoutSubtreeIfNeeded()
+        splitView.setPosition(splitView.evenPosition, ofDividerAt: 0)
     }
 
     func remove(_ host: NSViewController) {
@@ -389,7 +398,8 @@ final class PaneContainerViewController: NSSplitViewController {
         splitView.layoutSubtreeIfNeeded()
         guard splitViewItems.count == 2, splitView.arrangedSubviews.count == 2,
               let index = splitViewItems.firstIndex(where: { $0.viewController === host }) else { return false }
-        let item = splitViewItems[index], divider = splitView.arrangedSubviews[0].frame.width
+        let item = splitViewItems[index], first = splitView.arrangedSubviews[0].frame
+        let divider = isStacked ? first.maxY : first.maxX
         removeSplitViewItem(item)
         insertSplitViewItem(item, at: 1 - index)
         splitView.layoutSubtreeIfNeeded()
@@ -408,8 +418,8 @@ final class PaneContainerViewController: NSSplitViewController {
 }
 
 private extension NSSplitView {
-    /// Where the divider leaves two panes the same width.
-    var evenPosition: CGFloat { (bounds.width - dividerThickness) / 2 }
+    /// Divide the space people see, excluding the toolbar above the first pane.
+    var evenPosition: CGFloat { (isVertical ? bounds.midX : safeAreaRect.midY) - dividerThickness / 2 }
 }
 
 /// The line between the panes stays below the toolbar and above the shared status bar.
