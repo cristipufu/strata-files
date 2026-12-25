@@ -33,7 +33,7 @@ nonisolated package final class OpenDirectory: Sendable {
         try verify(on: reopened) { try FileIdentity.read(descriptor: reopened) }
     }
 
-    func verify(in parent: Int32, named name: String) throws {
+    package func verify(in parent: Int32, named name: String) throws {
         try verify(on: parent) { try FileIdentity.read(in: parent, named: name) }
     }
 

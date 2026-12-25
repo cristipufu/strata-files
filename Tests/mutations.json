@@ -17273,58 +17273,58 @@
     "tests": "TransferContextTests/bothSidebarModesMakeAliases"
   },
   {
-    "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "let url = try Archiver.place(written, in: folder, as: plan.name, keepsExtension: plan.keepsExtension)",
-    "replace": "let url = folder.appending(path: plan.name); try URL.writeBookmarkData(plan.bookmark, to: url)",
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "try ExclusiveRename.move(staged, in: staging, to: candidate, in: parent, expected: identity)",
+    "replace": "guard renameat(staging, staged, parent, candidate) == 0 else { throw AliasDestination.error() }",
     "rule": "Alias drop: an alias is written over the file that has its name",
     "tests": "AliasDropTests/anAliasIsNamed"
   },
   {
     "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "                made.append(Made(url: url, identity: identity))\n                TransferEngine.hooks.afterLanding?(url)",
-    "replace": "                TransferEngine.hooks.afterLanding?(url)\n                made.append(Made(url: url, identity: FileIdentity.read(url.path)))",
+    "find": "                    made.append(alias)\n                    TransferEngine.hooks.afterLanding?(alias.url)",
+    "replace": "                    TransferEngine.hooks.afterLanding?(alias.url)\n                    made.append(Made(url: alias.url, identity: FileIdentity.read(alias.url.path) ?? alias.identity))",
     "rule": "Alias drop: a replacement that arrives first is taken for the alias",
     "tests": "TransferTests/aliasesKeepTheIdentity"
   },
   {
     "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "let plans = try items.map { try Plan(for: $0, in: folder) }",
-    "replace": "let plans = items.compactMap { try? Plan(for: $0, in: folder) }",
+    "find": "let plans = try items.map { try Plan(for: $0, in: destination.resolved.path, copies: copies) }",
+    "replace": "let plans = items.compactMap { try? Plan(for: $0, in: destination.resolved.path, copies: copies) }",
     "rule": "Alias drop: a missing item no longer refuses the whole drop",
     "tests": "AliasDropTests/aMissingItem"
   },
   {
     "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "(items + [folder]).contains",
-    "replace": "([] as [URL]).contains",
+    "find": "!ReadOnlyCopies.contains(item, copies: copies), !ReadOnlyCopies.contains(resolved, copies: copies)",
+    "replace": "true",
     "rule": "Alias drop: the command makes aliases of and inside temporary copies",
-    "tests": "AliasDropTests/aMissingItem"
+    "tests": "AliasDropTests/aMissingItem|AliasDropTests/aliasCreationChecks"
   },
   {
-    "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "                try verify()\n                try URL.writeBookmarkData",
-    "replace": "                try URL.writeBookmarkData",
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "try scratch.verify(in: parent, named: name)",
+    "replace": "",
     "rule": "Alias drop: an alias is written in whatever took the working folder’s name",
     "tests": "TransferTests/aReplacedWorkingFolder"
   },
   {
-    "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "                unlinkat(opened, staged, 0)\n                ChosenFile.removeCreatedEntry(opened, named: name, in: parent)\n",
-    "replace": "                _ = opened\n                unlink(working.appending(path: staged).path)\n                rmdir(working.path)\n",
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "defer { scratch.withDescriptor { ChosenFile.removeCreatedEntry($0, named: name, in: parent) } }",
+    "replace": "defer { unlinkat(parent, name, AT_REMOVEDIR) }",
     "rule": "Alias drop: cleaning up removes whatever took the working folder’s name",
     "tests": "TransferTests/aReplacedWorkingFolder"
   },
   {
-    "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "                unlinkat(opened, staged, 0)\n                ChosenFile.removeCreatedEntry(opened, named: name, in: parent)\n",
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "defer { scratch.withDescriptor { ChosenFile.removeCreatedEntry($0, named: name, in: parent) } }",
     "replace": "",
     "rule": "Alias drop: the working folder stays behind",
     "tests": "AliasDropTests/anAliasIsNamed"
   },
   {
     "file": "Strata/Transfers/AliasMaker.swift",
-    "find": "RealPath.of(item.deletingLastPathComponent().path) == RealPath.of(folder.path)",
-    "replace": "item.deletingLastPathComponent().path == folder.path",
+    "find": "let besideOriginal = parent == destination",
+    "replace": "let besideOriginal = false",
     "rule": "Alias drop: the original’s own folder isn’t recognized through a link",
     "tests": "AliasDropTests/theItemsOwnFolder"
   },
@@ -17369,5 +17369,54 @@
     "replace": "items[index].expected = item.expected",
     "rule": "Queued move: a conflict or disk wait lets a replacement take the selected file’s place",
     "tests": "TransferTests/aMoveWaitingForAConflict"
+  },
+  {
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "!ReadOnlyCopies.contains(resolved, copies: copies)",
+    "replace": "true",
+    "rule": "Alias drop: the destination resolves into a protected provider",
+    "tests": "AliasDropTests/aliasCreationChecks"
+  },
+  {
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "guard RealPath.of(folder.path).utf8.elementsEqual(resolved.path.utf8) else { throw FileIdentity.Mismatch() }",
+    "replace": "",
+    "rule": "Alias drop: a changed link redirects the second alias",
+    "tests": "TransferTests/redirectingAnAlias"
+  },
+  {
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "defer { scratch.withDescriptor { ChosenFile.removeCreatedEntry($0, named: name, in: parent) } }",
+    "replace": "defer { scratch.withDescriptor { unlinkat($0, \"alias\", 0); ChosenFile.removeCreatedEntry($0, named: name, in: parent) } }",
+    "rule": "Alias drop: cleanup removes an unowned file at the staging name",
+    "tests": "TransferTests/aliasCleanupLeaves"
+  },
+  {
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "O_CREAT | O_EXCL | O_RDWR",
+    "replace": "O_CREAT | O_RDWR",
+    "rule": "Alias drop: the second write takes an occupied staging name",
+    "tests": "TransferTests/aliasCleanupLeaves"
+  },
+  {
+    "file": "Strata/Transfers/AliasMaker.swift",
+    "find": "guard plan.source.isCurrent else { throw FileIdentity.Mismatch() }",
+    "replace": "",
+    "rule": "Alias drop: a replacement original is used after a previous alias",
+    "tests": "TransferTests/replacingAnOriginalAfter"
+  },
+  {
+    "file": "Strata/Transfers/AliasMaker.swift",
+    "find": "return (made, error)",
+    "replace": "return ([], error)",
+    "rule": "Alias drop: a cancelled batch hides its completed aliases from History",
+    "tests": "TransferTests/cancellationAfterOneAlias"
+  },
+  {
+    "file": "Strata/Transfers/AliasDestination.swift",
+    "find": "try URL.writeBookmarkData(bookmark, to: file)",
+    "replace": "throw CocoaError(.fileWriteUnknown)",
+    "rule": "Alias drop: the descriptor write never produces a usable alias",
+    "tests": "AliasDropTests/anAliasOnAnotherDisk"
   }
 ]

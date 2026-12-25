@@ -20,7 +20,7 @@ import sys
 API = re.compile(
     r"removeItem\(|trashItem\(|recycle\(|\bunlink(?:at)?\(|\brmdir\(|renamex_np|renameatx_np|\brename(?:at)?\(|exchangedata"
     r"|moveItem\(|replaceItem|copyItem\(|linkItem\(|createSymbolicLink|\blinkat\(|symlinkat\(|\blink\(|\bsymlink\(|clonefile"
-    r"|copyfile\(|fcopyfile|\.write\(to:|write\(toFile|writeToFile|createFile\(|FileHandle\(forWriting|FileHandle\(forUpdating"
+    r"|copyfile\(|fcopyfile|writeBookmarkData\(|\.write\(to:|write\(toFile|writeToFile|createFile\(|FileHandle\(forWriting|FileHandle\(forUpdating"
     r"|O_TRUNC|\bf?truncate\(|\bl?chmod\(|fchmod|fchmodat|\bl?chflags\(|fchflags|\bl?chown\(|fchown|\bf?setxattr|\bf?removexattr"
     r"|acl_set|setResourceValue|setResourceValues|setAttributes\(|\butimes\(|\blutimes|futimes|utimensat|futimens|setTimes"
     r"|evictUbiquitous|setUbiquitous|unmount|eject|Process\(\)|executableURL|NSAppleScript|osascript|performFileOperation"

@@ -56,6 +56,37 @@ struct AliasDropTests {
         withExtendedLifetime(env) {}
     }
 
+    @Test(arguments: ["APFS", "ExFAT"])
+    func anAliasOnAnotherDiskIsCompleteAndNeverReplacesAFile(_ format: String) async throws {
+        let tree = try TestTree("a.txt", "ab.txt")
+        let env = try IndependentEnvironment()
+        let volume = try await ScratchVolume.make(fileSystem: format)
+        let folder = volume.url("target")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let existing = folder.appending(path: "a.txt")
+        try Data("keep".utf8).write(to: existing)
+        let aliases = try await env.services.files.makeAliases(of: [tree.url("a.txt")], in: folder, undo: nil)
+        let alias = try #require(aliases.first)
+        #expect(alias.lastPathComponent == "a 2.txt")
+        #expect(try original(alias) == tree.url("a.txt").lexicallyStandardized.path)
+        #expect(try String(contentsOf: existing, encoding: .utf8) == "keep")
+        #expect(TestTree.listing(of: folder).filter { !$0.hasPrefix("._") } == ["a 2.txt", "a.txt"])
+        let history = env.services.files.history
+        #expect(await history.canUndo(try #require(history.entries.first)))
+        #expect(tree.snapshot() == ["a.txt", "ab.txt"])
+        await volume.eject()
+    }
+
+    @Test func aCancelledAliasRequestDoesNotStartWriting() async throws {
+        let tree = try TestTree("a", "to/")
+        let env = try IndependentEnvironment()
+        let work = Task { try await env.services.files.makeAliases(of: [tree.url("a")], in: tree.url("to"), undo: nil) }
+        work.cancel()
+        await #expect(throws: CancellationError.self) { try await work.value }
+        #expect(env.services.files.history.entries.isEmpty)
+        #expect(tree.snapshot() == ["a", "to/"])
+    }
+
     /// macOS keeps the dropped link in the alias, but opening an alias goes on to where the link leads by then.
     @Test func anAliasOfALinkOpensWhatTheLinkLeadsTo() async throws {
         let tree = try TestTree("a/", "b/", "one.txt", "folder link -> a", "file link -> one.txt", "to/")
@@ -89,6 +120,19 @@ struct AliasDropTests {
         #expect(files.history.entries.isEmpty)
         #expect(tree.snapshot() == ["a.txt", "to/"])
         #expect(env.state.snapshot().filter { $0.hasPrefix("containers") } == before.filter { $0.hasPrefix("containers") })
+    }
+
+    @Test func aliasCreationChecksTheResolvedProviderPathsAgain() async throws {
+        let env = try IndependentEnvironment()
+        try env.state.add(["containers/c/x.txt"])
+        let cache = env.state.url("containers/c")
+        let tree = try TestTree("a.txt", "to/", "through -> \(cache.path)")
+        let before = tree.snapshot(), cached = TestTree.listing(of: cache)
+        await #expect(throws: (any Error).self) { try await made(["a.txt"], in: "through", tree, env) }
+        await #expect(throws: (any Error).self) { try await made(["a.txt", "through/x.txt"], in: "to", tree, env) }
+        #expect(env.services.files.history.entries.isEmpty)
+        #expect(tree.snapshot() == before)
+        #expect(TestTree.listing(of: cache) == cached)
     }
 
     @Test func oneDropIsOneUndoAndRedoOfItsOwnAliases() async throws {
@@ -144,6 +188,98 @@ struct AliasDropTests {
 }
 
 extension TransferTests {
+    @Test func replacingAnOriginalAfterPlanningStopsTheAliasBatch() async throws {
+        let tree = try TestTree("a", "b", "to/", "other/b", "bb")
+        let env = try IndependentEnvironment()
+        let first = tree.url("to/a").path, second = tree.url("b"), parked = tree.url("parked")
+        TransferEngine.hooks.afterLanding = { url in
+            guard url.path == first else { return }
+            do {
+                try FileManager.default.moveItem(at: second, to: parked)
+                try Data("replacement".utf8).write(to: second)
+            } catch { Issue.record(error) }
+        }
+        defer { TransferEngine.hooks = .init() }
+        await #expect(throws: FileIdentity.Mismatch.self) {
+            try await env.services.files.makeAliases(of: [tree.url("a"), second], in: tree.url("to"), undo: nil)
+        }
+        #expect(env.services.files.history.entries.first?.created == [first])
+        #expect(tree.text("b") == "replacement" && tree.text("parked") == "b")
+        #expect(tree.snapshot() == ["a", "b", "bb", "other/", "other/b", "parked", "to/", "to/a"])
+    }
+
+    @Test func cancellationAfterOneAliasKeepsItsUndoAndStopsTheRest() async throws {
+        let tree = try TestTree("a", "b", "to/")
+        let env = try IndependentEnvironment()
+        let first = tree.url("to/a").path
+        TransferEngine.hooks.afterLanding = { url in
+            guard url.path == first else { return }
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
+        defer { TransferEngine.hooks = .init() }
+        let work = Task {
+            try await env.services.files.makeAliases(of: [tree.url("a"), tree.url("b")], in: tree.url("to"), undo: nil)
+        }
+        await #expect(throws: CancellationError.self) { try await work.value }
+        let history = env.services.files.history
+        let entry = try #require(history.entries.first)
+        #expect(history.entries.count == 1 && entry.created == [first])
+        #expect(await history.canUndo(entry))
+        #expect(tree.snapshot() == ["a", "b", "to/", "to/a"])
+    }
+
+    @Test func redirectingAnAliasDestinationCannotSendTheNextAliasElsewhere() async throws {
+        let tree = try TestTree("a", "b", "to/", "other/keep", "link -> to")
+        let env = try IndependentEnvironment()
+        let link = tree.url("link"), other = tree.url("other"), first = tree.url("to/a").path
+        TransferEngine.hooks.afterLanding = { url in
+            guard url.path == first || url.path == link.appending(path: "a").path else { return }
+            do {
+                try FileManager.default.removeItem(at: link)
+                try FileManager.default.createSymbolicLink(at: link, withDestinationURL: other)
+            } catch { Issue.record(error) }
+        }
+        defer { TransferEngine.hooks = .init() }
+        await #expect(throws: (any Error).self) {
+            try await env.services.files.makeAliases(of: [tree.url("a"), tree.url("b")], in: link, undo: nil)
+        }
+        let history = env.services.files.history
+        let entry = try #require(history.entries.first)
+        #expect(entry.created == [first])
+        #expect(await history.canUndo(entry))
+        #expect(tree.snapshot() == ["a", "b", "link -> other", "other/", "other/keep", "to/", "to/a"])
+    }
+
+    @Test(arguments: [false, true])
+    func aliasCleanupLeavesAnUnrelatedFileInItsWorkingFolder(another: Bool) async throws {
+        let tree = try TestTree("a", "b", "to/")
+        let env = try IndependentEnvironment()
+        let folder = tree.url("to")
+        let inserted = Mutex<URL?>(nil)
+        TransferEngine.hooks.afterLanding = { url in
+            guard url.path == folder.appending(path: "a").path else { return }
+            do {
+                let contents = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                let scratch = try #require(contents.first { $0.lastPathComponent.hasPrefix(".strata-") })
+                let foreign = scratch.appending(path: "alias")
+                try Data("keep me".utf8).write(to: foreign, options: .withoutOverwriting)
+                inserted.withLock { $0 = foreign }
+            } catch { Issue.record(error) }
+        }
+        defer { TransferEngine.hooks = .init() }
+        if another {
+            await #expect(throws: (any Error).self) {
+                try await env.services.files.makeAliases(of: [tree.url("a"), tree.url("b")], in: folder, undo: nil)
+            }
+        } else {
+            try await env.services.files.makeAliases(of: [tree.url("a")], in: folder, undo: nil)
+        }
+        let foreign = try #require(inserted.withLock { $0 })
+        let relative = "to/" + foreign.deletingLastPathComponent().lastPathComponent + "/"
+        #expect(tree.text(relative + "alias") == "keep me")
+        #expect(tree.snapshot() == ["a", "b", "to/", relative, relative + "alias", "to/a"])
+    }
+
     /// Something replacing an alias before History hears of it is never History's to undo, and a drop stopped halfway
     /// keeps, and can undo, the aliases it made.
     @Test func aliasesKeepTheIdentityTheyLandedWithAndAPartialDropIsRecorded() async throws {

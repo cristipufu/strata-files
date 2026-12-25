@@ -5,6 +5,22 @@ import Foundation
 nonisolated enum ExclusiveRename {
     typealias Attempt = @Sendable (_ from: Int32, _ source: String, _ to: Int32, _ target: String) throws -> Void
 
+    private struct NoFreeName: LocalizedError {
+        let name: String
+        var errorDescription: String? { String(localized: "No free name for “\(name)”.") }
+    }
+
+    /// Only a collision permits another name. Permission errors and changed ownership stop the operation.
+    static func claim<Result>(_ name: String, keepingExtension: Bool, attempt: (String) throws -> Result) throws -> Result {
+        let maximumAttempts = 10_000
+        for number in 1...maximumAttempts {
+            let candidate = number == 1 ? name : FileOps.name(name, adding: " \(number)", keepingExtension: keepingExtension)
+            do { return try attempt(candidate) }
+            catch let failure as POSIXError where failure.code == .EEXIST { continue }
+        }
+        throw NoFreeName(name: name)
+    }
+
     static func native(_ from: Int32, _ source: String, _ to: Int32, _ target: String) throws {
         guard renameatx_np(from, source, to, target, UInt32(RENAME_EXCL)) == 0 else { throw error() }
     }

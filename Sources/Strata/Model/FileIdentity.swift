@@ -26,7 +26,7 @@ nonisolated package struct FileIdentity: Sendable, Equatable {
         return from(info)
     }
 
-    static func read(descriptor: Int32) throws -> FileIdentity {
+    package static func read(descriptor: Int32) throws -> FileIdentity {
         try from(status(of: descriptor))
     }
 
