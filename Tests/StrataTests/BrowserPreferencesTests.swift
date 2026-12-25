@@ -398,10 +398,7 @@ struct BrowserPreferencesTests {
         browser.addToSidebar(nil)
         #expect(try await added(first.preferences, [tree.url(unique), tree.url("\(unique)/child")].map(\.standardizedFileURL.path)))
 
-        let folderTree = FolderTreeController(places: second.services.places, home: second.services.homeFolder, workspace: second.services.workspaceNotifications, files: second.services.files,
-                                              preferences: second.preferences, remote: second.services.remote,
-                                              copies: second.services.copies, containerStore: second.services.containerStore,
-                                              clipboard: second.services.clipboard, watchBudget: .shared)
+        let folderTree = FolderTreeController(services: second.services, watchBudget: .shared)
         let menu = NSMenu()
         folderTree.addItems(for: FolderNode(url: tree.url("another"), title: "another"), to: menu)
         let item = try #require(menu.items.first { $0.action == NSSelectorFromString("addFavorite:") })

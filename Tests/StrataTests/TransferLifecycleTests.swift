@@ -32,6 +32,38 @@ private final class TransferConflictGate {
 }
 
 extension TransferTests {
+    @Test func aMoveWithMissingOwnershipCannotAcquireItFromPlanningOrRetry() async throws {
+        let tree = try TestTree("source/item", "source/item-more", "destination/keep")
+        let environment = try IndependentEnvironment(), queue = environment.services.transfers
+        let before = tree.snapshot()
+        let job = queue.enqueue([tree.url("source/item")], to: tree.url("destination"), mode: .move,
+                                undo: nil, conflicts: .keepBoth, expected: [:])
+        await job.finished()
+        try #require(job.failures.count == 1 && job.canRetry)
+        job.retryFailed()
+        await job.finished()
+        #expect(job.failures.count == 1 && job.createdItems.isEmpty)
+        #expect(queue.history.entries.isEmpty && tree.snapshot() == before)
+        withExtendedLifetime(environment) {}
+    }
+
+    @Test func retryingAMoveAfterItsDestinationAppearsKeepsTheOriginalSource() async throws {
+        let tree = try TestTree("source/item", "source/item-more")
+        let environment = try IndependentEnvironment(), queue = environment.services.transfers
+        let source = tree.url("source/item"), destination = tree.url("destination")
+        let job = queue.enqueue([source], to: destination, mode: .move, undo: nil, conflicts: .keepBoth)
+        await job.finished()
+        try #require(job.failures.count == 1 && job.canRetry)
+        try FileManager.default.moveItem(at: source, to: tree.url("parked"))
+        try tree.add(["destination/", "source/item"])
+        let before = tree.snapshot()
+        job.retryFailed()
+        await job.finished()
+        #expect(job.failures.count == 1 && job.createdItems.isEmpty)
+        #expect(queue.history.entries.isEmpty && tree.snapshot() == before)
+        withExtendedLifetime(environment) {}
+    }
+
     @Test func aMoveWaitingForAConflictNeverMovesAReplacementOnEitherDisk() async throws {
         let volume = try await ScratchVolume.make()
         for acrossDisks in [false, true] {

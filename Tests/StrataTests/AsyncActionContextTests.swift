@@ -738,11 +738,14 @@ struct AsyncActionContextTests {
         well.activeWindow = { windowA }
         #expect(well.acceptDrop(dragBoard))
         #expect(well.items.map(\.standardizedFileURL) == [placeholderA.standardizedFileURL])
-        #expect((well.pasteboardWriters().first as? ContainerDragItem)?.source.standardizedFileURL == placeholderA.standardizedFileURL)
-        #expect(well.sourceMask(dragBoard) == .copy)
+        #expect((well.beginFileDrag().first as? ContainerDragItem)?.source.standardizedFileURL == placeholderA.standardizedFileURL)
+        #expect(well.permissions(for: dragBoard).mask == .copy)
 
         well.activeWindow = { windowB }
-        #expect(well.pasteboardWriters().first is NSURL)
-        #expect(well.sourceMask(dragBoard) == [.copy, .move, .generic])
+        #expect(well.permissions(for: dragBoard).mask == .copy)
+        well.endFileDrag()
+        #expect(well.beginFileDrag().first is NSURL)
+        #expect(well.permissions(for: dragBoard).mask == [.copy, .move, .generic])
+        well.endFileDrag()
     }
 }

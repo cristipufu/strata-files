@@ -14,7 +14,7 @@ final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     /// nil when the source says it itself.
     private let offered: NSDragOperation?
     var draggingSourceOperationMask: NSDragOperation {
-        let offered = offered ?? (draggingSource as? any FileDragSource)?.sourceMask(draggingPasteboard) ?? []
+        let offered = offered ?? (draggingSource as? any FileDragSource)?.permissions(for: draggingPasteboard).mask ?? []
         let narrowing: [(NSEvent.ModifierFlags, NSDragOperation)] = [
             (.command, .generic), (.option, .copy), ([.command, .option], [.copy, .generic]), (.control, .link)]
         let keys = dragModifiers.intersection([.command, .option, .control])
@@ -82,7 +82,7 @@ final class OfferingSource: FileDragSource {
 
     init(_ mask: NSDragOperation) { self.mask = mask }
 
-    func sourceMask(_ pasteboard: NSPasteboard) -> NSDragOperation { mask }
+    func permissions(for pasteboard: NSPasteboard) -> FileDragPermissions { FileDragPermissions(mask) }
 }
 
 /// What an app that drags files it hasn't written yet does: names the file, and writes it where the drop says. Receiving

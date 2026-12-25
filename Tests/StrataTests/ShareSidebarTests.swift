@@ -223,7 +223,7 @@ import Testing
         let folder = try #require(f.row().folder)
         let queue = f.services.transfers
         var received: (@MainActor ([URL]) -> Void)?
-        let drops = SidebarFileDrops(files: f.services.files, places: f.services.places, shares: f.services.remote.shares) {
+        let drops = SidebarFileDrops(services: f.services) {
             _, target, _, then in
             #expect(target == f.folder)
             received = then

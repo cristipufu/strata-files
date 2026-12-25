@@ -41,10 +41,10 @@ final class ColumnScrollView: NSScrollView {
 
 /// Column table: arrows move between columns, typing filters the first column (type-select elsewhere),
 /// Return/Space/Escape go to the browser like the list.
-final class ColumnTableView: NSTableView, FileDragSource {
+final class ColumnTableView: NSTableView, FileViewDragSource {
     weak var pane: ColumnPane?
     private let clickToRename = ClickToRename()
-    private let copies: CopyProviders
+    let copies: CopyProviders
 
     init(copies: CopyProviders) {
         self.copies = copies
@@ -105,8 +105,6 @@ final class ColumnTableView: NSTableView, FileDragSource {
     override func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         FileDrop.sourceMask(super.draggingSession(session, sourceOperationMaskFor: context), session, copies: copies)
     }
-
-    func sourceMask(_ pasteboard: NSPasteboard) -> NSDragOperation { FileDrop.localSourceMask(pasteboard, copies: copies) }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
         // No super: NSTableView doesn't implement this optional NSDraggingDestination method, and calling it throws

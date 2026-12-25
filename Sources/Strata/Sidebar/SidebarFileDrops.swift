@@ -9,15 +9,27 @@ final class SidebarFileDrops {
     private let files: FileCommands
     private let places: PlaceChecks
     private let shares: NetworkShareStore
+    private let present: BrowserWindows.Sheet
     private let receivePromises: ReceivePromises
     private var generation = UUID()
+    private var aliases: [UUID: Task<Void, Never>] = [:]
+    private var trashVerdict: (drag: Int, operation: NSDragOperation)?
 
-    init(files: FileCommands, places: PlaceChecks, shares: NetworkShareStore,
-         receivePromises: @escaping ReceivePromises = FileDrop.dropPromised) {
-        self.files = files
-        self.places = places
-        self.shares = shares
+    init(services: BrowserServices, receivePromises: @escaping ReceivePromises = FileDrop.dropPromised) {
+        files = services.files
+        places = services.places
+        shares = services.remote.shares
+        present = services.windows.sheet
         self.receivePromises = receivePromises
+    }
+
+    /// Cache only the eligibility of the items. The requested operation can change on every drag update.
+    func trashOperation(_ info: NSDraggingInfo, canTrash: () -> Bool) -> NSDragOperation {
+        guard !FileDrop.asksForAlias(info) else { return [] }
+        if let verdict = trashVerdict, verdict.drag == info.draggingSequenceNumber { return verdict.operation }
+        let operation: NSDragOperation = canTrash() ? .delete : []
+        trashVerdict = (info.draggingSequenceNumber, operation)
+        return operation
     }
 
     func accept(_ urls: [URL], into folder: SidebarFolder, info: NSDraggingInfo, in view: NSView) -> Bool {
@@ -30,7 +42,7 @@ final class SidebarFileDrops {
         }
         guard !urls.isEmpty else {
             return receivePromises(info, target, copies) { files in
-                deliver(FileDrop.Transfer(sources: files, target: target, action: .copy))
+                deliver(FileDrop.Transfer(sources: files, target: target, action: .copy, expected: nil))
             }
         }
         pending.accept(urls, into: target, info: info, copies: copies, then: deliver)
@@ -41,21 +53,30 @@ final class SidebarFileDrops {
         let undo = window?.undoManager
         switch drop.action {
         case .copy, .move:
-            let transfers = files.transfers
-            transfers.enqueue(drop.sources, to: drop.target, mode: drop.action == .move ? .move : .copy,
-                              undo: undo, conflicts: .sheet(for: window))
+            _ = files.transfer(drop.sources, into: drop.target, move: drop.action == .move, expected: drop.expected,
+                               undo: undo, conflicts: .sheet(for: window))
         case .alias:
-            Task { [files, weak window] in
+            let id = UUID()
+            aliases[id] = Task { [weak self, files, weak window, generation] in
+                defer { self?.aliases[id] = nil }
                 do { try await files.makeAliases(of: drop.sources, in: drop.target, undo: undo) }
-                catch { if let window { NSAlert(error: error).beginSheetModal(for: window) { _ in } } }
+                catch {
+                    guard let self, self.generation == generation, !Task.isCancelled, !(error is CancellationError),
+                          let window, FileAlerts.canStillAsk(in: window) else { return }
+                    present(NSAlert(error: error), window) { _ in }
+                }
             }
         }
     }
 
     func cancel() {
         generation = UUID()
+        trashVerdict = nil
         pending.cancel()
     }
 
-    func settled() async { await pending.settled() }
+    func settled() async {
+        await pending.settled()
+        for task in aliases.values { await task.value }
+    }
 }

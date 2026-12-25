@@ -44,18 +44,18 @@ package final class TransferQueue {
     /// copied file is read back and compared (SHA-256). When the job finishes, its undo is registered on `undo`.
     @discardableResult
     package func enqueue(_ sources: [URL], to destination: URL, mode: TransferMode, verify: Bool? = nil,
-                 undo: UndoManager?, conflicts: ConflictResolver) -> TransferJob {
-        var options = TransferEngine.Options()
-        options.verify = verify ?? preferences.verifyCopies
-        return enqueue(sources, to: destination, mode: mode, options: options, undo: undo, conflicts: conflicts)
+                         undo: UndoManager?, conflicts: ConflictResolver, expected: [String: FileIdentity]? = nil) -> TransferJob {
+        var options = defaultOptions
+        if let verify { options.verify = verify }
+        return enqueue(sources, to: destination, mode: mode, options: options, undo: undo, conflicts: conflicts, expected: expected)
     }
 
     @discardableResult
     package func enqueue(_ sources: [URL], to destination: URL, mode: TransferMode, options: TransferEngine.Options,
-                 undo: UndoManager?, conflicts: ConflictResolver) -> TransferJob {
+                         undo: UndoManager?, conflicts: ConflictResolver, expected: [String: FileIdentity]? = nil) -> TransferJob {
         let folder = destination.lexicallyStandardized
         let moves = sources.map { TransferMove(from: $0.lexicallyStandardized, to: folder.appending(path: $0.lastPathComponent)) }
-        return enqueue(moves: moves, destination: folder, mode: mode, options: options, undo: undo, conflicts: conflicts)
+        return enqueue(moves: moves, destination: folder, mode: mode, options: options, undo: undo, conflicts: conflicts, expected: expected)
     }
 
     /// Item-by-item destinations, for undoing moves whose items came from different folders.

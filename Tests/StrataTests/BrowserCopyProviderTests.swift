@@ -538,6 +538,7 @@ struct BrowserCopyProviderTests {
                                            TreemapView(copies: copies), shelf, folders]
         let local = tree.url("local/file"), to = tree.url("local/to"), doc = tree.url("first/provider/doc.txt")
         let before = TestTree.listing(of: tree.url("local"))
+        let other = try IndependentEnvironment()
         for view in views {
             let name = "\(type(of: view))"
             func drag(_ url: URL) -> FileDrag {
@@ -568,10 +569,18 @@ struct BrowserCopyProviderTests {
                 await check(copy, to: to, plain: .copy, command: .copy, narrowed: [])
             }
             // The view's own limits hold where the receiving side doesn't know the copy.
-            let foreign = drag(doc)
-            foreign.dragModifiers = .command
-            let decided = await FileDrop([doc], into: to, info: foreign, copies: .live).decided(using: DragFacts.of(foreign))
-            #expect(decided == .copy, "\(name)")
+            for url in [doc, held] {
+                for keys: NSEvent.ModifierFlags in [[], .command] {
+                    let foreign = drag(url)
+                    foreign.dragModifiers = keys
+                    let transfer = FileDrop([url], into: to, info: foreign, copies: other.services.copies)
+                    #expect(await transfer.decided(using: DragFacts.of(foreign)) == .copy, "\(name)")
+                }
+                let alias = drag(url)
+                alias.dragModifiers = [.command, .option]
+                let request = FileDrop([url], into: to, info: alias, copies: other.services.copies)
+                #expect(await request.decided(using: DragFacts.of(alias)).isEmpty, "\(name)")
+            }
             // Over a pane's tab too.
             let tab = drag(local)
             tab.dragModifiers = .command

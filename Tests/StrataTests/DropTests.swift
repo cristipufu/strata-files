@@ -147,7 +147,7 @@ struct DropTests {
             (nil, [.copy, .move], .move, []),
             (DraggableAppIcon(), [.copy, .link, .generic], .copy, .copy),
             (preview, .copy, .copy, []),
-            (SidebarOutlineView(), .move, .move, []),
+            (SidebarOutlineView(), .move, [], []),
         ]
         for (from, offering, plain, commanded) in cases {
             let steps: [(NSEvent.ModifierFlags, NSDragOperation)] = [([], plain), (.command, commanded)]
@@ -177,6 +177,22 @@ struct DropTests {
             #expect(await FileDrop.dropped(urls, into: target, mask: .move, modifiers: .command, copies: .live) == [])
         }
         #expect(tree.snapshot() == ["file", "locked/", "locked/a", "target/"])
+    }
+
+    @Test func aViewMustRecognizeItsFilesAndAllowTheRequestedOperation() async throws {
+        let tree = try TestTree("file", "target/")
+        let env = try IndependentEnvironment()
+        let copies = env.services.copies
+        let source = tree.url("file"), target = tree.url("target")
+        let view = FileOutlineView(copies: copies)
+        let missing = FileDrag([], from: view, modifiers: .command)
+        let alias = FileDrag([source], offering: every, modifiers: [.command, .option])
+        alias.draggingSource = OfferingSource(.copy)
+        for drag in [missing, alias] {
+            let drop = FileDrop([source], into: target, info: drag, copies: copies)
+            #expect(await drop.decided(using: DragFacts.of(drag)).isEmpty)
+        }
+        #expect(tree.snapshot() == ["file", "target/"])
     }
 
     @Test func movingBackThroughAFolderLinkStillDoesNothing() async throws {
@@ -242,7 +258,9 @@ struct DropTests {
             #expect(await dropped(["dir"], "dir", mask) == [])
             #expect(await dropped(["a.txt", "dir"], "dir/sub", mask) == [])
         }
-        #expect(await dropped(["a.txt"], "to", []) == [])
+        for mask: NSDragOperation in [[], .copy, .move, .delete] {
+            #expect(await dropped(["a.txt"], "to", mask) == [])
+        }
         #expect(await dropped(["a.txt"], "to", held, [.command, .option, .shift]) == .link)
         #expect(await dropped(["a.txt"], "to", .link, .control) == [])
         #expect(tree.snapshot() == ["a.txt", "dir/", "dir/f.txt", "dir/sub/", "far -> to", "locked/", "locked/x.txt", "to/"])
@@ -292,6 +310,8 @@ struct DropTests {
             }
             let staged = try #require(copies.promisedDrops.readyFolder(for: drag.draggingSequenceNumber))
             defer { try? FileManager.default.removeItem(at: staged) }
+            drag.isButtonDown = false
+            drag.dragModifiers = []
             #expect(!FileDrop.dropPromised(drag, into: target, copies: copies) { _ in Issue.record("A promised file was received") })
         }
         #expect(tree.snapshot() == ["to/"])
@@ -319,6 +339,23 @@ struct DropTests {
         // Another app's files are never moved with Command, though it offers a move again once Command is up.
         #expect(await shownAndDropped(FileDrag(urls, offering: every), .command) == [.copy, .copy, .copy])
         #expect(tree.snapshot() == ["a.txt", "to/"])
+    }
+
+    @Test func theDisplayedOfferDoesNotKeepTheSourceOrDraggingInfoAlive() throws {
+        let tree = try TestTree("a", "to/")
+        let env = try IndependentEnvironment()
+        weak var source: FileOutlineView?
+        weak var info: FileDrag?
+        let drop = autoreleasepool {
+            let view = FileOutlineView(copies: env.services.copies)
+            let drag = FileDrag([tree.url("a")], from: view, modifiers: .command)
+            source = view
+            info = drag
+            return FileDrop([tree.url("a")], into: tree.url("to"), info: drag, copies: env.services.copies)
+        }
+        #expect(info == nil && source == nil)
+        withExtendedLifetime((drop, env)) {}
+        #expect(tree.snapshot() == ["a", "to/"])
     }
 
     @Test func aDropMovesOnTheSameDiskAndCopiesWithOption() async throws {
@@ -430,7 +467,8 @@ struct DropTests {
     }
 
     nonisolated private static func item(_ path: String, device: dev_t = 1, folder: Bool = true, package: Bool = false) -> DragFacts.Fact {
-        DragFacts.Fact(realPath: path, device: device, opens: folder, isPackage: package,
+        let identity = FileIdentity(device: device, inode: 1, birthSeconds: 0, birthNanoseconds: 0)
+        return DragFacts.Fact(realPath: path, identity: identity, opens: folder, isPackage: package,
                        isFolder: folder, isVolume: false, canChangeContents: folder)
     }
 

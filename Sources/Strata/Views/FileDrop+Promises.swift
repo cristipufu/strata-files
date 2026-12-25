@@ -32,10 +32,14 @@ extension FileDrop {
     /// `promisedOperation` while the drag moves, which also has the folder the files will be received into made, away
     /// from the main thread.
     static func promisedOperation(into target: URL, info: NSDraggingInfo, copies: CopyProviders) -> NSDragOperation {
-        guard !asksForAlias(info) else { return [] }
-        let operation = promisedOperation(into: target, mask: info.draggingSourceOperationMask, copies: copies)
+        let operation = promisedOperation(into: target, offer: DragFacts.of(info).offer(for: info), copies: copies)
         if !operation.isEmpty { copies.promisedDrops.prepare(for: info.draggingSequenceNumber) }
         return operation
+    }
+
+    private static func promisedOperation(into target: URL, offer: FileDragOffer, copies: CopyProviders) -> NSDragOperation {
+        guard !asksForAlias(offer.modifiers) else { return [] }
+        return promisedOperation(into: target, mask: offer.operations(in: copies), copies: copies)
     }
 
     /// Takes the promised files of a drag, and hands `act` the files once they're all received. Nothing is received
@@ -43,8 +47,8 @@ extension FileDrop {
     /// only lets files be received while the drop is taken, and the main thread doesn't make folders.
     static func dropPromised(_ info: NSDraggingInfo, into target: URL, copies: CopyProviders,
                              then act: @escaping @MainActor ([URL]) -> Void) -> Bool {
-        guard promises(info, copies: copies), !asksForAlias(info),
-              !promisedOperation(into: target, mask: info.draggingSourceOperationMask, copies: copies).isEmpty,
+        guard promises(info, copies: copies),
+              !promisedOperation(into: target, offer: DragFacts.of(info).offer(for: info), copies: copies).isEmpty,
               let folder = copies.promisedDrops.takeFolder(for: info.draggingSequenceNumber) else { return false }
         let receivers = (info as? PromisedDrag)?.promised
             ?? (info.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver]) ?? []

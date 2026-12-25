@@ -42,6 +42,7 @@ package final class TransferJob {
     package var onFinish: ((TransferJob) -> Void)?
 
     private var items: [TransferItem]
+    private let requiresRecordedIdentity: Bool
     private var control = TransferControl()
     private let progress = TransferProgress()
     private let worker: TransferWorker
@@ -119,6 +120,7 @@ package final class TransferJob {
         self.queue = queue
         copies = queue.copies
         self.worker = TransferWorker(label: "dev.strata.transfer")
+        requiresRecordedIdentity = expected != nil
         self.items = moves.map {
             TransferItem(source: $0.from.lexicallyStandardized, destination: $0.to, operation: .copy,
                          expected: expected?[$0.from.path])
@@ -427,15 +429,19 @@ package final class TransferJob {
     /// Checks an item can be transferred at all and picks how: rename, copy, or copy then delete.
     private func planItem(_ index: Int, _ facts: Facts) {
         let item = items[index]
+        guard let identity = facts.source else {
+            return fail(index, String(localized: "The item couldn’t be found"))
+        }
+        guard (!requiresRecordedIdentity || item.expected != nil), item.means(identity) else {
+            return fail(index, TransferEngine.changedSince)
+        }
+        // Even a missing destination can be retried after another file took the source's name.
+        if mode == .move { items[index].expected = item.expected ?? identity }
         let source = item.source
         let parent = source.deletingLastPathComponent().lexicallyStandardized.path
         let folder = item.destination.deletingLastPathComponent().lexicallyStandardized.path
         let sameFolder = parent == folder
-        if facts.source == nil {
-            fail(index, String(localized: "The item couldn’t be found"))
-        } else if !item.means(facts.source) {
-            fail(index, TransferEngine.changedSince)
-        } else if facts.folder == nil {
+        if facts.folder == nil {
             fail(index, String(localized: "The destination folder couldn’t be found"))
         } else if facts.inside {
             fail(index, mode == .copy ? String(localized: "A folder can’t be copied into itself")
@@ -447,10 +453,7 @@ package final class TransferJob {
             items[index].operation = .copy
             items[index].copyStyleName = sameFolder && item.destination.lastPathComponent == source.lastPathComponent
         } else {
-            // The file can be replaced while a conflict sheet or another job holds up this move.
-            // Keep the first identity through retries, including one supplied by Undo or Redo.
-            items[index].expected = item.expected ?? facts.source
-            items[index].operation = facts.source?.device == facts.folder?.device ? .rename : .copyThenDelete
+            items[index].operation = identity.device == facts.folder?.device ? .rename : .copyThenDelete
         }
     }
 

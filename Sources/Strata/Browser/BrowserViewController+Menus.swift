@@ -249,7 +249,7 @@ extension BrowserViewController {
     private func perform(_ drop: FileDrop.Transfer) {
         switch drop.action {
         case .alias: localCommands.makeAliases(of: drop.sources, in: drop.target)
-        case .copy, .move: transfer(drop.sources, into: drop.target, move: drop.action == .move)
+        case .copy, .move: transfer(drop.sources, into: drop.target, move: drop.action == .move, expected: drop.expected)
         }
     }
 

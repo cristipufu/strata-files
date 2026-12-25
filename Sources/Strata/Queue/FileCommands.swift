@@ -59,8 +59,8 @@ package final class FileCommands {
         return urls
     }
 
-    package func transfer(_ urls: [URL], into directory: URL, move: Bool, undo: UndoManager?,
-                  conflicts: ConflictResolver) -> TransferJob {
-        transfers.enqueue(urls, to: directory, mode: move ? .move : .copy, undo: undo, conflicts: conflicts)
+    package func transfer(_ urls: [URL], into directory: URL, move: Bool, expected: [String: FileIdentity]?,
+                          undo: UndoManager?, conflicts: ConflictResolver) -> TransferJob {
+        transfers.enqueue(urls, to: directory, mode: move ? .move : .copy, undo: undo, conflicts: conflicts, expected: expected)
     }
 }

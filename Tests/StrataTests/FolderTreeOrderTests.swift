@@ -11,10 +11,7 @@ import Testing
 
 @MainActor struct FolderTreeOrderTests {
     private func makeTree(_ services: BrowserServices) -> FolderTreeController {
-        FolderTreeController(places: services.places, home: services.homeFolder, workspace: services.workspaceNotifications,
-                             files: services.files, preferences: services.preferences, remote: services.remote,
-                             copies: services.copies, containerStore: services.containerStore, clipboard: services.clipboard,
-                             watchBudget: FolderWatchers.Budget(limit: 4))
+        FolderTreeController(services: services, watchBudget: FolderWatchers.Budget(limit: 4))
     }
 
     @Test func copyPathUsesTheSelectedFoldersPublicLocationOrLeavesTheClipboardAlone() throws {

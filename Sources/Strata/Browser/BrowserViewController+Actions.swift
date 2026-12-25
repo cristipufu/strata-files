@@ -571,8 +571,12 @@ extension BrowserViewController {
 
     /// Copies and moves go through the transfer queue: progress, pause, conflicts asked up front, undo.
     func transfer(_ urls: [URL], into target: URL, move: Bool) {
+        transfer(urls, into: target, move: move, expected: nil)
+    }
+
+    func transfer(_ urls: [URL], into target: URL, move: Bool, expected: [String: FileIdentity]?) {
         if services.remote.copies.contains(target) { return serverCommands.copy(urls, into: target, move: move) }
-        localCommands.transfer(urls, into: target, move: move)
+        localCommands.transfer(urls, into: target, move: move, expected: expected)
     }
 
     func performAsync(_ body: @escaping () async throws -> Void) {

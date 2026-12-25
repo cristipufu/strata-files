@@ -11,13 +11,9 @@ final class SidebarViewController: NSViewController {
     init(services: BrowserServices, readTrashSymbol: @escaping @MainActor () async -> String = { await Trash.homeSymbol() }) {
         self.services = services
         self.readTrashSymbol = readTrashSymbol
-        fileDrops = SidebarFileDrops(files: services.files, places: services.places, shares: services.remote.shares)
+        fileDrops = SidebarFileDrops(services: services)
         shareLocations = ShareLocations(shares: [], snapshot: services.places.snapshot)
-        tree = FolderTreeController(places: services.places, home: services.homeFolder, workspace: services.workspaceNotifications,
-                                    files: services.files, preferences: services.preferences,
-                                    remote: services.remote, copies: services.copies,
-                                    containerStore: services.containerStore, clipboard: services.clipboard,
-                                    watchBudget: .shared)
+        tree = FolderTreeController(services: services, watchBudget: .shared)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -75,8 +71,6 @@ final class SidebarViewController: NSViewController {
     private var suppressSelection = false
     private var current: SidebarTarget?
     private var chosenRow: (group: String, target: SidebarTarget)?
-    /// Whether the current drag may go on the Trash, worked out once per drag.
-    private var trashVerdict: (drag: Int, operation: NSDragOperation)?
     private var sectionDrop: (drag: Int, order: [String])?
 
     override func loadView() {
@@ -759,10 +753,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         }
         guard let target = resting else { return [] }
         if Trash.isTrash(target) {
-            if let verdict = trashVerdict, verdict.drag == info.draggingSequenceNumber { return verdict.operation }
-            let operation: NSDragOperation = Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) ? .delete : []
-            trashVerdict = (info.draggingSequenceNumber, operation)
-            return operation
+            return fileDrops.trashOperation(info) { Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) }
         }
         return FileDrop.operation(urls, into: target, info: info, copies: copies)
     }
@@ -789,7 +780,7 @@ extension SidebarViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         guard let folder = (item as? SidebarItem)?.folder else { return false }
         let urls = FileDrop.urls(info, copies: copies)
         if Trash.isTrash(folder.url) {
-            guard Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) else { return false }
+            guard !FileDrop.asksForAlias(info), Self.canTrash(urls, copies: copies, mounts: MountPoints.current()) else { return false }
             moveToTrash(urls)
             return true
         }
@@ -1169,8 +1160,17 @@ final class SavedSearchBox: NSObject {
 /// The sidebar's outline, telling the controller when a drag leaves or ends (to stop spring loading).
 final class SidebarOutlineView: NSOutlineView, FileDragSource {
     var onDragEnd: (() -> Void)?
-    /// Set by the folder tree, whose folders are dragged as files. Places are only rearranged.
-    var draggedCopies: CopyProviders?
+    /// Only the folder tree drags files. Places are rearranged with their own pasteboard type.
+    private let draggedCopies: CopyProviders?
+
+    init(draggedCopies: CopyProviders? = nil) {
+        self.draggedCopies = draggedCopies
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { return nil }
+
     /// Return (or Enter) on the selected row; true when it was handled.
     var onReturn: (() -> Bool)?
 
@@ -1193,8 +1193,15 @@ final class SidebarOutlineView: NSOutlineView, FileDragSource {
         return cell.shownEjectButton(at: convert(point, to: cell))
     }
 
-    func sourceMask(_ pasteboard: NSPasteboard) -> NSDragOperation {
-        draggedCopies.map { FileDrop.localSourceMask(pasteboard, copies: $0) } ?? []
+    func permissions(for pasteboard: NSPasteboard) -> FileDragPermissions {
+        guard let draggedCopies else { return FileDragPermissions([]) }
+        return FileDragPermissions(pasteboard, copies: draggedCopies)
+    }
+
+    override func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        let mask = super.draggingSession(session, sourceOperationMaskFor: context)
+        guard let draggedCopies else { return mask }
+        return FileDrop.sourceMask(mask, session, copies: draggedCopies)
     }
 
     override func keyDown(with event: NSEvent) {

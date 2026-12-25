@@ -385,6 +385,38 @@ struct TransferContextTests {
         await volume.eject()
     }
 
+    @Test func bothSidebarModesRefuseAliasDropsOnTrashEvenAfterTheKeysGoUp() throws {
+        let tree = try TestTree("a", "ab", "state/")
+        let env = try Environment(tree)
+        let sidebar = SidebarViewController(services: env.services)
+        _ = sidebar.view
+        let folders = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
+        let trash = SidebarItem(title: "Trash", target: .folder(Trash.home), symbol: "trash")
+        let node = FolderNode(url: Trash.home, title: "Trash", kind: .trash)
+        let outline = NSOutlineView(), on = NSOutlineViewDropOnItemIndex
+        folders.onTrash = { _ in Issue.record("An alias request reached Trash") }
+        let before = tree.snapshot()
+        for isTree in [false, true] {
+            let drag = FileDrag([tree.url("a")], from: FileOutlineView(copies: env.services.copies))
+            func hover() -> NSDragOperation {
+                if isTree { return folders.outlineView(outline, validateDrop: drag, proposedItem: node, proposedChildIndex: on) }
+                return sidebar.outlineView(outline, validateDrop: drag, proposedItem: trash, proposedChildIndex: on)
+            }
+            #expect(hover() == .delete)
+            drag.dragModifiers = [.command, .option]
+            #expect(hover().isEmpty)
+            drag.isButtonDown = false
+            drag.dragModifiers = []
+            if isTree {
+                #expect(!folders.outlineView(outline, acceptDrop: drag, item: node, childIndex: on))
+            } else {
+                #expect(!sidebar.outlineView(outline, acceptDrop: drag, item: trash, childIndex: on))
+            }
+        }
+        #expect(env.history.entries.isEmpty && env.queue.jobs.isEmpty)
+        #expect(tree.snapshot() == before)
+    }
+
     @Test func bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem() async throws {
         let tree = try TestTree("places/", "folders/", "state/")
         let env = try Environment(tree)
@@ -486,6 +518,40 @@ struct TransferContextTests {
         #expect(env.queue.jobs.isEmpty && env.history.entries.isEmpty)
         #expect(tree.text("a") == "a" && tree.text("b") == "b")
         #expect(TestTree.listing(of: tree.url("to")).isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func aMoveFromAPaneOrSidebarCannotAdoptAReplacementAfterHover(sidebar: Bool) async throws {
+        let tree = try TestTree("a", "ab", "shown/inner/", "other/a", "state/")
+        let env = try Environment(tree)
+        let owner = makeWindow(tree.url("shown"), services: env.services)
+        defer { owner.window?.contentViewController = nil }
+        try await waitForBrowser(owner.browser)
+        let file = tree.url("a"), target = tree.url("shown/inner")
+        let drag = FileDrag([file], from: owner.browser.outlineView, modifiers: .command)
+        let facts = DragFacts.of(drag)
+        _ = FileDrop.operation([file], into: target, info: drag, copies: env.services.copies)
+        await facts.settled()
+        try #require(FileDrop.operation([file], into: target, info: drag, copies: env.services.copies) == .move)
+        try FileManager.default.moveItem(at: file, to: tree.url("parked"))
+        try Data("new".utf8).write(to: file)
+        let before = tree.snapshot()
+        drag.dragModifiers = []
+        drag.isButtonDown = false
+        if sidebar {
+            let places = owner.split.sidebar
+            let row = SidebarItem(title: "inner", target: .folder(target), symbol: "folder")
+            try #require(places.outlineView(places.outline, acceptDrop: drag, item: row, childIndex: NSOutlineViewDropOnItemIndex))
+            await places.fileDrops.settled()
+        } else {
+            try #require(try drop(drag, onto: "inner", in: owner.browser, mode: .list))
+            await owner.browser.fileDrops.settled()
+        }
+        let job = try #require(env.queue.jobs.first as? TransferJob)
+        await job.finished()
+        #expect(job.failures.count == 1 && job.createdItems.isEmpty && env.history.entries.isEmpty)
+        #expect(tree.text("a") == "new" && tree.text("parked") == "a")
+        #expect(tree.snapshot() == before)
     }
 
     @Test func commandDropKeepsItsMoveAndUndoAcrossDisksInEveryReceivingView() async throws {
@@ -623,7 +689,6 @@ struct TransferContextTests {
         try #require(folderTree.outlineView(outline, acceptDrop: drag(), item: node, childIndex: on))
         await sidebar.fileDrops.settled()
         await folderTree.fileDrops.settled()
-        for _ in 0..<500 where env.history.entries.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(env.history.entries.count == 2 && env.queue.jobs.isEmpty)
         #expect(made() == ["a/", "folders/", "folders/a", "places/", "places/a"])
         for path in ["folders/a", "places/a"] {

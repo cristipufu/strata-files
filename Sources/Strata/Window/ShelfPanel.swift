@@ -195,22 +195,27 @@ final class ShelfWell: NSView, NSDraggingSource, FileDragSource {
     }
 
     func acceptDrop(_ pasteboard: NSPasteboard) -> Bool {
-        let copies = activeWindow()?.services.copies ?? .live
-        let urls = FileDrop.urls(pasteboard, copies: copies)
+        let urls = FileDrop.urls(pasteboard, copies: activeCopies)
         add(urls)
         return !urls.isEmpty
     }
 
     // MARK: Drag out
 
-    func pasteboardWriters() -> [any NSPasteboardWriting] {
-        let copies = activeWindow()?.services.copies ?? .live
+    private var activeCopies: CopyProviders { activeWindow()?.services.copies ?? .live }
+    private var outgoing: FileDragPermissions?
+
+    func beginFileDrag() -> [any NSPasteboardWriting] {
+        let copies = activeCopies
+        outgoing = FileDragPermissions(items, copies: copies)
         return items.map { ContainerDragItem.writer(for: $0, copies: copies) }
     }
 
+    func endFileDrag() { outgoing = nil }
+
     override func mouseDragged(with event: NSEvent) {
         guard !items.isEmpty else { return }
-        let draggingItems = zip(items.indices, zip(items, pasteboardWriters())).map { index, pair -> NSDraggingItem in
+        let draggingItems = zip(items.indices, zip(items, beginFileDrag())).map { index, pair -> NSDraggingItem in
             let item = NSDraggingItem(pasteboardWriter: pair.1)
             let offset = CGFloat(min(index, 4)) * 4
             item.setDraggingFrame(iconView.frame.offsetBy(dx: offset, dy: -offset), contents: icons[pair.0] ?? iconView.image)
@@ -220,15 +225,15 @@ final class ShelfWell: NSView, NSDraggingSource, FileDragSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        sourceMask(session.draggingPasteboard)
+        permissions(for: session.draggingPasteboard).mask
     }
 
-    func sourceMask(_ pasteboard: NSPasteboard) -> NSDragOperation {
-        let copies = activeWindow()?.services.copies ?? .live
-        return FileDrop.sourceMask([.copy, .move, .generic], pasteboard, copies: copies)
+    func permissions(for pasteboard: NSPasteboard) -> FileDragPermissions {
+        outgoing ?? FileDragPermissions(pasteboard, copies: activeCopies)
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        endFileDrag()
         // Items that were moved somewhere else leave the shelf.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.refresh() }
     }

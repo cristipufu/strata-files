@@ -7,7 +7,7 @@ import AppKit
 final class DragFacts {
     nonisolated struct Fact: Sendable {
         let realPath: String
-        let device: dev_t?
+        let identity: FileIdentity?
         let opens: Bool
         let isPackage: Bool
         /// A folder itself, not a link to one.
@@ -26,8 +26,17 @@ final class DragFacts {
         return facts
     }
 
-    /// What the source offered and the keys held when a view last asked.
-    var offer: FileDrop.Offer?
+    private var displayed: FileDragOffer?
+
+    /// The keys can go up before a busy main thread takes the drop. Keep what the
+    /// pointer last showed while the button was down, even for a final validation.
+    func offer(for info: NSDraggingInfo) -> FileDragOffer {
+        let held = (info as? DragKeys)?.isButtonDown ?? (NSEvent.pressedMouseButtons & 1 != 0)
+        if !held, let displayed { return displayed }
+        let offer = FileDragOffer(info)
+        displayed = offer
+        return offer
+    }
 
     private let sequence: Int
     private var facts: [String: Fact] = [:]
@@ -109,13 +118,25 @@ final class DragFacts {
             let source = fact(url.path)
             guard source?.isVolume != true, allowsChanges(in: url.deletingLastPathComponent()) else { return .unavailable }
             if let source, let destination {
-                guard let from = source.device, let to = destination.device else { return .unavailable }
+                guard let from = source.identity?.device, let to = destination.identity?.device else { return .unavailable }
                 if from != to { result = .differentVolumes }
             } else if DiskOfPath.volume(of: url.path) != DiskOfPath.volume(of: target.path) {
                 result = .differentVolumes
             }
         }
         return result
+    }
+
+    /// Reuse the identities from the volume check. A missing or ambiguous name
+    /// cannot authorize a move, even if a different file appears before planning.
+    func moveIdentities(for sources: [URL]) -> [String: FileIdentity]? {
+        var selected: [String: FileIdentity] = [:]
+        for source in sources {
+            let key = source.lexicallyStandardized.path
+            guard let identity = facts[source.path]?.identity, selected[key] == nil else { return nil }
+            selected[key] = identity
+        }
+        return selected
     }
 
     /// Whether `folder` can be read into; not until that's known.
@@ -142,7 +163,7 @@ final class DragFacts {
         let folder = found && kind == S_IFDIR
         let canBeFolder = folder || (found && kind == S_IFLNK)
         let attributes = canBeFolder ? try? URL(filePath: path).resourceValues(forKeys: [.isPackageKey, .isVolumeKey]) : nil
-        return Fact(realPath: RealPath.of(path), device: found ? info.st_dev : nil,
+        return Fact(realPath: RealPath.of(path), identity: found ? FileIdentity.from(info) : nil,
                     opens: canBeFolder && access(path, R_OK | X_OK) == 0,
                     isPackage: attributes?.isPackage == true, isFolder: folder,
                     isVolume: folder && attributes?.isVolume == true,

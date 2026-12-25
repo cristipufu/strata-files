@@ -52,6 +52,39 @@ struct LocalFileCommandsTests {
         #expect(tree.snapshot() == ["a.txt", "target/", "target/a.txt"])
     }
 
+    @Test func anAcceptedAliasRetainsItsUndoWithoutRetainingThePane() async throws {
+        let tree = try TestTree("a", "to/")
+        let env = try IndependentEnvironment()
+        var pane: Context? = Context()
+        weak let released = pane
+        let undo = try #require(pane?.undoManager)
+        undo.beginUndoGrouping()
+        let commands = LocalFileCommands(context: try #require(pane), files: env.services.files)
+        commands.makeAliases(of: [tree.url("a")], in: tree.url("to"))
+        let work = try #require(pane?.commandWork)
+        pane = nil
+        #expect(released == nil)
+        await work.value
+        undo.endUndoGrouping()
+        #expect(undo.canUndo && env.services.files.history.entries.count == 1)
+        #expect(tree.snapshot() == ["a", "to/", "to/a"])
+    }
+
+    @Test func cancellingAliasWorkDoesNotSelectOrPresentAnError() async throws {
+        let tree = try TestTree("a", "to/")
+        let env = try IndependentEnvironment(), context = Context()
+        context.undoManager = nil
+        context.targetDirectory = tree.url("to")
+        let commands = LocalFileCommands(context: context, files: env.services.files)
+        commands.makeAliases(of: [tree.url("a")], in: tree.url("to"))
+        let work = try #require(context.commandWork)
+        work.cancel()
+        await work.value
+        #expect(context.errors.isEmpty && context.selections.isEmpty && context.refreshes == 0)
+        #expect(env.services.files.history.entries.isEmpty)
+        #expect(tree.snapshot() == ["a", "to/"])
+    }
+
     @Test(arguments: ["copy", "move", "duplicate"])
     func completedTransfersKeepTheirSelectionWithTheirOriginalVisit(_ operation: String) async throws {
         let tree = try TestTree("source/a.txt", "source/ab.txt", "source/a.txtx", "other/a.txt", "target/keep.txt")

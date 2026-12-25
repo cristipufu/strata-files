@@ -1,17 +1,5 @@
 import AppKit
 
-/// A headless drag supplies its own modifiers so tests never observe the user's keyboard.
-protocol DragKeys {
-    var dragModifiers: NSEvent.ModifierFlags { get }
-    var isButtonDown: Bool { get }
-}
-
-/// A view of Strata's that files are dragged out of.
-protocol FileDragSource: AnyObject {
-    /// What it offers within Strata for the files on `pasteboard`, whatever keys are held.
-    func sourceMask(_ pasteboard: NSPasteboard) -> NSDragOperation
-}
-
 /// A drop can outlive AppKit's drag session while the disk answers. Keep exactly what was
 /// offered, where it landed and the keys held on release, without retaining NSDraggingInfo.
 struct FileDrop {
@@ -32,46 +20,14 @@ struct FileDrop {
     }
 
     init(_ urls: [URL], into target: URL, info: NSDraggingInfo, copies: CopyProviders) {
-        let offer = Self.offer(of: info)
-        self.init(urls, into: target, mask: offer.mask, modifiers: offer.modifiers, copies: copies)
+        let offer = DragFacts.of(info).offer(for: info)
+        self.init(urls, into: target, mask: offer.operations(in: copies), modifiers: offer.modifiers, copies: copies)
     }
 
-    struct Offer {
-        let mask: NSDragOperation
-        let modifiers: NSEvent.ModifierFlags
-    }
+    /// Command and Option request an alias even when the source cannot supply one.
+    static func asksForAlias(_ info: NSDraggingInfo) -> Bool { asksForAlias(DragFacts.of(info).offer(for: info).modifiers) }
 
-    /// The keys can go up before a busy main thread takes the drop. Once the button is up, what was read last while it
-    /// was down counts, which is what the pointer showed.
-    private static func offer(of info: NSDraggingInfo) -> Offer {
-        let drag = DragFacts.of(info)
-        if !isButtonDown(info), let shown = drag.offer { return shown }
-        let offer = Offer(mask: offered(by: info), modifiers: modifiers(info))
-        drag.offer = offer
-        return offer
-    }
-
-    private static func isButtonDown(_ info: NSDraggingInfo) -> Bool {
-        (info as? DragKeys)?.isButtonDown ?? (NSEvent.pressedMouseButtons != 0)
-    }
-
-    /// While Command is held, macOS takes out of the offer whether the files may be moved. A view of Strata's says it
-    /// itself. Another app's offer can't be read, so its files are then never moved.
-    private static func offered(by info: NSDraggingInfo) -> NSDragOperation {
-        guard modifiers(info).intersection([.command, .option, .control]) == .command,
-              let source = info.draggingSource as? any FileDragSource else { return info.draggingSourceOperationMask }
-        return source.sourceMask(info.draggingPasteboard)
-    }
-
-    private static func modifiers(_ info: NSDraggingInfo) -> NSEvent.ModifierFlags {
-        (info as? DragKeys)?.dragModifiers ?? NSEvent.modifierFlags
-    }
-
-    /// Command and Option ask for an alias and nothing else: a drop that can't make one never copies or moves instead.
-    /// Only the keys say so. While they're held, macOS takes `.link` out of what the source offers.
-    static func asksForAlias(_ info: NSDraggingInfo) -> Bool { asksForAlias(offer(of: info).modifiers) }
-
-    private static func asksForAlias(_ modifiers: NSEvent.ModifierFlags) -> Bool { modifiers.contains([.command, .option]) }
+    static func asksForAlias(_ modifiers: NSEvent.ModifierFlags) -> Bool { modifiers.contains([.command, .option]) }
 
     static func operation(_ urls: [URL], into target: URL, info: NSDraggingInfo, copies: CopyProviders) -> NSDragOperation {
         if urls.isEmpty, promises(info, copies: copies) {
@@ -86,21 +42,27 @@ struct FileDrop {
         let sources: [URL]
         let target: URL
         let action: Action
+        let expected: [String: FileIdentity]?
     }
 
     func prepare(using facts: DragFacts) async -> Transfer? {
         let operation = await decided(using: facts)
-        guard !operation.isEmpty else { return nil }
+        guard let action = Self.action(for: operation) else { return nil }
         let sources = urls.count > 1 ? await Self.outermost(urls) : urls
         guard !Task.isCancelled else { return nil }
-        return Transfer(sources: sources, target: target, action: Self.action(for: operation))
+        if action == .move, !copies.remoteCopies.contains(target) {
+            guard let expected = facts.moveIdentities(for: sources) else { return nil }
+            return Transfer(sources: sources, target: target, action: action, expected: expected)
+        }
+        return Transfer(sources: sources, target: target, action: action, expected: nil)
     }
 
-    private static func action(for operation: NSDragOperation) -> Action {
+    private static func action(for operation: NSDragOperation) -> Action? {
         switch operation {
         case .move: .move
         case .link: .alias
-        default: .copy
+        case .copy: .copy
+        default: nil
         }
     }
 
@@ -158,7 +120,9 @@ struct FileDrop {
     private var allowsMove: Bool { mask.contains(.move) && !modifiers.contains(.option) }
 
     private var alias: NSDragOperation {
-        mask.isEmpty || urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) ? [] : .link
+        // AppKit can remove .link while both keys are held. A copy-only offer is still binding.
+        guard !mask.isDisjoint(with: [.generic, .link]), !Trash.isTrash(target), !Trash.isInTrash(target) else { return [] }
+        return urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) ? [] : .link
     }
 
     private var copy: NSDragOperation { mask.contains(.copy) || mask.contains(.generic) ? .copy : [] }
@@ -185,16 +149,7 @@ extension FileDrop {
     }
 
     static func sourceMask(_ mask: NSDragOperation, _ pasteboard: NSPasteboard, copies: CopyProviders) -> NSDragOperation {
-        let urls = urls(pasteboard, copies: copies)
-        // A server's items can also move within that server (a rename there); out of it, they're copied.
-        if !urls.isEmpty, urls.allSatisfy({ copies.remoteCopies.server(containing: $0) != nil }) {
-            return mask.intersection([.copy, .move])
-        }
-        return urls.contains(where: { ReadOnlyCopies.contains($0, copies: copies) }) ? mask.intersection(.copy) : mask
-    }
-
-    static func localSourceMask(_ pasteboard: NSPasteboard, copies: CopyProviders) -> NSDragOperation {
-        sourceMask(sourceOperations(local: true), pasteboard, copies: copies)
+        FileDragPermissions(urls(pasteboard, copies: copies), allowing: mask, copies: copies).mask
     }
 
     static func urls(_ info: NSDraggingInfo, copies: CopyProviders) -> [URL] {
