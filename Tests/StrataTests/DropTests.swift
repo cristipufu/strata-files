@@ -358,6 +358,31 @@ struct DropTests {
         #expect(tree.snapshot() == ["a", "to/"])
     }
 
+    @Test func interleavedDragsKeepTheirOwnKeysAndRetireFinishedReads() throws {
+        let tree = try TestTree("a", "b", "to/")
+        let target = tree.url("to")
+        let env = try IndependentEnvironment(), copies = env.services.copies
+        let source = FileOutlineView(copies: copies)
+        let move = FileDrag([tree.url("b")], from: source, modifiers: .command)
+        weak var retired: DragFacts?
+        autoreleasepool {
+            let alias = FileDrag([tree.url("a")], from: source, modifiers: [.command, .option])
+            retired = DragFacts.of(alias)
+            #expect(FileDrop.operation([tree.url("a")], into: target, info: alias, copies: copies) == .link)
+            let moving = DragFacts.of(move)
+            #expect(FileDrop.operation([tree.url("b")], into: target, info: move, copies: copies) == .move)
+            alias.isButtonDown = false
+            alias.dragModifiers = []
+            #expect(DragFacts.of(alias) === retired)
+            #expect(FileDrop.operation([tree.url("a")], into: target, info: alias, copies: copies) == .link)
+            #expect(DragFacts.of(move) === moving)
+        }
+        let next = FileDrag([tree.url("b")], from: source)
+        #expect(DragFacts.of(next) !== DragFacts.of(move))
+        #expect(retired == nil)
+        #expect(tree.snapshot() == ["a", "b", "to/"])
+    }
+
     @Test func aDropMovesOnTheSameDiskAndCopiesWithOption() async throws {
         let tree = try TestTree("a.txt", "to/")
         let urls = [tree.url("a.txt")]

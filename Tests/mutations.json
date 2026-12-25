@@ -17495,5 +17495,26 @@
     "replace": "context.commandWork = Task { [context = Optional(context), files] in",
     "rule": "Drop ownership: alias creation retains its pane",
     "tests": "LocalFileCommandsTests/anAcceptedAliasRetains"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "active = active.filter { $0.value.drag != nil && $0.value.drag !== info }",
+    "replace": "active.removeAll()",
+    "rule": "Drop ownership: a second drag discards the first drag’s keys and selection",
+    "tests": "DropTests/interleavedDrags|TransferContextTests/aMoveFromAPaneOrSidebar"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "active = active.filter { $0.value.drag != nil && $0.value.drag !== info }",
+    "replace": "",
+    "rule": "Drop ownership: finished drags keep their reads forever",
+    "tests": "DropTests/interleavedDrags"
+  },
+  {
+    "file": "Strata/Views/DragFacts.swift",
+    "find": "private weak var drag: NSDraggingInfo?",
+    "replace": "private var drag: NSDraggingInfo?",
+    "rule": "Drop ownership: keeping a displayed operation retains its source and pasteboard",
+    "tests": "DropTests/theDisplayedOfferDoesNotKeep"
   }
 ]

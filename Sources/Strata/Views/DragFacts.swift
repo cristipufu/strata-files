@@ -16,13 +16,21 @@ final class DragFacts {
         let canChangeContents: Bool
     }
 
-    private static var current: DragFacts?
+    private static var active: [Int: DragFacts] = [:]
+    private weak var drag: NSDraggingInfo?
 
-    /// The facts of the drag `info` belongs to; a new drag starts afresh.
+    /// AppKit identifies one drag across callbacks by its sequence. Another drag can
+    /// start before the first is accepted. Keep neither its source nor its pasteboard alive.
     static func of(_ info: NSDraggingInfo) -> DragFacts {
-        if let current, current.sequence == info.draggingSequenceNumber { return current }
-        let facts = DragFacts(sequence: info.draggingSequenceNumber, read: DragFacts.read)
-        current = facts
+        let sequence = info.draggingSequenceNumber
+        if let facts = active[sequence] {
+            facts.drag = info
+            return facts
+        }
+        active = active.filter { $0.value.drag != nil && $0.value.drag !== info }
+        let facts = DragFacts(sequence: sequence, read: DragFacts.read)
+        facts.drag = info
+        active[facts.sequence] = facts
         return facts
     }
 

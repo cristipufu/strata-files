@@ -533,6 +533,7 @@ struct TransferContextTests {
         _ = FileDrop.operation([file], into: target, info: drag, copies: env.services.copies)
         await facts.settled()
         try #require(FileDrop.operation([file], into: target, info: drag, copies: env.services.copies) == .move)
+        _ = DragFacts.of(FileDrag(tree.url("ab")))
         try FileManager.default.moveItem(at: file, to: tree.url("parked"))
         try Data("new".utf8).write(to: file)
         let before = tree.snapshot()
