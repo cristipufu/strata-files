@@ -20,7 +20,7 @@ import sys
 API = re.compile(
     r"removeItem\(|trashItem\(|recycle\(|\bunlink(?:at)?\(|\brmdir\(|renamex_np|renameatx_np|\brename(?:at)?\(|exchangedata"
     r"|moveItem\(|replaceItem|copyItem\(|linkItem\(|createSymbolicLink|\blinkat\(|symlinkat\(|\blink\(|\bsymlink\(|clonefile"
-    r"|copyfile\(|fcopyfile|writeBookmarkData\(|\.write\(to:|write\(toFile|writeToFile|createFile\(|FileHandle\(forWriting|FileHandle\(forUpdating"
+    r"|copyfile\(|fcopyfile|\bwriteBookmarkData\(|\.write\(to:|write\(toFile|writeToFile|createFile\(|FileHandle\(forWriting|FileHandle\(forUpdating"
     r"|O_TRUNC|\bf?truncate\(|\bl?chmod\(|fchmod|fchmodat|\bl?chflags\(|fchflags|\bl?chown\(|fchown|\bf?setxattr|\bf?removexattr"
     r"|acl_set|setResourceValue|setResourceValues|setAttributes\(|\butimes\(|\blutimes|futimes|utimensat|futimens|setTimes"
     r"|evictUbiquitous|setUbiquitous|unmount|eject|Process\(\)|executableURL|NSAppleScript|osascript|performFileOperation"
@@ -33,15 +33,16 @@ def audit():
     found = collections.OrderedDict()
     for path in sorted(glob.glob("Sources/**/*.swift", recursive=True)):
         function = "(top level)"
-        for line in open(path):
-            code = line.split("//")[0]
-            match = FUNCTION.search(code)
-            if match:
-                function = match.group(1) or match.group(2)
-            hits = [m.group(0).rstrip("(") for m in API.finditer(code)]
-            if hits:
-                key = (path.removeprefix("Sources/").removesuffix(".swift"), function)
-                found.setdefault(key, set()).update(hits)
+        with open(path, encoding="utf-8") as source:
+            for line in source:
+                code = line.split("//")[0]
+                match = FUNCTION.search(code)
+                if match:
+                    function = match.group(1) or match.group(2)
+                hits = [m.group(0).rstrip("(") for m in API.finditer(code)]
+                if hits:
+                    key = (path.removeprefix("Sources/").removesuffix(".swift"), function)
+                    found.setdefault(key, set()).update(hits)
     return found
 
 
