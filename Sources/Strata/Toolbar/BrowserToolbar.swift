@@ -14,7 +14,7 @@ final class BrowserToolbar {
     ]
     static let commands: [StrataCommand] = [
         .newFolder, .newFile, .moveToTrash, .copyToOtherPane, .moveToOtherPane, .swapPanes, .compareWithOtherPane, .connectToServer,
-        .openInTerminal, .compress, .compressWithOptions, .toggleQuickLook, .reloadFolder, .toggleHiddenFiles, .showCommandPalette,
+        .openInTerminal, .compress, .compressWithOptions, .toggleQuickLook, .reloadFolder, .toggleHiddenFiles, .toggleShelf, .showCommandPalette,
     ]
     static func identifier(_ command: StrataCommand) -> NSToolbarItem.Identifier { .init("command." + command.id) }
     /// The label under a toolbar icon; the customization palette and the tooltip keep the full menu title.
