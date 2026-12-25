@@ -32,6 +32,42 @@ private final class TransferConflictGate {
 }
 
 extension TransferTests {
+    @Test func aMoveWaitingForAConflictNeverMovesAReplacementOnEitherDisk() async throws {
+        let volume = try await ScratchVolume.make()
+        for acrossDisks in [false, true] {
+            let tree = try TestTree("source/item", "source/item-more", "destination/item", "parked/")
+            let environment = try IndependentEnvironment(), queue = environment.services.transfers
+            let gate = TransferConflictGate()
+            defer { gate.reply(ConflictResolution(decision: .stop)) }
+            let source = tree.url("source/item")
+            let destination = acrossDisks ? volume.url("destination") : tree.url("destination")
+            if acrossDisks {
+                try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+                try Data("keep".utf8).write(to: destination.appending(path: "item"))
+            }
+            let job = queue.enqueue([source], to: destination, mode: .move, undo: nil,
+                                    conflicts: ConflictResolver { _ in await gate.read() })
+            await gate.waitUntilStarted()
+            try FileManager.default.moveItem(at: source, to: tree.url("parked/item"))
+            try Data("replacement".utf8).write(to: source)
+            let before = tree.snapshot()
+            gate.reply(ConflictResolution(decision: .keepBoth))
+            await job.finished()
+            #expect(job.failures.count == 1 && job.createdItems.isEmpty)
+            if job.canRetry {
+                job.retryFailed()
+                await job.finished()
+                #expect(job.failures.count == 1)
+            }
+            #expect(queue.history.entries.isEmpty)
+            #expect(TestTree.listing(of: destination) == ["item"])
+            #expect(tree.text("source/item") == "replacement" && tree.text("parked/item") == "source/item")
+            #expect(tree.snapshot() == before)
+            withExtendedLifetime(environment) {}
+        }
+        await volume.eject()
+    }
+
     @Test func aCancelledUnstartedTransferCannotBeStartedAgain() async throws {
         let tree = try TestTree("source/item", "source/item-more", "destination/keep")
         let environment = try IndependentEnvironment(), queue = environment.services.transfers

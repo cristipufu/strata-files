@@ -103,7 +103,7 @@ package final class TransferJob {
     /// look finished while they're still being created.
     private static let fileWeight: Double = 64 * 1024
 
-    /// `expected`: what each item must be, by its path (an undo's or redo's own items).
+    /// An expectation supplied by the caller takes precedence over what planning finds.
     package init(mode: TransferMode, moves: [TransferMove], destination: URL, options: TransferEngine.Options,
          undo: UndoManager?, conflicts: ConflictResolver, queue: TransferQueue,
          expected: [String: FileIdentity]? = nil) {
@@ -403,10 +403,9 @@ package final class TransferJob {
 
     /// What planning needs to know of an item, read away from the main thread with every other item's.
     private nonisolated struct Facts: Sendable {
-        let sourceExists: Bool
-        let folderExists: Bool
+        let source: FileIdentity?
+        let folder: FileIdentity?
         let inside: Bool
-        let sameDisk: Bool
     }
 
     private func plan() async {
@@ -414,16 +413,15 @@ package final class TransferJob {
     }
 
     private func plan(_ indices: [Int]) async {
-        let places = indices.map { (source: items[$0].source, destination: items[$0].destination) }, moving = mode == .move
-        let facts = await worker.run { places.map { Self.facts($0.source, $0.destination, moving: moving) } }
+        let places = indices.map { (source: items[$0].source, destination: items[$0].destination) }
+        let facts = await worker.run { places.map { Self.facts($0.source, $0.destination) } }
         for (index, facts) in zip(indices, facts) { planItem(index, facts) }
     }
 
-    nonisolated private static func facts(_ source: URL, _ destination: URL, moving: Bool) -> Facts {
+    nonisolated private static func facts(_ source: URL, _ destination: URL) -> Facts {
         let folder = destination.deletingLastPathComponent()
-        return Facts(sourceExists: TransferEngine.exists(source), folderExists: TransferEngine.exists(folder),
-                     inside: isInside(folder.lexicallyStandardized.path, source.path),
-                     sameDisk: moving && TransferEngine.device(source) == TransferEngine.device(folder))
+        return Facts(source: FileIdentity.read(source.path), folder: FileIdentity.read(folder.path),
+                     inside: isInside(folder.lexicallyStandardized.path, source.path))
     }
 
     /// Checks an item can be transferred at all and picks how: rename, copy, or copy then delete.
@@ -433,9 +431,11 @@ package final class TransferJob {
         let parent = source.deletingLastPathComponent().lexicallyStandardized.path
         let folder = item.destination.deletingLastPathComponent().lexicallyStandardized.path
         let sameFolder = parent == folder
-        if !facts.sourceExists {
+        if facts.source == nil {
             fail(index, String(localized: "The item couldn’t be found"))
-        } else if !facts.folderExists {
+        } else if !item.means(facts.source) {
+            fail(index, TransferEngine.changedSince)
+        } else if facts.folder == nil {
             fail(index, String(localized: "The destination folder couldn’t be found"))
         } else if facts.inside {
             fail(index, mode == .copy ? String(localized: "A folder can’t be copied into itself")
@@ -447,7 +447,10 @@ package final class TransferJob {
             items[index].operation = .copy
             items[index].copyStyleName = sameFolder && item.destination.lastPathComponent == source.lastPathComponent
         } else {
-            items[index].operation = facts.sameDisk ? .rename : .copyThenDelete
+            // The file can be replaced while a conflict sheet or another job holds up this move.
+            // Keep the first identity through retries, including one supplied by Undo or Redo.
+            items[index].expected = item.expected ?? facts.source
+            items[index].operation = facts.source?.device == facts.folder?.device ? .rename : .copyThenDelete
         }
     }
 

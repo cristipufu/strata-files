@@ -17362,5 +17362,12 @@
     "replace": "guard let context else { return }\n                context.presentFileError(error)\n            }\n        }\n    }\n",
     "rule": "Alias drop: an error is shown in a later visit",
     "tests": "LocalFileCommandsTests/finishedAliases"
+  },
+  {
+    "file": "Strata/Queue/TransferJob.swift",
+    "find": "items[index].expected = item.expected ?? facts.source",
+    "replace": "items[index].expected = item.expected",
+    "rule": "Queued move: a conflict or disk wait lets a replacement take the selected file’s place",
+    "tests": "TransferTests/aMoveWaitingForAConflict"
   }
 ]
