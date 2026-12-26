@@ -92,7 +92,8 @@ struct RemoteServerTests {
         #expect(!RemoteServer.isValidBucket("ab"))
     }
 
-    @Test(arguments: ["tid_Ab19", "tid_exampleKey_123", "tid_" + String(repeating: "a", count: 124)])
+    @Test(arguments: ["tid_Ab19", "tid_exampleKey_123", "tid_" + String(repeating: "a", count: 124),
+                      "user@example.com", "build+docs@example-team.org"])
     func s3PreservesTheAccessKeyIDInDownloadLinks(_ key: String) throws {
         let server = s3Server(accessKeyID: key)
         #expect(server.validate() == nil)
@@ -103,9 +104,27 @@ struct RemoteServerTests {
         #expect(fields.first { $0.name == "X-Amz-Credential" }?.value == key + "/19700101/auto/s3/aws4_request")
     }
 
+    @Test(arguments: ["s3.amazonaws.com", "S3.EU-WEST-1.AMAZONAWS.COM.", "s3-us-west-2.amazonaws.com",
+                      "s3.dualstack.us-east-1.amazonaws.com", "s3.cn-north-1.amazonaws.com.cn"])
+    func amazonS3NeedsAnAccessKeyIDInsteadOfAnIAMUserName(_ host: String) {
+        var server = s3Server(accessKeyID: "user@example.com")
+        server.host = host
+        #expect(server.validate() == .accessKey)
+        server.accessKeyID = "AKIAIOSFODNN7EXAMPLE"
+        #expect(server.validate() == nil)
+    }
+
+    @Test(arguments: ["s3.storage.example", "ec2-1-2-3-4.eu-west-1.compute.amazonaws.com", "127.0.0.1"])
+    func aCustomS3ServiceCanUseALoginAsItsAccessKeyID(_ host: String) {
+        var server = s3Server(accessKeyID: "user@example.com")
+        server.host = host
+        #expect(server.validate() == nil)
+    }
+
     /// The ID goes into the signed `Authorization` header, where "/", "," and "=" separate the fields.
     @Test(arguments: ["", "tid_abc", "tid_example/key", "tid_example,key", "tid_example=key", "tid_example key",
-                      "tid_example\nkey", "tid_abc\u{0}def", "tid_exämple", "tid＿example", String(repeating: "a", count: 129)])
+                      "tid_example\nkey", "tid_abc\u{0}def", "tid_exämple", "tid＿example", String(repeating: "a", count: 129),
+                      "bad@name/host", "bad@name,host", "bad@name=host", "bad@name\r\nhost", "user%40example.com"])
     func s3RefusesWhatIsNotAnAccessKeyID(_ key: String) {
         #expect(s3Server(accessKeyID: key).validate() == .accessKey)
     }

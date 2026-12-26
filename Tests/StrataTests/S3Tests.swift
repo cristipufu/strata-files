@@ -36,13 +36,24 @@ struct S3Tests {
 
     @Test func downloadLinkEscapesKeyAndTemporaryTokenOnCustomEndpoints() throws {
         var temporary = credentials
+        temporary.accessKeyID = "build+docs@example-team.org"
         temporary.sessionToken = "a+/="
         let client = S3Client(host: "storage.example", port: 9000, bucket: "bucket", region: "auto",
                               pathStyle: true, credentials: temporary)
+        defer { client.close() }
         let link = try client.downloadLink(for: "a/#? %2F", expires: 3600, date: date)
         #expect(link.absoluteString.hasPrefix("https://storage.example:9000/bucket/a/%23%3F%20%252F?"))
+        #expect(link.absoluteString.contains("X-Amz-Credential=build%2Bdocs%40example-team.org%2F20130524%2Fauto%2Fs3%2Faws4_request"))
         #expect(link.absoluteString.contains("X-Amz-Security-Token=a%2B%2F%3D"))
         #expect(!link.absoluteString.contains(temporary.secretAccessKey))
+    }
+
+    @Test func aCustomEndpointReceivesTheLiteralAccessKeyIDInTheHeader() {
+        var account = credentials
+        account.accessKeyID = "build+docs@example-team.org"
+        let headers = S3Signer.sign(method: "GET", host: "storage.example", path: "/bucket/", query: [], headers: [:],
+                                    payloadHash: S3Signer.emptyHash, credentials: account, region: "auto", date: date)
+        #expect(headers["Authorization"]?.hasPrefix("AWS4-HMAC-SHA256 Credential=build+docs@example-team.org/20130524/auto/s3/aws4_request,") == true)
     }
 
     @Test func getObject() {

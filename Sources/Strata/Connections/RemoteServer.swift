@@ -148,9 +148,20 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         (1...40).contains(region.count) && region.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
     }
 
-    package static func isValidAccessKey(_ key: String) -> Bool {
+    private var isAmazonS3Endpoint: Bool {
+        let endpoint = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return (endpoint.hasPrefix("s3.") || endpoint.hasPrefix("s3-")) &&
+            (endpoint.hasSuffix(".amazonaws.com") || endpoint.hasSuffix(".amazonaws.com.cn"))
+    }
+
+    // S3-compatible services such as MinIO can use a login as the key ID. The signed
+    // header still needs its separators (/, comma and =) to stay outside the ID.
+    private func acceptsS3AccessKeyID(_ key: String) -> Bool {
         guard (8...128).contains(key.utf8.count) else { return false }
-        return key.unicodeScalars.allSatisfy { $0 == "_" || ($0.isASCII && CharacterSet.alphanumerics.contains($0)) }
+        let punctuation = isAmazonS3Endpoint ? "_" : "_.-+@"
+        return key.unicodeScalars.allSatisfy {
+            $0.isASCII && (CharacterSet.alphanumerics.contains($0) || punctuation.unicodeScalars.contains($0))
+        }
     }
 
     /// Everything that has to be right before the server is saved or connected to.
@@ -176,7 +187,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         }
         if kind == .s3 {
             guard let region, Self.isValidRegion(region) else { return .region }
-            guard let accessKeyID, Self.isValidAccessKey(accessKeyID) else { return .accessKey }
+            guard let accessKeyID, acceptsS3AccessKeyID(accessKeyID) else { return .accessKey }
         }
         return nil
     }
