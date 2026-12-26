@@ -4,6 +4,7 @@ final class SidebarSection {
     static let devicesID = "devices"
     static let locationsID = "locations"
     static let serversID = "servers"
+    static let networkID = "network"
     /// Names the section in code ("favorites"); `title` is what's shown, in your language.
     let id: String
     let title: String
@@ -40,6 +41,8 @@ enum SidebarTarget: Equatable {
     /// A saved SFTP server or bucket, by ID: connects and shows its files.
     case server(String)
     case share(SavedShare)
+    /// A server found on the local network: a share is mounted, another server asks for its login first.
+    case nearby(NearbyServer)
 }
 
 final class SidebarItem {
@@ -91,6 +94,25 @@ final class SidebarItem {
         folder = volume.map { SidebarFolder($0.url.lexicallyStandardized, share: share) }
         isEjectable = volume?.isEjectable == true
         if volume != nil { tint = .systemGreen }
+    }
+
+    /// `showsProtocol` tells apart the rows of a computer that shares files in several ways.
+    init(nearby server: NearbyServer, showsProtocol: Bool) {
+        title = showsProtocol ? "\(server.name) · \(server.type.label)" : server.name
+        target = .nearby(server)
+        symbol = server.type == .smb ? "network" : "server.rack"
+        help = server.type.label
+        placeKind = nil
+        hideKey = "nearby:\(server.type.rawValue)\(server.name)"
+        folder = nil
+    }
+
+    /// Moving through the sidebar with the arrow keys must not open a window or connect to a server you didn't choose.
+    var opensOnlyWhenAsked: Bool {
+        switch target {
+        case .workspace, .nearby: true
+        default: false
+        }
     }
 
     static let recentsKey = "recents"

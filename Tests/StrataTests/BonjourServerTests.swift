@@ -21,6 +21,7 @@ import Testing
     }
 
     private final class Browser: NearbyBrowsing {
+        let thisComputer: String? = nil
         var starts = 0, stops = 0
         var send: (([NearbyServer]) -> Void)?
         func start(update: @escaping ([NearbyServer]) -> Void, failed: @escaping (Error) -> Void) { starts += 1; send = update }
@@ -63,6 +64,33 @@ import Testing
         browser.send?([NearbyServer(name: "Studio", type: .smb, domain: "local.")])
         #expect(browser.starts == 1 && browser.stops == 0 && browser.resolutions.isEmpty)
         controller.viewWillDisappear()
+        #expect(browser.stops == 1)
+    }
+
+    @Test func aResolutionThatIsStoppedOrReplacedFinishesAsCancelled() async throws {
+        let servers = BonjourServers()
+        var ends: [String] = []
+        func resolve(_ name: String) {
+            servers.resolve(NearbyServer(name: name, type: .smb, domain: "example.invalid.")) { result in
+                if case .failure(is CancellationError) = result { ends.append(name) }
+            }
+        }
+        resolve("first")
+        resolve("second")
+        #expect(ends == ["first"])
+        servers.stop()
+        #expect(ends == ["first", "second"])
+        servers.stop()
+        #expect(ends.count == 2)
+    }
+
+    @Test func cancellingAnOpenStopsItsResolution() async throws {
+        let browser = ControlledNearbyServers()
+        let studio = NearbyServer(name: "Studio", type: .sftp, domain: "local.")
+        let work = Task { try await browser.endpoint(of: studio) }
+        await browser.waitForResolutions(1)
+        work.cancel()
+        await #expect(throws: CancellationError.self) { try await work.value }
         #expect(browser.stops == 1)
     }
 }

@@ -154,6 +154,8 @@ Geben Sie beim Cloud-Speicher den Namen eines Buckets oder Containers ein, um ih
 
 Wählen Sie **Server im lokalen Netzwerk**, um per Bonjour SMB-, SFTP-, FTP- und FTPS-Server in der Nähe zu finden. Geben Sie alternativ eine SMB-, AFP-, NFS- oder WebDAV-Adresse ein, um eine Netzwerkfreigabe über macOS einzubinden.
 
+Die gefundenen Server erscheinen auch unter **Netzwerk** in der Seitenleiste. Klicken Sie auf einen, um ihn zu verbinden.
+
 ### Container
 
 Funktioniert mit **Docker Desktop, OrbStack, Colima, Podman und Rancher Desktop**.

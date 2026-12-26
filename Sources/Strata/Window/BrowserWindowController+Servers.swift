@@ -38,7 +38,7 @@ extension BrowserWindowController {
         let revision = origin.browser.navigationRevision
         let controller = ConnectToServerController(editing: connection, settings: services.connectionSettings,
                                                    shares: services.remote.shares, mounts: ServerMountSession(mounter: services.remote.mounter),
-                                                   connections: services.remote.connections)
+                                                   connections: services.remote.connections, nearbyServers: services.nearbyServers)
         controller.onConnected = { [weak self, weak origin] mounted in
             guard let self, !isClosed, let origin, origin.browser.navigationRevision == revision, allPanes.contains(where: { $0 === origin }) else { return }
             go(.folder(mounted.lexicallyStandardized), in: origin)
@@ -69,11 +69,70 @@ extension BrowserWindowController {
         }
     }
 
+    private enum NearbyArrival {
+        case mounted(URL)
+        case needsLogin(NearbyServer.Endpoint)
+    }
+
+    /// Shows a server from the sidebar's Network section. macOS asks for a share's login and nothing is saved; another
+    /// server opens as you saved it, or asks for its login in Connect to Server.
+    @discardableResult
+    func openNearby(_ server: NearbyServer, in origin: Pane? = nil) -> Task<Void, Never> {
+        let browser = services.nearbyServers(), mounter = services.remote.mounter
+        let canPresent = (origin ?? pane).browser.currentPresentation()
+        return connect(to: server.name, in: origin, operation: { () async throws -> NearbyArrival in
+            let endpoint = try await browser.endpoint(of: server)
+            guard endpoint.kind == .share else { return .needsLogin(endpoint) }
+            let refused = { (problem: ServerConnection.Problem) in RemoteError.refused(problem.message) }
+            let address = try ServerConnection.url(from: endpoint.address).mapError(refused).get()
+            guard let outcome = await mounter.open(address) else { throw CancellationError() }
+            return .mounted(try outcome.mapError(refused).get().folder)
+        }, arrived: { [weak self] arrival, origin in
+            guard let self else { return }
+            switch arrival {
+            case .mounted(let folder): go(.folder(folder.lexicallyStandardized), in: origin)
+            case .needsLogin(let endpoint):
+                if let saved = savedServer(at: endpoint) {
+                    openServer(saved, in: origin)
+                } else if canPresent() {
+                    askForLogin(to: endpoint, in: origin)
+                }
+            }
+        })
+    }
+
+    private func askForLogin(to endpoint: NearbyServer.Endpoint, in origin: Pane) {
+        guard let window, window.attachedSheet == nil, let contentViewController else { return }
+        let controller = serverController(in: origin)
+        controller.fill(with: endpoint)
+        services.windows.presentSheet(contentViewController, controller)
+    }
+
+    /// The one saved server at this address. With several logins there, the sheet lets you say which.
+    private func savedServer(at endpoint: NearbyServer.Endpoint) -> RemoteServer? {
+        guard let address = URLComponents(string: endpoint.address) else { return nil }
+        let host = address.host?.trimmingCharacters(in: ["[", "]"])
+        let saved = services.remote.servers.all.filter { server in
+            let kind: ServerConnectionSettings.Kind = server.kind == .sftp ? .sftp : .ftp
+            let port = server.port ?? (server.kind == .sftp ? 22 : (server.ftpProtection ?? .explicit).defaultPort)
+            return !server.kind.isObjectStorage && kind == endpoint.kind && port == address.port
+                && server.host.caseInsensitiveCompare(host ?? "") == .orderedSame
+        }
+        return saved.count == 1 ? saved[0] : nil
+    }
+
     private func connect(to name: String, in origin: Pane?,
                          operation: @escaping @Sendable () async throws -> URL) -> Task<Void, Never> {
-        return openFolder(in: origin,
-                          notice: .init(symbol: "network", text: String(localized: "Connecting to “\(name)”…", comment: "A server's name")),
-                          operation: operation) { [weak self] error in
+        connect(to: name, in: origin, operation: operation, arrived: { [weak self] folder, origin in
+            self?.go(.folder(folder.lexicallyStandardized), in: origin)
+        })
+    }
+
+    private func connect<Value: Sendable>(to name: String, in origin: Pane?, operation: @escaping @Sendable () async throws -> Value,
+                                          arrived: @escaping (Value, Pane) -> Void) -> Task<Void, Never> {
+        return open(in: origin,
+                    notice: .init(symbol: "network", text: String(localized: "Connecting to “\(name)”…", comment: "A server's name")),
+                    operation: operation, arrived: arrived) { [weak self] error in
             guard !(error is CancellationError), let self, let window, window.attachedSheet == nil else { return }
             let alert = NSAlert()
             alert.messageText = String(localized: "Couldn’t connect to “\(name)”", comment: "A server's name")

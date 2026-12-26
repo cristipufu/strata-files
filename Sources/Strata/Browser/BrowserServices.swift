@@ -16,7 +16,7 @@ import StrataArchives
                                unmount: VolumeEjector.unmountAndEject, ejectPatience: VolumeEjector.waitBeforeGivingUp,
                                ejectFailed: { ejectFailures.present($0, in: $1) },
                                workspaceNotifications: NSWorkspace.shared.notificationCenter, homeFolder: Places.home,
-                               cloudFolders: CloudFolders.discover, cloudProgress: ProgressFeed.system,
+                               cloudFolders: CloudFolders.discover, cloudProgress: ProgressFeed.system, nearbyServers: BonjourServers.init,
                                tags: .shared, cloud: .shared, index: .shared,
                                contentRoots: SemanticIndex.standardRoots, showSetting: SettingsWindowController.present,
                                showSettingsPage: SettingsWindowController.presentPage, actionTargets: .system, actionRunner: .system)
@@ -51,6 +51,7 @@ import StrataArchives
                          workspaceNotifications: NotificationCenter = NotificationCenter(), homeFolder: URL = Places.home,
                          cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
                          cloudProgress: @escaping ProgressFeed.Subscribe = ProgressFeed.inactive,
+                         nearbyServers: @escaping @MainActor () -> NearbyBrowsing = NoNearbyServers.init,
                          git: GitStatusStore? = nil,
                          makeIndex: (@MainActor (CopyProviders) -> FileIndex)? = nil,
                          showSetting: @escaping @MainActor (SettingID) -> Void = { _ in },
@@ -69,7 +70,7 @@ import StrataArchives
                           directories: directories, volumeSpace: volumeSpace, mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis,
                           folderSizes: folderSizes, readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience,
                           ejectFailed: ejectFailed, workspaceNotifications: workspaceNotifications, homeFolder: homeFolder,
-                          cloudFolders: cloudFolders, cloudProgress: cloudProgress,
+                          cloudFolders: cloudFolders, cloudProgress: cloudProgress, nearbyServers: nearbyServers,
                           git: git, index: index, showSetting: showSetting, showSettingsPage: showSettingsPage,
                           actionTargets: actionTargets, actionRunner: actionRunner)
     }
@@ -93,6 +94,7 @@ import StrataArchives
                            thumbnails: FileThumbnails? = nil, itemInfo: ItemInfoLoader? = nil,
                            cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
                            cloudProgress: @escaping ProgressFeed.Subscribe = ProgressFeed.inactive,
+                           nearbyServers: @escaping @MainActor () -> NearbyBrowsing = NoNearbyServers.init,
                            openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                            tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil,
                            index: FileIndex? = nil, contentRoots: [URL] = [],
@@ -105,7 +107,7 @@ import StrataArchives
                         mediaReader: mediaReader, mediaDetailsReader: mediaDetailsReader, mediaAnalysis: mediaAnalysis, folderSizes: folderSizes,
                         readPlaces: readPlaces, unmount: unmount, ejectPatience: ejectPatience, ejectFailed: ejectFailed,
                         workspaceNotifications: workspaceNotifications, homeFolder: homeFolder, thumbnails: thumbnails, itemInfo: itemInfo,
-                        cloudFolders: cloudFolders, cloudProgress: cloudProgress, openContainer: openContainer,
+                        cloudFolders: cloudFolders, cloudProgress: cloudProgress, nearbyServers: nearbyServers, openContainer: openContainer,
                         tags: tags, cloud: cloud, git: git,
                         index: index, contentRoots: contentRoots, showSetting: showSetting, showSettingsPage: showSettingsPage,
                         actionTargets: actionTargets, actionRunner: actionRunner)
@@ -146,6 +148,8 @@ import StrataArchives
     let clipboard: Clipboard
     lazy var fileServiceMenus = FileServiceMenus()
     let cloudFolders: @Sendable () async -> [CloudFolder]
+    /// A Bonjour browser for each sidebar, and for each server opened from one.
+    let nearbyServers: @MainActor () -> NearbyBrowsing
     let openContainer: @MainActor @Sendable (String) async throws -> URL
     let directories: DirectoryReader
     let mediaReader: MediaInfoLoader.Reader
@@ -184,6 +188,7 @@ import StrataArchives
                  thumbnails: FileThumbnails? = nil, itemInfo: ItemInfoLoader? = nil,
                  cloudFolders: @escaping @Sendable () async -> [CloudFolder] = { [] },
                  cloudProgress: @escaping ProgressFeed.Subscribe,
+                 nearbyServers: @escaping @MainActor () -> NearbyBrowsing,
                  openContainer: (@MainActor @Sendable (String) async throws -> URL)? = nil,
                  tags: TagStore? = nil, cloud: CloudStore? = nil, git: GitStatusStore? = nil, index: FileIndex? = nil,
                  contentRoots: [URL] = [], showSetting: @escaping @MainActor (SettingID) -> Void,
@@ -216,6 +221,7 @@ import StrataArchives
         self.copies = transfers.copies
         self.clipboard = clipboard
         self.cloudFolders = cloudFolders
+        self.nearbyServers = nearbyServers
         cloudTransfers = CloudTransfers(drive: CloudFolders.iCloudDrive(in: homeFolder), subscribe: cloudProgress)
         self.openContainer = openContainer ?? { id in
             guard let engine = containerStore.engine, let container = containerStore.container(id: id) else { throw ContainerAPIError.notFound }

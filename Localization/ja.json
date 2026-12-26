@@ -1159,6 +1159,7 @@
     "Names must match the letters’ case and accents exactly (case: in the search)": "名前の大文字/小文字とアクセントが完全に一致する必要があります（検索ではcase:）",
     "Names starting with “.” are hidden": "「.」で始まる名前は非表示になります",
     "Needs Full Disk Access": "フルディスクアクセスが必要",
+    "Network": "ネットワーク",
     "Network Share": "ネットワーク共有",
     "New Action": "新規アクション",
     "New File": "新規ファイル",

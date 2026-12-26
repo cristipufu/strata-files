@@ -1272,6 +1272,7 @@
     "Names must match the letters’ case and accents exactly (case: in the search)": "Os nomes têm de corresponder exatamente em maiúsculas, minúsculas e acentos (case: na pesquisa)",
     "Names starting with “.” are hidden": "Os nomes que começam por “.” ficam ocultos",
     "Needs Full Disk Access": "Requer Acesso total ao disco",
+    "Network": "Rede",
     "Network Share": "Partilha de rede",
     "New Action": "Nova ação",
     "New File": "Novo ficheiro",

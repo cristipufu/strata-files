@@ -5884,8 +5884,8 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "case .success(let folder): go(.folder(folder.lexicallyStandardized), in: origin)",
-    "replace": "case .success(let folder): go(.folder(folder.lexicallyStandardized))",
+    "find": "self?.go(.folder(folder.lexicallyStandardized), in: origin)",
+    "replace": "self?.go(.folder(folder.lexicallyStandardized))",
     "rule": "Pane opening ownership a delayed open navigates the focused pane",
     "tests": "RemoteSessionOwnershipTests/aDeferredServerOpeningKeepsItsOriginalPaneWhenFocusChanges|RemoteSessionOwnershipTests/containerOpeningsUseTheSamePaneOwnershipAndNavigationCancellation"
   },
