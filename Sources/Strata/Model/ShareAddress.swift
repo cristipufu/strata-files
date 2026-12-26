@@ -19,7 +19,8 @@ package nonisolated struct ShareAddress: Codable, Equatable, Sendable {
     package init?(_ source: URL) {
         guard var parts = URLComponents(url: source, resolvingAgainstBaseURL: false),
               let scheme = parts.scheme?.lowercased(), ServerConnection.schemes.contains(scheme),
-              let host = parts.host, !host.isEmpty,
+              // `parts.host` leaves "%00" encoded on macOS 27.3, so the check for control characters would miss it.
+              let host = parts.percentEncodedHost?.removingPercentEncoding, !host.isEmpty,
               host.rangeOfCharacter(from: .controlCharacters.union(CharacterSet(charactersIn: "/\\@?#"))) == nil,
               parts.percentEncodedUser == nil || parts.user != nil,
               parts.user?.rangeOfCharacter(from: .controlCharacters) == nil,

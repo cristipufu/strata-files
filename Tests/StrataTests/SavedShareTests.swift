@@ -28,6 +28,16 @@ import Testing
         }
     }
 
+    @Test func aServerNameIsCheckedDecodedOnEveryMacOS() throws {
+        for invalid in ["smb://n%00as/share", "smb://n%0Aas/share", "smb://n%ffas/share"] {
+            let saved = try JSONEncoder().encode([invalid])
+            #expect(throws: DecodingError.self) { try JSONDecoder().decode([ShareAddress].self, from: saved) }
+        }
+        for (valid, host) in [("smb://B%C3%BCcher/share", "bücher"), ("smb://[fe80::1%25en0]/share", "[fe80::1%en0]")] {
+            #expect(try address(valid).key.host == host)
+        }
+    }
+
     @Test func onlyTheShareDestinationSurvivesReopeningOrClearingHistory() throws {
         let prefs = try Prefs.isolated(), center = NotificationCenter()
         let settings = ServerConnectionSettings(preferences: prefs)
