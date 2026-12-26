@@ -44,6 +44,7 @@ struct BrowserContextMenu {
     let facts: Facts
     let target: AnyObject
     let openWithItem: (OpenWithSource) -> NSMenuItem
+    var openInOtherPaneItem: NSMenuItem?
     var actionsItem: NSMenuItem?
     let toggleTag: (FinderTag) -> Void
 
@@ -174,6 +175,7 @@ struct BrowserContextMenu {
     private func addOpenAndShareItems(to menu: NSMenu, inTrash: Bool) {
         let selected = facts.selection
         add(.openSelection, to: menu)
+        if let openInOtherPaneItem { menu.addItem(openInOtherPaneItem) }
         // Containers: what can be done to them, then a shell in one.
         if !facts.containers.isEmpty {
             menu.addItem(.separator())

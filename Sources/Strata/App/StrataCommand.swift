@@ -145,6 +145,8 @@ struct StrataCommand {
     static let showTransfers = Self(TransfersToolbarItem.localizedLabel, #selector(BrowserWindowController.showTransfers(_:)), .window, symbol: "arrow.left.arrow.right")
     static let toggleShelf = Self(String(localized: "Shelf"), #selector(AppDelegate.toggleShelf(_:)), .application, "s", [.command, .option], symbol: "tray")
     static let showShortcuts = Self(String(localized: "Keyboard Shortcuts"), #selector(AppDelegate.showShortcuts(_:)), .application, "/", symbol: "keyboard")
+    static let openInOtherPane = Self(String(localized: "Open in Other Pane", comment: "Open the selected folder in the other pane’s current tab"),
+        #selector(BrowserWindowController.openInOtherPane(_:)), .window, "o", [.command, .option], symbol: "rectangle.split.2x1")
     static let copyToOtherPane = Self(String(localized: "Copy to Other Pane"), #selector(BrowserWindowController.copyToOtherPane(_:)), .window, function(NSF5FunctionKey), [], symbol: "rectangle.on.rectangle")
     static let moveToOtherPane = Self(String(localized: "Move to Other Pane"), #selector(BrowserWindowController.moveToOtherPane(_:)), .window, function(NSF6FunctionKey), [], symbol: "rectangle.righthalf.inset.filled.arrow.right")
     static let goToEnclosingFolder = Self(String(localized: "Enclosing Folder"), #selector(BrowserWindowController.goToEnclosingFolder(_:)), .window, function(NSUpArrowFunctionKey), symbol: "arrow.up")

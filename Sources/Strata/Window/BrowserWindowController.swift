@@ -291,6 +291,30 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         other.browser.focus(in: window)
     }
 
+    /// A menu or palette left open mustn't redirect the folder into a different tab.
+    struct OtherPaneTarget {
+        let selection: BrowserViewController.SelectionTarget
+        let destinationIsCurrent: () -> Bool
+    }
+
+    func otherPaneTarget(for selection: BrowserViewController.SelectionTarget) -> OtherPaneTarget? {
+        guard let otherBrowser else { return nil }
+        return OtherPaneTarget(selection: selection, destinationIsCurrent: otherBrowser.currentPresentation())
+    }
+
+    private func folderForOtherPane(_ sender: Any?) -> (folder: URL, other: Pane)? {
+        guard canChangeTabs, let other = panes.first(where: { $0 !== pane }), let folder = browser.selectedFolderToOpen else { return nil }
+        if let captured = (sender as? NSMenuItem)?.representedObject as? OtherPaneTarget {
+            guard captured.selection.matches(browser), captured.destinationIsCurrent() else { return nil }
+        }
+        return (folder, other)
+    }
+
+    @objc func openInOtherPane(_ sender: Any?) {
+        guard let (folder, other) = folderForOtherPane(sender) else { return }
+        go(.folder(folder.lexicallyStandardized), in: other)
+    }
+
     /// Both panes' folders, left then right, when two panes each show a folder and neither is inside the other as
     /// spelled (a sync between them would copy a folder into itself, or trash one side's own folder; the compare checks
     /// where they really are as it reads them).
@@ -1035,6 +1059,8 @@ extension BrowserWindowController: NSMenuItemValidation {
             return true
         case #selector(focusOtherPane(_:)):
             return isDualPane && canChangeSides
+        case #selector(openInOtherPane(_:)):
+            return folderForOtherPane(item) != nil
         case #selector(swapPanes(_:)):
             return isDualPane && canChangeTabs
         case #selector(showGitChanges(_:)): return canShowGitChanges(item)

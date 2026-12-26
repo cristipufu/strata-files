@@ -120,8 +120,12 @@ extension BrowserWindowController {
                         shortcut: String? = nil, keywords: [String] = [],
                         selection: BrowserViewController.SelectionTarget? = nil) -> PaletteItem? {
         let item = command.menuItem()
+        lazy var selected = selection ?? BrowserViewController.SelectionTarget(browser: browser, urls: browser.selectedURLs)
         if command.action == StrataCommand.showGitChanges.action {
-            item.representedObject = selection ?? BrowserViewController.SelectionTarget(browser: browser, urls: browser.selectedURLs)
+            item.representedObject = selected
+        }
+        if command.action == StrataCommand.openInOtherPane.action {
+            item.representedObject = otherPaneTarget(for: selected)
         }
         if command.action == StrataCommand.compareSelectedFiles.action {
             item.representedObject = SelectedFilePair(panes: panes)
@@ -129,9 +133,7 @@ extension BrowserWindowController {
         guard validateCommand(command, item: item) else { return nil }
         let image = (command.image ?? NSImage(systemSymbolName: "command", accessibilityDescription: nil) ?? NSImage())
             .withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? NSImage()
-        let origin = command.owner == .browser
-            ? selection ?? BrowserViewController.SelectionTarget(browser: browser, urls: browser.selectedURLs)
-            : nil
+        let origin = command.owner == .browser ? selected : nil
         return PaletteItem(title: title ?? item.title, subtitle: subtitle, icon: image, kind: .action,
                            shortcut: shortcut ?? command.shortcut(in: services.shortcuts), keywords: keywords, commandID: command.id) { [weak self] in
             guard let self, !isClosed else { return }
@@ -194,6 +196,7 @@ extension BrowserWindowController {
 
     private func addSelectionCommands(to commands: inout PaletteCommands) {
         guard !commands.selection.urls.isEmpty else { return }
+        commands.add(.openInOtherPane, keywords: ["Folder", "Directory", "Opposite"])
         commands.add(.editRemoteFile)
         commands.add(.copyDownloadLink)
         commands.add(.objectDetails)

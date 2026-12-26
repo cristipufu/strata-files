@@ -42,6 +42,12 @@ extension BrowserViewController {
         !selectedEntries.isEmpty && selectedEntries.allSatisfy { !$0.isVolume && TagStore.canTag($0, copies: services.copies) }
     }
 
+    var selectedFolderToOpen: URL? {
+        guard !isLoadingFolder, !isEditingText, (activeView?.selectedItemCount ?? outlineView.numberOfSelectedRows) == 1,
+              let entry = selectedEntries.first, entry.isFolder else { return nil }
+        return entry.url
+    }
+
     // MARK: - Context menu
 
     func makeContextMenu(applications: FileApplications = FileApplications(), background: Bool = false) -> NSMenu {
@@ -59,7 +65,8 @@ extension BrowserViewController {
         let contextMenu = services.fileServiceMenus.menu(for: selection)
         let menu = BrowserContextMenu(facts: facts, target: self, openWithItem: { source in
             self.openWithMenu(for: selection, source: source, applications: applications).item
-        }, actionsItem: customActionsItem(selection, entries: facts.selection, background: background)) { [weak self] tag in
+        }, openInOtherPaneItem: background ? nil : openInOtherPaneItem(for: selection),
+           actionsItem: customActionsItem(selection, entries: facts.selection, background: background)) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make(in: contextMenu)
         let boundCommands: [StrataCommand] = [.getInfo, .copyPath, .editRemoteFile, .copyDownloadLink, .objectDetails,
@@ -83,6 +90,14 @@ extension BrowserViewController {
             menu.addItem(item)
         }
         return menu
+    }
+
+    private func openInOtherPaneItem(for selection: SelectionTarget) -> NSMenuItem? {
+        guard let owner = commandWindow?.windowController as? BrowserWindowController,
+              let target = owner.otherPaneTarget(for: selection) else { return nil }
+        let item = StrataCommand.openInOtherPane.menuItem(target: owner, withShortcut: false)
+        item.representedObject = target
+        return owner.validateMenuItem(item) ? item : nil
     }
 
     private func contextMenuFacts(_ selected: [FileEntry], canDownload: Bool, canRemoveDownload: Bool) -> BrowserContextMenu.Facts {
