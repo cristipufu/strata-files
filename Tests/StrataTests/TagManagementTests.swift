@@ -419,7 +419,9 @@ struct TagManagementTests {
                 #expect(icon === original)
             } else {
                 #expect(icon !== original)
-                #expect(icon === IconCache.shared.tintedFolder(original, at: entry.url.path, color: .systemYellow))
+                let expected = IconCache.shared.tintedFolder(original, at: entry.url.path, color: .systemYellow)
+                let rendered = try #require(icon.tiffRepresentation)
+                #expect(rendered == expected.tiffRepresentation)
             }
         }
     }
