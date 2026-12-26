@@ -70,7 +70,10 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         switch kind {
         case .sftp, .ftp:
             var text = kind == .sftp ? "sftp://" : (ftpProtection ?? .explicit).scheme + "://"
-            if let user, !user.isEmpty { text += user + "@" }
+            if let user, !user.isEmpty {
+                guard let encoded = user.addingPercentEncoding(withAllowedCharacters: .urlUserAllowed) else { return "" }
+                text += encoded + "@"
+            }
             text += host.contains(":") ? "[\(host)]" : host
             if let port { text += ":\(port)" }
             if let path, !path.isEmpty { text += path.unicodeScalars.first == "/" ? path : "/" + path }
@@ -118,7 +121,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
     package static func isValidUser(_ user: String) -> Bool {
         guard !user.isEmpty, user.count <= 128, !user.hasPrefix("-") else { return false }
         return !user.unicodeScalars.contains { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
-            || "@:/\\'\"`$;|&<>(){}[]*?!#~".unicodeScalars.contains($0) }
+            || ":/\\'\"`$;|&<>(){}[]*?!#~".unicodeScalars.contains($0) }
     }
 
     package static func isValidPath(_ path: String) -> Bool {
@@ -190,7 +193,8 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
         }
         var user: String?
         if let at = rest.lastIndex(of: "@") {
-            user = String(rest[..<at]).removingPercentEncoding
+            guard let login = rest[..<at].removingPercentEncoding else { return .failure(.user) }
+            user = login
             rest = String(rest[rest.index(after: at)...])
         }
         var host = rest
@@ -204,7 +208,7 @@ package nonisolated struct RemoteServer: Codable, Equatable, Hashable, Sendable,
             host = String(host[..<colon])
         }
         if path == "/" { path = nil }
-        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: host, host: host, user: user?.isEmpty == true ? nil : user,
+        let server = RemoteServer(id: UUID().uuidString, kind: .sftp, name: host, host: host, user: user,
                                   port: port, path: path)
         if let problem = server.validate() { return .failure(problem) }
         return .success(server)

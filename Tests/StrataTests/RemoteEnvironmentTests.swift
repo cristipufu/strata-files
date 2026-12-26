@@ -498,6 +498,45 @@ struct RemoteEnvironmentTests {
         #expect(tree.snapshot() == before)
     }
 
+    @Test(arguments: [ServerConnectionSettings.Kind.ftp, .sftp])
+    func theNativeSheetSavesAndReopensTheSameLogin(_ kind: ServerConnectionSettings.Kind) async throws {
+        _ = NSApplication.shared
+        let tree = try TestTree("fixture/keep")
+        let environment = try Environment(tree, folder: "fixture", notifications: NotificationCenter())
+        defer { withExtendedLifetime(environment) {} }
+        let before = tree.snapshot()
+        let settings = environment.services.connectionSettings, remote = environment.remote
+        settings.kind = kind
+        func sheet(editing: SavedConnection? = nil) -> ConnectToServerController {
+            ConnectToServerController(editing: editing, settings: settings, shares: remote.shares,
+                                      mounts: ServerMountSession(mounter: .unavailable), connections: remote.connections, sshHosts: { [] })
+        }
+        let form = sheet()
+        let address = "user%40example.com@fixture.invalid"
+        let field = try #require(views(form.view, of: NSComboBox.self).first)
+        field.stringValue = address
+        if kind == .ftp {
+            let password = try #require(views(form.view, of: NSSecureTextField.self).first { !$0.isHiddenOrHasHiddenAncestor })
+            password.stringValue = "typed password"
+        }
+        let connect = try #require(views(form.view, of: NSButton.self).first { $0.action == NSSelectorFromString("connect:") })
+        try #require(connect.sendAction(connect.action, to: connect.target))
+        await (try #require(form.connecting)).value
+        let saved = try #require(remote.servers.all.first)
+        await remote.sessions.disconnect(saved.id)
+        #expect(saved.user == "user@example.com" && saved.host == "fixture.invalid")
+        let logins = environment.network.logins.withLock { $0 }
+        #expect(logins.map(\.0) == [saved])
+        #expect(logins.first?.1 == (kind == .ftp ? "typed password" : nil))
+        let editing = sheet(editing: .server(saved))
+        let canonical = (kind == .ftp ? "ftpes://" : "sftp://") + address
+        #expect(views(editing.view, of: NSComboBox.self).first?.stringValue == canonical)
+        let item = remote.copies.top(of: saved.id).appending(path: "notes")
+        let path = kind == .ftp ? canonical + "/notes" : "user@example.com@fixture.invalid:/notes"
+        #expect(remote.copies.displayPath(item) == path)
+        #expect(tree.snapshot() == before)
+    }
+
     @Test func theWindowsNativeServerSheetConnectsThroughItsOwnEnvironment() async throws {
         _ = NSApplication.shared
         let tree = try TestTree("left/keep", "right/keep"), center = NotificationCenter()

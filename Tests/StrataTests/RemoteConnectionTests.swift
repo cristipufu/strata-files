@@ -356,15 +356,16 @@ struct RemoteConnectionTests {
         #expect(environment.store.servers.isEmpty && environment.store.secrets.isEmpty && environment.copies.discards.isEmpty)
     }
     @Test func savedFTPPasswordStaysWithItsUserHostPortAndProtection() async throws {
-        let saved = try RemoteServer.ftpProfile(address: "user@fixture.invalid:21", protection: .explicit,
+        let saved = try RemoteServer.ftpProfile(address: "user%40example.com@fixture.invalid:21", protection: .explicit,
                                                name: "Fixture", start: "/", editing: nil)
         let environment = Environment([saved], secrets: [saved.id: "Saved"])
-        var host = saved, user = saved, port = saved, plain = saved
+        var host = saved, user = saved, literal = saved, port = saved, plain = saved
         host.host = "other.invalid"
         user.user = "anonymous"
+        literal.user = "user%40example.com"
         port.port = 2121
         plain.ftpProtection = .plain
-        for change in [host, user, port, plain] {
+        for change in [host, user, literal, port, plain] {
             let refused = environment.connections.connect(change)
             await #expect(throws: (any Error).self) { try await refused.value }
         }

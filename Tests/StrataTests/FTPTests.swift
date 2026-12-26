@@ -12,6 +12,26 @@ struct FTPTests {
     }
 
     @Test(arguments: RemoteServer.FTPProtection.allCases)
+    func ftpKeepsTheLoginSeparateFromTheHost(_ mode: RemoteServer.FTPProtection) async throws {
+        let address = "user%40example.com@fixture.invalid:2121/docs"
+        let saved = try RemoteServer.ftpProfile(address: address, protection: mode, name: "Hosted", start: "", editing: nil)
+        #expect(saved.user == "user@example.com" && saved.needsPassword)
+        #expect(saved.address == mode.scheme + "://" + address)
+        for typed in [saved.address, "user@example.com@fixture.invalid:2121/docs"] {
+            let reopened = try RemoteServer.ftpProfile(address: typed, protection: mode, name: "", start: "", editing: nil, saved: [saved])
+            #expect(reopened == saved)
+        }
+
+        let backend = try FTPBackend(server: saved, password: "fixture") { url, user, password, tls, listing, _ in
+            #expect(user == "user@example.com" && password == "fixture")
+            #expect(tls == (mode != .plain) && listing)
+            #expect(url.absoluteString == (mode == .implicit ? "ftps" : "ftp") + "://fixture.invalid:2121/docs/")
+        }
+        defer { backend.close() }
+        #expect(try await backend.list("/docs").isEmpty)
+    }
+
+    @Test(arguments: RemoteServer.FTPProtection.allCases)
     func transportChoiceAndPasswordStayOutOfFilePaths(_ mode: RemoteServer.FTPProtection) async throws {
         let server = try profile(mode)
         let calls = Mutex<[String]>([])
@@ -46,11 +66,13 @@ struct FTPTests {
     }
 
     @Test func ipv6AndControlCharactersInCredentials() async throws {
-        let server = try RemoteServer.ftpProfile(address: "user@[::1]:2121", protection: .explicit, name: "", start: "", editing: nil)
+        let server = try RemoteServer.ftpProfile(address: "user+tag%40example.com@[::1]:2121", protection: .explicit, name: "", start: "", editing: nil)
+        #expect(server.address == "ftpes://user+tag%40example.com@[::1]:2121")
         for password in ["before\0after", "a\rb", "a\nb"] {
             #expect(throws: (any Error).self) { try FTPBackend(server: server, password: password) }
         }
-        let backend = try FTPBackend(server: server, password: "typed") { url, _, _, _, _, _ in
+        let backend = try FTPBackend(server: server, password: "typed") { url, user, _, _, _, _ in
+            #expect(user == "user+tag@example.com")
             #expect(url.absoluteString == "ftp://[::1]:2121/")
         }
         #expect(try await backend.list("/").isEmpty)
@@ -111,7 +133,9 @@ struct FTPTests {
     }
 
     @Test func profilesAndListingsRejectAmbiguousInput() throws {
-        for address in ["ftp://user@host", "ftpes://user:secret@host", "ftpes://host/a/../b", "ftpes://host?q=x", "ftpes://fixture:999999999999999999999999", "ftpes://fixture:65536"] {
+        for address in ["ftp://user@host", "ftpes://user:secret@host", "ftpes://user:%ff@host",
+                        "ftpes://n%00as", "ftpes://n%40as", "ftpes://host/a/../b", "ftpes://host?q=x", "ftpes://host?%ff",
+                        "ftpes://host#%ff", "ftpes://fixture:999999999999999999999999", "ftpes://fixture:65536"] {
             #expect(throws: (any Error).self) { try RemoteServer.ftpProfile(address: address, protection: .explicit, name: "", start: "", editing: nil) }
         }
         for listing in ["type=file;size=1; ../bad\r\n", "type=file;size=-1; abc", "type=file;type=dir;size=0; a",

@@ -40,6 +40,19 @@ struct RemoteServerTests {
         #expect(parsed("ho st") == nil)
     }
 
+    @Test func sftpPassesTheDecodedLoginAsOneSSHArgument() throws {
+        let address = "sftp://dev%40example.com@build-alias:2222/srv"
+        let saved = try RemoteServer.sftpProfile(address: address, name: "Build", startFolder: "", editing: nil, saved: [])
+        #expect(saved.address == address)
+        #expect(saved.user == "dev@example.com" && saved.host == "build-alias" && saved.path == "/srv")
+        #expect(saved.sshArguments.suffix(6) == ["-l", "dev@example.com", "-s", "--", "build-alias", "sftp"])
+        #expect(saved.terminalScript(path: "/srv").contains("'-l' 'dev@example.com' '--' 'build-alias'"))
+        for typed in [saved.address, "dev@example.com@build-alias:2222/srv", "ssh://dev%40example.com@build-alias:2222/srv"] {
+            let reopened = try RemoteServer.sftpProfile(address: typed, name: "", startFolder: "", editing: nil, saved: [saved])
+            #expect(reopened == saved)
+        }
+    }
+
     @Test func theHostComesAfterTheEndOfOptions() throws {
         let server = try #require(parsed("sftp://deploy@web-1:2222/srv"))
         let arguments = server.sshArguments

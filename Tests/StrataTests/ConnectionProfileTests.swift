@@ -4,6 +4,31 @@ import Testing
 @testable import StrataConnections
 
 struct ConnectionProfileTests {
+    @Test func aLiteralPercentEscapeInTheLoginDoesNotSelectAnotherAccount() throws {
+        let address = "user%2540example.com@fixture.invalid"
+        let ftp = try RemoteServer.ftpProfile(address: address, protection: .explicit, name: "", start: "", editing: nil)
+        let sftp = try RemoteServer.sftpProfile(address: address, name: "", startFolder: "", editing: nil, saved: [])
+        #expect(ftp.user == "user%40example.com" && ftp.address == "ftpes://" + address)
+        #expect(sftp.user == "user%40example.com" && sftp.address == "sftp://" + address)
+        let other = "user%40example.com@fixture.invalid"
+        let otherFTP = try RemoteServer.ftpProfile(address: other, protection: .explicit, name: "", start: "", editing: nil, saved: [ftp])
+        let otherSFTP = try RemoteServer.sftpProfile(address: other, name: "", startFolder: "", editing: nil, saved: [sftp])
+        #expect(otherFTP.id != ftp.id && otherSFTP.id != sftp.id)
+    }
+
+    @Test func anInvalidLoginNeverUsesAnonymousFTPOrTheDefaultSSHAccount() throws {
+        for login in ["", "bad%ff", "bad%00", "bad%0d", "bad%0a", "bad%20name", "bad%3Aname", "-option",
+                      "bad%2Fname", "bad%5Cname", "bad%24name", String(repeating: "a", count: 129)] {
+            let address = login + "@fixture.invalid"
+            #expect(RemoteServer.sftp(from: address) == .failure(.user))
+            #expect(throws: RemoteServer.Problem.user) {
+                try RemoteServer.ftpProfile(address: address, protection: .explicit, name: "", start: "", editing: nil)
+            }
+        }
+        #expect(try RemoteServer.sftp(from: "fixture.invalid").get().user == nil)
+        #expect(try RemoteServer.ftpProfile(address: "fixture.invalid", protection: .explicit, name: "", start: "", editing: nil).user == nil)
+    }
+
     @Test func aStartFolderKeepsItsServerSpellingFromTheAddressAndTheFolderField() throws {
         let host = "fixture.invalid", path = "/\u{301}folder"
         let fromAddress = try RemoteServer.sftpProfile(address: host + path, name: "", startFolder: "", editing: nil, saved: [])

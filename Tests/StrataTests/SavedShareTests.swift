@@ -8,6 +8,16 @@ import Testing
         try #require(ShareAddress(ServerConnection.url(from: string).get()))
     }
 
+    @Test(arguments: ["smb", "cifs", "afp", "http", "https"])
+    func aShareKeepsTheAccountAndDropsItsPassword(_ scheme: String) throws {
+        let saved = try address("\(scheme)://user%40example.com:fixture@nas/share")
+        #expect(saved.key.user == "user@example.com" && saved.key.host == "nas")
+        #expect(saved.string == "\(scheme)://user%40example.com@nas/share")
+        #expect(try address("\(scheme)://user@example.com@nas/share").key == saved.key)
+        #expect(try address("\(scheme)://user%2540example.com@nas/share").key != saved.key)
+        #expect(try JSONDecoder().decode(ShareAddress.self, from: JSONEncoder().encode(saved)) == saved)
+    }
+
     @Test func identityIncludesTheAccountPortProtocolAndExactExport() throws {
         let original = try address("smb://user@NAS:1445/Projects%20Team/")
         #expect(try address("cifs://user@nas:1445/Projects Team").key == original.key)

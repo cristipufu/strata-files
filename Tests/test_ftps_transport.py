@@ -150,7 +150,7 @@ class FTPSTransportTests(unittest.TestCase):
         try:
             scheme = "ftps" if mode == "implicit" else "ftp"
             url = f"{scheme}://127.0.0.1:{server.address[1]}/" + ("" if listing else "hello.txt")
-            status = self.read(url.encode(), b"test", b"fixture", mode != "plain", listing, os.fsencode(self.cert) if trust else None,
+            status = self.read(url.encode(), b"user@example.com", b"fixture", mode != "plain", listing, os.fsencode(self.cert) if trust else None,
                                1, accept, STOPPED(lambda _: False))
         finally:
             server.finish()
@@ -173,12 +173,12 @@ class FTPSTransportTests(unittest.TestCase):
             url = f"ftp://127.0.0.1:{server.address[1]}/" + ("staged" if first is None else "")
             reply = ctypes.c_long()
             try:
-                status = self.write(url.encode(), b"user", b"password", True, os.fsencode(self.cert), first, second,
+                status = self.write(url.encode(), b"user@example.com", b"password", True, os.fsencode(self.cert), first, second,
                                     len(payload), 1, provide, STOPPED(lambda _: False), ctypes.byref(reply))
             finally:
                 server.finish()
             self.assertEqual(status, 0, server.commands)
-            self.assertLess(server.commands.index("AUTH TLS"), server.commands.index("USER user"))
+            self.assertLess(server.commands.index("AUTH TLS"), server.commands.index("USER user@example.com"))
             if first:
                 start = server.commands.index("RNFR ./from")
                 self.assertEqual(server.commands[start + 1], "RNTO ./to")
@@ -191,7 +191,7 @@ class FTPSTransportTests(unittest.TestCase):
             status, received, commands = self.transfer(listing=listing)
             self.assertEqual(status, 0, commands)
             self.assertEqual(received, expected)
-            self.assertLess(commands.index("AUTH TLS"), commands.index("USER test"))
+            self.assertLess(commands.index("AUTH TLS"), commands.index("USER user@example.com"))
             self.assertIn("PROT P", commands)
 
     def test_implicit_and_explicitly_selected_plain_ftp(self):
@@ -200,6 +200,7 @@ class FTPSTransportTests(unittest.TestCase):
                 status, received, commands = self.transfer(listing=False, mode=mode)
                 self.assertEqual(status, 0, commands)
                 self.assertEqual(received, b"a\x00b")
+                self.assertIn("USER user@example.com", commands)
                 self.assertEqual("PROT P" in commands, mode == "implicit")
                 self.assertFalse(any(command.startswith("AUTH ") for command in commands))
 
@@ -208,8 +209,7 @@ class FTPSTransportTests(unittest.TestCase):
             status, received, commands = self.transfer(offer=offer, trust=trust)
             self.assertNotEqual(status, 0)
             self.assertEqual(received, b"")
-            self.assertNotIn("USER test", commands)
-            self.assertNotIn("PASS fixture", commands)
+            self.assertFalse(any(command.startswith(("USER ", "PASS ")) for command in commands))
 
 
 if __name__ == "__main__":
