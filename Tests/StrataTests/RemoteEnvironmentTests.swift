@@ -93,6 +93,11 @@ struct RemoteEnvironmentTests {
                 clipboard: testEnvironment.services.clipboard,
                 directories: reader)
         }
+
+        func connectionSheet(editing: SavedConnection? = nil) -> ConnectToServerController {
+            ConnectToServerController(editing: editing, settings: services.connectionSettings, shares: remote.shares,
+                                      mounts: ServerMountSession(mounter: .unavailable), connections: remote.connections, sshHosts: { [] })
+        }
     }
 
     private func server(_ id: String = UUID().uuidString, name: String) -> RemoteServer {
@@ -498,6 +503,41 @@ struct RemoteEnvironmentTests {
         #expect(tree.snapshot() == before)
     }
 
+    private func connectAndDisconnect(_ form: ConnectToServerController, in environment: Environment,
+                                      expectingSecret secret: String?) async throws -> RemoteServer {
+        let connect = try #require(views(form.view, of: NSButton.self).first { $0.action == NSSelectorFromString("connect:") })
+        try #require(connect.sendAction(connect.action, to: connect.target))
+        await (try #require(form.connecting)).value
+        let saved = try #require(environment.remote.servers.all.first)
+        await environment.remote.sessions.disconnect(saved.id)
+        let logins = environment.network.logins.withLock { $0 }
+        #expect(logins.map(\.0) == [saved])
+        #expect(logins.first?.1 == secret)
+        return saved
+    }
+
+    @Test func theNativeSheetConnectsToTigrisWithTheExactAccessKeyID() async throws {
+        _ = NSApplication.shared
+        let tree = try TestTree("fixture/keep")
+        let environment = try Environment(tree, folder: "fixture", notifications: NotificationCenter())
+        let before = tree.snapshot()
+        environment.services.connectionSettings.kind = .s3
+        let form = environment.connectionSheet()
+        let fields = views(form.view, of: NSTextField.self).filter { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor }
+        try #require(fields.count == 6)
+        let region = fields[2], endpoint = fields[3], keyID = fields[4]
+        let secret = try #require(fields.last as? NSSecureTextField)
+        region.stringValue = "auto"
+        endpoint.stringValue = "t3.storage.dev"
+        keyID.stringValue = "tid_ExampleKey_123"
+        secret.stringValue = "tsec_test_only"
+        let saved = try await connectAndDisconnect(form, in: environment, expectingSecret: "tsec_test_only")
+        #expect(saved.kind == .s3 && saved.host == "t3.storage.dev" && saved.region == "auto")
+        #expect(saved.accessKeyID == "tid_ExampleKey_123")
+        #expect(environment.network.backend.requests == ["/"])
+        #expect(tree.snapshot() == before)
+    }
+
     @Test(arguments: [ServerConnectionSettings.Kind.ftp, .sftp])
     func theNativeSheetSavesAndReopensTheSameLogin(_ kind: ServerConnectionSettings.Kind) async throws {
         _ = NSApplication.shared
@@ -505,13 +545,8 @@ struct RemoteEnvironmentTests {
         let environment = try Environment(tree, folder: "fixture", notifications: NotificationCenter())
         defer { withExtendedLifetime(environment) {} }
         let before = tree.snapshot()
-        let settings = environment.services.connectionSettings, remote = environment.remote
-        settings.kind = kind
-        func sheet(editing: SavedConnection? = nil) -> ConnectToServerController {
-            ConnectToServerController(editing: editing, settings: settings, shares: remote.shares,
-                                      mounts: ServerMountSession(mounter: .unavailable), connections: remote.connections, sshHosts: { [] })
-        }
-        let form = sheet()
+        environment.services.connectionSettings.kind = kind
+        let form = environment.connectionSheet()
         let address = "user%40example.com@fixture.invalid"
         let field = try #require(views(form.view, of: NSComboBox.self).first)
         field.stringValue = address
@@ -519,21 +554,14 @@ struct RemoteEnvironmentTests {
             let password = try #require(views(form.view, of: NSSecureTextField.self).first { !$0.isHiddenOrHasHiddenAncestor })
             password.stringValue = "typed password"
         }
-        let connect = try #require(views(form.view, of: NSButton.self).first { $0.action == NSSelectorFromString("connect:") })
-        try #require(connect.sendAction(connect.action, to: connect.target))
-        await (try #require(form.connecting)).value
-        let saved = try #require(remote.servers.all.first)
-        await remote.sessions.disconnect(saved.id)
+        let saved = try await connectAndDisconnect(form, in: environment, expectingSecret: kind == .ftp ? "typed password" : nil)
         #expect(saved.user == "user@example.com" && saved.host == "fixture.invalid")
-        let logins = environment.network.logins.withLock { $0 }
-        #expect(logins.map(\.0) == [saved])
-        #expect(logins.first?.1 == (kind == .ftp ? "typed password" : nil))
-        let editing = sheet(editing: .server(saved))
+        let editing = environment.connectionSheet(editing: .server(saved))
         let canonical = (kind == .ftp ? "ftpes://" : "sftp://") + address
         #expect(views(editing.view, of: NSComboBox.self).first?.stringValue == canonical)
-        let item = remote.copies.top(of: saved.id).appending(path: "notes")
+        let item = environment.remote.copies.top(of: saved.id).appending(path: "notes")
         let path = kind == .ftp ? canonical + "/notes" : "user@example.com@fixture.invalid:/notes"
-        #expect(remote.copies.displayPath(item) == path)
+        #expect(environment.remote.copies.displayPath(item) == path)
         #expect(tree.snapshot() == before)
     }
 

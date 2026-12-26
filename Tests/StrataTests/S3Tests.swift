@@ -48,12 +48,13 @@ struct S3Tests {
         #expect(!link.absoluteString.contains(temporary.secretAccessKey))
     }
 
-    @Test func aCustomEndpointReceivesTheLiteralAccessKeyIDInTheHeader() {
+    @Test(arguments: [("storage.example", "build+docs@example-team.org"), ("t3.storage.dev", "tid_ExampleKey_123")])
+    func aCustomEndpointReceivesTheLiteralAccessKeyIDInTheHeader(_ endpoint: String, _ keyID: String) {
         var account = credentials
-        account.accessKeyID = "build+docs@example-team.org"
-        let headers = S3Signer.sign(method: "GET", host: "storage.example", path: "/bucket/", query: [], headers: [:],
+        account.accessKeyID = keyID
+        let headers = S3Signer.sign(method: "GET", host: endpoint, path: "/bucket/", query: [], headers: [:],
                                     payloadHash: S3Signer.emptyHash, credentials: account, region: "auto", date: date)
-        #expect(headers["Authorization"]?.hasPrefix("AWS4-HMAC-SHA256 Credential=build+docs@example-team.org/20130524/auto/s3/aws4_request,") == true)
+        #expect(headers["Authorization"]?.hasPrefix("AWS4-HMAC-SHA256 Credential=\(keyID)/20130524/auto/s3/aws4_request,") == true)
     }
 
     @Test func getObject() {
