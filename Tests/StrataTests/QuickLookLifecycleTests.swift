@@ -115,15 +115,9 @@ struct QuickLookLifecycleTests {
         try Data([0, 1, 0, 2]).write(to: tree.url("binary.swift"))
         let services = testEnvironment.services
         var pending: DispatchWorkItem?
-        var deferredFallback: (() -> Void)?
-        // Let the real decoder reject the binary file, but deliver its fallback only after the window closes.
+        let fallback = DeferredQuickLookFallback()
         let inspector = InspectorViewController(services: services, previewScheduler: { pending = $0 },
-                                               makePreview: { entry, fallback in
-            RichPreview.makeView(for: entry.url, contentType: entry.contentType, preferences: services.preferences,
-                                 clipboard: services.clipboard, media: services.mediaAnalysis) {
-                deferredFallback = fallback
-            }
-        })
+                                               makePreview: fallback.factory(for: tree.url("binary.swift"), in: services))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 700),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -139,8 +133,7 @@ struct QuickLookLifecycleTests {
         window.close()
         try #require(native.isClosed)
         await rich.loadingTask?.value
-        let fallback = try #require(deferredFallback)
-        fallback()
+        try fallback.deliver()
         #expect(!rich.isLoading)
         #expect(native.isClosed && native.previewItem == nil)
         #expect(inspector.richPreview == nil && rich.superview == nil)

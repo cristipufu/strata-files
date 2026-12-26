@@ -393,7 +393,9 @@ struct InspectorProviderTests {
         let second = try Environment(tree, folder: "second")
 
         var scheduled: [DispatchWorkItem] = []
-        let inspector = InspectorViewController(services: first.services, previewScheduler: { scheduled.append($0) })
+        let fallback = DeferredQuickLookFallback()
+        let inspector = InspectorViewController(services: first.services, previewScheduler: { scheduled.append($0) },
+                                               makePreview: fallback.factory(for: broken, in: first.services))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 700),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -463,7 +465,7 @@ struct InspectorProviderTests {
         await inspector.previewAvailability.task?.value
         #expect(inspector.richPreview != nil)
 
-        // RichPreview fallback to Quick Look is refused if the file becomes a placeholder before fallback completes.
+        // The copy can become a placeholder between the decoder rejecting it and the Inspector handling the fallback.
         state.set(broken, missing: false)
         let brokenEntry = try #require(FileEntry(url: broken))
         inspector.show(entries: [brokenEntry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
@@ -472,11 +474,10 @@ struct InspectorProviderTests {
         work.perform()
         await inspector.previewAvailability.task?.value
         let rich = try #require(inspector.richPreview as? PreviewView)
-        state.set(broken, missing: true)
-        for _ in 0..<200 where rich.isLoading {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        await rich.loadingTask?.value
         #expect(!rich.isLoading)
+        state.set(broken, missing: true)
+        try fallback.deliver()
         #expect(inspector.preview.previewItem == nil && inspector.preview.isHidden)
 
         // Symlinks never read Dimensions, Summary or RichPreview/QuickLook even when their targets are fetched.
