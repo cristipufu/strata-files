@@ -325,6 +325,135 @@ struct CommandCatalogTests {
         }
     }
 
+    @Test(arguments: BrowserViewMode.allCases)
+    func openInOtherPaneUsesOnlyTheTabOnShow(_ mode: BrowserViewMode) async throws {
+        let tree = try TestTree("left/chosen/file", "right/", "background/")
+        let before = tree.snapshot()
+        let controller = try window(at: tree.url("left"), other: tree.url("background"))
+        defer { controller.close() }
+        let left = controller.pane, background = controller.panes[1]
+        let right = try #require(controller.openPaneTab(at: tree.url("right"), inSide: 1))
+        for pane in controller.allPanes { await pane.browser.directoryReads.task?.value }
+        let previous = right.destination, chosen = tree.url("left/chosen")
+        left.browser.setMode(mode, remember: false)
+        try #require(controller.focusTab(left))
+        left.browser.select([chosen])
+        let command = StrataCommand.openInOtherPane
+        let context = try #require(item(command.id, in: left.browser.contextMenu()))
+        #expect(controller.validateMenuItem(command.menuItem()) && offered(command, by: controller))
+        #expect(context.target === controller && controller.validateMenuItem(context))
+        #expect(NSApp.sendAction(command.action, to: context.target, from: context))
+        await right.browser.directoryReads.task?.value
+
+        #expect(controller.pane === left && left.browser.selectedURLs.map(\.path) == [chosen.path])
+        #expect((controller.window?.firstResponder as? NSView)?.isDescendant(of: left.host.view) == true)
+        #expect(left.location.lastPathComponent == "left" && left.history.back.isEmpty)
+        #expect(controller.panes[1] === right && controller.allPanes.count == 3)
+        #expect(background.location.lastPathComponent == "background" && background.history.back.isEmpty)
+        #expect(right.location.path == PathSpelling.short(chosen))
+        #expect(right.browser.nodes.map(\.entry.name) == ["file"])
+        #expect(right.history.back == [previous])
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test func openInOtherPaneShortcutWorksFromTheRightWithoutPaneTabs() async throws {
+        let tree = try TestTree("left/", "right/inner/chosen/")
+        testEnvironment.preferences.tabsInPanes = false
+        let controller = try window(at: tree.url("left"), other: tree.url("right"))
+        defer { controller.close() }
+        let left = controller.panes[0], right = controller.panes[1]
+        for pane in controller.panes { await pane.browser.directoryReads.task?.value }
+        right.browser.setMode(.columns, remember: false)
+        try #require(controller.focusTab(right))
+        right.browser.select([tree.url("right/inner")])
+        let scroll = try #require(right.browser.columns.view as? NSScrollView)
+        let child = try #require(scroll.documentView?.subviews.compactMap { $0 as? ColumnPane }.first { !$0.isRoot })
+        await child.directoryReads.task?.value
+        let chosen = tree.url("right/inner/chosen")
+        right.browser.select([chosen])
+        try withMainMenu { menu in
+            testEnvironment.services.shortcuts.install(menu)
+            let entry = try #require(item(StrataCommand.openInOtherPane.id, in: menu))
+            #expect(entry.target == nil && keys(entry) == "⌥⌘O")
+            #expect(items(in: menu).filter { keys($0) == "⌥⌘O" }.count == 1)
+            entry.target = controller
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .option],
+                timestamp: 0, windowNumber: controller.window?.windowNumber ?? 0, context: nil,
+                characters: "ø", charactersIgnoringModifiers: "o", isARepeat: false, keyCode: 31))
+            #expect(menu.performKeyEquivalent(with: event))
+        }
+        #expect(controller.pane === right && controller.allPanes.count == 2)
+        #expect(left.location.path == PathSpelling.short(chosen))
+    }
+
+    @Test func openInOtherPaneNeedsTwoPanesAndExactlyOneFolder() async throws {
+        let tree = try TestTree("left/a/", "left/b/", "left/Tool.app/Contents/", "left/file", "right/")
+        let controller = try window(at: tree.url("left"), other: tree.url("right"))
+        defer { controller.close() }
+        for pane in controller.panes { await pane.browser.directoryReads.task?.value }
+        let source = controller.browser, right = controller.panes[1]
+        source.setMode(.list, remember: false)
+        func checkUnavailable(_ paths: [String]) throws {
+            source.select(paths.map(tree.url))
+            try #require(source.selectedURLs.count == paths.count)
+            let command = StrataCommand.openInOtherPane
+            #expect(!controller.validateMenuItem(command.menuItem()) && !offered(command, by: controller))
+            #expect(item(command.id, in: source.contextMenu()) == nil)
+            controller.openInOtherPane(nil)
+            #expect(right.history.back.isEmpty && right.location.lastPathComponent == "right")
+        }
+        for paths in [[], ["left/file"], ["left/Tool.app"], ["left/a", "left/b"]] { try checkUnavailable(paths) }
+        controller.toggleDualPane(nil)
+        try checkUnavailable(["left/a"])
+        #expect(!controller.isDualPane && controller.allPanes.count == 1)
+    }
+
+    @Test func openInOtherPaneRechecksBothTabsAndTheSourceSelection() async throws {
+        let tree = try TestTree("left/a/", "left/b/", "right/", "next/")
+        let controller = try window(at: tree.url("left"), other: tree.url("right"))
+        defer { controller.close() }
+        for pane in controller.panes { await pane.browser.directoryReads.task?.value }
+        let left = controller.pane, right = controller.panes[1], command = StrataCommand.openInOtherPane
+        let chosen = tree.url("left/a")
+        left.browser.setMode(.list, remember: false)
+        left.browser.select([chosen])
+        func capture() throws -> () -> Void {
+            let context = try #require(item(command.id, in: left.browser.contextMenu()))
+            let palette = try #require(controller.paletteCommand(command))
+            return {
+                #expect(!controller.validateMenuItem(context))
+                controller.openInOtherPane(context)
+                palette.run()
+                #expect(right.history.back.isEmpty && left.history.back.isEmpty)
+            }
+        }
+        let selection = try capture()
+        left.browser.select([tree.url("left/b")])
+        selection()
+        let location = try capture()
+        controller.navigate(to: tree.url("next"), recordHistory: false)
+        #expect(!controller.validateMenuItem(command.menuItem()))
+        controller.navigate(to: tree.url("left"), select: tree.url("left/b"), recordHistory: false)
+        await left.browser.directoryReads.task?.value
+        location()
+        let view = try capture()
+        left.browser.setMode(.grid, remember: false)
+        view()
+        left.browser.select([chosen])
+        let folder = try capture()
+        left.browser.showResults([try #require(FileEntry(url: chosen))], total: 1)
+        left.browser.select([chosen])
+        folder()
+        let tab = try capture()
+        let next = try #require(controller.openPaneTab(at: tree.url("next"), inSide: 1))
+        try #require(controller.focusTab(left))
+        tab()
+        #expect(next.location.lastPathComponent == "next" && next.history.back.isEmpty)
+        try #require(controller.commandItems().first { $0.commandID == command.id }).run()
+        #expect(next.location.path == PathSpelling.short(chosen))
+        #expect(controller.pane === left && left.browser.isShowingResults)
+    }
+
     @Test func swapPanesTakesKeysNoOtherCommandHas() throws {
         withMainMenu { menu in
             let shortcuts = testEnvironment.services.shortcuts
