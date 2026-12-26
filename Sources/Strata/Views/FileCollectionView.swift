@@ -11,7 +11,7 @@ protocol FileCollectionHost: AnyObject {
 /// becoming key or not, redraws the selection's emphasis. Files are dragged out of it and dropped onto it; a drag out
 /// of a read-only or server copy offers only what `FileDrop.sourceMask` allows. Each adds its own moves
 /// (`move(for:plain:extend:)`), clicks and menus.
-class FileCollectionView: NSCollectionView {
+class FileCollectionView: NSCollectionView, FileViewDragSource {
     weak var host: (any FileCollectionHost)?
     let copies: CopyProviders
     private var windowObservers: [NSObjectProtocol] = []
@@ -46,7 +46,11 @@ class FileCollectionView: NSCollectionView {
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
-        super.draggingEnded(sender)
+        DragFacts.end(sender)
+        // This destination callback is optional. NSView has no implementation to fall back to.
+        if NSCollectionView.instancesRespond(to: #selector(NSDraggingDestination.draggingEnded(_:))) {
+            super.draggingEnded(sender)
+        }
         host?.endDrop()
     }
 

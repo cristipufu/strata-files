@@ -7,6 +7,7 @@
     "other"
   ],
   "strings": {
+    " alias": " alias",
     " copy": " salinan",
     " copy %@": " salinan %@",
     "%@ (%lld bytes)": {
@@ -1083,6 +1084,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS tidak mengizinkan item sistem ini dipindahkan ke Tong Sampah atau dihapus.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS melindungi Tong Sampah. Aktifkan Strata Files di Privasi & Keamanan ▸ Akses Disk Penuh.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS melindungi lokasi ini. Berikan Akses Disk Penuh kepada Strata Files untuk menelusurinya.",
+    "Make Alias": "Buat Alias",
     "Manage Actions…": "Kelola Tindakan…",
     "Manage Connections…": "Kelola Koneksi…",
     "Markup": "Markah",

@@ -4,6 +4,7 @@
   "code": "zh-Hans",
   "maintainers": [],
   "strings": {
+    " alias": "的替身",
     " copy": "_副本",
     " copy %@": "_副本%@",
     "%@ (%lld bytes)": {
@@ -1080,6 +1081,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS 不允许将此系统项目移到废纸篓或删除。",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS会保护废纸篓。请在“隐私与安全性”▸“完全磁盘访问权限”中打开Strata Files。",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS会保护此位置。请授予Strata Files完全磁盘访问权限以浏览此位置。",
+    "Make Alias": "制作替身",
     "Manage Actions…": "管理操作…",
     "Manage Connections…": "管理连接…",
     "Markup": "标记",

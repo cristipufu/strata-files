@@ -1,7 +1,7 @@
 import AppKit
 
 /// The file list. Typing filters the folder instead of jumping to the first match; Return and Space follow Finder.
-class FileOutlineView: NSOutlineView {
+class FileOutlineView: NSOutlineView, FileViewDragSource {
     var onType: ((String) -> Void)?
     var onBackspace: (() -> Bool)?
     var onEscape: (() -> Bool)?
@@ -104,6 +104,7 @@ class FileOutlineView: NSOutlineView {
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
+        DragFacts.end(sender)
         isReceivingDrag = false
         // No super: NSTableView doesn't implement this optional NSDraggingDestination method, and calling it throws
         // inside the drag's completion, which leaves the app unable to start another drag.

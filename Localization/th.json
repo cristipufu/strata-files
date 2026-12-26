@@ -7,6 +7,7 @@
     "other"
   ],
   "strings": {
+    " alias": " นามแฝง",
     " copy": " สำเนา",
     " copy %@": " สำเนา %@",
     "%@ (%lld bytes)": {
@@ -1083,6 +1084,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS ไม่อนุญาตให้ย้ายรายการระบบนี้ไปยังถังขยะหรือลบออก",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS ปกป้องถังขยะอยู่ เปิดใช้ Strata Files ในความเป็นส่วนตัวและความปลอดภัย ▸ การเข้าถึงดิสก์ทั้งหมด",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS ปกป้องตำแหน่งนี้อยู่ ให้สิทธิ์การเข้าถึงดิสก์ทั้งหมดแก่ Strata Files เพื่อเปิดดู",
+    "Make Alias": "สร้างนามแฝง",
     "Manage Actions…": "จัดการการทำงาน…",
     "Manage Connections…": "จัดการการเชื่อมต่อ…",
     "Markup": "ทำเครื่องหมาย",

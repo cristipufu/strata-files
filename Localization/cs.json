@@ -4,6 +4,7 @@
   "code": "cs",
   "maintainers": [],
   "strings": {
+    " alias": " (zástupce)",
     " copy": " (kopie)",
     " copy %@": " (kopie %@)",
     "%@ (%lld bytes)": {
@@ -1298,6 +1299,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS nedovoluje tuto systémovou položku přesunout do koše ani smazat.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS chrání koš. Zapněte Strata Files v Soukromí a zabezpečení ▸ Plný přístup k disku.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS toto umístění chrání. Chcete-li ho procházet, udělte aplikaci Strata Files plný přístup k disku.",
+    "Make Alias": "Vytvořit zástupce",
     "Manage Actions…": "Spravovat akce…",
     "Manage Connections…": "Spravovat připojení…",
     "Markup": "Anotace",

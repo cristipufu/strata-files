@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 import uuid
+import warnings
 from unittest.mock import patch
 
 
@@ -312,7 +313,7 @@ class MutationAuditTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
-    def test_making_a_folder_is_found_however_it_is_spelled(self):
+    def test_audit_finds_folder_creation_and_finder_alias_writes_and_closes_the_source(self):
         with tempfile.TemporaryDirectory(prefix="strata-mutation-audit-") as folder:
             root = Path(folder)
             (root / "Sources").mkdir()
@@ -320,11 +321,16 @@ class MutationAuditTests(unittest.TestCase):
                 "func plain() {\n    _ = mkdir(path, 0o700)\n}\n"
                 "func relative() {\n    _ = mkdirat(fd, name, 0o700)\n}\n"
                 "func foundation() {\n    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)\n}\n"
-                "func lookalike() {\n    _ = makemkdir(path)\n    // mkdir(path) in a comment\n}\n")
+                "func alias() {\n    try URL.writeBookmarkData(bookmark, to: url)\n}\n"
+                "func lookalike() {\n    _ = makemkdir(path)\n    rewriteBookmarkData(data)\n    // mkdir(path) in a comment\n}\n")
             previous = os.getcwd()
             try:
                 os.chdir(folder)
-                self.assertEqual(set(audit.audit()), {("Folders", "plain"), ("Folders", "relative"), ("Folders", "foundation")})
+                with warnings.catch_warnings(record=True) as issues:
+                    warnings.simplefilter("always", ResourceWarning)
+                    found = audit.audit()
+                self.assertEqual([str(w.message) for w in issues if issubclass(w.category, ResourceWarning)], [])
+                self.assertEqual(set(found), {("Folders", "plain"), ("Folders", "relative"), ("Folders", "foundation"), ("Folders", "alias")})
             finally:
                 os.chdir(previous)
 

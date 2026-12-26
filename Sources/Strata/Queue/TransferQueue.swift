@@ -44,18 +44,19 @@ package final class TransferQueue {
     /// copied file is read back and compared (SHA-256). When the job finishes, its undo is registered on `undo`.
     @discardableResult
     package func enqueue(_ sources: [URL], to destination: URL, mode: TransferMode, verify: Bool? = nil,
-                 undo: UndoManager?, conflicts: ConflictResolver) -> TransferJob {
-        var options = TransferEngine.Options()
-        options.verify = verify ?? preferences.verifyCopies
-        return enqueue(sources, to: destination, mode: mode, options: options, undo: undo, conflicts: conflicts)
+                         undo: UndoManager?, conflicts: ConflictResolver, expected: TransferSelection? = nil) -> TransferJob {
+        var options = defaultOptions
+        if let verify { options.verify = verify }
+        return enqueue(sources, to: destination, mode: mode, options: options, undo: undo, conflicts: conflicts, expected: expected)
     }
 
     @discardableResult
     package func enqueue(_ sources: [URL], to destination: URL, mode: TransferMode, options: TransferEngine.Options,
-                 undo: UndoManager?, conflicts: ConflictResolver) -> TransferJob {
+                         undo: UndoManager?, conflicts: ConflictResolver, expected: TransferSelection? = nil) -> TransferJob {
         let folder = destination.lexicallyStandardized
         let moves = sources.map { TransferMove(from: $0.lexicallyStandardized, to: folder.appending(path: $0.lastPathComponent)) }
-        return enqueue(moves: moves, destination: folder, mode: mode, options: options, undo: undo, conflicts: conflicts)
+        return enqueue(moves: moves, destination: folder, mode: mode, options: options, undo: undo, conflicts: conflicts,
+                       expected: expected?.sources, expectedFolder: expected?.folder)
     }
 
     /// Item-by-item destinations, for undoing moves whose items came from different folders.
@@ -63,13 +64,14 @@ package final class TransferQueue {
     package func enqueue(moves: [TransferMove], destination: URL? = nil, mode: TransferMode,
                  options: TransferEngine.Options? = nil, undo: UndoManager?, conflicts: ConflictResolver,
                  logHistory: Bool = true, actionName: String? = nil, containers: [URL] = [],
-                 containerOwnership: CreatedFolders? = nil, expected: [String: FileIdentity]? = nil) -> TransferJob {
+                 containerOwnership: CreatedFolders? = nil, expected: [String: FileIdentity]? = nil,
+                 expectedFolder: FileIdentity? = nil) -> TransferJob {
         // An archive opened as a folder is a temporary copy: nothing goes into it, and what leaves it is copied.
         let moves = moves.filter { !ReadOnlyCopies.contains($0.to, copies: copies) }
         let mode = mode == .move && moves.contains(where: { ReadOnlyCopies.contains($0.from, copies: copies) }) ? .copy : mode
         let folder = destination ?? moves.first?.to.deletingLastPathComponent() ?? URL(fileURLWithPath: "/")
         let job = TransferJob(mode: mode, moves: moves, destination: folder, options: options ?? defaultOptions, undo: undo,
-                              conflicts: conflicts, queue: self, expected: expected)
+                              conflicts: conflicts, queue: self, expected: expected, expectedFolder: expectedFolder)
         job.logsHistory = logHistory
         job.actionName = actionName
         job.containers = containerOwnership ?? CreatedFolders(containers)

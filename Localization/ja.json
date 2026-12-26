@@ -4,6 +4,7 @@
   "code": "ja",
   "maintainers": [],
   "strings": {
+    " alias": "のエイリアス",
     " copy": "のコピー",
     " copy %@": "のコピー %@",
     "%@ (%lld bytes)": {
@@ -1080,6 +1081,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOSでは、このシステム項目をゴミ箱に移動したり削除したりすることはできません。",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOSはゴミ箱を保護しています。「プライバシーとセキュリティ」▸「フルディスクアクセス」でStrata Filesをオンにしてください。",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOSはこの場所を保護しています。ブラウズするには、Strata Filesにフルディスクアクセスを許可してください。",
+    "Make Alias": "エイリアスを作成",
     "Manage Actions…": "アクションを管理…",
     "Manage Connections…": "接続を管理…",
     "Markup": "マークアップ",

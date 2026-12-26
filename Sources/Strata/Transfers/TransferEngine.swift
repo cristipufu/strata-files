@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import StrataSupport
 
 /// The blocking work behind transfers. Everything here runs on a job's worker queue.
 package nonisolated enum TransferEngine {
@@ -253,6 +254,10 @@ package nonisolated enum TransferEngine {
         }
 
         private var stillMeansDestination: Bool {
+            if let expected = item.expectedFolder {
+                let folder = RealPath.of(item.destination.deletingLastPathComponent().path)
+                guard FileIdentity.read(folder) == expected else { return false }
+            }
             // Keep Both and a name that became vacant still belong to the folder the user saw.
             if !replacing { return original?.ownsParent(of: item.destination) ?? true }
             guard let original else { return false }

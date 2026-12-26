@@ -4,6 +4,7 @@
   "code": "ko",
   "maintainers": [],
   "strings": {
+    " alias": " 가상본",
     " copy": " 복사본",
     " copy %@": " 복사본 %@",
     "%@ (%lld bytes)": {
@@ -1080,6 +1081,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS는 이 시스템 항목을 휴지통으로 이동하거나 삭제하는 것을 허용하지 않습니다.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS는 휴지통을 보호합니다. 개인정보 보호 및 보안 ▸ 전체 디스크 접근 권한에서 Strata Files를 켜십시오.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS는 이 위치를 보호합니다. 탐색하려면 Strata Files에 전체 디스크 접근 권한을 부여하십시오.",
+    "Make Alias": "가상본 만들기",
     "Manage Actions…": "동작 관리…",
     "Manage Connections…": "연결 관리…",
     "Markup": "마크업",

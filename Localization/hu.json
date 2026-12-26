@@ -4,6 +4,7 @@
   "code": "hu",
   "maintainers": [],
   "strings": {
+    " alias": " álneve",
     " copy": " másolata",
     " copy %@": " másolata %@",
     "%@ (%lld bytes)": {
@@ -1189,6 +1190,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "A macOS nem engedi ennek a rendszerelemnek a Kukába helyezését vagy törlését.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "A macOS védi a Kukát. Kapcsolja be a Strata Files alkalmazást itt: Adatvédelem és biztonság ▸ Teljes lemezhozzáférés.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "A macOS védi ezt a helyet. A böngészéséhez adjon teljes lemezhozzáférést a Strata Files alkalmazásnak.",
+    "Make Alias": "Álnév létrehozása",
     "Manage Actions…": "Műveletek kezelése…",
     "Manage Connections…": "Kapcsolatok kezelése…",
     "Markup": "Jelölés",

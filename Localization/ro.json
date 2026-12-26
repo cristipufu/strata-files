@@ -4,6 +4,7 @@
   "code": "ro",
   "maintainers": [],
   "strings": {
+    " alias": " alias",
     " copy": " copie",
     " copy %@": " copie %@",
     "%@ (%lld bytes)": {
@@ -1298,6 +1299,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS nu permite mutarea acestui articol de sistem în Coș sau ștergerea lui.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS protejează Coșul. Activează Strata Files în Confidențialitate și securitate ▸ Acces complet la disc.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS protejează această locație. Acordă-i Strata Files acces complet la disc pentru a o răsfoi.",
+    "Make Alias": "Creează alias",
     "Manage Actions…": "Gestionează acțiunile…",
     "Manage Connections…": "Gestionează conexiunile…",
     "Markup": "Adnotare",

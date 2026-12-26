@@ -603,14 +603,12 @@ package nonisolated enum Archiver {
         let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true && !isSymlink(item)
         // Folders have no extension to keep, except packages ("Foo.app" → "Foo 2.app").
         let keepsExtension = !isFolder || (try? item.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
-        for n in 1...10_000 {
-            let candidate = n == 1 ? name : FileOps.name(name, adding: " \(n)", keepingExtension: keepsExtension)
+        return try ExclusiveRename.claim(name, keepingExtension: keepsExtension) { candidate in
             let destination = folder.appending(path: candidate, directoryHint: isFolder ? .isDirectory : .notDirectory)
             let code = TransferEngine.rename(item, to: destination, supportsExclusiveRename: supportsExclusiveRename)
-            if code == 0 { return destination }
-            if code != EEXIST { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+            guard code == 0 else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+            return destination
         }
-        throw Failure(message: String(localized: "No free name for “\(name)”."))
     }
 
     /// `url`, or `name 2.ext`, `name 3.ext`… when it's taken (a dangling link counts as taken). For staging only:

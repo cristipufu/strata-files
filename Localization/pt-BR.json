@@ -4,6 +4,7 @@
   "code": "pt-BR",
   "maintainers": [],
   "strings": {
+    " alias": " atalho",
     " copy": " cópia",
     " copy %@": " cópia %@",
     "%@ (%lld bytes)": {
@@ -1189,6 +1190,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "O macOS não permite mover este item do sistema para o Lixo nem apagá-lo.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "O macOS protege a Lixeira. Ative o Strata Files em Privacidade e Segurança ▸ Acesso Total ao Disco.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "O macOS protege este local. Conceda Acesso Total ao Disco ao Strata Files para navegar por ele.",
+    "Make Alias": "Criar Atalho",
     "Manage Actions…": "Gerenciar Ações…",
     "Manage Connections…": "Gerenciar conexões…",
     "Markup": "Marcação",

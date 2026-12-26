@@ -4,6 +4,7 @@
   "code": "fr",
   "maintainers": [],
   "strings": {
+    " alias": " alias",
     " copy": " copie",
     " copy %@": " copie %@",
     "%@ (%lld bytes)": {
@@ -1189,6 +1190,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS ne permet pas de déplacer cet élément système dans la corbeille ni de le supprimer.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS protège la corbeille. Activez Strata Files dans Confidentialité et sécurité ▸ Accès complet au disque.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS protège cet emplacement. Accordez à Strata Files l’accès complet au disque pour le parcourir.",
+    "Make Alias": "Créer un alias",
     "Manage Actions…": "Gérer les actions…",
     "Manage Connections…": "Gérer les connexions…",
     "Markup": "Annoter",

@@ -7,7 +7,7 @@ import AppKit
 final class DragFacts {
     nonisolated struct Fact: Sendable {
         let realPath: String
-        let device: dev_t?
+        let identity: FileIdentity?
         let opens: Bool
         let isPackage: Bool
         /// A folder itself, not a link to one.
@@ -16,14 +16,40 @@ final class DragFacts {
         let canChangeContents: Bool
     }
 
-    private static var current: DragFacts?
+    private static var active: [Int: DragFacts] = [:]
+    private weak var drag: NSDraggingInfo?
 
-    /// The facts of the drag `info` belongs to; a new drag starts afresh.
+    /// AppKit identifies one drag across callbacks by its sequence. Another drag can
+    /// start before the first is accepted. Keep neither its source nor its pasteboard alive.
     static func of(_ info: NSDraggingInfo) -> DragFacts {
-        if let current, current.sequence == info.draggingSequenceNumber { return current }
-        let facts = DragFacts(sequence: info.draggingSequenceNumber, read: DragFacts.read)
-        current = facts
+        let sequence = info.draggingSequenceNumber
+        if let facts = active[sequence] {
+            facts.drag = info
+            return facts
+        }
+        active = active.filter { $0.value.drag != nil && $0.value.drag !== info }
+        let facts = DragFacts(sequence: sequence, read: DragFacts.read)
+        facts.drag = info
+        active[facts.sequence] = facts
         return facts
+    }
+
+    /// Leaving a view can lead into another one. Only the end of the drag releases
+    /// the cache. An accepted drop still holds its own reads until its decision.
+    static func end(_ info: NSDraggingInfo) {
+        active[info.draggingSequenceNumber] = nil
+    }
+
+    private var displayed: FileDragOffer?
+
+    /// The keys can go up before a busy main thread takes the drop. Keep what the
+    /// pointer last showed while the button was down, even for a final validation.
+    func offer(for info: NSDraggingInfo) -> FileDragOffer {
+        let held = (info as? DragKeys)?.isButtonDown ?? (NSEvent.pressedMouseButtons & 1 != 0)
+        if !held, let displayed { return displayed }
+        let offer = FileDragOffer(info)
+        displayed = offer
+        return offer
     }
 
     private let sequence: Int
@@ -100,19 +126,50 @@ final class DragFacts {
     /// cannot hide a later source from the batch that the drop waits for.
     func location(of urls: [URL], relativeTo target: URL) -> Location {
         // A drop through a link writes to the resolved folder. A dragged link moves as an item itself.
-        let destination = fact(target.path).flatMap { fact($0.realPath) }
+        let destination = resolvedFolder(target)
         var result = Location.sameVolume
         for url in urls {
             let source = fact(url.path)
             guard source?.isVolume != true, allowsChanges(in: url.deletingLastPathComponent()) else { return .unavailable }
             if let source, let destination {
-                guard let from = source.device, let to = destination.device else { return .unavailable }
+                guard let from = source.identity?.device, let to = destination.identity?.device else { return .unavailable }
                 if from != to { result = .differentVolumes }
             } else if DiskOfPath.volume(of: url.path) != DiskOfPath.volume(of: target.path) {
                 result = .differentVolumes
             }
         }
         return result
+    }
+
+    private func resolvedFolder(_ target: URL) -> Fact? {
+        fact(target.path).flatMap { fact($0.realPath) }
+    }
+
+    /// Alias originals can be in read-only folders. Ask for their identities without
+    /// requiring permission to remove them or comparing the disks.
+    func canIdentify(_ sources: [URL], into target: URL) -> Bool {
+        if let folder = resolvedFolder(target), folder.identity == nil { return false }
+        for source in sources {
+            if let original = fact(source.path), original.identity == nil { return false }
+        }
+        return true
+    }
+
+    func selection(of sources: [URL], into target: URL) async -> TransferSelection? {
+        guard let path = facts[target.path]?.realPath, let folder = facts[path]?.identity else { return nil }
+        return await Self.selection(of: sources, into: folder, using: facts)
+    }
+
+    @concurrent private static func selection(of sources: [URL], into folder: FileIdentity,
+                                             using facts: [String: Fact]) async -> TransferSelection? {
+        var selected: [String: FileIdentity] = [:]
+        for source in sources {
+            guard !Task.isCancelled else { return nil }
+            let key = source.lexicallyStandardized.path
+            guard let identity = facts[source.path]?.identity, selected[key] == nil else { return nil }
+            selected[key] = identity
+        }
+        return TransferSelection(sources: selected, folder: folder)
     }
 
     /// Whether `folder` can be read into; not until that's known.
@@ -139,7 +196,7 @@ final class DragFacts {
         let folder = found && kind == S_IFDIR
         let canBeFolder = folder || (found && kind == S_IFLNK)
         let attributes = canBeFolder ? try? URL(filePath: path).resourceValues(forKeys: [.isPackageKey, .isVolumeKey]) : nil
-        return Fact(realPath: RealPath.of(path), device: found ? info.st_dev : nil,
+        return Fact(realPath: RealPath.of(path), identity: found ? FileIdentity.from(info) : nil,
                     opens: canBeFolder && access(path, R_OK | X_OK) == 0,
                     isPackage: attributes?.isPackage == true, isFolder: folder,
                     isVolume: folder && attributes?.isVolume == true,

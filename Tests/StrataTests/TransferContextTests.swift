@@ -339,7 +339,7 @@ struct TransferContextTests {
         _ = sidebar.view
         let outline = NSOutlineView()
         let place = SidebarItem(title: "target", target: .folder(tree.url("target")), symbol: "folder")
-        let drag = FileDrag([tree.url("a.txt")], offering: .move, modifiers: .command)
+        let drag = FileDrag([tree.url("a.txt")], from: FileOutlineView(copies: env.services.copies), modifiers: .command)
         try #require(sidebar.outlineView(outline, acceptDrop: drag, item: place, childIndex: NSOutlineViewDropOnItemIndex))
         await sidebar.fileDrops.settled()
         await finishRelatedJobs(env.queue, tree: tree, volume: volume)
@@ -367,7 +367,7 @@ struct TransferContextTests {
         _ = sidebar.view
         let folders = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
         let node = FolderNode(url: folder, title: "target")
-        let drag = FileDrag([tree.url("a/file"), tree.url("a")], offering: [.move, .copy], modifiers: .command)
+        let drag = FileDrag([tree.url("a/file"), tree.url("a")], from: FileOutlineView(copies: env.services.copies), modifiers: .command)
         try #require(folders.outlineView(NSOutlineView(), acceptDrop: drag, item: node, childIndex: NSOutlineViewDropOnItemIndex))
         await folders.fileDrops.settled()
         await finishRelatedJobs(env.queue, tree: tree, volume: volume)
@@ -383,6 +383,40 @@ struct TransferContextTests {
         #expect(TestTree.listing(of: folder).isEmpty)
         #expect(tree.snapshot() == ["a/", "a/file", "a/link -> ../ab/file", "ab/", "ab/file", "state/", "state/Caches/", "state/history.sealed"])
         await volume.eject()
+    }
+
+    @Test(arguments: [[.command, .option], [.option], []] as [NSEvent.ModifierFlags])
+    func bothSidebarModesRefuseAliasAndCopyDropsOnTrashEvenAfterTheKeysGoUp(_ keys: NSEvent.ModifierFlags) throws {
+        let tree = try TestTree("a", "ab", "state/")
+        let env = try Environment(tree)
+        let sidebar = SidebarViewController(services: env.services)
+        _ = sidebar.view
+        let folders = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
+        let trash = SidebarItem(title: "Trash", target: .folder(Trash.home), symbol: "trash")
+        let node = FolderNode(url: Trash.home, title: "Trash", kind: .trash)
+        let outline = NSOutlineView(), on = NSOutlineViewDropOnItemIndex
+        folders.onTrash = { _ in Issue.record("An alias or copy request reached Trash") }
+        let before = tree.snapshot()
+        for isTree in [false, true] {
+            let drag = keys.isEmpty ? FileDrag([tree.url("a")], offering: .copy)
+                : FileDrag([tree.url("a")], from: FileOutlineView(copies: env.services.copies))
+            func hover() -> NSDragOperation {
+                if isTree { return folders.outlineView(outline, validateDrop: drag, proposedItem: node, proposedChildIndex: on) }
+                return sidebar.outlineView(outline, validateDrop: drag, proposedItem: trash, proposedChildIndex: on)
+            }
+            if !keys.isEmpty { #expect(hover() == .delete) }
+            drag.dragModifiers = keys
+            #expect(hover().isEmpty)
+            drag.isButtonDown = false
+            drag.dragModifiers = []
+            if isTree {
+                #expect(!folders.outlineView(outline, acceptDrop: drag, item: node, childIndex: on))
+            } else {
+                #expect(!sidebar.outlineView(outline, acceptDrop: drag, item: trash, childIndex: on))
+            }
+        }
+        #expect(env.history.entries.isEmpty && env.queue.jobs.isEmpty)
+        #expect(tree.snapshot() == before)
     }
 
     @Test func bothSidebarModesCopyPromisedFilesIntoTheirFolderAndNeverTrashThem() async throws {
@@ -440,7 +474,7 @@ struct TransferContextTests {
         let pane = try #require(Self.views(of: ColumnPane.self, in: columns.view).first { $0.isRoot })
         let row = try #require(pane.entries.firstIndex { $0.name == "inner" })
         let before = tree.snapshot()
-        let drag = FileDrag([tree.url("shown/inner/file")], offering: .move, modifiers: .command)
+        let drag = FileDrag([tree.url("shown/inner/file")], from: FileOutlineView(copies: env.services.copies), modifiers: .command)
         _ = pane.tableView(pane.tableView, validateDrop: drag, proposedRow: row, proposedDropOperation: .on)
         await DragFacts.of(drag).settled()
         let operation = pane.tableView(pane.tableView, validateDrop: drag, proposedRow: row, proposedDropOperation: .on)
@@ -454,7 +488,7 @@ struct TransferContextTests {
         let env = try Environment(tree)
         let browser = try await dropBrowser(.list, in: tree, services: env.services)
         let before = tree.snapshot()
-        let drag = FileDrag([tree.url("file")], offering: .move, modifiers: .command)
+        let drag = FileDrag([tree.url("file")], from: FileOutlineView(copies: env.services.copies), modifiers: .command)
         try #require(try drop(drag, onto: "inner", in: browser, mode: .list))
         browser.stopBackgroundWork()
         await browser.fileDrops.settled()
@@ -472,8 +506,8 @@ struct TransferContextTests {
         try await waitForBrowser(window.browser)
         let sidebar = window.split.sidebar
         let folders = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
-        let first = FileDrag([tree.url("a")], offering: .move, modifiers: .command)
-        let second = FileDrag([tree.url("b")], offering: .move, modifiers: .command)
+        let first = FileDrag([tree.url("a")], from: FileOutlineView(copies: env.services.copies), modifiers: .command)
+        let second = FileDrag([tree.url("b")], from: FileOutlineView(copies: env.services.copies), modifiers: .command)
         let outline = NSOutlineView()
         let place = SidebarItem(title: "to", target: .folder(tree.url("to")), symbol: "folder")
         let node = FolderNode(url: tree.url("to"), title: "to")
@@ -488,6 +522,70 @@ struct TransferContextTests {
         #expect(TestTree.listing(of: tree.url("to")).isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func aMoveFromAPaneOrSidebarCannotAdoptAReplacementAfterHover(sidebar: Bool) async throws {
+        let tree = try TestTree("a", "ab", "shown/inner/", "other/a", "state/")
+        let env = try Environment(tree)
+        let owner = makeWindow(tree.url("shown"), services: env.services)
+        defer { owner.window?.contentViewController = nil }
+        try await waitForBrowser(owner.browser)
+        let file = tree.url("a"), target = tree.url("shown/inner")
+        let drag = FileDrag([file], from: owner.browser.outlineView, modifiers: .command)
+        let facts = DragFacts.of(drag)
+        _ = FileDrop.operation([file], into: target, info: drag, copies: env.services.copies)
+        await facts.settled()
+        try #require(FileDrop.operation([file], into: target, info: drag, copies: env.services.copies) == .move)
+        _ = DragFacts.of(FileDrag(tree.url("ab")))
+        try FileManager.default.moveItem(at: file, to: tree.url("parked"))
+        try Data("new".utf8).write(to: file)
+        let before = tree.snapshot()
+        drag.dragModifiers = []
+        drag.isButtonDown = false
+        if sidebar {
+            let places = owner.split.sidebar
+            let row = SidebarItem(title: "inner", target: .folder(target), symbol: "folder")
+            try #require(places.outlineView(places.outline, acceptDrop: drag, item: row, childIndex: NSOutlineViewDropOnItemIndex))
+            await places.fileDrops.settled()
+        } else {
+            try #require(try drop(drag, onto: "inner", in: owner.browser, mode: .list))
+            await owner.browser.fileDrops.settled()
+        }
+        let job = try #require(env.queue.jobs.first as? TransferJob)
+        await job.finished()
+        #expect(job.failures.count == 1 && job.createdItems.isEmpty && env.history.entries.isEmpty)
+        #expect(tree.text("a") == "new" && tree.text("parked") == "a")
+        #expect(tree.snapshot() == before)
+    }
+
+    @Test(arguments: [false, true], ["file", "folder", "link"])
+    func aDropNeverUsesAReplacementFileOrFolderAfterPreview(alias: Bool, replaced: String) async throws {
+        let tree = try TestTree("a", "ab", "target/keep", "other/keep", "link -> target", "state/")
+        let env = try Environment(tree)
+        let services = env.services, copies = services.copies
+        let source = tree.url("a"), folder = tree.url(replaced == "link" ? "link" : "target")
+        let sidebar = SidebarViewController(services: services)
+        _ = sidebar.view
+        let place = SidebarItem(title: "Destination", target: .folder(folder), symbol: "folder")
+        let drag = FileDrag([source], from: FileOutlineView(copies: copies), modifiers: alias ? [.command, .option] : .command)
+        let proposal = FileDrop([source], into: folder, info: drag, copies: copies)
+        try #require(await proposal.decided(using: DragFacts.of(drag)) == (alias ? .link : .move))
+        let original = replaced == "file" ? source : folder
+        try FileManager.default.moveItem(at: original, to: tree.url("parked"))
+        if replaced == "file" { try Data("new".utf8).write(to: source) }
+        else if replaced == "link" { try tree.add(["link -> other"]) }
+        else { try tree.add(["target/new"]) }
+        let before = tree.snapshot()
+        drag.isButtonDown = false
+        drag.dragModifiers = []
+        try #require(sidebar.outlineView(sidebar.outline, acceptDrop: drag, item: place, childIndex: NSOutlineViewDropOnItemIndex))
+        await sidebar.fileDrops.settled()
+        await finishRelatedJobs(env.queue, tree: tree)
+        #expect(env.history.entries.isEmpty)
+        #expect(tree.snapshot() == before)
+        #expect(tree.text("a") == (replaced == "file" ? "new" : "a"))
+        #expect(tree.text("ab") == "ab" && tree.text("other/keep") == "other/keep")
+    }
+
     @Test func commandDropKeepsItsMoveAndUndoAcrossDisksInEveryReceivingView() async throws {
         let volume = try await ScratchVolume.make()
         for (index, mode) in [BrowserViewMode.list, .grid, .columns, .gallery].enumerated() {
@@ -500,7 +598,7 @@ struct TransferContextTests {
             let env = try Environment(tree)
             let browser = try await dropBrowser(mode, in: tree, services: env.services)
             defer { browser.stopBackgroundWork() }
-            let drag = FileDrag([file], offering: [.copy, .move], modifiers: .command)
+            let drag = FileDrag([file], from: FileOutlineView(copies: env.services.copies), modifiers: .command)
             try #require(try drop(drag, onto: "inner", in: browser, mode: mode))
             // Drop acceptance returns to AppKit before the file system answers.
             drag.dragModifiers = []
@@ -524,6 +622,111 @@ struct TransferContextTests {
                                          "state/", "state/Caches/", "state/history.sealed"])
         }
         await volume.eject()
+    }
+
+    /// Command and Option held on release make an alias of each outermost dragged item in every view, a deeper column
+    /// included, through the window's own History. Nothing is copied or moved, and Undo leaves the look-alike alone.
+    @Test func commandOptionDropMakesOnlyAliasesInEveryReceivingView() async throws {
+        for mode in [BrowserViewMode.list, .grid, .columns, .gallery] {
+            let tree = try TestTree("a/in.txt", "ab.txt", "shown/inner/deep/", "shown/inner b/a", "state/")
+            let env = try Environment(tree)
+            let browser = try await dropBrowser(mode, in: tree, services: env.services)
+            defer { browser.stopBackgroundWork() }
+            var targets = [("inner", "shown/inner"), (nil, "shown")] as [(String?, String)]
+            if mode == .columns { targets.append(("deep", "shown/inner/deep")) }
+            for (count, (onto, folder)) in targets.enumerated() {
+                let before = tree.snapshot().filter { !$0.hasPrefix("state") }
+                let drag = FileDrag([tree.url("a/in.txt"), tree.url("a")], offering: [.copy, .generic], modifiers: [.command, .option])
+                let accepted = onto == "deep" ? try await dropInDeeperColumn(drag, onto: "deep", in: browser, below: tree.url("shown/inner"))
+                    : try drop(drag, onto: onto, in: browser, mode: mode)
+                #expect(accepted, "\(mode)")
+                // Drop acceptance returns to AppKit before the file system answers.
+                drag.dragModifiers = []
+                await browser.fileDrops.settled()
+                await browser.commandWork?.value
+                let alias = tree.url(folder + "/a")
+                #expect(env.queue.jobs.isEmpty && env.history.entries.count == count + 1, "\(mode)")
+                #expect(tree.snapshot().filter { !$0.hasPrefix("state") } == (before + [folder + "/a"]).sorted(), "\(mode)")
+                #expect(try URL(resolvingAliasFileAt: alias, options: .withoutUI).fileViewKey == tree.url("a").fileViewKey)
+                let identity = try #require(FileIdentity.read(alias.path))
+                defer { TestTree.removeFromTrash(matching: [identity]) }
+                try await env.history.undo(try #require(env.history.entries.last), undoManager: nil)
+                #expect(tree.snapshot().filter { !$0.hasPrefix("state") } == before, "\(mode)")
+            }
+            #expect(tree.text("shown/inner b/a") == "shown/inner b/a" && tree.text("a/in.txt") == "a/in.txt")
+        }
+    }
+
+    private func dropInDeeperColumn(_ drag: FileDrag, onto name: String, in browser: BrowserViewController, below folder: URL) async throws -> Bool {
+        let columns = try #require(browser.presentations.columnController)
+        columns.select([folder], scroll: false)
+        func deeper() -> ColumnPane? {
+            Self.views(of: ColumnPane.self, in: columns.view).first {
+                PathSpelling.short($0.folder) == PathSpelling.short(folder) && $0.entries.contains { $0.name == name }
+            }
+        }
+        for _ in 0..<500 where deeper() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let pane = try #require(deeper())
+        let row = try #require(pane.entries.firstIndex { $0.name == name })
+        return pane.tableView(pane.tableView, acceptDrop: drag, row: row, dropOperation: .on)
+    }
+
+    @Test func aRefusedAliasDropChangesNothingInAnyView() async throws {
+        for mode in [BrowserViewMode.list, .grid, .columns, .gallery] {
+            let tree = try TestTree("a.txt", "shown/inner/", "state/")
+            let locked = tree.url("shown/inner").path
+            try #require(chmod(locked, 0o555) == 0)
+            defer { chmod(locked, 0o755) }
+            let env = try Environment(tree)
+            let browser = try await dropBrowser(mode, in: tree, services: env.services)
+            defer { browser.stopBackgroundWork() }
+            let drag = FileDrag([tree.url("a.txt")], offering: [.copy, .generic], modifiers: [.command, .option])
+            _ = try drop(drag, onto: "inner", in: browser, mode: mode)
+            await browser.fileDrops.settled()
+            await browser.commandWork?.value
+            await finishRelatedJobs(env.queue, tree: tree)
+            #expect(env.queue.jobs.isEmpty && env.history.entries.isEmpty)
+            #expect(tree.snapshot().filter { !$0.hasPrefix("state") } == ["a.txt", "shown/", "shown/inner/"], "\(mode)")
+        }
+    }
+
+    /// Both sidebars make aliases in a folder they show. Between favorites, the same keys and the same link operation
+    /// still only add the folder there.
+    @Test func bothSidebarModesMakeAliasesAndFavoritesStayFavorites() async throws {
+        let tree = try TestTree("a/", "places/", "folders/", "state/")
+        let env = try Environment(tree)
+        env.preferences.favoritePaths = [tree.url("places").path]
+        let sidebar = SidebarViewController(services: env.services)
+        _ = sidebar.view
+        let folderTree = try #require(sidebar.children.compactMap { $0 as? FolderTreeController }.first)
+        let outline = NSOutlineView(), on = NSOutlineViewDropOnItemIndex
+        let place = SidebarItem(title: "places", target: .folder(tree.url("places")), symbol: "folder")
+        let node = FolderNode(url: tree.url("folders"), title: "folders")
+        func drag() -> FileDrag { FileDrag([tree.url("a")], offering: [.copy, .generic], modifiers: [.command, .option]) }
+        func made() -> [String] { tree.snapshot().filter { !$0.hasPrefix("state") } }
+
+        let favorites = try #require(sidebar.sections.first { $0.id == "favorites" })
+        let pinned = drag()
+        _ = sidebar.outlineView(sidebar.outline, validateDrop: pinned, proposedItem: favorites, proposedChildIndex: favorites.items.count)
+        await DragFacts.of(pinned).settled()
+        #expect(sidebar.outlineView(sidebar.outline, validateDrop: pinned, proposedItem: favorites, proposedChildIndex: favorites.items.count) == .link)
+        #expect(sidebar.outlineView(sidebar.outline, acceptDrop: pinned, item: favorites, childIndex: favorites.items.count))
+        for _ in 0..<500 where env.preferences.favoritePaths?.count != 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(env.preferences.favoritePaths?.map { URL(filePath: $0).lastPathComponent } == ["places", "a"])
+        #expect(env.history.entries.isEmpty && made() == ["a/", "folders/", "places/"])
+
+        #expect(sidebar.outlineView(outline, validateDrop: drag(), proposedItem: place, proposedChildIndex: on) == .link)
+        #expect(folderTree.outlineView(outline, validateDrop: drag(), proposedItem: node, proposedChildIndex: on) == .link)
+        try #require(sidebar.outlineView(outline, acceptDrop: drag(), item: place, childIndex: on))
+        try #require(folderTree.outlineView(outline, acceptDrop: drag(), item: node, childIndex: on))
+        await sidebar.fileDrops.settled()
+        await folderTree.fileDrops.settled()
+        #expect(env.history.entries.count == 2 && env.queue.jobs.isEmpty)
+        #expect(made() == ["a/", "folders/", "folders/a", "places/", "places/a"])
+        for path in ["folders/a", "places/a"] {
+            #expect(try URL(resolvingAliasFileAt: tree.url(path), options: .withoutUI).fileViewKey == tree.url("a").fileViewKey)
+        }
+        #expect(env.preferences.favoritePaths?.count == 2)
     }
 
     /// Every view hands a drop to its window's queue for exactly the folder it landed on: a folder item, or the

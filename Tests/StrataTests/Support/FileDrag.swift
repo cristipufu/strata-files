@@ -5,14 +5,24 @@ import UniformTypeIdentifiers
 
 /// A drag of files a test makes, for the native drop delegates without posting a drag: a private pasteboard, the
 /// operations its source offers, and its modifiers, so nothing depends on the keyboard of the Mac the tests
-/// run on. Each is a drag of its own (`DragFacts` keeps what one drag has read). No drag images. Promised files are
+/// run on. Held keys narrow the offer as AppKit does (measured on macOS 27.3). Each is a drag of its own (`DragFacts` keeps what one drag has read). No drag images. Promised files are
 /// the app dragging them (`init(promising:)`): written when received, as BetterZip does.
 final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     private static let drags = Mutex(0)
 
     let draggingPasteboard = NSPasteboard.withUniqueName()
-    let draggingSourceOperationMask: NSDragOperation
+    /// nil when the source says it itself.
+    private let offered: NSDragOperation?
+    var draggingSourceOperationMask: NSDragOperation {
+        let offered = offered ?? (draggingSource as? any FileDragSource)?.permissions(for: draggingPasteboard).mask ?? []
+        let narrowing: [(NSEvent.ModifierFlags, NSDragOperation)] = [
+            (.command, .generic), (.option, .copy), ([.command, .option], [.copy, .generic]), (.control, .link)]
+        let keys = dragModifiers.intersection([.command, .option, .control])
+        guard !keys.isEmpty else { return offered }
+        return offered.intersection(narrowing.first { $0.0 == keys }?.1 ?? [])
+    }
     var dragModifiers: NSEvent.ModifierFlags
+    var isButtonDown = true
     let draggingSequenceNumber: Int
     var draggingDestinationWindow: NSWindow? { nil }
     var draggingLocation: NSPoint = .zero
@@ -24,8 +34,8 @@ final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     var numberOfValidItemsForDrop = 1
     var springLoadingHighlight: NSSpringLoadingHighlight { .none }
 
-    init(_ urls: [URL], offering mask: NSDragOperation = .copy, modifiers: NSEvent.ModifierFlags = []) {
-        draggingSourceOperationMask = mask
+    init(_ urls: [URL], offering mask: NSDragOperation? = .copy, modifiers: NSEvent.ModifierFlags = []) {
+        offered = mask
         dragModifiers = modifiers
         draggingSequenceNumber = Self.drags.withLock { count in
             count += 1
@@ -33,6 +43,12 @@ final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
         }
         super.init()
         draggingPasteboard.writeObjects(urls as [NSURL])
+    }
+
+    /// A drag out of one of Strata's own views.
+    convenience init(_ urls: [URL], from source: any FileDragSource, modifiers: NSEvent.ModifierFlags = []) {
+        self.init(urls, offering: nil, modifiers: modifiers)
+        draggingSource = source
     }
 
     convenience init(_ url: URL) {
@@ -58,6 +74,15 @@ final class FileDrag: NSObject, NSDraggingInfo, DragKeys, PromisedDrag {
     func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
                                 searchOptions: [NSPasteboard.ReadingOptionKey: Any],
                                 using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
+/// A Strata view that offers `mask` for whatever is dragged out of it.
+final class OfferingSource: FileDragSource {
+    private let mask: NSDragOperation
+
+    init(_ mask: NSDragOperation) { self.mask = mask }
+
+    func permissions(for pasteboard: NSPasteboard) -> FileDragPermissions { FileDragPermissions(mask) }
 }
 
 /// What an app that drags files it hasn't written yet does: names the file, and writes it where the drop says. Receiving

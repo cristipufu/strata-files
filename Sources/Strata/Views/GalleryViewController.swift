@@ -642,6 +642,7 @@ final class GalleryRootView: NSView {
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
+        DragFacts.end(sender)
         controller?.endDrop()
     }
 

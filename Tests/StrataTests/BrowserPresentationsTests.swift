@@ -129,7 +129,7 @@ struct BrowserPresentationsTests {
             #expect(moved.operation == .move && moved.item == 0 && moved.on, "\(controller)")
             let copied = await decide(FileDrag([tree.url("a.txt")], offering: offered, modifiers: .option))
             #expect(copied.operation == .copy && copied.item == 0 && copied.on, "\(controller)")
-            let back = FileDrag([tree.url("shown/inner/inside.txt")], offering: .move, modifiers: .command)
+            let back = FileDrag([tree.url("shown/inner/inside.txt")], from: OfferingSource(offered), modifiers: .command)
             let refused = await decide(back)
             #expect(refused.operation.isEmpty && refused.item == 0 && refused.on && controller.dropHighlight.isHidden)
             // Refusing a drop onto the dragged folder itself must also leave the background alone.

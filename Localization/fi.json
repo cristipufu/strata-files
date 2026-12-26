@@ -8,6 +8,7 @@
     "other"
   ],
   "strings": {
+    " alias": " alias",
     " copy": " kopio",
     " copy %@": " kopio %@",
     "%@ (%lld bytes)": {
@@ -1193,6 +1194,7 @@
     "macOS does not allow this system item to be moved to Trash or deleted.": "macOS ei salli tämän järjestelmäkohteen siirtämistä roskakoriin eikä sen poistamista.",
     "macOS protects the Trash. Turn on Strata Files in Privacy & Security ▸ Full Disk Access.": "macOS suojaa roskakoria. Ota Strata Files käyttöön kohdassa Tietosuoja ja suojaus ▸ Täysi levyn käyttöoikeus.",
     "macOS protects this location. Give Strata Files Full Disk Access to browse it.": "macOS suojaa tätä sijaintia. Anna Strata Filesille täysi levyn käyttöoikeus, jotta voit selata sitä.",
+    "Make Alias": "Luo alias",
     "Manage Actions…": "Hallitse toimintoja…",
     "Manage Connections…": "Hallitse yhteyksiä…",
     "Markup": "Merkintä",

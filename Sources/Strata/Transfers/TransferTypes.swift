@@ -4,6 +4,18 @@ package nonisolated enum TransferMode: Sendable {
     case copy, move
 }
 
+/// Identities read together while choosing local items and the folder they should land in.
+/// A link used as the destination names its folder, while a link in the selection names itself.
+package nonisolated struct TransferSelection: Sendable {
+    package let sources: [String: FileIdentity]
+    package let folder: FileIdentity
+
+    package init(sources: [String: FileIdentity], folder: FileIdentity) {
+        self.sources = sources
+        self.folder = folder
+    }
+}
+
 package nonisolated enum TransferState: Sendable {
     case queued, scanning, running, paused, finished, failed, cancelled
 
