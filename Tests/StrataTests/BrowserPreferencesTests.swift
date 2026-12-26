@@ -457,6 +457,48 @@ struct BrowserPreferencesTests {
         #expect(tree.snapshot() == ["UNTITLED.one", "untitled 2.one -> ./missing", "untouched.txt"])
     }
 
+    @Test func paneLayoutFollowsItsPreferencesAcrossWindowsWithoutReloadingFiles() async throws {
+        let tree = try TestTree("a/one", "b/two")
+        let windows = RecordingWindows(), notifications = NotificationCenter()
+        defer { windows.detach() }
+        let prefs = try Prefs.isolated(notifications: notifications)
+        let env = try Environment(preferences: prefs, windows: windows.boundary)
+        let other = try Environment(preferences: .isolated(notifications: notifications), windows: windows.boundary)
+        let a = tree.url("a"), b = tree.url("b")
+        let first = try windows.open(a, services: env.services, second: b)
+        let peer = try windows.open(a, services: env.services)
+        let separate = try windows.open(a, services: other.services, second: b)
+        func checkIcon(_ owner: BrowserWindowController, _ symbol: String) throws {
+            let image = try #require(owner.toolbarItems.dualPane?.image)
+            let expected = try #require(NSImage(systemSymbolName: symbol, accessibilityDescription: nil))
+            #expect(image.tiffRepresentation == expected.tiffRepresentation)
+        }
+        #expect(!prefs.stackedPanes && first.split.panes.splitView.isVertical)
+        try checkIcon(first, "rectangle.split.2x1.fill")
+        let panes = first.panes
+        for pane in panes { await pane.browser.directoryReads.task?.value }
+        let reads = panes.map(\.browser.directoryReads.generation)
+        panes[1].browser.select([tree.url("b/two")])
+        try #require(first.focusTab(panes[1]))
+        first.toggleStackedPanes(nil)
+        #expect(first.split.panes.isStacked && peer.split.panes.isStacked && !separate.split.panes.isStacked)
+        #expect(first.pane === panes[1] && first.pane.browser.selectedURLs == [tree.url("b/two")])
+        #expect(first.panes.map(\.browser.directoryReads.generation) == reads)
+        try checkIcon(first, "rectangle.split.1x2.fill")
+        try checkIcon(peer, "rectangle.split.1x2")
+        peer.toggleDualPane(at: b)
+        try checkIcon(peer, "rectangle.split.1x2.fill")
+        let saved = Prefs(defaults: try #require(UserDefaults(suiteName: prefs.domainName)), domainName: prefs.domainName)
+        #expect(saved.stackedPanes && !other.preferences.stackedPanes)
+        let opened = try windows.open(a, services: env.services, second: b)
+        #expect(!opened.split.panes.splitView.isVertical)
+        try checkIcon(opened, "rectangle.split.1x2.fill")
+        peer.toggleStackedPanes(nil)
+        #expect(!saved.stackedPanes && first.split.panes.splitView.isVertical && opened.split.panes.splitView.isVertical)
+        try checkIcon(first, "rectangle.split.2x1.fill")
+        #expect(tree.snapshot() == ["a/", "a/one", "b/", "b/two"])
+    }
+
     @Test func dualPaneAddressBarsStayWithTheirEnvironmentAndNavigateEachPaneIndependently() async throws {
         let tree = try TestTree("left/sub/deep/", "left/sub/a.txt", "right/other/b.txt", "elsewhere/")
         let first = try Environment(), second = try Environment()

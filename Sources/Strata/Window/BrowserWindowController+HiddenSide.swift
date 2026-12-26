@@ -2,7 +2,7 @@ import AppKit
 
 /// The side Dual Pane hid, as a session keeps a pane and its tabs: kept with its window only, never saved.
 struct HiddenSide {
-    /// 0 left, 1 right.
+    /// 0 left or top, 1 right or bottom.
     var edge: Int
     /// One window tab with that side alone: its tab on show, the tabs around it, their views and histories, and the
     /// shares they are on.
@@ -159,9 +159,7 @@ extension BrowserWindowController {
     private func dualPaneChanged() {
         guard !isClosed else { return }
         refreshPanels()
-        // Filled symbol while two panes are showing.
-        toolbarItems.dualPane?.image = NSImage(systemSymbolName: isDualPane ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                                      accessibilityDescription: String(localized: "Dual Pane"))
+        toolbarItems.dualPane?.image = dualPaneImage
         updateHeaders()
     }
 }

@@ -323,9 +323,11 @@ struct PaneTabDropDecisionTests {
         #expect(controller.services.transfers.jobs.isEmpty && tree.snapshot() == before)
     }
 
-    @Test func aDropOnTheOtherStripUsesItsDisplayedColumnEvenWithSpringLoadingOff() async throws {
+    @Test(arguments: [false, true])
+    func aDropOnTheOtherStripUsesItsDisplayedColumnEvenWithSpringLoadingOff(stacked: Bool) async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
+        fixture.environment.preferences.stackedPanes = stacked
         let controller = fixture.controller, tree = fixture.tree, strip = fixture.strip(0)
         let target = controller.pane
         let shown = try #require(controller.openPaneTab(at: tree.url("c")))
