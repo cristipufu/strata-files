@@ -15920,6 +15920,27 @@
     "tests": "ColumnWidthTests/lateMeasurementsCannotResizeAReplacedOrManuallySizedColumn"
   },
   {
+    "file": "Strata/Previews/MarkupDocument.swift",
+    "find": "if isJPEG && jpeg { return try reader.rotatedJPEG(UInt(sheet.turns)) }",
+    "replace": "if isJPEG && jpeg { return bytes }",
+    "rule": "Quick Look markup: JPEG copies carry the selected orientation",
+    "tests": "MarkupToolsTests/aRotatedImageCanBeSavedAloneAndItsOriginalIsUnchanged|MarkupToolsTests/rotationComposesMirroringWithoutRecompressingJPEG"
+  },
+  {
+    "file": "Strata/Previews/MarkupRendering.swift",
+    "find": "let blackouts = items.filter { $0.kind == .redact }",
+    "replace": "let blackouts = items.filter { _ in false }",
+    "rule": "Quick Look markup: blackouts replace pixels in both image and PDF copies",
+    "tests": "MarkupToolsTests/masksReplacePixelsAfterRotationAndBlackAlwaysWins|MarkupToolsTests/masksRebuildPDFWithOnlySanitizedPageImages"
+  },
+  {
+    "file": "Strata/Previews/MarkupDocument.swift",
+    "find": "if let preview, preview.stamp == source.stamp {",
+    "replace": "if let preview {",
+    "rule": "Quick Look markup: the editor cannot reuse a stale preview",
+    "tests": "MarkupToolsTests/previewReuseRequiresTheSameFileAndContentStamp"
+  },
+  {
     "file": "Strata/Previewing/PreviewExportDestination.swift",
     "find": "try source.verify(input)",
     "replace": "/* publish after source replacement */",

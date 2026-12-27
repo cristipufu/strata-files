@@ -6,6 +6,8 @@ import StrataPreviews
     let search = NSSearchField()
     private let openButton = NSButton()
     private let showButton = NSButton()
+    let markupButton = NSButton()
+    let rotateButton = NSButton()
     private let more = NSPopUpButton(frame: .zero, pullsDown: true)
     let modeControl = NSSegmentedControl()
     let sizeSlider = NSSlider(value: 80, minValue: 32, maxValue: 256, target: nil, action: nil)
@@ -68,6 +70,16 @@ import StrataPreviews
             button.action = #selector(run(_:))
             button.tag = PreviewAction.allCases.firstIndex(of: action) ?? 0
         }
+        for (button, action, symbol) in [(rotateButton, PreviewAction.rotateLeft, "rotate.left"), (markupButton, .markup, "pencil.tip.crop.circle")] {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: action.title)
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+            button.toolTip = action.title
+            button.target = self
+            button.action = #selector(run(_:))
+            button.tag = PreviewAction.allCases.firstIndex(of: action) ?? 0
+        }
+        rotateButton.toolTip = PreviewAction.rotateLeft.title + " (⌘L) · " + PreviewAction.rotateRight.title + " (⌘R)"
         more.controlSize = .small
         more.bezelStyle = .rounded
         more.menu?.delegate = self
@@ -76,6 +88,8 @@ import StrataPreviews
         addArrangedSubview(backButton)
         addArrangedSubview(search)
         addArrangedSubview(sizeSlider)
+        addArrangedSubview(rotateButton)
+        addArrangedSubview(markupButton)
         addArrangedSubview(openButton)
         addArrangedSubview(showButton)
         addArrangedSubview(more)
@@ -98,7 +112,7 @@ import StrataPreviews
     }
 
     override func layout() {
-        showButton.isHidden = icons && bounds.width < 800
+        showButton.isHidden = (icons && bounds.width < 860) || (!markupButton.isHidden && bounds.width < 780)
         super.layout()
     }
 
@@ -112,14 +126,21 @@ import StrataPreviews
 
     func update(_ target: PreviewCommandTarget?) {
         self.target = target
+        updateEditing()
         openButton.isEnabled = target.map { canPerform?(.open, $0) == true } ?? false
         showButton.isEnabled = target.map { canPerform?(.showInStrata, $0) == true } ?? false
         more.isEnabled = target != nil
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.delegate = self
+        menu.addItem(menuHeading())
         more.menu = menu
-        menuNeedsUpdate(menu)
+    }
+
+    func updateEditing() {
+        let hidden = target.map { canPerform?(.markup, $0) != true } ?? true
+        markupButton.isHidden = hidden
+        rotateButton.isHidden = hidden
     }
 
     func configureSearch(document: Bool, enabled: Bool, scope: PreviewSearchScope = .document) {
@@ -141,11 +162,15 @@ import StrataPreviews
     func controlTextDidChange(_ notification: Notification) { onQuery?(search.stringValue) }
     func searchFieldDidEndSearching(_ sender: NSSearchField) { onQuery?(sender.stringValue) }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
+    private func menuHeading() -> NSMenuItem {
         let heading = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         heading.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)
-        menu.addItem(heading)
+        return heading
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.addItem(menuHeading())
         actionItems().forEach(menu.addItem)
         menu.addItem(.separator())
         menu.addItem(sortItem())
@@ -198,7 +223,10 @@ import StrataPreviews
         let tag = (sender as? NSControl)?.tag ?? (sender as? NSMenuItem)?.tag ?? -1
         guard PreviewAction.allCases.indices.contains(tag),
               let target = (sender as? NSMenuItem)?.representedObject as? PreviewCommandTarget ?? target else { return }
-        let action = PreviewAction.allCases[tag]
+        var action = PreviewAction.allCases[tag]
+        if (sender as? NSButton) === rotateButton, NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+            action = .rotateRight
+        }
         guard canPerform?(action, target) == true else { return }
         onAction?(action, target)
     }

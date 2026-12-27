@@ -1,123 +1,169 @@
 import AppKit
-import CoreText
 import CNativeReaders
 import StrataModel
 import StrataSupport
 import UniformTypeIdentifiers
 
-package nonisolated struct MarkupAnnotation: Sendable {
-    package static let pointLimit = 4096
-    package static let strokeLimit = 256
-    package let page: Int
-    enum Content: Sendable { case ink([CGPoint]), label(String, CGPoint) }
-    let content: Content
-    let color: CGColor
-    package static let red = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
-
-    package init?(page: Int, points: [CGPoint], color: CGColor = red) {
-        guard page >= 0, (2...Self.pointLimit).contains(points.count),
-              points.allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) }) else { return nil }
-        self.page = page
-        content = .ink(points)
-        self.color = color
-    }
-
-    package init?(page: Int, text: String, at point: CGPoint, color: CGColor = red) {
-        guard page >= 0, (0...1).contains(point.x), (0...1).contains(point.y),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf16.count <= 256,
-              !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
-        self.page = page
-        content = .label(text, point)
-        self.color = color
-    }
-
-    package func draw(in context: CGContext, rect: CGRect) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.clip(to: rect)
-        switch content {
-        case .ink(let points):
-            context.setStrokeColor(color)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.setLineWidth(min(rect.width, rect.height) * 0.006)
-            context.addLines(between: points.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) })
-            context.strokePath()
-        case .label(let text, let point):
-            let size = min(rect.width, rect.height) * 0.045
-            guard size.isFinite, size > 0 else { return }
-            let font = CTFontCreateWithName("Helvetica" as CFString, size, nil)
-            let line = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
-            context.textMatrix = .identity
-            context.textPosition = CGPoint(x: rect.minX + point.x * rect.width, y: rect.minY + point.y * rect.height)
-            CTLineDraw(CTLineCreateWithAttributedString(line), context)
-        }
-    }
+package nonisolated struct MarkupPreview: Sendable {
+    let stamp: FileReadSource.Stamp
+    let image: CGImage
 }
 
-/// Keeps one verified snapshot for the editing session. Every PDF export starts from that snapshot.
+/// Every preview and export starts from the same verified snapshot, including after a cancelled save.
 package nonisolated struct MarkupDocument: Sendable {
-    private enum Contents: Sendable { case image(CGImage), pdf(Data) }
-    private let contents: Contents
+    private let bytes: Data
+    private let type: UTType
     package let source: FileReadSource
     package let pages: Int
-    package var fileExtension: String { switch contents { case .image: "png"; case .pdf: "pdf" } }
+    package var isPDF: Bool { type.conforms(to: .pdf) }
+    package var isJPEG: Bool { type.conforms(to: .jpeg) }
     private static let byteLimit = 64 << 20
 
     package static func supports(_ type: UTType?) -> Bool {
         type?.conforms(to: .pdf) == true || StillImageReader.supports(type)
     }
 
+    private static func reader(_ bytes: Data) throws -> STImageReader {
+        try STImageReader.open(bytes, byteLimit: UInt(byteLimit), pixelLimit: 32_000_000, frameLimit: 1)
+    }
+
     @concurrent package static func open(_ url: URL, type: UTType) async throws -> Self {
-        guard supports(type) else { throw PreviewError.unsupported }
-        guard let snapshot = try await FileSnapshot.read(url, limit: byteLimit) else { throw PreviewError.unsupported }
+        guard supports(type), let snapshot = try await FileSnapshot.read(url, limit: byteLimit) else { throw PreviewError.unsupported }
         let bytes = snapshot.bytes
         try Task.checkCancellation()
         if type.conforms(to: .pdf) {
             let pdf = try STPDFReader.open(bytes)
             guard pdf.allowsMarkup, (1...2048).contains(pdf.pageCount) else { throw PreviewError.unsupported }
-            return Self(contents: .pdf(bytes), source: snapshot.source, pages: pdf.pageCount)
+            return Self(bytes: bytes, type: .pdf, source: snapshot.source, pages: pdf.pageCount)
         }
-        let reader = try STImageReader.open(bytes, byteLimit: UInt(byteLimit), pixelLimit: 32_000_000, frameLimit: 1)
-        guard StillImageReader.supports(UTType(reader.metadata.typeIdentifier)) else { throw PreviewError.unsupported }
-        return try Self(contents: .image(reader.original().image), source: snapshot.source, pages: 1)
+        let reader = try reader(bytes)
+        guard let actual = UTType(reader.metadata.typeIdentifier), StillImageReader.supports(actual) else { throw PreviewError.unsupported }
+        return Self(bytes: bytes, type: actual, source: snapshot.source, pages: 1)
     }
 
-    @concurrent package func image(on page: Int) async throws -> CGImage {
+    @concurrent package func load(_ page: Int, preview: MarkupPreview? = nil) async throws -> (CGImage, MarkupSheet) {
         guard (0..<pages).contains(page) else { throw PreviewError.unsupported }
         try Task.checkCancellation()
-        switch contents {
-        case .image(let image): return image
-        case .pdf(let data): return try STPDFReader.open(data).image(forPage: UInt(page)).image
+        var sheet = MarkupSheet()
+        if isPDF {
+            let pdf = try STPDFReader.open(bytes)
+            sheet.items = try pdf.takeMarkup(UInt(page)).map { try MarkupAnnotation($0, page: page) }
+            return (try pdf.image(forPage: UInt(page)).image, sheet)
         }
+        if let preview, preview.stamp == source.stamp {
+            return (preview.image, sheet)
+        }
+        return (try Self.reader(bytes).thumbnail(maximumSide: 2400).image, sheet)
     }
 
+    @concurrent package func image(on page: Int) async throws -> CGImage { try await load(page).0 }
+
     @concurrent package func render(_ strokes: [MarkupAnnotation]) async throws -> Data {
-        guard !strokes.isEmpty, strokes.count <= MarkupAnnotation.strokeLimit,
-              strokes.allSatisfy({ $0.page < pages }) else { throw PreviewError.unsupported }
+        guard !strokes.isEmpty else { throw PreviewError.unsupported }
+        let edits = Dictionary(grouping: strokes, by: \.page).mapValues { items in
+            var sheet = MarkupSheet()
+            sheet.items = items
+            return sheet
+        }
+        return try await render(edits, jpeg: false)
+    }
+
+    @concurrent package func render(_ edits: [Int: MarkupSheet], jpeg: Bool) async throws -> Data {
+        guard !edits.isEmpty, edits.count <= pages, edits.allSatisfy({ page, sheet in
+            (0..<pages).contains(page) && (0...3).contains(sheet.turns) && sheet.items.count <= MarkupAnnotation.strokeLimit
+                && sheet.items.allSatisfy { $0.page == page && $0.isValid }
+        }) else { throw PreviewError.unsupported }
         try Task.checkCancellation()
-        switch contents {
-        case .pdf(let data):
-            let pdf = try STPDFReader.open(data)
-            for stroke in strokes {
-                try Task.checkCancellation()
-                switch stroke.content {
-                case .ink(let points):
-                    try pdf.addInk(points.map { NSValue(point: $0) }, page: UInt(stroke.page), color: stroke.color)
-                case .label(let text, let point):
-                    try pdf.addText(text, at: point, page: UInt(stroke.page), color: stroke.color)
+        if isPDF {
+            let pdf = try STPDFReader.open(bytes)
+            if edits.values.contains(where: { $0.items.contains { $0.kind.isMask } }) {
+                return try rasterPDF(pdf, edits: edits)
+            }
+            for (page, sheet) in edits {
+                let index = UInt(page)
+                _ = try pdf.takeMarkup(index)
+                for item in sheet.items {
+                    try Task.checkCancellation()
+                    try pdf.addMarkup(item.native, page: index, turns: UInt(sheet.turns))
                 }
+                if sheet.turns != 0 { try pdf.rotatePage(index, turns: UInt(sheet.turns)) }
             }
             return try pdf.editedData()
-        case .image(let image):
-            guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
-                                          bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CocoaError(.fileWriteUnknown) }
-            let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-            context.draw(image, in: rect)
-            for stroke in strokes { try Task.checkCancellation(); stroke.draw(in: context, rect: rect) }
-            guard let result = context.makeImage() else { throw CocoaError(.fileWriteUnknown) }
-            return try STDecodedImage(image: result).encoded(jpeg: false, maximumBytes: 128 << 20)
         }
+        guard let sheet = edits[0], !sheet.items.isEmpty || sheet.turns != 0 else { throw PreviewError.unsupported }
+        let reader = try Self.reader(bytes)
+        if sheet.items.isEmpty {
+            if isJPEG && jpeg { return try reader.rotatedJPEG(UInt(sheet.turns)) }
+            if type == .png, !jpeg, let image = try? reader.rotatedPNG(UInt(sheet.turns)) {
+                return try image.encoded(jpeg: false, maximumBytes: 128 << 20)
+            }
+        }
+        let image = try sheet.composite(reader.original().image, opaque: jpeg)
+        try Task.checkCancellation()
+        return try STDecodedImage(image: image).encoded(jpeg: jpeg, maximumBytes: 128 << 20)
+    }
+
+    // A new document containing only rendered pixels also drops shared image streams, attachments, OCR and old revisions.
+    private func rasterPDF(_ pdf: STPDFReader, edits: [Int: MarkupSheet]) throws -> Data {
+        let data = NSMutableData()
+        guard let consumer = CGDataConsumer(data: data), let context = CGContext(consumer: consumer, mediaBox: nil, nil)
+        else { throw CocoaError(.fileWriteUnknown) }
+        let limit = 128 << 20
+        for page in 0..<pages {
+            try Task.checkCancellation()
+            try autoreleasepool {
+                let sheet = edits[page] ?? MarkupSheet()
+                if edits[page] != nil { _ = try pdf.takeMarkup(UInt(page)) }
+                var size = CGSize.zero
+                try pdf.pageSize(&size, page: UInt(page))
+                guard size.width > 0, size.height > 0, max(size.width, size.height) <= 14400 else { throw PreviewError.unsupported }
+                let bitmap = try sheet.composite(pdf.raster(forPage: UInt(page)).image, opaque: true)
+                var box = CGRect(origin: .zero, size: sheet.size(size))
+                context.beginPage(mediaBox: &box)
+                context.draw(bitmap, in: box)
+                context.endPage()
+            }
+            guard data.length <= limit else { throw CocoaError(.fileWriteOutOfSpace) }
+        }
+        context.closePDF()
+        guard data.length > 0, data.length <= limit, try STPDFReader.open(data as Data).pageCount == pages else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return data as Data
+    }
+}
+
+private extension MarkupAnnotation {
+    nonisolated init(_ mark: STPDFMarkup, page: Int) throws {
+        let points = mark.points.map(\.pointValue)
+        guard let kind = Kind(rawValue: mark.kind), !kind.isMask,
+              let start = points.first, let item = kind == .text
+                ? Self(page: page, text: mark.text, at: start, color: mark.color.cgColor)
+                : Self(page: page, points: points, color: mark.color.cgColor, kind: kind)
+        else { throw PreviewError.unsupported }
+        self = item
+        if kind == .text {
+            fontName = mark.fontName
+            fontSize = mark.fontSize
+            textTurns = mark.textTurns
+        } else {
+            width = mark.width
+            fill = mark.fill?.cgColor
+        }
+        guard isValid else { throw PreviewError.unsupported }
+    }
+
+    nonisolated var native: STPDFMarkup {
+        let mark = STPDFMarkup()
+        mark.kind = kind.rawValue
+        mark.points = points.map { NSValue(point: $0) }
+        mark.color = NSColor(cgColor: color) ?? .red
+        mark.fill = fill.flatMap(NSColor.init(cgColor:))
+        mark.width = width
+        mark.text = text
+        mark.fontName = fontName
+        mark.fontSize = fontSize
+        mark.textTurns = textTurns
+        return mark
     }
 }

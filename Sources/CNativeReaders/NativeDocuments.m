@@ -78,6 +78,9 @@ static STDecodedImage *STPDFThumbnail(PDFPage *page) {
 
 @end
 
+@implementation STPDFMarkup
+@end
+
 @implementation STPDFReader {
     PDFDocument *_document;
     NSError *_failure;
@@ -139,7 +142,9 @@ static BOOL STPageGeometry(PDFPage *page, STPDFEditGeometry *geometry) {
     int angle = CGPDFPageGetRotationAngle(reference);
     BOOL sideways = (angle % 180) != 0;
     CGRect display = CGRectMake(0, 0, sideways ? box.size.height : box.size.width, sideways ? box.size.width : box.size.height);
-    if (!isfinite(CGRectGetMaxX(box)) || !isfinite(CGRectGetMaxY(box)) || CGRectIsEmpty(display)) return NO;
+    if (!isfinite(box.origin.x) || !isfinite(box.origin.y) || !isfinite(CGRectGetMaxX(box)) ||
+        !isfinite(CGRectGetMaxY(box)) || CGRectIsEmpty(display) || angle % 90 ||
+        MAX(display.size.width, display.size.height) > 14400) return NO;
     *geometry = (STPDFEditGeometry){display,
         CGAffineTransformInvert(CGPDFPageGetDrawingTransform(reference, kCGPDFMediaBox, display, 0, false)), angle};
     return YES;
@@ -154,36 +159,170 @@ static BOOL STRefuseMarkup(NSError **error) {
     return NO;
 }
 
-/// Ink paths are relative to their annotation's bounds in the unrotated page.
-- (BOOL)addInk:(NSArray<NSValue *> *)points page:(NSUInteger)index color:(CGColorRef)color error:(NSError **)error {
+static CGPoint STDisplayPoint(CGPoint point, STPDFEditGeometry geometry) {
+    CGPoint p = CGPointApplyAffineTransform(point, CGAffineTransformInvert(geometry.pageCoordinates));
+    return CGPointMake(MAX(0, MIN(1, p.x / geometry.display.size.width)), MAX(0, MIN(1, p.y / geometry.display.size.height)));
+}
+
+static CGPoint STPagePoint(CGPoint p, STPDFEditGeometry geometry, NSUInteger turns) {
+    for (NSUInteger i = 0; i < turns; i++) p = CGPointMake(1 - p.y, p.x);
+    return CGPointApplyAffineTransform(CGPointMake(p.x * geometry.display.size.width, p.y * geometry.display.size.height),
+                                       geometry.pageCoordinates);
+}
+
+static STPDFMarkup *STReadMark(PDFAnnotation *annotation, STPDFEditGeometry geometry) {
+    NSString *name = [annotation valueForAnnotationKey:@"/NM"];
+    if (![name isKindOfClass:NSString.class] || ![name hasPrefix:@"Strata-1-"]) return nil;
+    STPDFMarkup *mark = [STPDFMarkup new];
+    CGRect box = annotation.bounds;
+    if (!isfinite(CGRectGetMaxX(box)) || !isfinite(CGRectGetMaxY(box)) || CGRectIsEmpty(box)) return nil;
+    CGFloat unit = MIN(geometry.display.size.width, geometry.display.size.height);
+    mark.color = annotation.color ?: NSColor.redColor;
+    mark.width = MAX(0.0001, MIN(0.1, annotation.border.lineWidth / unit));
+    NSMutableArray *points = [NSMutableArray new];
+    NSString *type = annotation.type;
+    if ([type isEqualToString:@"FreeText"]) {
+        NSString *text = annotation.contents;
+        if (![text isKindOfClass:NSString.class] || !text.length || text.length > 256 || !annotation.font) return nil;
+        mark.kind = @"text";
+        mark.text = text;
+        mark.fontName = annotation.font.fontName;
+        // PDFKit rounds fractional point sizes when parsing the default appearance.
+        NSNumber *size = [annotation valueForAnnotationKey:@"/StrataFontSize"];
+        CGFloat pointSize = annotation.font.pointSize;
+        if ([size isKindOfClass:NSNumber.class] && fabs(size.doubleValue - pointSize) < 1) pointSize = size.doubleValue;
+        mark.fontSize = pointSize / unit;
+        mark.color = annotation.fontColor ?: NSColor.blackColor;
+        NSInteger angle = [[annotation valueForAnnotationKey:@"/Rotate"] integerValue] % 360;
+        mark.textTurns = ((geometry.rotation - angle + 720) % 360) / 90;
+        CGRect display = CGRectApplyAffineTransform(box, CGAffineTransformInvert(geometry.pageCoordinates));
+        CGFloat x = mark.textTurns >= 2 ? CGRectGetMaxX(display) : CGRectGetMinX(display);
+        CGFloat y = (mark.textTurns == 1 || mark.textTurns == 2) ? CGRectGetMaxY(display) : CGRectGetMinY(display);
+        CGPoint start = CGPointMake(x / geometry.display.size.width, y / geometry.display.size.height);
+        [points addObject:[NSValue valueWithPoint:start]];
+    } else if ([type isEqualToString:@"Square"] || [type isEqualToString:@"Circle"]) {
+        mark.kind = [type isEqualToString:@"Square"] ? @"rectangle" : @"ellipse";
+        mark.fill = annotation.interiorColor;
+        [points addObject:[NSValue valueWithPoint:STDisplayPoint(box.origin, geometry)]];
+        [points addObject:[NSValue valueWithPoint:STDisplayPoint(CGPointMake(CGRectGetMaxX(box), CGRectGetMaxY(box)), geometry)]];
+    } else if ([type isEqualToString:@"Ink"] || [type isEqualToString:@"Line"]) {
+        BOOL line = [type isEqualToString:@"Line"];
+        NSBezierPath *path = line ? nil : annotation.paths.firstObject;
+        NSInteger count = line ? 2 : path.elementCount;
+        if ((!line && annotation.paths.count != 1) || count < 2 || count > 4096) return nil;
+        mark.kind = line ? (annotation.endLineStyle == kPDFLineStyleNone ? @"line" : @"arrow") : @"draw";
+        for (NSInteger i = 0; i < count; i++) {
+            NSPoint vertices[3];
+            if (line) vertices[0] = i ? annotation.endPoint : annotation.startPoint;
+            else if ([path elementAtIndex:i associatedPoints:vertices] != (i ? NSBezierPathElementLineTo : NSBezierPathElementMoveTo)) return nil;
+            CGPoint p = CGPointMake(vertices[0].x + box.origin.x, vertices[0].y + box.origin.y);
+            if (!isfinite(p.x) || !isfinite(p.y)) return nil;
+            [points addObject:[NSValue valueWithPoint:STDisplayPoint(p, geometry)]];
+        }
+    } else return nil;
+    mark.points = points;
+    return mark;
+}
+
+// Remove only marks we can restore. Other applications' annotations stay with the page.
+- (NSArray<STPDFMarkup *> *)takeMarkup:(NSUInteger)index error:(NSError **)error {
+    @try {
+        if (!self.allowsMarkup || index >= _pageCount) { STRefuseMarkup(error); return nil; }
+        PDFPage *page = [_document pageAtIndex:index];
+        STPDFEditGeometry geometry;
+        if (!STPageGeometry(page, &geometry)) { STRefuseMarkup(error); return nil; }
+        NSMutableArray *result = [NSMutableArray new];
+        NSArray *annotations = page.annotations;
+        if (annotations.count > 4096) { STRefuseMarkup(error); return nil; }
+        for (PDFAnnotation *annotation in annotations) {
+            STPDFMarkup *mark = STReadMark(annotation, geometry);
+            if (!mark) continue;
+            if (result.count >= 256) { STRefuseMarkup(error); return nil; }
+            [page removeAnnotation:annotation];
+            [result addObject:mark];
+        }
+        return result;
+    } @catch (NSException *exception) {
+        [self stopWithError:STNativeReadFailure(@"PDF annotations", exception)];
+        if (error) *error = _failure;
+        return nil;
+    }
+}
+
+static PDFAnnotation *STTextMark(STPDFMarkup *mark, CGPoint origin, CGFloat unit, NSInteger degrees) {
+    if (!mark.text.length || mark.text.length > 256 || !(mark.fontSize >= 0.003 && mark.fontSize <= 0.5)) return nil;
+    CGFloat size = unit * mark.fontSize;
+    NSFont *font = [NSFont fontWithName:mark.fontName size:size] ?: [NSFont systemFontOfSize:size];
+    CGFloat width = [mark.text sizeWithAttributes:@{NSFontAttributeName:font}].width;
+    CGRect box = CGRectMake(0, 0, width + size * 0.6, size * 1.5);
+    CGAffineTransform position = CGAffineTransformRotate(CGAffineTransformMakeTranslation(origin.x, origin.y), degrees * M_PI / 180);
+    PDFAnnotation *label = [[PDFAnnotation alloc] initWithBounds:CGRectApplyAffineTransform(box, position)
+                                                         forType:PDFAnnotationSubtypeFreeText withProperties:nil];
+    label.contents = mark.text;
+    label.color = NSColor.clearColor;
+    NSColor *rgb = [mark.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] ?: NSColor.blackColor;
+    label.fontColor = rgb;
+    label.font = font;
+    // A leading slash can make PDFKit write /DA as a PDF name instead of a string.
+    NSString *style = [NSString stringWithFormat:@"%.6f %.6f %.6f rg /%@ %.6f Tf",
+                       rgb.redComponent, rgb.greenComponent, rgb.blueComponent, font.fontName, size];
+    [label setValue:style forAnnotationKey:@"/DA"];
+    [label setValue:@(size) forAnnotationKey:@"/StrataFontSize"];
+    [label setValue:@(degrees) forAnnotationKey:@"/Rotate"];
+    return label;
+}
+
+- (BOOL)addMarkup:(STPDFMarkup *)mark page:(NSUInteger)index turns:(NSUInteger)turns error:(NSError **)error {
     if (![self canRead:error]) return NO;
     @try {
-        if (!self.allowsMarkup || index >= _pageCount || points.count < 2 || points.count > 4096) return STRefuseMarkup(error);
+        if (!self.allowsMarkup || index >= _pageCount || turns > 3 || mark.points.count < 1 || mark.points.count > 4096)
+            return STRefuseMarkup(error);
         PDFPage *page = [_document pageAtIndex:index];
         STPDFEditGeometry geometry;
         if (!STPageGeometry(page, &geometry)) return STRefuseMarkup(error);
-        CGSize size = geometry.display.size;
-        NSBezierPath *path = [NSBezierPath bezierPath];
-        BOOL first = YES;
-        for (NSValue *value in points) {
-            NSPoint point = value.pointValue;
-            if (!STUnitPoint(point)) return STRefuseMarkup(error);
-            point = CGPointApplyAffineTransform(CGPointMake(point.x * size.width, point.y * size.height), geometry.pageCoordinates);
-            if (first) [path moveToPoint:point]; else [path lineToPoint:point];
-            first = NO;
+        CGFloat unit = MIN(geometry.display.size.width, geometry.display.size.height);
+        for (NSValue *point in mark.points) if (!STUnitPoint(point.pointValue)) return STRefuseMarkup(error);
+        CGPoint a = STPagePoint(mark.points.firstObject.pointValue, geometry, turns);
+        CGPoint b = STPagePoint(mark.points.lastObject.pointValue, geometry, turns);
+        PDFAnnotation *item = nil;
+        if ([mark.kind isEqualToString:@"text"]) {
+            NSInteger angle = (geometry.rotation + (NSInteger)turns * 90 - mark.textTurns * 90 + 720) % 360;
+            item = STTextMark(mark, a, unit, angle);
+        } else {
+            if (mark.points.count < 2 || !(mark.width >= 0.0001 && mark.width <= 0.1)) return STRefuseMarkup(error);
+            CGFloat width = mark.width * unit;
+            CGRect box = CGRectMake(MIN(a.x,b.x), MIN(a.y,b.y), fabs(a.x-b.x), fabs(a.y-b.y));
+            if ([mark.kind isEqualToString:@"draw"]) {
+                NSBezierPath *path = [NSBezierPath bezierPath];
+                [path moveToPoint:a];
+                for (NSUInteger i = 1; i < mark.points.count; i++) {
+                    [path lineToPoint:STPagePoint(mark.points[i].pointValue, geometry, turns)];
+                }
+                box = CGRectInset(path.bounds, -width, -width);
+                NSAffineTransform *relative = [NSAffineTransform transform];
+                [relative translateXBy:-box.origin.x yBy:-box.origin.y];
+                [path transformUsingAffineTransform:relative];
+                item = [[PDFAnnotation alloc] initWithBounds:box forType:PDFAnnotationSubtypeInk withProperties:nil];
+                [item addBezierPath:path];
+            } else if ([mark.kind isEqualToString:@"line"] || [mark.kind isEqualToString:@"arrow"]) {
+                box = CGRectInset(box, -width * 5, -width * 5);
+                item = [[PDFAnnotation alloc] initWithBounds:box forType:PDFAnnotationSubtypeLine withProperties:nil];
+                item.startPoint = CGPointMake(a.x - box.origin.x, a.y - box.origin.y);
+                item.endPoint = CGPointMake(b.x - box.origin.x, b.y - box.origin.y);
+                item.endLineStyle = [mark.kind isEqualToString:@"arrow"] ? kPDFLineStyleOpenArrow : kPDFLineStyleNone;
+            } else if ([mark.kind isEqualToString:@"rectangle"] || [mark.kind isEqualToString:@"ellipse"]) {
+                NSString *type = [mark.kind isEqualToString:@"rectangle"] ? PDFAnnotationSubtypeSquare : PDFAnnotationSubtypeCircle;
+                item = [[PDFAnnotation alloc] initWithBounds:box forType:type withProperties:nil];
+                item.interiorColor = mark.fill;
+            }
+            item.color = mark.color;
+            PDFBorder *border = [PDFBorder new];
+            border.lineWidth = width;
+            item.border = border;
         }
-        CGFloat width = MIN(size.width, size.height) * 0.006;
-        CGRect bounds = CGRectInset(path.bounds, -width, -width);
-        NSAffineTransform *relative = [NSAffineTransform transform];
-        [relative translateXBy:-bounds.origin.x yBy:-bounds.origin.y];
-        [path transformUsingAffineTransform:relative];
-        PDFAnnotation *ink = [[PDFAnnotation alloc] initWithBounds:bounds forType:PDFAnnotationSubtypeInk withProperties:nil];
-        ink.color = [NSColor colorWithCGColor:color];
-        PDFBorder *border = [PDFBorder new];
-        border.lineWidth = width;
-        ink.border = border;
-        [ink addBezierPath:path];
-        [page addAnnotation:ink];
+        if (!item || ![item setValue:[@"Strata-1-" stringByAppendingString:NSUUID.UUID.UUIDString] forAnnotationKey:@"/NM"])
+            return STRefuseMarkup(error);
+        [page addAnnotation:item];
         return YES;
     } @catch (NSException *exception) {
         [self stopWithError:STNativeReadFailure(@"PDF annotation", exception)];
@@ -192,31 +331,62 @@ static BOOL STRefuseMarkup(NSError **error) {
     }
 }
 
-- (BOOL)addText:(NSString *)text at:(CGPoint)point page:(NSUInteger)index color:(CGColorRef)color error:(NSError **)error {
-    if (![self canRead:error]) return NO;
+- (BOOL)rotatePage:(NSUInteger)index turns:(NSUInteger)turns error:(NSError **)error {
     @try {
-        if (!self.allowsMarkup || index >= _pageCount || !STUnitPoint(point) || !text.length || text.length > 256)
-            return STRefuseMarkup(error);
+        if (index >= _pageCount || turns > 3 || !self.allowsMarkup || !_document.allowsDocumentAssembly) return STRefuseMarkup(error);
         PDFPage *page = [_document pageAtIndex:index];
-        STPDFEditGeometry geometry;
-        if (!STPageGeometry(page, &geometry)) return STRefuseMarkup(error);
-        CGSize size = geometry.display.size;
-        CGFloat fontSize = MIN(size.width, size.height) * 0.045;
-        CGFloat x = point.x * size.width, y = point.y * size.height - fontSize * 0.3;
-        CGRect line = CGRectMake(x, y, MAX(fontSize, size.width - x), fontSize * 1.5);
-        CGRect bounds = CGRectApplyAffineTransform(line, geometry.pageCoordinates);
-        PDFAnnotation *label = [[PDFAnnotation alloc] initWithBounds:bounds forType:PDFAnnotationSubtypeFreeText withProperties:nil];
-        label.contents = text;
-        label.color = NSColor.clearColor;
-        label.fontColor = [NSColor colorWithCGColor:color];
-        label.font = [NSFont fontWithName:@"Helvetica" size:fontSize] ?: [NSFont systemFontOfSize:fontSize];
-        [label setValue:@(geometry.rotation) forAnnotationKey:@"/Rotate"];
-        [page addAnnotation:label];
+        page.rotation = (page.rotation % 360 + (NSInteger)turns * 90 + 360) % 360;
         return YES;
     } @catch (NSException *exception) {
-        [self stopWithError:STNativeReadFailure(@"PDF text annotation", exception)];
+        [self stopWithError:STNativeReadFailure(@"PDF rotation", exception)];
         if (error) *error = _failure;
         return NO;
+    }
+}
+
+- (BOOL)pageSize:(CGSize *)size page:(NSUInteger)index error:(NSError **)error {
+    @try {
+        STPDFEditGeometry geometry;
+        if (index >= _pageCount || !self.allowsMarkup || !_document.allowsPrinting ||
+            !STPageGeometry([_document pageAtIndex:index], &geometry)) return STRefuseMarkup(error);
+        *size = geometry.display.size;
+        return YES;
+    } @catch (NSException *exception) {
+        [self stopWithError:STNativeReadFailure(@"PDF page size", exception)];
+        if (error) *error = _failure;
+        return NO;
+    }
+}
+
+- (STDecodedImage *)rasterForPage:(NSUInteger)index error:(NSError **)error {
+    CGContextRef context = NULL;
+    CGImageRef result = NULL;
+    CGColorSpaceRef space = NULL;
+    @try {
+        CGSize size;
+        if (![self pageSize:&size page:index error:error]) return nil;
+        double scale = MIN(3, 4096 / MAX(size.width, size.height));
+        double w = round(size.width * scale), h = round(size.height * scale);
+        if (!(w >= 1 && h >= 1 && w <= 4096 && h <= 4096)) { STRefuseMarkup(error); return nil; }
+        space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if (!space) { STRefuseMarkup(error); return nil; }
+        context = CGBitmapContextCreate(NULL, (size_t)w, (size_t)h, 8, 0, space, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+        if (!context) { STRefuseMarkup(error); return nil; }
+        CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+        CGContextFillRect(context, CGRectMake(0, 0, w, h));
+        CGContextScaleCTM(context, w / size.width, h / size.height);
+        [[_document pageAtIndex:index] drawWithBox:kPDFDisplayBoxMediaBox toContext:context];
+        result = CGBitmapContextCreateImage(context);
+        if (!result) { STRefuseMarkup(error); return nil; }
+        return [[STDecodedImage alloc] initWithImage:result];
+    } @catch (NSException *exception) {
+        [self stopWithError:STNativeReadFailure(@"PDF page rendering", exception)];
+        if (error) *error = _failure;
+        return nil;
+    } @finally {
+        if (result) CGImageRelease(result);
+        if (context) CGContextRelease(context);
+        if (space) CGColorSpaceRelease(space);
     }
 }
 

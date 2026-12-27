@@ -48,6 +48,8 @@ NS_SWIFT_SENDABLE
     NS_SWIFT_NAME(metadata(from:typeHint:));
 - (nullable STDecodedImage *)thumbnailWithMaximumSide:(NSUInteger)maximumSide error:(NSError **)error
     NS_SWIFT_NAME(thumbnail(maximumSide:));
+- (nullable NSData *)rotatedJPEG:(NSUInteger)turns error:(NSError **)error NS_SWIFT_NAME(rotatedJPEG(_:));
+- (nullable STDecodedImage *)rotatedPNG:(NSUInteger)turns error:(NSError **)error NS_SWIFT_NAME(rotatedPNG(_:));
 - (nullable STDecodedImage *)originalWithError:(NSError **)error NS_SWIFT_NAME(original());
 @end
 
@@ -69,12 +71,26 @@ NS_SWIFT_SENDABLE
     NS_SWIFT_NAME(richText(_:type:maxCharacters:));
 @end
 
+@interface STPDFMarkup : NSObject
+@property(nonatomic, copy) NSArray<NSValue *> *points;
+@property(nonatomic, copy) NSString *kind;
+@property(nonatomic, strong) NSColor *color;
+@property(nonatomic, nullable, strong) NSColor *fill;
+@property(nonatomic) CGFloat width;
+@property(nonatomic, copy) NSString *text;
+@property(nonatomic, copy) NSString *fontName;
+@property(nonatomic) CGFloat fontSize;
+@property(nonatomic) NSInteger textTurns;
+@end
+
 @interface STPDFReader : NSObject
 @property(nonatomic, readonly) NSInteger pageCount;
 @property(nonatomic, readonly) BOOL allowsMarkup;
-- (BOOL)addInk:(NSArray<NSValue *> *)points page:(NSUInteger)index color:(CGColorRef)color error:(NSError **)error NS_SWIFT_NAME(addInk(_:page:color:));
-- (BOOL)addText:(NSString *)text at:(CGPoint)point page:(NSUInteger)index color:(CGColorRef)color error:(NSError **)error
-    NS_SWIFT_NAME(addText(_:at:page:color:));
+- (nullable NSArray<STPDFMarkup *> *)takeMarkup:(NSUInteger)page error:(NSError **)error NS_SWIFT_NAME(takeMarkup(_:));
+- (BOOL)addMarkup:(STPDFMarkup *)mark page:(NSUInteger)index turns:(NSUInteger)turns error:(NSError **)error NS_SWIFT_NAME(addMarkup(_:page:turns:));
+- (BOOL)rotatePage:(NSUInteger)index turns:(NSUInteger)turns error:(NSError **)error NS_SWIFT_NAME(rotatePage(_:turns:));
+- (BOOL)pageSize:(CGSize *)size page:(NSUInteger)index error:(NSError **)error NS_SWIFT_NAME(pageSize(_:page:));
+- (nullable STDecodedImage *)rasterForPage:(NSUInteger)index error:(NSError **)error NS_SWIFT_NAME(raster(forPage:));
 - (nullable NSData *)editedDataWithError:(NSError **)error NS_SWIFT_NAME(editedData());
 @property(nonatomic, readonly, nullable) NSError *failure;
 + (nullable instancetype)openData:(NSData *)data error:(NSError **)error NS_SWIFT_NAME(open(_:));

@@ -11,8 +11,8 @@ nonisolated package final class FileReadSource: Sendable {
     }
 
     package let chosen: ChosenFile
-    private let stamp: Stamp
-    private struct Stamp: Equatable, Sendable {
+    package let stamp: Stamp
+    package struct Stamp: Equatable, Sendable {
         let identity: FileIdentity
         let size: Int64
         let modified: timespec
