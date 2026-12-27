@@ -78,6 +78,48 @@ struct FolderSyncTests {
         #expect(mirrored.contains { $0.0.rightPath.hasPrefix("private") && $0.0.kind == .unknown })
     }
 
+    /// An item whose details can't be read is still there: its copy on the other side is no extra.
+    @Test func anItemThatCantBeReadIsLeftAlone() async throws {
+        let tree = try TestTree("left/", "left/a.txt", "right/", "right/a.txt")
+        let denied = try #require(acl_from_text("!#acl 1\ngroup:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:deny:readattr\n"))
+        defer { acl_free(UnsafeMutableRawPointer(denied)) }
+        try #require(acl_set_file(tree.url("left/a.txt").path, ACL_TYPE_EXTENDED, denied) == 0)
+        let result = await compare(tree)
+        #expect(result.differences.map(\.rightPath) == ["a.txt"])
+        #expect(result.differences.map(\.kind) == [.unknown])
+        #expect(actions(result, .leftToRight, mirror: true).map(\.1) == [.skip])
+    }
+
+    /// A folder that can be read but not entered looks empty: the other side isn't all extras.
+    @Test(arguments: ["left", "right"]) func aSideThatCantBeReadIsNeverSynced(_ side: String) async throws {
+        let tree = try TestTree("left/", "left/a.txt", "right/", "right/a.txt")
+        chmod(tree.url(side).path, 0o400)
+        defer { chmod(tree.url(side).path, 0o755) }
+        let result = await compare(tree)
+        #expect(result.failure == String(localized: "“\(side)” can’t be read."))
+        #expect(!result.isComplete)
+        #expect(result.differences.isEmpty)
+    }
+
+    /// A side can go away while it's read, as when its disk is disconnected: what wasn't reached by then isn't missing.
+    @Test func aSideThatGoesAwayWhileItsReadIsNeverSynced() async throws {
+        let tree = try TestTree("left/photos/", "right/photos/")
+        for number in 0..<2100 {
+            try Data().write(to: tree.url("left/photos/\(number).jpg"))
+            try Data().write(to: tree.url("right/photos/\(number).jpg"))
+        }
+        let left = tree.url("left"), elsewhere = tree.url("elsewhere")
+        let result = await FolderCompare.compare(left, tree.url("right"), contents: false, includeHidden: false,
+                                                 control: FolderCompare.Control()) { read in
+            // The first progress there is, with a hundred photos still to go. An empty folder stays where a disk was.
+            if read == 2000 { #expect(rename(left.path, elsewhere.path) == 0 && mkdir(left.path, 0o755) == 0) }
+        }
+        #expect(result.failure == String(localized: "“left” can’t be read."))
+        #expect(!result.isComplete)
+        #expect(result.differences.isEmpty)
+        #expect(TestTree.listing(of: tree.url("elsewhere/photos")) == TestTree.listing(of: tree.url("right/photos")))
+    }
+
     @Test func namesThatDifferOnlyInCaseAreTheSameItem() async throws {
         let tree = try TestTree("left/", "left/report.txt", "right/", "right/Report.txt")
         let result = await compare(tree)

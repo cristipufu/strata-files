@@ -115,7 +115,15 @@ package nonisolated enum FolderCompare {
         // "report.txt" are the same item.
         let ignoringCase = !caseSensitive(left) || !caseSensitive(right)
         let leftScan = scan(left, includeHidden: includeHidden, ignoringCase: ignoringCase, control: control, counted: report)
+        guard !leftScan.failed else {
+            result.failure = unreadable(left)
+            return result
+        }
         let rightScan = scan(right, includeHidden: includeHidden, ignoringCase: ignoringCase, control: control, counted: report)
+        guard !rightScan.failed else {
+            result.failure = unreadable(right)
+            return result
+        }
         let comparison = Comparison(left: left, right: right, sides: Sides(leftScan, rightScan), contents: contents,
                                     fat: isFATLike(left) || isFATLike(right), control: control)
         result.scanned = leftScan.items.count + rightScan.items.count
@@ -143,12 +151,16 @@ package nonisolated enum FolderCompare {
     /// itself, or trash one side's own folder).
     private static func refusal(_ left: URL, _ right: URL) -> String? {
         for root in [left, right] where !FileManager.default.isReadableFile(atPath: root.path) {
-            return String(localized: "“\(root.lastPathComponent)” can’t be read.")
+            return unreadable(root)
         }
         guard !nested(RealPath.of(left.path), RealPath.of(right.path)) else {
             return String(localized: "A folder can’t be copied into itself")
         }
         return nil
+    }
+
+    private static func unreadable(_ root: URL) -> String {
+        String(localized: "“\(root.lastPathComponent)” can’t be read.")
     }
 
     /// Both sides' items by key, and what couldn't be read on either.
@@ -258,47 +270,64 @@ package nonisolated enum FolderCompare {
     private struct Scan {
         /// By key: the relative path, lowercased when names are matched ignoring case.
         var items: [String: Item] = [:]
-        /// Folders that couldn't be read, and names that clash once case is ignored: why.
+        /// What couldn't be read, and names that clash once case is ignored: why.
         var unknown: [String: String] = [:]
         var truncated = false
+        /// The folder itself couldn't be read, or went away meanwhile (its disk was disconnected, say).
+        var failed = false
     }
 
     /// Every item under `root` by relative path (links aren't followed; .DS_Store, sockets, pipes and devices are left
-    /// out, and hidden items unless asked for).
+    /// out, and hidden items unless asked for). Each folder is listed by itself: FileManager's enumerator leaves out what
+    /// it can't read without saying so, and that would look missing.
     private static func scan(_ root: URL, includeHidden: Bool, ignoringCase: Bool, control: Control, counted: () -> Void) -> Scan {
         var scan = Scan()
-        guard let walker = FileManager.default.enumerator(atPath: root.path) else { return scan }
-        let base = root.path
-        while let relative = walker.nextObject() as? String {
-            if control.isCancelled { break }
-            let name = (relative as NSString).lastPathComponent
-            if name == ".DS_Store" { continue }
-            var info = stat()
-            guard lstat(base + "/" + relative, &info) == 0 else { continue }
-            let type = info.st_mode & S_IFMT
-            if !includeHidden, name.hasPrefix(".") || info.st_flags & UInt32(UF_HIDDEN) != 0 {
-                if type == S_IFDIR { walker.skipDescendants() }
+        let base = root.path + "/", identity = FileIdentity.read(base)
+        func key(for relative: String) -> String { ignoringCase ? relative.lowercased() : relative }
+        func markUnread(_ relative: String) {
+            if relative.isEmpty || FileIdentity.read(base) != identity {
+                scan.failed = true
+            } else {
+                scan.unknown[key(for: relative)] = String(localized: "“\(relative)” can’t be read", comment: "Compare Folders: why an item can’t be compared")
+            }
+        }
+        var folders = [(path: "", identity: identity)]
+        while !scan.failed, let folder = folders.popLast() {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: base + folder.path) else {
+                markUnread(folder.path)
                 continue
             }
-            guard type == S_IFREG || type == S_IFDIR || type == S_IFLNK else { continue }
-            let key = ignoringCase ? relative.lowercased() : relative
-            if let other = scan.items[key], other.path != relative {
-                scan.unknown[key] = String(localized: "“\(other.path)” and “\(relative)” differ only in case; the other side can’t tell them apart")
-                if type == S_IFDIR { walker.skipDescendants() }
-                continue
-            }
-            // A folder that can't be read would look empty: what's inside is unknown, not missing.
-            if type == S_IFDIR, access(base + "/" + relative, R_OK | X_OK) != 0 {
-                scan.unknown[key] = String(localized: "“\(relative)” can’t be read", comment: "Compare Folders: why a folder can’t be compared")
-                walker.skipDescendants()
-            }
-            let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
-            scan.items[key] = Item(isDirectory: type == S_IFDIR, isLink: type == S_IFLNK, size: Int64(info.st_size), modified: modified,
-                                   path: relative)
-            counted()
-            if scan.items.count >= itemLimit {
-                scan.truncated = true
-                break
+            for name in names where name != ".DS_Store" && (includeHidden || !name.hasPrefix(".")) {
+                if control.isCancelled || scan.failed { return scan }
+                let relative = folder.path.isEmpty ? name : folder.path + "/" + name
+                var info = stat()
+                guard lstat(base + relative, &info) == 0 else {
+                    if errno != ENOENT {
+                        markUnread(relative)
+                    } else if FileIdentity.read(base + folder.path) != folder.identity {
+                        // Not removed meanwhile: its folder went away with everything in it.
+                        markUnread(folder.path)
+                        break
+                    }
+                    continue
+                }
+                if !includeHidden, info.st_flags & UInt32(UF_HIDDEN) != 0 { continue }
+                let type = info.st_mode & S_IFMT
+                guard type == S_IFREG || type == S_IFDIR || type == S_IFLNK else { continue }
+                let key = key(for: relative)
+                if let other = scan.items[key], other.path != relative {
+                    scan.unknown[key] = String(localized: "“\(other.path)” and “\(relative)” differ only in case; the other side can’t tell them apart")
+                    continue
+                }
+                if type == S_IFDIR { folders.append((relative, FileIdentity.from(info))) }
+                let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
+                scan.items[key] = Item(isDirectory: type == S_IFDIR, isLink: type == S_IFLNK, size: Int64(info.st_size), modified: modified,
+                                       path: relative)
+                counted()
+                if scan.items.count >= itemLimit {
+                    scan.truncated = true
+                    return scan
+                }
             }
         }
         return scan

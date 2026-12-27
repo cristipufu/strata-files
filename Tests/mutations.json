@@ -11164,6 +11164,34 @@
     "tests": "FolderSyncTests/aFolderAndOneInsideItAreNeverComparedForASync"
   },
   {
+    "file": "Strata/Model/FolderCompare.swift",
+    "find": "                        markUnread(relative)\n",
+    "replace": "                        continue\n",
+    "rule": "Sync takes an item it couldn’t read for missing",
+    "tests": "FolderSyncTests/anItemThatCantBeReadIsLeftAlone"
+  },
+  {
+    "file": "Strata/Model/FolderCompare.swift",
+    "find": "                markUnread(folder.path)\n                continue\n",
+    "replace": "                continue\n",
+    "rule": "Sync takes a folder it couldn’t read for empty",
+    "tests": "FolderSyncTests/aFolderThatCantBeReadIsLeftAlone|FolderSyncTests/aSideThatCantBeReadIsNeverSynced"
+  },
+  {
+    "file": "Strata/Model/FolderCompare.swift",
+    "find": "FileIdentity.read(base + folder.path) != folder.identity",
+    "replace": "false",
+    "rule": "Sync takes what was on a disk that went away for removed",
+    "tests": "FolderSyncTests/aSideThatGoesAwayWhileItsReadIsNeverSynced"
+  },
+  {
+    "file": "Strata/Model/FolderCompare.swift",
+    "find": "relative.isEmpty || FileIdentity.read(base) != identity",
+    "replace": "relative.isEmpty",
+    "rule": "Sync goes on with a disk that went away while it was read",
+    "tests": "FolderSyncTests/aSideThatGoesAwayWhileItsReadIsNeverSynced"
+  },
+  {
     "file": "Strata/Model/FileOps.swift",
     "find": "        !Trash.isTrash(url) && !Trash.isInTrash(url) && !ReadOnlyCopies.contains(url, copies: copies)\n",
     "replace": "        !Trash.isTrash(url) && !ReadOnlyCopies.contains(url, copies: copies)\n",
