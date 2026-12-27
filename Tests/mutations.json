@@ -10708,6 +10708,13 @@
     "tests": "TransferJobTests/mergeAppliedToAllSettlesTwoFilesByWhichIsNewer"
   },
   {
+    "file": "Strata/Transfers/TransferEngine+Operations.swift",
+    "find": "            plan.unread.append(UnreadItem(source: source, destination: destination, message: error.localizedDescription))",
+    "replace": "",
+    "rule": "Merge reports a folder it couldn’t read as copied",
+    "tests": "TransferJobTests/aMergeReportsAFolderItCantRead|TransferJobTests/mergingAFolderThatCantBeReadFails"
+  },
+  {
     "file": "Strata/Queue/ArchiveJob.swift",
     "find": "                resultBytes = made.bytes\n",
     "replace": "",

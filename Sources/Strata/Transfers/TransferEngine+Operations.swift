@@ -230,30 +230,55 @@ nonisolated extension TransferEngine {
         package let decision: ConflictDecision?
     }
 
+    /// An item of a merge that couldn't be read. It isn't empty or missing, so nothing may take it for copied.
+    package struct UnreadItem: Sendable {
+        package let source: URL
+        package let destination: URL
+        package let message: String
+    }
+
+    package struct MergePlan: Sendable {
+        package var steps: [MergeStep] = []
+        package var unread: [UnreadItem] = []
+    }
+
     /// What merging folder `source` into folder `destination` copies: everything missing, subfolders merged in turn,
     /// and same-named items only where the incoming one is newer.
-    package static func mergePlan(_ source: URL, into destination: URL) -> [MergeStep] {
+    package static func mergePlan(_ source: URL, into destination: URL) -> MergePlan {
         hooks.beforeMergePlan?(source)
-        var steps: [MergeStep] = []
-        let names = ((try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? []).sorted()
+        var plan = MergePlan()
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: source.path).sorted()
+        } catch {
+            plan.unread.append(UnreadItem(source: source, destination: destination, message: error.localizedDescription))
+            return plan
+        }
         for name in names where name != ".DS_Store" {
             let from = source.appending(path: name), to = destination.appending(path: name)
             var incoming = stat(), existing = stat()
-            guard lstat(from.path, &incoming) == 0 else { continue }
+            guard lstat(from.path, &incoming) == 0 else {
+                let code = errno
+                // Removed meanwhile: nothing to copy.
+                if code != ENOENT { plan.unread.append(UnreadItem(source: from, destination: to, message: describe(code))) }
+                continue
+            }
             guard lstat(to.path, &existing) == 0 else {
-                steps.append(MergeStep(source: from, destination: to, decision: nil))
+                plan.steps.append(MergeStep(source: from, destination: to, decision: nil))
                 continue
             }
             let bothFolders = isPlainFolder(from) && isPlainFolder(to)
             if bothFolders {
-                steps += mergePlan(from, into: to)
+                let nested = mergePlan(from, into: to)
+                plan.steps += nested.steps
+                plan.unread += nested.unread
             } else if (incoming.st_mode & S_IFMT == S_IFDIR) != (existing.st_mode & S_IFMT == S_IFDIR) {
-                steps.append(MergeStep(source: from, destination: to, decision: .keepBoth))
+                plan.steps.append(MergeStep(source: from, destination: to, decision: .keepBoth))
             } else if incoming.st_mtimespec.tv_sec > existing.st_mtimespec.tv_sec {
-                steps.append(MergeStep(source: from, destination: to, decision: .replace))
+                plan.steps.append(MergeStep(source: from, destination: to, decision: .replace))
             }
         }
-        return steps
+        return plan
     }
 
     package static func temporaryURL(for destination: URL) -> URL {
