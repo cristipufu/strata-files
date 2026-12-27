@@ -104,6 +104,42 @@ import Testing
         #expect(tree.text("to/box/older.txt") == "to/box/older.txt")
     }
 
+    /// A folder that can't be read looks empty: the job says so instead of reporting a complete copy, and Retry copies
+    /// what it holds once it can be read.
+    @Test(arguments: [mode_t(0), 0o400]) func aMergeReportsAFolderItCantRead(_ permissions: mode_t) async throws {
+        let tree = try TestTree("from/", "from/box/", "from/box/new.txt", "from/box/locked/", "from/box/locked/kept.txt",
+                                "to/", "to/box/", "to/box/locked/", "to/box/locked/mine.txt")
+        let locked = tree.url("from/box/locked")
+        try #require(chmod(locked.path, permissions) == 0)
+        defer { chmod(locked.path, 0o755) }
+        let merge = ConflictResolver { _ in ConflictResolution(decision: .merge, applyToAll: true) }
+        let job = await run([tree.url("from/box")], to: tree.url("to"), .copy, conflicts: merge)
+        #expect(job.failures.map(\.source.lastPathComponent) == ["locked"])
+        // Everything else is merged, and the folder already there keeps what it holds.
+        #expect(tree.text("to/box/new.txt") == "from/box/new.txt")
+        #expect(tree.text("to/box/locked/mine.txt") == "to/box/locked/mine.txt")
+        #expect(!TransferEngine.exists(tree.url("to/box/locked/kept.txt")))
+
+        try #require(chmod(locked.path, 0o755) == 0)
+        job.retryFailed()
+        await job.finished()
+        #expect(job.failures.isEmpty)
+        #expect(tree.text("to/box/locked/kept.txt") == "from/box/locked/kept.txt")
+        #expect(tree.text("to/box/locked/mine.txt") == "to/box/locked/mine.txt")
+    }
+
+    @Test func mergingAFolderThatCantBeReadFails() async throws {
+        let tree = try TestTree("from/", "from/box/", "from/box/kept.txt", "to/", "to/box/", "to/box/mine.txt")
+        let box = tree.url("from/box")
+        try #require(chmod(box.path, 0) == 0)
+        defer { chmod(box.path, 0o755) }
+        let merge = ConflictResolver { _ in ConflictResolution(decision: .merge, applyToAll: true) }
+        let job = await run([box], to: tree.url("to"), .copy, conflicts: merge)
+        #expect(job.state == .failed)
+        #expect(job.failures.map(\.source.lastPathComponent) == ["box"])
+        #expect(tree.text("to/box/mine.txt") == "to/box/mine.txt")
+    }
+
     @Test func mergeAppliedToAllSettlesTwoFilesByWhichIsNewer() async throws {
         let tree = try TestTree("from/", "from/newer.txt", "from/older.txt", "to/", "to/newer.txt", "to/older.txt")
         defer { tree.removeFromTrash(history: testEnvironment.services.transfers.history) }

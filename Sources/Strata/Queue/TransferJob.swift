@@ -509,7 +509,8 @@ package final class TransferJob {
         guard !control.isCancelled else { return }
         guard folders else { return apply(newer ? .replace : .skip, to: index) }
         let control = control
-        let steps = await worker.run { TransferEngine.mergePlan(item.source, into: item.destination) }
+        let plan = await worker.run { TransferEngine.mergePlan(item.source, into: item.destination) }
+        let steps = plan.steps
         let sizes = await worker.run { steps.map { TransferEngine.scan($0.source, control: control) } }
         guard !control.isCancelled else { return }
         // The folder is already there: the item itself is done; its contents follow as their own items.
@@ -524,6 +525,15 @@ package final class TransferJob {
             items.append(sub)
             totalBytes = totalBytes.saturatingAdd(sub.bytes)
             totalFiles += sub.files
+        }
+        // What couldn't be read wasn't copied. Each fails as an item of its own, so Retry merges it again.
+        for unread in plan.unread {
+            if unread.source == item.source {
+                fail(index, unread.message)
+            } else {
+                items.append(TransferItem(source: unread.source, destination: unread.destination, operation: .copy))
+                fail(items.count - 1, unread.message)
+            }
         }
         changed()
     }

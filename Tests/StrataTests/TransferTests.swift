@@ -323,8 +323,9 @@ import Testing
         }
         try age("src/older.txt", 3600)
         try age("dst/newer.txt", 3600)
-        let steps = TransferEngine.mergePlan(tree.url("src"), into: tree.url("dst"))
-        let planned = steps.map { "\($0.source.path.dropFirst(tree.root.path.count + 1)) \($0.decision.map { "\($0)" } ?? "new")" }
+        let plan = TransferEngine.mergePlan(tree.url("src"), into: tree.url("dst"))
+        #expect(plan.unread.isEmpty)
+        let planned = plan.steps.map { "\($0.source.path.dropFirst(tree.root.path.count + 1)) \($0.decision.map { "\($0)" } ?? "new")" }
         #expect(planned.sorted() == ["src/clash keepBoth", "src/new.txt new", "src/newer.txt replace", "src/sub/deep.txt new"])
         // Planning changes nothing; nothing only in the destination is ever part of a merge.
         #expect(tree.snapshot().contains("dst/extra.txt") && tree.snapshot().contains("dst/sub/mine.txt"))
