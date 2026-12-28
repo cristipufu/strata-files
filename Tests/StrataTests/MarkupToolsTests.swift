@@ -1,4 +1,5 @@
 import AppKit
+import CNativeReaders
 import PDFKit
 import ImageIO
 import UniformTypeIdentifiers
@@ -130,6 +131,48 @@ import Testing
             }
             sheet = restored
         }
+    }
+
+    @Test func aReassignedPDFNameKeepsOnlyStrataMarksEditable() async throws {
+        let tree = try TestTree(), url = tree.url("renamed.pdf")
+        try MarkupEditorTests.twoPagePDF().write(to: url)
+        let document = try await MarkupDocument.open(url, type: .pdf)
+        let rect = try #require(MarkupAnnotation(page: 0, points: [a, b], kind: .rectangle))
+        let bytes = try await document.render([rect])
+        let pdf = try #require(PDFDocument(data: bytes))
+        let page = try #require(pdf.page(at: 0))
+        let ours = try #require(page.annotations.first)
+        try #require(ours.setValue(UUID().uuidString, forAnnotationKey: .name))
+        let other = PDFAnnotation(bounds: ours.bounds, forType: .square, withProperties: nil)
+        other.contents = "Keep this annotation"
+        page.addAnnotation(other)
+        try #require(pdf.dataRepresentation()).write(to: url)
+
+        let reopened = try await MarkupDocument.open(url, type: .pdf)
+        let (_, sheet) = try await reopened.load(0)
+        #expect(sheet.items.map(\.kind) == [.rectangle])
+        let deleted = try await reopened.render([0: MarkupSheet()], jpeg: false)
+        let copy = try #require(PDFDocument(data: deleted)?.page(at: 0))
+        #expect(copy.annotations.map(\.contents) == ["Keep this annotation"])
+    }
+
+    @Test func onlyLegacyStrataNamesWithAValidIdentifierAreImported() throws {
+        let document = try #require(PDFDocument(data: MarkupEditorTests.twoPagePDF()))
+        let page = try #require(document.page(at: 0))
+        func square(_ identifier: String) throws -> PDFAnnotation {
+            let item = PDFAnnotation(bounds: CGRect(x: 25, y: 30, width: 20, height: 20), forType: .square, withProperties: nil)
+            page.addAnnotation(item)
+            try #require(item.setValue("Strata-1-" + identifier, forAnnotationKey: .name))
+            return item
+        }
+        let legacy = try square(UUID().uuidString)
+        let unrelated = try square(String(repeating: "x", count: 36))
+        let future = try square(UUID().uuidString)
+        try #require(future.setValue(2, forAnnotationKey: PDFAnnotationKey(rawValue: "/StrataMarkupVersion")))
+        let marks = try STPDFReader.open(document).takeMarkup(0)
+        #expect(marks.map(\.kind) == ["rectangle"])
+        #expect(!page.annotations.contains(legacy))
+        #expect(page.annotations.contains(unrelated) && page.annotations.contains(future))
     }
 
     @Test func masksReplacePixelsAfterRotationAndBlackAlwaysWins() async throws {

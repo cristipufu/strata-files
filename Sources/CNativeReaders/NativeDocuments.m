@@ -170,9 +170,21 @@ static CGPoint STPagePoint(CGPoint p, STPDFEditGeometry geometry, NSUInteger tur
                                        geometry.pageCoordinates);
 }
 
+static NSString *const STMarkupVersionKey = @"/StrataMarkupVersion";
+static NSString *const STMarkupNamePrefix = @"Strata-1-";
+
+static BOOL STIsStrataMark(PDFAnnotation *annotation) {
+    // PDFKit can reassign /NM when saving. Only older copies rely on the page-local name.
+    id version = [annotation valueForAnnotationKey:STMarkupVersionKey];
+    if (version) return [version isKindOfClass:NSNumber.class] && [version isEqualToNumber:@1];
+    NSString *name = [annotation valueForAnnotationKey:PDFAnnotationKeyName];
+    if (![name isKindOfClass:NSString.class] || name.length != STMarkupNamePrefix.length + 36 ||
+        ![name hasPrefix:STMarkupNamePrefix]) return NO;
+    return [[NSUUID alloc] initWithUUIDString:[name substringFromIndex:STMarkupNamePrefix.length]] != nil;
+}
+
 static STPDFMarkup *STReadMark(PDFAnnotation *annotation, STPDFEditGeometry geometry) {
-    NSString *name = [annotation valueForAnnotationKey:@"/NM"];
-    if (![name isKindOfClass:NSString.class] || ![name hasPrefix:@"Strata-1-"]) return nil;
+    if (!STIsStrataMark(annotation)) return nil;
     STPDFMarkup *mark = [STPDFMarkup new];
     CGRect box = annotation.bounds;
     if (!isfinite(CGRectGetMaxX(box)) || !isfinite(CGRectGetMaxY(box)) || CGRectIsEmpty(box)) return nil;
@@ -320,7 +332,9 @@ static PDFAnnotation *STTextMark(STPDFMarkup *mark, CGPoint origin, CGFloat unit
             border.lineWidth = width;
             item.border = border;
         }
-        if (!item || ![item setValue:[@"Strata-1-" stringByAppendingString:NSUUID.UUID.UUIDString] forAnnotationKey:@"/NM"])
+        NSString *name = [STMarkupNamePrefix stringByAppendingString:NSUUID.UUID.UUIDString];
+        if (!item || ![item setValue:name forAnnotationKey:PDFAnnotationKeyName] ||
+            ![item setValue:@1 forAnnotationKey:STMarkupVersionKey])
             return STRefuseMarkup(error);
         [page addAnnotation:item];
         return YES;
