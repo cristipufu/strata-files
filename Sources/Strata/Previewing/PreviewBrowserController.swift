@@ -208,7 +208,10 @@ import StrataPreviews
 
     /// The filter, sort, view, icon size, Back and action controls act on this browser.
     private func wireControls() {
-        fileView.onSearchAvailabilityChanged = { [weak self] in self?.updateSearch() }
+        fileView.onSearchAvailabilityChanged = { [weak self] in
+            self?.updateSearch()
+            self?.controls.updateEditing()
+        }
         controls.onFindNext = { [weak self] backwards in self?.fileView.documentSearch?.findNext(backwards: backwards) }
         controls.onQuery = { [weak self] query in self?.filter(query) }
         controls.onOrder = { [weak self] key in self?.chooseSort(key) }
@@ -419,7 +422,7 @@ import StrataPreviews
     func canPerform(_ action: PreviewAction, target: PreviewCommandTarget) -> Bool {
         guard editor == nil, target.isActive(in: session), target.permits(action, copies: copies) else { return false }
         switch action {
-        case .markup: return fileView.shownURL != nil
+        case .markup, .rotateLeft, .rotateRight: return fileView.shownURL != nil
         case .compareImages: return target === commandTarget
         default: return true
         }
@@ -512,10 +515,10 @@ import StrataPreviews
         updateFooter()
     }
 
-    func edit(_ target: PreviewCommandTarget, saving output: PreviewEditSave) {
+    func edit(_ target: PreviewCommandTarget, saving output: PreviewEditSave, turn: Int = 0) {
         guard canPerform(.markup, target: target), let url = fileView.shownURL, let type = target.editType else { return }
         let identity = target.entryIdentity, lease = archiveContent.lease
-        let editor = MarkupEditor(url: url, type: type, output: output) { source in
+        let editor = MarkupEditor(url: url, type: type, output: output, turn: turn, preview: fileView.imagePreview?.markupPreview) { source in
             if let identity {
                 guard source.chosen.identity == identity else { throw POSIXError(.ESTALE) }
             } else {
@@ -546,6 +549,7 @@ import StrataPreviews
         editor = nil
         coveredViews.forEach { $0.isHidden = false }
         coveredViews.removeAll()
+        controls.updateEditing()
     }
 
     func close() {

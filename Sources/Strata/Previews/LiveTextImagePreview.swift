@@ -9,6 +9,9 @@ package final class LiveTextImagePreview: PreviewView, ImageAnalysisOverlayViewD
     let viewport = ImageViewport()
     private var imageView: NSImageView { viewport.imageView }
     private var document: StillImageReader?
+    package var markupPreview: MarkupPreview? {
+        document.map { MarkupPreview(stamp: $0.stamp, image: $0.overview) }
+    }
     private(set) var detailRequest: Task<Void, Never>?
     package var canZoom: Bool { imageView.image != nil }
     package func zoom(larger: Bool) { viewport.step(larger: larger) }

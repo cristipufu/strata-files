@@ -245,7 +245,7 @@ import Quartz
             } else {
                 openFile(entry.url)
             }
-        case .markup:
+        case .markup, .rotateLeft, .rotateRight:
             if content.sequence.inSlideshow { content.sequence.endSlideshow() }
             let suggested = target.entry.flatMap { copies.contains($0.url) ? nil : $0.url.deletingLastPathComponent() }
             let output = PreviewEditSave(files: browser.services.files, windows: browser.services.windows, undo: browser.undoManager,
@@ -254,7 +254,7 @@ import Quartz
                       browser.navigationRevision == ownerRevision else { return false }
                 return target.matches(content.session)
             }
-            content.edit(target, saving: output)
+            content.edit(target, saving: output, turn: action == .markup ? 0 : (action == .rotateRight ? 1 : -1))
         case .compareImages:
             guard let pair = target.imagePair, let entry = target.entry,
                   let window = browser.viewIfLoaded?.window?.windowController as? BrowserWindowController,
@@ -346,6 +346,24 @@ import Quartz
 
     private var focusedControlHandlesSpace: Bool {
         firstResponder is NSButton || firstResponder is NSSegmentedControl || (firstResponder as? NSTextView)?.isEditable == true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if attachedSheet == nil, (firstResponder as? NSText)?.isEditable != true,
+           let content = contentViewController as? PreviewBrowserController, !content.sequence.showsIndex {
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            if modifiers == .command, key == "l" || key == "r" {
+                let action: PreviewAction = key == "r" ? .rotateRight : .rotateLeft
+                if let editor = content.editor { editor.rotate(clockwise: action == .rotateRight); return true }
+                if let target = content.commandTarget, content.canPerform(action, target: target) {
+                    content.perform(action)
+                    return true
+                }
+            }
+            if let editor = content.editor, modifiers == .command, key == "d" { editor.duplicateItem(); return true }
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     override func sendEvent(_ event: NSEvent) {

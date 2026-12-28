@@ -32,8 +32,14 @@ NSError *STTestPDFEditException(BOOL exportData) {
         NSError *error = nil;
         STPDFReader *reader = [STPDFReader openDocument:[STFailedEditDocument new] error:&error];
         if (exportData) [reader editedDataWithError:&error];
-        else [reader addInk:@[[NSValue valueWithPoint:NSZeroPoint], [NSValue valueWithPoint:NSMakePoint(1,1)]]
-                      page:0 color:NSColor.redColor.CGColor error:&error];
+        else {
+            STPDFMarkup *mark = [STPDFMarkup new];
+            mark.kind = @"draw";
+            mark.points = @[[NSValue valueWithPoint:NSZeroPoint], [NSValue valueWithPoint:NSMakePoint(1,1)]];
+            mark.color = NSColor.redColor;
+            mark.width = 0.006;
+            [reader addMarkup:mark page:0 turns:0 error:&error];
+        }
         return reader.failure == error ? error : nil;
     } @catch (NSException *exception) {
         return [NSError errorWithDomain:@"TestNativeExceptionEscaped" code:1 userInfo:nil];

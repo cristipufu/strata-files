@@ -197,6 +197,71 @@ static STImageMetadata *STReadImageMetadata(CGImageSourceRef source) {
                             pixelLimit:STMaximumImageSide * STMaximumImageSide error:error];
 }
 
+static unsigned STRotatedOrientation(NSInteger orientation, NSUInteger turns) {
+    static const unsigned clockwise[] = {0, 6, 7, 8, 5, 2, 3, 4, 1};
+    unsigned value = orientation >= 1 && orientation <= 8 ? (unsigned)orientation : 1;
+    for (NSUInteger i = 0; i < turns % 4; i++) value = clockwise[value];
+    return value;
+}
+
+- (NSData *)rotatedJPEG:(NSUInteger)turns error:(NSError **)error {
+    CGImageDestinationRef writer = NULL;
+    @try {
+        NSMutableData *data = [NSMutableData new];
+        writer = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)data, CFSTR("public.jpeg"), 1, NULL);
+        NSDictionary *options = @{(__bridge NSString *)kCGImageDestinationOrientation: @(STRotatedOrientation(_metadata.orientation, turns))};
+        if (writer && CGImageDestinationCopyImageSource(writer, _source, (__bridge CFDictionaryRef)options, NULL)
+            && data.length && data.length <= (128u << 20)) return data;
+        if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
+    } @catch (NSException *exception) {
+        if (error) *error = STNativeReadFailure(@"JPEG orientation", exception);
+    } @finally { if (writer) CFRelease(writer); }
+    return nil;
+}
+
+// Permute complete samples before any premultiplication or color conversion, including RGB under transparent pixels.
+- (STDecodedImage *)rotatedPNG:(NSUInteger)turns error:(NSError **)error {
+    CGImageRef image = NULL, output = NULL;
+    CGDataProviderRef provider = NULL;
+    CFDataRef source = NULL;
+    @try {
+        image = CGImageSourceCreateImageAtIndex(_source, 0, NULL);
+        if (!image) return nil;
+        size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image), row = CGImageGetBytesPerRow(image);
+        size_t bits = CGImageGetBitsPerPixel(image), bytes = bits / 8;
+        if (!w || !h || w > 32000000 / h || !bytes || bits > 64 || bits % 8 || row < w * bytes || row > (256u << 20) / h) return nil;
+        source = CGDataProviderCopyData(CGImageGetDataProvider(image));
+        if (!source || (size_t)CFDataGetLength(source) < row * h) return nil;
+        const UInt8 *src = CFDataGetBytePtr(source);
+        unsigned orientation = STRotatedOrientation(_metadata.orientation, turns);
+        size_t width = orientation >= 5 ? h : w, height = orientation >= 5 ? w : h;
+        NSMutableData *storage = [NSMutableData dataWithLength:w * h * bytes];
+        UInt8 *dst = storage.mutableBytes;
+        for (size_t y = 0; y < h; y++) {
+            for (size_t x = 0; x < w; x++) {
+                size_t u = orientation >= 5 ? y : x, v = orientation >= 5 ? x : y;
+                if (orientation == 2 || orientation == 3 || orientation == 6 || orientation == 7) u = width - 1 - u;
+                if (orientation == 3 || orientation == 4 || orientation == 7 || orientation == 8) v = height - 1 - v;
+                memcpy(dst + (v * width + u) * bytes, src + y * row + x * bytes, bytes);
+            }
+        }
+        provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)storage);
+        if (!provider) return nil;
+        output = CGImageCreate(width, height, CGImageGetBitsPerComponent(image), bits, width * bytes,
+                               CGImageGetColorSpace(image), CGImageGetBitmapInfo(image), provider, NULL, false,
+                               CGImageGetRenderingIntent(image));
+        return output ? [[STDecodedImage alloc] initWithImage:output] : nil;
+    } @catch (NSException *exception) {
+        if (error) *error = STNativeReadFailure(@"PNG rotation", exception);
+        return nil;
+    } @finally {
+        if (image) CGImageRelease(image);
+        if (source) CFRelease(source);
+        if (provider) CGDataProviderRelease(provider);
+        if (output) CGImageRelease(output);
+    }
+}
+
 - (STDecodedImage *)originalWithError:(NSError **)error {
     // The source was dimension-checked at open. Bound both the request and the resulting upright bitmap.
     NSUInteger width = _metadata.width, height = _metadata.height;

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 /// Supplies the same upright, independently owned pixels to the image view and Live Text.
 nonisolated struct StillImageReader: Sendable {
+    let stamp: FileReadSource.Stamp
     let overview: CGImage
     let pixelSize: CGSize
     private let encodedOriginal: Data?
@@ -34,7 +35,8 @@ nonisolated struct StillImageReader: Sendable {
     }
 
     @concurrent static func read(_ url: URL) async throws -> Self {
-        guard let data = try await FileSnapshot.read(url, limit: byteLimit)?.bytes else { throw PreviewError.unsupported }
+        guard let snapshot = try await FileSnapshot.read(url, limit: byteLimit) else { throw PreviewError.unsupported }
+        let data = snapshot.bytes
         try Task.checkCancellation()
         // A GIF, PNG, HEIF or TIFF can contain multiple frames. Preserve native playback and paging.
         let reader = try open(data)
@@ -46,7 +48,7 @@ nonisolated struct StillImageReader: Sendable {
                           height: swapsAxes ? metadata.width : metadata.height)
         let overview = decoded.image
         let needsOriginal = Int(size.width) != overview.width || Int(size.height) != overview.height
-        return Self(overview: overview, pixelSize: size, encodedOriginal: needsOriginal ? data : nil)
+        return Self(stamp: snapshot.source.stamp, overview: overview, pixelSize: size, encodedOriginal: needsOriginal ? data : nil)
     }
 
     private static func open(_ data: Data) throws -> STImageReader {

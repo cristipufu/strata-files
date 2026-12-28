@@ -3,10 +3,12 @@ import StrataPreviews
 import UniformTypeIdentifiers
 
 nonisolated enum PreviewAction: CaseIterable, Sendable {
-    case open, showInStrata, copy, copyPath, systemQuickLook, compareImages, markup
+    case open, showInStrata, copy, copyPath, systemQuickLook, compareImages, markup, rotateLeft, rotateRight
 
     @MainActor var title: String {
         switch self {
+        case .rotateLeft: String(localized: "Rotate Left")
+        case .rotateRight: String(localized: "Rotate Right")
         case .markup: String(localized: "Markup")
         case .systemQuickLook: StrataCommand.previewWithMacOS.title
         case .compareImages: StrataCommand.compareImages.title
@@ -63,7 +65,7 @@ nonisolated enum PreviewAction: CaseIterable, Sendable {
 
     func permits(_ action: PreviewAction, copies: CopyProviders) -> Bool {
         switch action {
-        case .markup: return MarkupDocument.supports(editType)
+        case .markup, .rotateLeft, .rotateRight: return MarkupDocument.supports(editType)
         case .compareImages: return imagePair != nil
         case .copyPath: return path(copies: copies) != nil
         case .showInStrata: return entry != nil
