@@ -137,6 +137,8 @@ final class BrowserViewController: NSViewController {
     private(set) var selectionRevision = 0
     let cloudCommands: CloudCommands
     let actionSession = CustomActionSession()
+    let checksumRequest = ChecksumRequest()
+    var checksumProgress: Double = 0
     let fileDrops = PendingFileDrops()
     let isDropPreview: Bool
     weak var tabFileDrag: (any BrowserDropPreview)?
@@ -160,6 +162,7 @@ final class BrowserViewController: NSViewController {
         let sheet = compressionSheet
         compressionSheet = nil
         actionSession.cancel()
+        cancelChecksum()
         localCommands.newFolderInside.cancel()
         localCommands.cancelGrouping(afterReload: columnController?.isRestoringSelection == true)
         serverCommands.cancelDeletionCheck()
@@ -1138,6 +1141,10 @@ final class BrowserViewController: NSViewController {
     var footer: BrowserFooter { footer(searchSummary: "") }
 
     func footer(searchSummary: String) -> BrowserFooter {
+        if checksumRequest.task != nil {
+            return BrowserFooter(details: String(localized: "Checksum") + "  ·  Esc " + String(localized: "Cancel"),
+                                 showsProgress: true, fraction: checksumProgress)
+        }
         if serverCommands.isCheckingDeletion {
             return BrowserFooter(details: String(localized: "Checking…"), showsProgress: true)
         }
