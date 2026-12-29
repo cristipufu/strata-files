@@ -717,11 +717,18 @@ final class BrowserViewController: NSViewController {
             if fromTop { scrollToTop() }
             restoreExpandedFolders(expanded, progressive: progressive)
             // Every presentation needs the new rows before a reveal or a rename can find its item.
-            pushContent(animated: preservingState)
+            // An open child column owns its selection, including an empty one. Replaying it in the
+            // root can deselect the alias or reveal a removed column's old item by another path.
+            let keepChild = preservingState && pending.selection == nil && (activeView as? ColumnBrowserViewController)?.isInAlias == true
+            pushContent(animated: preservingState, refreshedListing: complete)
             guard generation == appliedGeneration else { return }
             let firstMatch = awaitingFirstMatch ? rows.first : nil
-            restoreListingSelection(firstMatch.map { [$0.url] } ?? selection,
-                                    scroll: firstMatch != nil || !progressive || pending.selection != nil, deferredFilter: deferredFilter)
+            if keepChild, firstMatch == nil {
+                appliedSelection = Set(selectedURLs.map(\.fileViewKey))
+            } else {
+                restoreListingSelection(firstMatch.map { [$0.url] } ?? selection,
+                                        scroll: firstMatch != nil || !progressive || pending.selection != nil, deferredFilter: deferredFilter)
+            }
             guard generation == appliedGeneration else { return }
             restoreListViewport(viewport)
         }

@@ -4068,8 +4068,8 @@
   },
   {
     "file": "Strata/Views/ColumnBrowserViewController.swift",
-    "find": "setRoot(directory, entries: content.entries, matches: content.matches, complete: content.complete)",
-    "replace": "setRoot(directory, entries: content.entries, matches: [:], complete: content.complete)",
+    "find": "setRoot(directory, entries: content.entries, matches: content.matches, complete: content.complete,",
+    "replace": "setRoot(directory, entries: content.entries, matches: [:], complete: content.complete,",
     "rule": "Browser presentations column rows lose match highlights",
     "tests": "BrowserPresentationsTests/columnContentPassesMatchHighlightsIntoNativeText"
   },

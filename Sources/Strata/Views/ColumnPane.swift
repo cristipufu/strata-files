@@ -2,6 +2,9 @@ import AppKit
 
 final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     let folder: URL
+    let openingAlias: FilePathKey?
+    var aliasResolution: Task<Void, Never>?
+    var needsAliasRefresh = false
     let preferences: Prefs
     private(set) var typography: FileViewTypography
     var isRoot = false
@@ -56,7 +59,7 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         var partial = false
         var metadata = MetadataRefresh.none
     }
-    enum MetadataRefresh { case none, all(URL), added(URL) }
+    enum MetadataRefresh { case none, root, all(URL), added(URL) }
     private var deferred: DeferredEntries?
 
     func applyDeferred() {
@@ -67,8 +70,9 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     private var showHidden = false
 
-    init(folder: URL, controller: ColumnBrowserViewController) {
+    init(folder: URL, controller: ColumnBrowserViewController, openingAlias: FileEntry? = nil) {
         self.folder = folder
+        self.openingAlias = openingAlias?.fileViewKey
         self.controller = controller
         manualWidth = controller.defaultColumnWidth
         copies = controller.copies
@@ -174,7 +178,14 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         needsLayout = true
     }
 
+    func cancelAliasResolution() {
+        aliasResolution?.cancel()
+        aliasResolution = nil
+        needsAliasRefresh = false
+    }
+
     func tearDown() {
+        cancelAliasResolution()
         directoryReads.invalidate()
         listingWatch = nil
         watchedFolder = nil
@@ -300,11 +311,12 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let appliedGeneration = generation
         let wasLoaded = isLoaded
         let metadataRead: (entries: [FileEntry], folder: URL, append: Bool)? = switch metadata {
-        case .none: nil
+        case .none, .root: nil
         case .all(let folder): (entries, folder, false)
         case .added(let folder): (entries.filter { rowByKey[$0.fileViewKey] == nil }, folder, wasLoaded)
         }
         let before = selectedKeys
+        let previousAlias = selectedAlias
         let grouping = controller?.grouping ?? .none
         let insertions = grouping == .none && !sections.isGrouped && (partial || hasPartialListing)
             ? FileInsertions.plan(from: self.entries, to: entries) : nil
@@ -338,7 +350,14 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
             if metadataRead.append { statuses.cloud.append(paths: metadataRead.entries.map(\.locationKey), in: metadataRead.folder) }
             else { statuses.cloud.load(paths: metadataRead.entries.map(\.locationKey), in: metadataRead.folder) }
         }
-        if rows.count != before.count { controller?.selectionChanged(in: self, afterReload: true) }
+        if rows.count != before.count || previousAlias?.fileViewKey != selectedAlias?.fileViewKey {
+            controller?.selectionChanged(in: self, afterReload: true)
+        } else if let alias = selectedAlias, !partial {
+            switch metadata {
+            case .none: break
+            case .root, .all, .added: controller?.resolveAlias(alias, in: self)
+            }
+        }
         controller?.paneLoaded(self, firstLoad: !wasLoaded)
         if !partial, generation == appliedGeneration { reloadChangedFiles([]) }
     }
@@ -365,6 +384,11 @@ final class ColumnPane: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     var selectedEntries: [FileEntry] {
         tableView.selectedRowIndexes.compactMap { entry(at: $0) }
+    }
+
+    var selectedAlias: FileEntry? {
+        guard tableView.numberOfSelectedRows == 1, let entry = entry(at: tableView.selectedRow), entry.isAlias else { return nil }
+        return entry
     }
 
     func row(for url: URL) -> Int? { rowByKey[url.fileViewKey] }

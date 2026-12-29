@@ -105,6 +105,7 @@ struct FileCollectionContent {
     let entries: [FileEntry]
     let matches: [URL: [Int]]
     var details: FileCollectionDetails?
+    var refreshedListing = false
 }
 
 /// Only visible items format their location; a large result set does not format every path before its first frame.
