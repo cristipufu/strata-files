@@ -17,6 +17,7 @@ extension Notification.Name {
     package static let listColumnsChanged = Notification.Name("StrataListColumnsChanged")
     package static let viewOptionsChanged = Notification.Name("StrataViewOptionsChanged")
     package static let previewOptionsChanged = Notification.Name("StrataPreviewOptionsChanged")
+    package static let autoplayAudioPreviewsChanged = Notification.Name("StrataAutoplayAudioPreviewsChanged")
     /// A sidebar section was hidden or shown: every window's sidebar follows.
     package static let sidebarSectionsCollapsed = Notification.Name("StrataSidebarSectionsCollapsed")
     package static let sidebarHiddenChanged = Notification.Name("StrataSidebarHiddenChanged")
@@ -102,6 +103,7 @@ package final class Prefs: PreviewTextSettings {
         static let reopenWindows = "reopenWindows"
         static let openArchivesAsFolders = "openArchivesAsFolders"
         static let autoplayVideoPreviews = "autoplayVideoPreviews"
+        static let autoplayAudioPreviews = "autoplayAudioPreviews"
         static let useSystemQuickLook = "useSystemQuickLook"
         static let theme = "theme"
         static let density = "density"
@@ -403,6 +405,14 @@ package final class Prefs: PreviewTextSettings {
     package var autoplayVideoPreviews: Bool {
         get { defaults.bool(forKey: Key.autoplayVideoPreviews) }
         set { defaults.set(newValue, forKey: Key.autoplayVideoPreviews) }
+    }
+
+    package var autoplayAudioPreviews: Bool {
+        get { defaults.bool(forKey: Key.autoplayAudioPreviews) }
+        set {
+            defaults.set(newValue, forKey: Key.autoplayAudioPreviews)
+            notifications.post(name: .autoplayAudioPreviewsChanged, object: self)
+        }
     }
 
     package var useSystemQuickLook: Bool {

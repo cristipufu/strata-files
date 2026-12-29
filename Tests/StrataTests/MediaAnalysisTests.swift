@@ -145,13 +145,6 @@ import os
             let native = try #require(media.contentView.subviews.compactMap { $0 as? AVPlayerView }.first)
             return try #require(native.player)
         }
-        // AVPlayer lets go of its item a moment after it is asked to, so a stopped player is waited for.
-        func stopped(_ player: AVPlayer) async throws -> Bool {
-            func isStopped() -> Bool { player.currentItem == nil && player.rate == 0 }
-            for _ in 0..<500 where !isStopped() { try await Task.sleep(for: .milliseconds(10)) }
-            return isStopped()
-        }
-
         #expect(!environment.preferences.autoplayVideoPreviews)
         let paused = try await preview("first.mov")
         #expect(paused.rate == 0)
@@ -177,6 +170,99 @@ import os
         #expect(second.rate == 0 && coordinator.panel?.isVisible == false)
         coordinator.close()
         #expect(try await stopped(second))
+    }
+
+    @Test func audioAutoplayIsOptInForStrataQuickLookAndStopsWhenReplacedOrClosed() async throws {
+        let tree = try TestTree("first.wav", "second.wav", "video.mov")
+        let wave = MediaFixtures.wave()
+        for name in ["first.wav", "second.wav"] { try wave.write(to: tree.url(name)) }
+        try #require(Data(base64Encoded: MediaFixtures.movie, options: .ignoreUnknownCharacters)).write(to: tree.url("video.mov"))
+        let environment = try PreviewEnvironment(tree)
+        let browser = BrowserViewController(services: environment.services)
+        let coordinator = environment.services.previews
+        let preferences = environment.preferences
+        defer { coordinator.close() }
+
+        func show(_ name: String) throws -> MediaPreviewView {
+            coordinator.show(try #require(FileEntry(url: tree.url(name))), from: browser, present: false)
+            let file = try #require(coordinator.content?.fileView)
+            return try #require(file.subviews.compactMap { $0 as? MediaPreviewView }.first)
+        }
+        func nativePlayer(in media: MediaPreviewView) throws -> AVPlayerView {
+            try #require(media.contentView.subviews.compactMap { $0 as? AVPlayerView }.first)
+        }
+        func loadPlayer(in media: MediaPreviewView) async throws -> AVPlayer {
+            await media.loadingTask?.value
+            return try #require(nativePlayer(in: media).player)
+        }
+
+        #expect(!preferences.autoplayAudioPreviews)
+        let paused = try await loadPlayer(in: show("first.wav"))
+        #expect(paused.rate == 0)
+        preferences.autoplayVideoPreviews = true
+        let onlyVideoEnabled = try await loadPlayer(in: show("second.wav"))
+        #expect(onlyVideoEnabled.rate == 0)
+        preferences.autoplayVideoPreviews = false
+        preferences.autoplayAudioPreviews = true
+
+        var pending: DispatchWorkItem?
+        let inspector = InspectorViewController(services: environment.services, previewScheduler: { pending = $0 })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 700),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = inspector
+        defer { window.close(); window.contentViewController = nil }
+        let entry = try #require(FileEntry(url: tree.url("first.wav")))
+        inspector.show(entries: [entry], folder: nil, folderSize: { _ in nil }, canMeasure: { _ in false })
+        try #require(pending).perform()
+        pending = nil
+        await inspector.previewAvailability.task?.value
+        let inspectorMedia = try #require(inspector.richPreview as? MediaPreviewView)
+        let inspectorPlayer = try await loadPlayer(in: inspectorMedia)
+        #expect(inspectorPlayer.rate == 0 && !window.isVisible)
+
+        let playing = try await loadPlayer(in: show("first.wav"))
+        #expect(playing.rate > 0)
+        let video = try await loadPlayer(in: show("video.mov"))
+        #expect(video.rate == 0 && coordinator.panel?.isVisible == false)
+        #expect(try await stopped(playing))
+        let closing = try await loadPlayer(in: show("second.wav"))
+        #expect(closing.rate > 0)
+        coordinator.close()
+        #expect(try await stopped(closing))
+
+        let background = try show("first.wav")
+        let activePlayer = try await loadPlayer(in: background)
+        #expect(activePlayer.rate > 0)
+        background.pauseAutoplay()
+        #expect(activePlayer.rate == 0)
+        let hiddenWhileLoading = try show("second.wav")
+        hiddenWhileLoading.pauseAutoplay()
+        let hiddenPlayer = try await loadPlayer(in: hiddenWhileLoading)
+        #expect(hiddenPlayer.rate == 0)
+        hiddenWhileLoading.togglePlay()
+        #expect(hiddenPlayer.rate > 0)
+
+        let removed = try show("first.wav")
+        let load = try #require(removed.loadingTask)
+        let removedPlayer = try nativePlayer(in: removed)
+        _ = try show("second.wav")
+        await load.value
+        #expect(removed.loadingTask == nil && removedPlayer.player == nil)
+        let cancelled = try show("first.wav")
+        let pendingLoad = try #require(cancelled.loadingTask)
+        let cancelledPlayer = try nativePlayer(in: cancelled)
+        coordinator.close()
+        await pendingLoad.value
+        #expect(cancelled.loadingTask == nil && cancelledPlayer.player == nil)
+        #expect(try Data(contentsOf: tree.url("first.wav")) == wave)
+    }
+
+    // AVPlayer lets go of its item a moment after it is asked to, so a stopped player is waited for.
+    private func stopped(_ player: AVPlayer) async throws -> Bool {
+        func isStopped() -> Bool { player.currentItem == nil && player.rate == 0 }
+        for _ in 0..<500 where !isStopped() { try await Task.sleep(for: .milliseconds(10)) }
+        return isStopped()
     }
 
     @Test func nativePlayerDefaultsToPausedAndReleasesItsItemWhenTheWindowCloses() async throws {

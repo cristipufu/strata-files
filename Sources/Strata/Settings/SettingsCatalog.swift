@@ -19,7 +19,8 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
 
 nonisolated enum SettingID: String, CaseIterable, Sendable {
     case tags
-    case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook, autoplayVideoPreviews, returnKey, doubleClickBackground, newWindowFolder
+    case language, hiddenFiles, foldersFirst, addressBars, tabsInPanes, reopenWindows, archives, quickLook
+    case autoplayVideoPreviews, autoplayAudioPreviews, returnKey, doubleClickBackground, newWindowFolder
     case newFileExtension, updates, verifyCopies, gitIntegration, dimIgnoredFiles, dockSearch, defaultFileBrowser, commandLine
     case indexFiles, rebuildIndex, excludedFolders, fullDiskAccess, searchSyntax, terminalApp
     case appearance, colorTheme, windowTint, density, textSize, alternatingRows, iconPreviews, cloudRootCrumbs, separateDevices, sidebarDiskSpace, shortcuts, customActions, confirmCustomActions
@@ -47,6 +48,7 @@ enum SettingsCatalog {
         entry(.archives, .general, "Open archives like folders", "archives zip tar browse extract"),
         entry(.quickLook, .general, "Use macOS Quick Look", "quick look quicklook system finder preview space extensions live text ocr"),
         entry(.autoplayVideoPreviews, .general, "Autoplay videos in Strata Files Quick Look", "autoplay automatically play video movies space preview playback"),
+        entry(.autoplayAudioPreviews, .general, "Autoplay audio in Strata Files Quick Look", "autoplay automatically play audio music sound space preview playback"),
         entry(.returnKey, .general, "Return key", "return enter rename open keyboard"),
         entry(.doubleClickBackground, .general, "Double-click on the background opens the enclosing folder",
               "double click empty space background parent enclosing folder up mouse"),

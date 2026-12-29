@@ -26,6 +26,8 @@ import VisionKit
     private(set) var shownURL: URL?
     private var generation = 0
     private var isClosed = false
+    private var appIsActive = true
+    private var mayAutoplayAudio = true
 
     init(thumbnails: FileThumbnails, copies: CopyProviders, preferences: Prefs, clipboard: Clipboard, media: MediaAnalysisReader = MediaAnalysisReader()) {
         self.thumbnails = thumbnails
@@ -66,10 +68,35 @@ import VisionKit
             native.topAnchor.constraint(equalTo: topAnchor),
             native.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive),
+                                               name: NSApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationDidBecomeActive),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
+        preferences.notifications.addObserver(self, selector: #selector(audioAutoplayChanged),
+                                              name: .autoplayAudioPreviewsChanged, object: preferences)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    // A download can replace the renderer without starting a new selection.
+    func beginSelection() { mayAutoplayAudio = appIsActive }
+
+    func cancelAudioAutoplay() {
+        mayAutoplayAudio = false
+        (rich as? MediaPreviewView)?.pauseAutoplay()
+    }
+
+    @objc func applicationWillResignActive() {
+        appIsActive = false
+        cancelAudioAutoplay()
+    }
+
+    @objc func applicationDidBecomeActive() { appIsActive = true }
+
+    @objc private func audioAutoplayChanged() {
+        if !preferences.autoplayAudioPreviews { cancelAudioAutoplay() }
+    }
 
     func copySelectedImageText() -> Bool {
         guard let text = (rich as? LiveTextImagePreview)?.selectedText else { return false }
@@ -113,9 +140,14 @@ import VisionKit
             renderer = LiveTextImagePreview(url: url, analyzer: imageAnalyzer, fallback: fallback)
         } else {
             renderer = RichPreview.makeView(for: url, contentType: entry.contentType, preferences: preferences,
-                                            clipboard: clipboard, media: media, autoplayVideo: preferences.autoplayVideoPreviews, fallback: fallback)
+                                            clipboard: clipboard, media: media, autoplayVideo: preferences.autoplayVideoPreviews,
+                                            autoplayAudio: mayAutoplayAudio && preferences.autoplayAudioPreviews,
+                                            fallback: fallback)
         }
         if let rich = renderer {
+            if let media = rich as? MediaPreviewView {
+                media.onAudioPlay = { [weak self] in self?.mayAutoplayAudio = false }
+            }
             self.rich = rich
             rich.translatesAutoresizingMaskIntoConstraints = false
             addSubview(rich)
@@ -134,6 +166,8 @@ import VisionKit
 
     func close() {
         isClosed = true
+        NotificationCenter.default.removeObserver(self)
+        preferences.notifications.removeObserver(self, name: .autoplayAudioPreviewsChanged, object: preferences)
         generation += 1
         shownURL = nil
         (rich as? PreviewView)?.stop()

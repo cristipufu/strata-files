@@ -375,6 +375,7 @@ import StrataPreviews
         case .selection:
             removeEditor()
             systemItem.dismiss()
+            fileView.beginSelection()
             fileView.show(session.selected, root: session.root)
             archiveContent.select(in: session)
             measurement.update(session)
@@ -569,6 +570,11 @@ import StrataPreviews
         applying = false
         commandTarget = nil
         controls.update(nil)
+    }
+
+    func showSystemPreview(_ url: URL, retaining lease: PreviewArchiveLease?, windows: BrowserWindows) {
+        fileView.cancelAudioAutoplay()
+        systemItem.show(url, retaining: lease, from: view, windows: windows)
     }
 
     func copyArchiveMember(_ target: PreviewCommandTarget, completion: @escaping (PreviewArchiveLease) -> Void) {

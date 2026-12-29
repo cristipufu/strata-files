@@ -22,7 +22,8 @@ import Testing
             ("confirmation", .confirmCustomActions),
             ("verify copies", .verifyCopies), ("filename extensions", .nameExtensions), ("font size", .textSize), ("auto fit width", .fitColumnWidths),
             ("full disk access", .fullDiskAccess), ("settings terminal", .terminalApp), ("icon size", .iconSize),
-            ("autoplay", .autoplayVideoPreviews), ("quicklook", .quickLook), ("disks", .separateDevices), ("tabs in each pane", .tabsInPanes)]
+            ("autoplay", .autoplayVideoPreviews), ("autoplay audio", .autoplayAudioPreviews),
+            ("quicklook", .quickLook), ("disks", .separateDevices), ("tabs in each pane", .tabsInPanes)]
         for (query, expected) in queries {
             ranker.rank(query)
             #expect(ranker.results.contains { $0.item.settingID == expected }, "\(query)")
@@ -126,6 +127,24 @@ import Testing
         #expect(environment.preferences.useSystemQuickLook && !other.preferences.useSystemQuickLook)
         toggle.performClick(nil)
         #expect(!environment.preferences.useSystemQuickLook && !window.isVisible)
+    }
+
+    @Test func audioAutoplaySwitchPersistsIndependentlyOfVideoAutoplay() async throws {
+        let environment = try IndependentEnvironment(), other = try IndependentEnvironment()
+        let preferences = environment.preferences
+        let settings = environment.settingsWindow()
+        let window = try #require(settings.window)
+        defer { window.close() }
+        settings.reveal(.autoplayAudioPreviews, present: false)
+        let marker = try await anchor(.autoplayAudioPreviews, in: window, focus: settings.settingsFocus)
+        let toggle = try toggle(at: marker, in: window)
+        #expect(!window.isVisible && toggle.state == .off)
+        toggle.performClick(nil)
+        let reopened = Prefs(defaults: preferences.defaults, domainName: preferences.domainName)
+        #expect(reopened.autoplayAudioPreviews && !reopened.autoplayVideoPreviews)
+        #expect(!other.preferences.autoplayAudioPreviews)
+        toggle.performClick(nil)
+        #expect(!reopened.autoplayAudioPreviews)
     }
 
     @Test func columnFitSwitchPersistsAndResizesOnlyWindowsSharingItsPreferences() async throws {
