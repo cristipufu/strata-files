@@ -1,8 +1,11 @@
 import AppKit
+import StrataSupport
 
 /// Miller columns: the browser's folder in the first column (fed by the browser, so its filter and sort apply),
-/// each selected folder opening the next column to the right, and a compact preview after a selected file.
+/// a folder or a Finder alias to one opening the next column, and a compact preview after other files.
 final class ColumnBrowserViewController: NSViewController, FileCollectionController {
+    typealias AliasFolderReader = @Sendable (FileEntry, [URL], CopyProviders) async -> URL?
+
     weak var fileDelegate: FileCollectionViewDelegate?
     var applicationFolders = ApplicationsFolders.standard
     let directoryReader: DirectoryReader
@@ -45,6 +48,12 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     /// Folders still to select, outermost first, while revealing a deep path.
     private var pendingReveal: [URL] = []
     private var focusWhenLoaded: ColumnPane?
+    private let readAliasFolder: AliasFolderReader
+    var aliasResolution: Task<Void, Never>? {
+        panes.reversed().lazy.compactMap(\.aliasResolution).first
+    }
+    private weak var focusAfterAliasResolution: ColumnPane?
+    var isInAlias: Bool { panes.prefix(activeIndex + 1).contains { $0.openingAlias != nil } }
     private var lastReportedSelection: [URL] = []
     private(set) var isRestoringSelection = false
     private var renameField: InlineRenameField?
@@ -55,8 +64,10 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     init(scrollView: NSScrollView = NSScrollView(), directoryReader: DirectoryReader, preferences: Prefs,
          thumbnails: FileThumbnails, itemInfo: ItemInfoLoader, copies: CopyProviders,
          clipboard: Clipboard, statuses: FileStatuses, names: FolderNames,
-         measureNames: @escaping ColumnNameWidth.Measure = ColumnNameWidth.measure) {
+         measureNames: @escaping ColumnNameWidth.Measure = ColumnNameWidth.measure,
+         readAliasFolder: @escaping AliasFolderReader = ColumnBrowserViewController.resolveLocalAliasFolder) {
         self.measureNames = measureNames
+        self.readAliasFolder = readAliasFolder
         self.directoryReader = directoryReader
         self.statuses = statuses
         self.names = names
@@ -161,13 +172,15 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         grouping = content.grouping
         sortComparator = metadata.ordered
         sortedBy = metadata.sortedBy
-        setRoot(directory, entries: content.entries, matches: content.matches, complete: content.complete)
+        setRoot(directory, entries: content.entries, matches: content.matches, complete: content.complete,
+                refreshedListing: content.refreshedListing)
         if regroup { for pane in panes.dropFirst() { pane.updateGrouping() } }
     }
 
     /// Shows `folder` in the first column with the browser's (filtered, sorted) entries. Calling again with the same
-    /// folder updates the first column and keeps the columns opened from it as long as their folder is still selected.
-    func setRoot(_ folder: URL, entries: [FileEntry], matches: [URL: [Int]] = [:], complete: Bool = true) {
+    /// folder updates the first column and keeps the columns opened from its selection while that selection stays.
+    func setRoot(_ folder: URL, entries: [FileEntry], matches: [URL: [Int]] = [:], complete: Bool = true,
+                 refreshedListing: Bool = true) {
         loadViewIfNeeded()
         let keyed = Dictionary(matches.map { ($0.key.fileViewKey, $0.value) }, uniquingKeysWith: { a, _ in a })
         if root?.fileViewKey != folder.fileViewKey || panes.isEmpty {
@@ -188,7 +201,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
             if hadFocus || view.window?.firstResponder === view.window { view.window?.makeFirstResponder(pane.tableView) }
             return
         }
-        panes[0].setEntries(entries, matches: keyed, partial: !complete)
+        panes[0].setEntries(entries, matches: keyed, partial: !complete, metadata: refreshedListing ? .root : .none)
         if let preview, let selected = activePane?.selectedEntries, selected.count == 1 {
             preview.show(selected[0])
         }
@@ -266,8 +279,8 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
 
     // MARK: - Columns
 
-    private func makePane(_ folder: URL, depth: Int) -> ColumnPane {
-        let pane = ColumnPane(folder: folder, controller: self)
+    private func makePane(_ folder: URL, depth: Int, openingAlias: FileEntry? = nil) -> ColumnPane {
+        let pane = ColumnPane(folder: folder, controller: self, openingAlias: openingAlias)
         pane.autoresizingMask = [.height]
         pane.useManualWidth(widths[depth] ?? defaultColumnWidth, overrideFit: false)
         strip.addSubview(pane)
@@ -337,28 +350,26 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         // A refreshed listing may drop the old selection just as the new item becomes available for rename.
         if !afterReload { cancelPendingRename() }
         guard let index = panes.firstIndex(where: { $0 === pane }) else { return }
+        pane.cancelAliasResolution()
+        focusAfterAliasResolution = nil
+        let refocus = afterReload && hasFocusAfter(index)
         let sameColumn = index == activeIndex
         activeIndex = index
         let selected = pane.selectedEntries
-        if selected.count == 1, let entry = selected.first, entry.isFolder {
-            if panes.count > index + 1, panes[index + 1].folder.fileViewKey == entry.url.fileViewKey {
+        if selected.count == 1, let entry = selected.first {
+            if entry.isFolder {
+                showChild(entry.url, after: index)
+            } else if canBrowseAlias(entry), child(after: index)?.openingAlias == entry.fileViewKey {
                 removeColumns(after: index + 1)
             } else {
                 removeColumns(after: index)
-                let next = makePane(entry.url, depth: index + 1)
-                panes.append(next)
-                next.load(showHidden: showHidden(), order: sortComparator, sortedBy: sortedBy)
+                if canBrowseAlias(entry) { resolveAlias(entry, in: pane) }
+                else { showPreview(entry) }
             }
         } else {
             removeColumns(after: index)
-            if selected.count == 1, let entry = selected.first {
-                let preview = ColumnPreviewPane(thumbnails: thumbnails, itemInfo: itemInfo)
-                preview.autoresizingMask = [.height]
-                strip.addSubview(preview)
-                self.preview = preview
-                preview.show(entry)
-            }
         }
+        if refocus { view.window?.makeFirstResponder(pane.tableView) }
         revealColumns(animated: true)
         let restoring = isRestoringSelection
         isRestoringSelection = afterReload && sameColumn
@@ -367,13 +378,123 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         reportLocation()
     }
 
+    private func child(after index: Int) -> ColumnPane? {
+        panes.indices.contains(index + 1) ? panes[index + 1] : nil
+    }
+
+    private func showChild(_ folder: URL, after index: Int, openingAlias: FileEntry? = nil) {
+        if let child = child(after: index), child.folder.fileViewKey == folder.fileViewKey, child.openingAlias == openingAlias?.fileViewKey {
+            removeColumns(after: index + 1)
+        } else {
+            removeColumns(after: index)
+            let next = makePane(folder, depth: index + 1, openingAlias: openingAlias)
+            panes.append(next)
+            next.load(showHidden: showHidden(), order: sortComparator, sortedBy: sortedBy)
+        }
+    }
+
+    private func showPreview(_ entry: FileEntry) {
+        let preview = ColumnPreviewPane(thumbnails: thumbnails, itemInfo: itemInfo)
+        preview.autoresizingMask = [.height]
+        strip.addSubview(preview)
+        self.preview = preview
+        preview.show(entry)
+    }
+
+    private func canBrowseAlias(_ entry: FileEntry) -> Bool {
+        entry.isListed && entry.isAlias && entry.isRegular && !entry.isSymlink && entry.url.isFileURL
+            && !ReadOnlyCopies.containsListedItem(entry, copies: copies)
+    }
+
+    private func hasFocusAfter(_ index: Int) -> Bool {
+        guard let responder = view.window?.firstResponder as? NSView else { return false }
+        return panes.dropFirst(index + 1).contains { responder.isDescendant(of: $0) }
+    }
+
+    // A symlink on the way to the folder can move without changing the alias file.
+    // Coalesce listing refreshes per column. Leave its children alone until the latest read finishes.
+    func resolveAlias(_ entry: FileEntry, in pane: ColumnPane) {
+        guard fittingIsActive, isOnShow(), let index = panes.firstIndex(where: { $0 === pane }) else { return }
+        guard canBrowseAlias(entry) else {
+            if child(after: index) != nil || pane.aliasResolution != nil { selectionChanged(in: pane, afterReload: true) }
+            return
+        }
+        pane.needsAliasRefresh = true
+        guard pane.aliasResolution == nil else { return }
+        let ancestors = panes.prefix(through: index).map(\.folder)
+        let read = readAliasFolder, copies = copies
+        pane.aliasResolution = Task { [weak self, weak pane] in
+            defer { if !Task.isCancelled { pane?.aliasResolution = nil } }
+            while !Task.isCancelled, let alias = pane?.selectedAlias, pane?.needsAliasRefresh == true {
+                pane?.needsAliasRefresh = false
+                let folder = await read(alias, ancestors, copies)
+                guard !Task.isCancelled, let self, let pane, panes.indices.contains(index),
+                      panes[index] === pane, fittingIsActive, isOnShow() else { return }
+                if pane.needsAliasRefresh { continue }
+                guard pane.selectedAlias == alias else { return }
+                showAlias(alias, folder: folder, in: pane, at: index)
+                return
+            }
+        }
+    }
+
+    private func showAlias(_ alias: FileEntry, folder: URL?, in pane: ColumnPane, at index: Int) {
+        let focus = focusAfterAliasResolution === pane
+        if focus { focusAfterAliasResolution = nil }
+        if let folder, child(after: index)?.folder.fileViewKey == folder.fileViewKey { return }
+        if folder == nil, preview?.entry == alias, child(after: index) == nil { return }
+        let refocus = hasFocusAfter(index)
+        activeIndex = min(activeIndex, index)
+        if let folder { showChild(folder, after: index, openingAlias: alias) }
+        else {
+            removeColumns(after: index)
+            showPreview(alias)
+        }
+        if refocus { view.window?.makeFirstResponder(pane.tableView) }
+        revealColumns(animated: true, pane: activeIndex < index ? activePane : nil)
+        reportSelection()
+        reportLocation()
+        if focus, folder != nil, activePane === pane, keepsKeyboardFocus(in: pane) { moveRight(from: pane) }
+    }
+
+    nonisolated static func resolveLocalAliasFolder(_ entry: FileEntry, ancestors: [URL], copies: CopyProviders) async -> URL? {
+        await OwnThread.runUnlessCancelled(checking: { cancelled -> URL? in
+            DatalessFile.withoutMaterializing {
+                guard PreviewAvailability.isLocalOnDisk(entry), !cancelled(),
+                      let target = try? URL(resolvingAliasFileAt: entry.url, options: [.withoutUI, .withoutMounting]),
+                      target.isFileURL, !cancelled() else { return nil }
+                let folder = target.resolvingSymlinksInPath()
+                guard !ReadOnlyCopies.contains(folder, copies: copies), !DatalessFile.isDataless(folder.path),
+                      FileEntry.isNavigableFolder(folder), let identity = FileIdentity.read(folder.path) else { return nil }
+                for ancestor in ancestors {
+                    if cancelled() || ancestor.fileViewKey == folder.fileViewKey
+                        || FileIdentity.read(ancestor.resolvingSymlinksInPath().path) == identity { return nil }
+                }
+                return PreviewAvailability.isLocalOnDisk(entry) ? folder : nil
+            }
+        }) ?? nil
+    }
+
+    func reattached() {
+        for pane in panes where pane.aliasResolution == nil {
+            if let alias = pane.selectedAlias { resolveAlias(alias, in: pane) }
+        }
+    }
+
+    private func keepsKeyboardFocus(in pane: ColumnPane) -> Bool {
+        guard fittingIsActive, isOnShow() else { return false }
+        return view.window.map { $0.firstResponder === pane.tableView } ?? true
+    }
+
     func paneLoaded(_ pane: ColumnPane, firstLoad: Bool) {
         guard panes.contains(where: { $0 === pane }) else { return }
         if !pane.isRoot, pane.hasCompleteListing { onChildListingApplied?(pane.folder) }
         if firstLoad {
             if focusWhenLoaded === pane {
                 focusWhenLoaded = nil
-                if pane.entries.isEmpty == false {
+                let canFocus = pane.openingAlias == nil || (child(after: activeIndex) === pane
+                    && activePane.map { keepsKeyboardFocus(in: $0) } == true)
+                if canFocus, pane.entries.isEmpty == false {
                     pane.selectFirstFile()
                     view.window?.makeFirstResponder(pane.tableView)
                 }
@@ -401,14 +522,18 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     func paneBecameActive(_ pane: ColumnPane) {
         guard let index = panes.firstIndex(where: { $0 === pane }), index != activeIndex else { return }
         cancelPendingRename()
+        focusAfterAliasResolution = nil
         activeIndex = index
         reportSelection()
         reportLocation()
     }
 
     func moveRight(from pane: ColumnPane) {
-        guard let index = panes.firstIndex(where: { $0 === pane }), panes.count > index + 1 else { return }
-        let next = panes[index + 1]
+        guard let index = panes.firstIndex(where: { $0 === pane }) else { return }
+        guard let next = child(after: index) else {
+            if pane.aliasResolution != nil { focusAfterAliasResolution = pane }
+            return
+        }
         if !next.isLoaded {
             focusWhenLoaded = next
             return
@@ -433,6 +558,7 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
     func moveLeft(from pane: ColumnPane) {
         guard let index = panes.firstIndex(where: { $0 === pane }), index > 0 else { return }
         let previous = panes[index - 1]
+        pane.cancelAliasResolution()
         // The column stays (it shows the selected folder's contents) but loses its selection, like Finder.
         pane.deselectAll()
         removeColumns(after: index)
@@ -509,9 +635,19 @@ final class ColumnBrowserViewController: NSViewController, FileCollectionControl
         guard active != fittingIsActive else { return }
         fittingIsActive = active
         for pane in panes {
-            if active { pane.fitNames() } else { pane.cancelWidthMeasurement() }
+            if active { pane.fitNames() }
+            else {
+                pane.cancelAliasResolution()
+                pane.cancelWidthMeasurement()
+            }
         }
-        if active { fittedColumnWidthChanged() }
+        if active {
+            fittedColumnWidthChanged()
+            reattached()
+        } else {
+            focusAfterAliasResolution = nil
+            if focusWhenLoaded?.openingAlias != nil { focusWhenLoaded = nil }
+        }
     }
 
     /// Keep the leftmost visible column in place when a column to its left finishes measuring.

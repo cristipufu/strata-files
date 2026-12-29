@@ -139,7 +139,7 @@ extension BrowserViewController {
     }
 
     /// Hands the current rows (sorted, filtered, with match highlights) to the active presentation.
-    func pushContent(animated: Bool = false) {
+    func pushContent(animated: Bool = false, refreshedListing: Bool = false) {
         guard let active = activeView else { return }
         let directory = isShowingResults ? nil : directory
         guard isShowingResults || directory != nil else { return }
@@ -156,7 +156,8 @@ extension BrowserViewController {
             details = FileCollectionDetails(groups: groups, copies: services.copies)
         }
         let content = FileCollectionContent(grouping: activeGrouping, complete: !isLoadingFolder && !loading.hasPartialListing,
-                                            directory: directory, entries: shown.map(\.entry), matches: matches, details: details)
+                                            directory: directory, entries: shown.map(\.entry), matches: matches, details: details,
+                                            refreshedListing: refreshedListing)
         let diskSizeReader: (@MainActor (FileEntry) -> DiskSizeMeasurement)?
         if directory == nil || directory.map(services.copies.contains) == true || directory.flatMap(ArchiveCache.archive(containing:)) != nil {
             diskSizeReader = nil
