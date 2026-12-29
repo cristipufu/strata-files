@@ -98,6 +98,7 @@ import Quartz
     private func display(_ entry: FileEntry) {
         guard let browser = owner, browser.navigationRevision == ownerRevision else { return close() }
         content?.systemItem.dismiss()
+        content?.fileView.beginSelection()
         content?.session.show(entry, showHidden: preferences.showHidden, applications: browser.applicationFolders)
         panel?.makeFirstResponder(nil)
     }
@@ -225,7 +226,7 @@ import Quartz
                       browser.navigationRevision == ownerRevision, self.content === content,
                       target.matches(content.session) else { return }
                 if action == .systemQuickLook {
-                    content.systemItem.show(lease.url, retaining: lease, from: content.view, windows: browser.services.windows)
+                    content.showSystemPreview(lease.url, retaining: lease, windows: browser.services.windows)
                 } else {
                     lease.keepForClipboard()
                     openFile(lease.url)
@@ -262,7 +263,7 @@ import Quartz
             window.compareImages(nil)
         case .systemQuickLook:
             guard let entry = target.entry else { return }
-            content.systemItem.show(entry.url, retaining: nil, from: content.view, windows: browser.services.windows)
+            content.showSystemPreview(entry.url, retaining: nil, windows: browser.services.windows)
         case .showInStrata:
             guard let entry = target.entry else { return }
             close()
@@ -282,7 +283,7 @@ import Quartz
                 clipboard.write([lease.url], cut: false)
             } else if action == .systemQuickLook {
                 guard let lease else { return }
-                content.systemItem.show(lease.url, retaining: lease, from: content.view, windows: browser.services.windows)
+                content.showSystemPreview(lease.url, retaining: lease, windows: browser.services.windows)
             } else { openFile(entry.url) }
             if target.isActive(in: content.session) { content.session.fetched(entry) }
         }

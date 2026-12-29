@@ -218,6 +218,8 @@ private struct GeneralSettings: View {
                            get: { preferences.useSystemQuickLook }, set: { preferences.useSystemQuickLook = $0 }).settingAnchor(.quickLook)
                 PrefToggle(title: "Autoplay videos in Strata Files Quick Look", caption: nil,
                            get: { preferences.autoplayVideoPreviews }, set: { preferences.autoplayVideoPreviews = $0 }).settingAnchor(.autoplayVideoPreviews)
+                PrefToggle(title: "Autoplay audio in Strata Files Quick Look", caption: nil,
+                           get: { preferences.autoplayAudioPreviews }, set: { preferences.autoplayAudioPreviews = $0 }).settingAnchor(.autoplayAudioPreviews)
                 Picker("Return key", selection: Binding(get: { returnOpens }, set: { returnOpens = $0; preferences.returnOpens = $0 })) {
                     Text("Renames the selection (like Finder)").tag(false)
                     Text("Opens the selection").tag(true)

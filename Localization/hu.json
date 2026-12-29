@@ -555,6 +555,7 @@
     "Automatic": "Automatikus",
     "Automatic picks the first installed of Ghostty, iTerm, Warp and Terminal. ⌃⌘T opens the current folder.": "Automatikus módban a Ghostty, az iTerm, a Warp és a Terminál közül az elsőként telepített lesz kiválasztva. A ⌃⌘T megnyitja az aktuális mappát.",
     "Automatically fit columns to filenames": "Oszlopszélesség automatikus igazítása a fájlnevekhez",
+    "Autoplay audio in Strata Files Quick Look": "Hangfájlok automatikus lejátszása a Strata Files gyorsnézetében",
     "Autoplay videos in Strata Files Quick Look": "Videók automatikus lejátszása a Strata Files gyorsnézetében",
     "Back": "Vissza",
     "Back (⌘[)": "Vissza (⌘[)",

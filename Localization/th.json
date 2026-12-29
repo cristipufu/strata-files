@@ -466,6 +466,7 @@
     "Automatic": "อัตโนมัติ",
     "Automatic picks the first installed of Ghostty, iTerm, Warp and Terminal. ⌃⌘T opens the current folder.": "ตัวเลือกอัตโนมัติจะใช้แอปแรกที่ติดตั้งไว้ตามลำดับ Ghostty, iTerm, Warp และเทอร์มินัล กด ⌃⌘T เพื่อเปิดโฟลเดอร์ปัจจุบัน",
     "Automatically fit columns to filenames": "ปรับความกว้างคอลัมน์ให้พอดีกับชื่อไฟล์โดยอัตโนมัติ",
+    "Autoplay audio in Strata Files Quick Look": "เล่นเสียงอัตโนมัติในดูแบบรวดเร็วของ Strata Files",
     "Autoplay videos in Strata Files Quick Look": "เล่นวิดีโออัตโนมัติในดูแบบรวดเร็วของ Strata Files",
     "Back": "ย้อนกลับ",
     "Back (⌘[)": "ย้อนกลับ (⌘[)",

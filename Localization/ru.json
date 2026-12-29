@@ -741,6 +741,7 @@
     "Automatic": "Автоматически",
     "Automatic picks the first installed of Ghostty, iTerm, Warp and Terminal. ⌃⌘T opens the current folder.": "Вариант «Автоматически» выбирает первую установленную программу из Ghostty, iTerm, Warp и Терминала. ⌃⌘T открывает текущую папку.",
     "Automatically fit columns to filenames": "Автоматически подбирать ширину столбцов по именам файлов",
+    "Autoplay audio in Strata Files Quick Look": "Автоматически воспроизводить аудио в быстром просмотре Strata Files",
     "Autoplay videos in Strata Files Quick Look": "Автоматически воспроизводить видео в быстром просмотре Strata Files",
     "Back": "Назад",
     "Back (⌘[)": "Назад (⌘[)",

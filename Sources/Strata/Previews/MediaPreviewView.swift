@@ -6,7 +6,9 @@ import StrataTheme; import UniformTypeIdentifiers
 
 package final class MediaPreviewView: PreviewView {
     private let url: URL
-    private let autoplay: Bool
+    private var autoplay: Bool
+    private var didQueueAudioAutoplay = false
+    package var onAudioPlay: (() -> Void)?
     private let type: UTType
     private let playerView = VideoPlayerView()
     package let storyboardView = MediaStoryboardView()
@@ -198,7 +200,14 @@ package final class MediaPreviewView: PreviewView {
         playerView.player = player
         observedPlayer = player
         // AVPlayer queues play until ready. A manual pause or teardown cancels that same request.
-        if autoplay, !isAudio, details.video != nil { player.play() }
+        let matchesMediaType = isAudio ? details.audio != nil && details.video == nil : details.video != nil
+        if autoplay, matchesMediaType, !didQueueAudioAutoplay {
+            if isAudio {
+                didQueueAudioAutoplay = true
+                onAudioPlay?()
+            }
+            player.play()
+        }
         updateTransportControls()
         navigation = details.navigation
         chapters.removeAllItems()
@@ -316,12 +325,22 @@ package final class MediaPreviewView: PreviewView {
         }
     }
 
+    package func pauseAutoplay() {
+        guard isAudio, autoplay else { return }
+        autoplay = false
+        resumeAfterSeek = false
+        playerView.player?.pause()
+        updateTransportControls()
+    }
+
     @objc package func togglePlay() {
         guard active, let player = playerView.player, duration > 0 else { return }
+        if isAudio { autoplay = false }
         if player.timeControlStatus == .playing || player.rate > 0 || resumeAfterSeek {
             resumeAfterSeek = false
             player.pause()
         } else {
+            if isAudio { onAudioPlay?() }
             if playhead >= duration - 0.05 { seek(0) }
             if isSeeking || pendingSeekTime != nil {
                 resumeAfterSeek = true
