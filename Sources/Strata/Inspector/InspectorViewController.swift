@@ -27,6 +27,8 @@ final class InspectorViewController: NSViewController {
     /// The Where row's folder names and icons, read once each.
     private let looks = FinderLooks()
     var infoCard: InspectorCard!
+    private(set) var checksumCard: InspectorCard!
+    private(set) lazy var checksum = InspectorChecksum(clipboard: services.clipboard)
     var tagsCard: InspectorCard!
     var commentsCard: InspectorCard!
     var openWithCard: InspectorCard!
@@ -171,6 +173,10 @@ final class InspectorViewController: NSViewController {
         mediaCard = InspectorCard(section: .media, title: String(localized: "Media", comment: "Inspector section: camera, video and audio metadata"),
                                   symbol: "photo.on.rectangle", content: mediaRows, preferences: preferences)
         mediaCard.isHidden = true
+        checksumCard = InspectorCard(section: .checksum, title: String(localized: "Checksum"),
+                                     symbol: "number", content: checksum, preferences: preferences)
+        checksumCard.isHidden = true
+        checksumCard.onCollapseChange = { [weak self] in self?.checksum.collapsed($0) }
         tagsCard = InspectorCard(section: .tags, title: String(localized: "Tags", comment: "Inspector section: Finder tags"),
                                  symbol: "tag", content: tagPicker, preferences: preferences)
         commentsCard = InspectorCard(section: .comments, title: String(localized: "Comments", comment: "Inspector: the item’s Spotlight comments"),
@@ -185,7 +191,7 @@ final class InspectorViewController: NSViewController {
         composeView.isHidden = true
         composeView.onOpenContainer = { [weak self] id in self?.onOpenContainer?(id) }
         for card in [tagsCard, commentsCard, openWithCard, permissionsCard] as [NSView] { card.isHidden = true }
-        return [containerView, infoCard, mediaCard, tagsCard, commentsCard, openWithCard, permissionsCard, summary, projectView, composeView]
+        return [containerView, infoCard, mediaCard, checksumCard, tagsCard, commentsCard, openWithCard, permissionsCard, summary, projectView, composeView]
     }
 
     private func observeChanges() {
@@ -320,6 +326,9 @@ final class InspectorViewController: NSViewController {
         showMediaRows()
         updateTags(of: items, sameItems: sameItems)
         updateInfoCards(of: items)
+        let canHash = items.count == 1 && FileChecksum.supports(items[0], in: services)
+        checksumCard.isHidden = !canHash
+        checksum.show(canHash ? items[0] : nil)
         guard let first = items.first else { return showNothing() }
         if items.count == 1 {
             showSingleItem(first, folderSize: folderSize, canMeasure: canMeasure)
@@ -741,6 +750,7 @@ final class InspectorViewController: NSViewController {
     }
 
     func stopPreviewing() {
+        checksum.show(nil)
         loadProject(nil)
         previewingStopped = true
         previewRevision += 1

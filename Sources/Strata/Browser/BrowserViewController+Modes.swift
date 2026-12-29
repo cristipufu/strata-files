@@ -272,6 +272,8 @@ extension BrowserViewController: FileCollectionViewDelegate {
         case .backspace:
             guard !typed.isEmpty else { return false }
             setFilter(String(typed.dropLast()))
+        case .escape where checksumRequest.task != nil:
+            cancelChecksum()
         case .escape:
             guard !typed.isEmpty else { return false }
             setFilter("")

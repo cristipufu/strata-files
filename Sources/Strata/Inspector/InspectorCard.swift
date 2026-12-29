@@ -5,7 +5,7 @@ import AppKit
 final class InspectorCard: NSView, ColorThemeUpdating {
     /// Raw values are the original saved identifiers, independent of the displayed title or selected item.
     enum Section: String, CaseIterable {
-        case info, media, tags, comments, openWith, permissions
+        case info, media, checksum, tags, comments, openWith, permissions
         case project, git, artifacts, scripts
         case container, containerMounts, stack, compose
 
@@ -15,6 +15,7 @@ final class InspectorCard: NSView, ColorThemeUpdating {
 
     /// The card's content; it spans the card's width inside the padding.
     let content: NSView
+    var onCollapseChange: ((Bool) -> Void)?
     private(set) var isCollapsed: Bool
     private let card = CardView()
     private let chevron = NSButton()
@@ -143,6 +144,7 @@ final class InspectorCard: NSView, ColorThemeUpdating {
         isCollapsed.toggle()
         preferences.defaults.set(isCollapsed, forKey: section.defaultsKey)
         applyCollapseState(animated: true)
+        onCollapseChange?(isCollapsed)
     }
 
     private func applyCollapseState(animated: Bool) {

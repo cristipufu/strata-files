@@ -62,6 +62,9 @@ extension BrowserViewController {
         }, actionsItem: customActionsItem(selection, entries: facts.selection, background: background)) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make(in: contextMenu)
+        if canCopyChecksum, let path = menu.items.firstIndex(where: { $0.action == StrataCommand.copyPath.action }) {
+            menu.insertItem(checksumMenu(for: selection), at: path + 1)
+        }
         let boundCommands: [StrataCommand] = [.getInfo, .copyPath, .editRemoteFile, .copyDownloadLink, .objectDetails,
                                               .showPackageContents, .openArchiveAsFolder, .compress, .compressWithOptions, .newFolderWithSelection]
         for command in boundCommands {
@@ -312,6 +315,7 @@ extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
         }
         if action == StrataCommand.getInfo.action { return canGetInfo(item.representedObject) }
         if let captured = item.representedObject as? SelectionTarget, !captured.matches(self) { return false }
+        if action == #selector(copyChecksum(_:)) { return canCopyChecksum }
         if let shown = validateViewOption(item, action) { return shown }
         let answer = PaneCommandAvailability.answer(for: action, represented: item.representedObject, in: self)
         if let title = answer.title { item.title = title }
