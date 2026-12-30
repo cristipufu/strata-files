@@ -22,6 +22,7 @@ class FileOutlineView: NSOutlineView, FileViewDragSource {
     var onCommandDoubleClick: ((Int) -> Bool)?
     let copies: CopyProviders
     private let clickToRename = ClickToRename()
+    private let keyboardFocus = FileKeyboardFocus()
 
     init(copies: CopyProviders) {
         self.copies = copies
@@ -44,6 +45,7 @@ class FileOutlineView: NSOutlineView, FileViewDragSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        keyboardFocus.reset()
         // AppKit's row double-action can replace the listing before mouseDown returns.
         if event.clickCount == 2, handleBackgroundDoubleClick(at: convert(event.locationInWindow, from: nil)) {
             clickToRename.cancel()
@@ -111,8 +113,28 @@ class FileOutlineView: NSOutlineView, FileViewDragSource {
         onDragEnd?()
     }
 
+    private func keyboardKey(at row: Int) -> FilePathKey? {
+        guard (0..<numberOfRows).contains(row), let node = item(atRow: row) as? FileNode,
+              FileNode.isFile(node) else { return nil }
+        return node.entry.fileViewKey
+    }
+
+    override func layout() {
+        super.layout()
+        keyboardFocus.update(in: self, keyAt: keyboardKey, frameAt: fileKeyboardFrame)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let result = super.resignFirstResponder()
+        if result { keyboardFocus.reset() }
+        return result
+    }
+
     override func keyDown(with event: NSEvent) {
         clickToRename.cancel()
+        if keyboardFocus.handle(event, in: self, count: numberOfRows, selected: selectedRowIndexes.last,
+                                keyAt: keyboardKey, frameAt: fileKeyboardFrame, toggle: toggleKeyboardRow) { return }
+        keyboardFocus.reset()
         switch FileViewKey.from(event) {
         case .returnKey:
             onReturn?()

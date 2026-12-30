@@ -231,6 +231,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource, FileViewD
     private let duration: CFTimeInterval = 0.32
     private var link: CADisplayLink?
     private var hoveredKey: FilePathKey?
+    private let keyboardFocus = FileKeyboardFocus()
     private var mouseDownTile: TreemapTile?
     private var mouseDownPoint: NSPoint = .zero
     private var lastSize: NSSize = .zero
@@ -268,6 +269,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource, FileViewD
             previous[d.tile.key] = (lerp(d.from, d.to, progress), d.fromAlpha + (d.toAlpha - d.fromAlpha) * progress)
         }
         tiles = next
+        updateKeyboardFocus()
         accessibilityTiles = nil
         let shared = next.filter { previous[$0.key] != nil }.count
         // Nothing in common (a different folder): just show it.
@@ -310,6 +312,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource, FileViewD
         lastSize = newSize
         // Resizes relayout immediately; animating every live-resize step would lag.
         tiles = Treemap.tiles(items, in: mapRect)
+        updateKeyboardFocus()
         drawn = tiles.map { Drawn(tile: $0, from: $0.frame, to: $0.frame, fromAlpha: 1, toAlpha: 1) }
         accessibilityTiles = nil
         finishAnimation()
@@ -531,6 +534,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource, FileViewD
     }
 
     override func mouseDown(with event: NSEvent) {
+        keyboardFocus.reset()
         window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
         mouseDownPoint = point
@@ -595,7 +599,31 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource, FileViewD
 
     // MARK: Keyboard
 
+    private func keyboardKey(at index: Int) -> FilePathKey? {
+        guard tiles.indices.contains(index), tiles[index].item != nil else { return nil }
+        return tiles[index].key
+    }
+
+    private func keyboardFrame(at index: Int) -> NSRect? {
+        tiles.indices.contains(index) ? tiles[index].frame : nil
+    }
+
+    private func updateKeyboardFocus() {
+        keyboardFocus.update(in: self, keyAt: keyboardKey, frameAt: keyboardFrame)
+    }
+
+    private func toggleKeyboardTile(at index: Int) {
+        guard let key = keyboardKey(at: index) else { return }
+        selectedKeys.formSymmetricDifference([key])
+        needsDisplay = true
+        controller?.selectionChanged()
+    }
+
     override func keyDown(with event: NSEvent) {
+        if keyboardFocus.handle(event, in: self, count: tiles.count,
+                                selected: tiles.lastIndex { selectedKeys.contains($0.key) },
+                                keyAt: keyboardKey, frameAt: keyboardFrame, toggle: toggleKeyboardTile) { return }
+        keyboardFocus.reset()
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let plain = mods.isDisjoint(with: [.command, .control])
         switch event.keyCode {
@@ -657,6 +685,7 @@ final class TreemapView: NSView, NSViewToolTipOwner, NSDraggingSource, FileViewD
     }
 
     override func resignFirstResponder() -> Bool {
+        keyboardFocus.reset()
         needsDisplay = true
         return true
     }

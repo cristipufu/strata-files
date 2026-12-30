@@ -14,6 +14,7 @@ protocol FileCollectionHost: AnyObject {
 class FileCollectionView: NSCollectionView, FileViewDragSource {
     weak var host: (any FileCollectionHost)?
     let copies: CopyProviders
+    private let keyboardFocus = FileKeyboardFocus()
     private var windowObservers: [NSObjectProtocol] = []
 
     init(copies: CopyProviders) {
@@ -69,8 +70,35 @@ class FileCollectionView: NSCollectionView, FileViewDragSource {
     /// Moves the selection for an arrow (without ⌘ or ⌃), Home or End: true when `keyCode` was one this view moves by.
     func move(for keyCode: UInt16, plain: Bool, extend: Bool) -> Bool { false }
 
+    private var fileItems: (any FileItemCollection)? { host as? any FileItemCollection }
+
+    private func keyboardKey(at index: Int) -> FilePathKey? {
+        guard let fileItems, fileItems.entries.indices.contains(index) else { return nil }
+        return fileItems.entries[index].fileViewKey
+    }
+
+    private func keyboardFrame(at index: Int) -> NSRect? {
+        guard let path = fileItems?.keyboardPath(at: index) else { return nil }
+        return layoutAttributesForItem(at: path)?.frame
+    }
+
+    override func layout() {
+        super.layout()
+        keyboardFocus.update(in: self, keyAt: keyboardKey, frameAt: keyboardFrame)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        keyboardFocus.reset()
+        super.mouseDown(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         guard let host else { return super.keyDown(with: event) }
+        if let fileItems,
+           keyboardFocus.handle(event, in: self, count: fileItems.entries.count,
+                                selected: selectionIndexPaths.compactMap(fileItems.entryIndex).max(),
+                                keyAt: keyboardKey, frameAt: keyboardFrame, toggle: fileItems.toggleKeyboardItem) { return }
+        keyboardFocus.reset()
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if move(for: event.keyCode, plain: mods.isDisjoint(with: [.command, .control]), extend: mods.contains(.shift)) { return }
         if let key = FileViewKey.from(event) {
@@ -92,6 +120,7 @@ class FileCollectionView: NSCollectionView, FileViewDragSource {
 
     override func resignFirstResponder() -> Bool {
         let result = super.resignFirstResponder()
+        if result { keyboardFocus.reset() }
         DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.host?.focusChanged() } }
         return result
     }
@@ -163,10 +192,16 @@ protocol FileItemCollection: FileCollectionController {
     var dropHighlight: DropHighlightView { get }
     func index(of url: URL) -> Int?
     func entryIndex(at path: IndexPath) -> Int?
+    func keyboardPath(at index: Int) -> IndexPath?
+    func toggleKeyboardItem(at index: Int)
     var backgroundDropPath: IndexPath { get }
 }
 
 extension FileItemCollection {
+    func keyboardPath(at index: Int) -> IndexPath? {
+        entries.indices.contains(index) ? IndexPath(item: index, section: 0) : nil
+    }
+
     func flushPendingSelection() { selectionReports.flush() }
 
     /// Reporting the click can synchronously replace the selection, its folder or the delegate.

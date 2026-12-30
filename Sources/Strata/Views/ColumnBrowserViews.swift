@@ -44,6 +44,7 @@ final class ColumnScrollView: NSScrollView {
 final class ColumnTableView: NSTableView, FileViewDragSource {
     weak var pane: ColumnPane?
     private let clickToRename = ClickToRename()
+    private let keyboardFocus = FileKeyboardFocus()
     let copies: CopyProviders
 
     init(copies: CopyProviders) {
@@ -55,6 +56,7 @@ final class ColumnTableView: NSTableView, FileViewDragSource {
     required init?(coder: NSCoder) { fatalError() }
 
     override func mouseDown(with event: NSEvent) {
+        keyboardFocus.reset()
         if event.isCommandDoubleClick, pane?.openFolderInNewTab(at: row(at: convert(event.locationInWindow, from: nil))) == true {
             clickToRename.cancel()
             return
@@ -70,8 +72,26 @@ final class ColumnTableView: NSTableView, FileViewDragSource {
         }
     }
 
+    private func keyboardKey(at row: Int) -> FilePathKey? {
+        return pane?.entry(at: row)?.fileViewKey
+    }
+
+    override func layout() {
+        super.layout()
+        keyboardFocus.update(in: self, keyAt: keyboardKey, frameAt: fileKeyboardFrame)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let result = super.resignFirstResponder()
+        if result { keyboardFocus.reset() }
+        return result
+    }
+
     override func keyDown(with event: NSEvent) {
         clickToRename.cancel()
+        if keyboardFocus.handle(event, in: self, count: numberOfRows, selected: selectedRowIndexes.last,
+                                keyAt: keyboardKey, frameAt: fileKeyboardFrame, toggle: toggleKeyboardRow) { return }
+        keyboardFocus.reset()
         guard let pane else { return super.keyDown(with: event) }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let plain = mods.isDisjoint(with: [.command, .control])

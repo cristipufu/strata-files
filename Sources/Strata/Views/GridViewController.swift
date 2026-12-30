@@ -337,6 +337,16 @@ final class GridViewController: NSViewController, FileItemCollection, FileCollec
         collectionView.scrollToVisible(frame)
     }
 
+    func keyboardPath(at index: Int) -> IndexPath? { sections.path(for: index) }
+
+    func toggleKeyboardItem(at index: Int) {
+        guard let path = keyboardPath(at: index) else { return }
+        collectionView.selectionIndexPaths.formSymmetricDifference([path])
+        lead = Self.lead(index, keptIn: collectionView.selectionIndexPaths, index: entryIndex)
+        anchor = lead
+        reportSelection()
+    }
+
     /// Arrow-key movement in the grid; `extend` grows the selection from the anchor (Shift).
     fileprivate func move(_ direction: GridCollectionView.Direction, extend: Bool) {
         guard !entries.isEmpty else { return }
