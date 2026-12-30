@@ -4160,7 +4160,7 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController.swift",
-    "find": "func refreshListTypography() { listTypography = FileViewTypography(preferences: preferences) }",
+    "find": "func refreshListTypography() {\n        listTypography = FileViewTypography(preferences: preferences, tabularDigits: tabularDigits && !isShowingResults)\n    }",
     "replace": "func refreshListTypography() {}",
     "rule": "Browser preferences list rows keep the old text size after a change",
     "tests": "BrowserPreferencesTests/fontsSpacingAndViewOptionsUpdateOnlyTheirNativeViews"
