@@ -49,6 +49,8 @@ final class ShortcutsWindowController: NSWindowController, NSSearchFieldDelegate
         (String(localized: "Files", comment: "Keyboard shortcuts section: working with files"), [
             Shortcut(keys: ["↩"], action: "Rename (or open — see Settings)"),
             Shortcut(keys: ["space"], action: "Quick Look (also ⌘Y)"),
+            Shortcut(keys: ["⌥", "↑/↓"], action: "Move file focus without changing selection"),
+            Shortcut(keys: ["⌥", "→"], action: "Add or remove the focused file from selection"),
             Shortcut(keys: ["⌘", "O"], action: "Open"),
             Shortcut(keys: ["⇧", "⌘", "N"], action: "New folder"),
             Shortcut(keys: ["⌥", "⌘", "N"], action: "New file (empty; its extension is in Settings)"),

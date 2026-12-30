@@ -243,7 +243,10 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     // MARK: - Content
 
     func apply(_ content: FileCollectionContent, metadata: FileCollectionMetadata, animated: Bool) {
-        if directory?.fileViewKey != content.directory?.fileViewKey { cancelRename() }
+        if directory?.fileViewKey != content.directory?.fileViewKey {
+            cancelRename()
+            strip.allowsEmptySelection = false
+        }
         directory = content.directory
         details = content.details
         setEntries(content.entries, incremental: !content.complete || hasPartialListing)
@@ -267,7 +270,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
             for (i, entry) in entries.enumerated() { indexByKey[entry.fileViewKey] = i }
         }
         var kept = selection.compactMap { indexByKey[$0.fileViewKey] }
-        if kept.isEmpty, !entries.isEmpty { kept = [0] }
+        if kept.isEmpty, !entries.isEmpty, !strip.allowsEmptySelection { kept = [0] }
         strip.selectionIndexPaths = Set(kept.map { IndexPath(item: $0, section: 0) })
         let newLead = leadURL.flatMap { indexByKey[$0.fileViewKey] } ?? kept.min()
         // A refresh (a download growing, say) leaves the strip where you scrolled it.
@@ -296,6 +299,8 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     private func setSelection(_ urls: [URL], scroll: Bool, confirming: Bool) {
         var indexes = urls.compactMap { indexByKey[$0.fileViewKey] }
         let found = !indexes.isEmpty
+        if found { strip.allowsEmptySelection = false }
+        if strip.allowsEmptySelection, !found { return }
         if !found, !entries.isEmpty { indexes = [lead.map { min($0, entries.count - 1) } ?? 0] }
         strip.selectionIndexPaths = Set(indexes.map { IndexPath(item: $0, section: 0) })
         lead = indexes.first
@@ -484,6 +489,18 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
         }
     }
 
+    func toggleKeyboardItem(at index: Int) {
+        guard let path = keyboardPath(at: index) else { return }
+        var selection = strip.selectionIndexPaths
+        selection.formSymmetricDifference([path])
+        // An explicitly cleared selection survives thumbnail and listing refreshes.
+        strip.allowsEmptySelection = selection.isEmpty
+        strip.selectionIndexPaths = selection
+        lead = Self.lead(index, keptIn: strip.selectionIndexPaths, index: entryIndex)
+        anchor = lead
+        reportSelection(confirming: true)
+    }
+
     /// ←/→ (and Home/End) step through the folder; Shift extends the selection from the anchor.
     fileprivate func move(by step: Int, extend: Bool) {
         guard !entries.isEmpty else { return }
@@ -502,6 +519,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
             strip.selectionIndexPaths = [IndexPath(item: next, section: 0)]
         }
         lead = next
+        strip.allowsEmptySelection = false
         scrollToItem(next)
         reportSelection(confirming: true)
     }
@@ -543,6 +561,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
                   cell.entry == entries[index] else { return nil }
             if !strip.selectionIndexPaths.contains(path) {
                 strip.selectionIndexPaths = [path]
+                strip.allowsEmptySelection = false
                 lead = index
                 anchor = index
             }
@@ -555,6 +574,7 @@ final class GalleryViewController: NSViewController, FileItemCollection, FileCol
     func noteClick(at index: Int, extending: Bool) {
         guard entries.indices.contains(index) else { return }
         lead = index
+        strip.allowsEmptySelection = strip.selectionIndexPaths.isEmpty
         if !extending { anchor = index }
         reportSelection(confirming: true)
     }

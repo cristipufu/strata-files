@@ -89,6 +89,65 @@ struct BrowserPresentationsTests {
         #expect(browser.selectedURLs == [items[1].url])
     }
 
+    @Test(arguments: [BrowserViewMode.list, .grid, .columns, .gallery, .treemap])
+    func optionArrowsSelectSeparatedFiles(_ mode: BrowserViewMode) async throws {
+        let names = (1...7).map { "\($0).txt" }
+        let tree = try TestTree(names)
+        for name in names { try Data(name.utf8).write(to: tree.url(name)) }
+        let items = try entries(tree, names)
+        let fixture = try await BrowserSelectionFixture(tree.root)
+        defer { fixture.windows.detach() }
+        let browser = fixture.browser
+        browser.setMode(mode, remember: false)
+        browser.apply(items, preservingState: true)
+        browser.view.layoutSubtreeIfNeeded()
+
+        let fileView = browser.focusView
+        let expected = [items[1], items[3], items[6]].map(\.url)
+        browser.select([items[0].url])
+
+        func press(_ code: UInt16, repeat repeats: Bool = false) throws {
+            let characters: String = switch code {
+            case KeyCode.rightArrow: "\u{F703}"
+            case KeyCode.upArrow: "\u{F700}"
+            default: "\u{F701}"
+            }
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .option,
+                timestamp: 0, windowNumber: fileView.window?.windowNumber ?? 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: repeats, keyCode: code))
+            fileView.keyDown(with: event)
+        }
+
+        try press(KeyCode.rightArrow)
+        #expect(browser.selectedURLs.isEmpty)
+        try press(KeyCode.downArrow)
+        try press(KeyCode.rightArrow)
+        for _ in 0..<2 { try press(KeyCode.downArrow) }
+        #expect(browser.selectedURLs == [expected[0]])
+        try press(KeyCode.rightArrow)
+        for _ in 0..<3 { try press(KeyCode.downArrow) }
+        try press(KeyCode.rightArrow)
+        try press(KeyCode.rightArrow, repeat: true)
+        #expect(Set(browser.selectedURLs) == Set(expected))
+        try press(KeyCode.rightArrow)
+        #expect(Set(browser.selectedURLs) == Set(expected.prefix(2)))
+        for _ in 0..<3 { try press(KeyCode.upArrow) }
+        try press(KeyCode.rightArrow)
+        for _ in 0..<2 { try press(KeyCode.upArrow) }
+        try press(KeyCode.rightArrow)
+        #expect(browser.selectedURLs.isEmpty)
+
+        if mode == .gallery {
+            browser.apply(items, preservingState: true)
+            #expect(browser.selectedURLs.isEmpty)
+        }
+        if mode == .list {
+            browser.applySort(.name, ascending: false)
+            try press(KeyCode.rightArrow)
+            #expect(browser.selectedURLs.isEmpty)
+        }
+    }
+
     @Test func iconsAndGalleryTakeFileDrags() throws {
         let preferences = try Prefs.isolated()
         let controllers: [NSViewController] = [
