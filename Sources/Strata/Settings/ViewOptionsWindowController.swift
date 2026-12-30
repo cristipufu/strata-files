@@ -83,6 +83,9 @@ struct ViewOptionsView: View {
                     }
                 }.settingAnchor(.folderSort)
                 Toggle(String(localized: "Ascending", comment: "Sort direction for the current folder"), isOn: Binding(get: { folderOptions.presentation.sort.ascending }, set: { folderOptions.chooseAscending($0) }))
+                Toggle(String(localized: "Tabular digits", comment: "Use equal-width digits in filenames in the list view"),
+                       isOn: Binding(get: { folderOptions.presentation.tabularDigits }, set: { folderOptions.chooseTabularDigits($0) }))
+                    .toggleStyle(.switch)
                 HStack {
                     Button(String(localized: "Use as Defaults", comment: "Use this folder’s view, sort and icon size for folders without a saved choice"), action: folderOptions.useAsDefaults)
                     Button("Reset", action: folderOptions.reset)

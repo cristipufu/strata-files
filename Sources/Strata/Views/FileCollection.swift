@@ -331,19 +331,28 @@ struct FileViewTypography: Equatable {
     let font: NSFont
     let bold: NSFont
 
-    init(preferences: Prefs) {
-        self.init(size: preferences.nameTextSize)
+    init(preferences: Prefs, tabularDigits: Bool = false) {
+        self.init(size: preferences.nameTextSize, tabularDigits: tabularDigits)
     }
 
-    private init(size: Double) {
-        (font, bold) = Self.fonts(for: size)
+    private init(size: Double, tabularDigits: Bool = false) {
+        (font, bold) = Self.fonts(for: size, tabularDigits: tabularDigits)
     }
 
-    private static var cachedFonts: [Double: (regular: NSFont, bold: NSFont)] = [:]
-    private static func fonts(for size: Double) -> (regular: NSFont, bold: NSFont) {
-        if let cached = cachedFonts[size] { return cached }
-        let made = makeFonts(for: size)
-        cachedFonts[size] = made
+    private struct FontKey: Hashable {
+        let size: Double
+        let tabularDigits: Bool
+    }
+
+    private static var cachedFonts: [FontKey: (regular: NSFont, bold: NSFont)] = [:]
+    private static func fonts(for size: Double, tabularDigits: Bool) -> (regular: NSFont, bold: NSFont) {
+        let key = FontKey(size: size, tabularDigits: tabularDigits)
+        if let cached = cachedFonts[key] { return cached }
+        let made = tabularDigits
+            ? (NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular),
+               NSFont.monospacedDigitSystemFont(ofSize: size, weight: .bold))
+            : makeFonts(for: size)
+        cachedFonts[key] = made
         return made
     }
 

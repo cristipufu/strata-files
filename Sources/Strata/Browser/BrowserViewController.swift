@@ -62,8 +62,10 @@ protocol BrowserDropPreview: AnyObject {
 final class BrowserViewController: NSViewController {
     let services: BrowserServices
     var preferences: Prefs { services.preferences }
-    private(set) lazy var listTypography = FileViewTypography(preferences: preferences)
-    func refreshListTypography() { listTypography = FileViewTypography(preferences: preferences) }
+    private(set) lazy var listTypography = FileViewTypography(preferences: preferences, tabularDigits: tabularDigits && !isShowingResults)
+    func refreshListTypography() {
+        listTypography = FileViewTypography(preferences: preferences, tabularDigits: tabularDigits && !isShowingResults)
+    }
     let loading: BrowserLoading
     var directoryReads: DirectoryReadSession { loading.reads }
 
@@ -233,6 +235,7 @@ final class BrowserViewController: NSViewController {
     var initialMode: BrowserViewMode?
     var initialSort: BrowserOrdering.Choice?
     var grouping: FolderGrouping = .none
+    var tabularDigits = false
     let listSections = ListSections()
     var pendingFolderPresentation: FolderPresentation?
     var folderSettingsChangedInResults = false
