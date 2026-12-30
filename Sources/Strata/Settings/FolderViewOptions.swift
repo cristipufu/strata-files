@@ -43,6 +43,7 @@ final class FolderViewOptions: NSObject, ObservableObject {
         change { $0.grouping = grouping }
     }
     func chooseSort(_ key: SortKey) { change { $0.sort = .init(key: key, ascending: $0.sort.ascending) } }
+    func chooseTabularDigits(_ enabled: Bool) { change { $0.tabularDigits = enabled } }
     func chooseAscending(_ ascending: Bool) { change { $0.sort = .init(key: $0.sort.key, ascending: ascending) } }
     func chooseIconSize(_ size: Double) {
         change { $0.iconSize = size }

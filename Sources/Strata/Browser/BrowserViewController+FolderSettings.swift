@@ -25,7 +25,7 @@ extension BrowserViewController {
     }
 
     var folderPresentation: FolderPresentation {
-        FolderPresentation(mode: mode, sort: ordering.choice ?? services.folderViews.defaults.sort, iconSize: iconSize, grouping: grouping)
+        FolderPresentation(mode: mode, sort: ordering.choice ?? services.folderViews.defaults.sort, iconSize: iconSize, grouping: grouping, tabularDigits: tabularDigits)
     }
 
     func rememberFolderPresentation() {
@@ -40,6 +40,7 @@ extension BrowserViewController {
         update(&value)
         let regroup = grouping != value.grouping
         grouping = value.grouping
+        setTabularDigits(value.tabularDigits, showing: true)
         if value.iconSize != iconSize { setIconSize(value.iconSize, remember: false) }
         if value.mode != mode { setMode(value.mode, remember: false) }
         if ordering.choice != value.sort { applySort(value.sort.key, ascending: value.sort.ascending, remember: false) }
@@ -54,6 +55,7 @@ extension BrowserViewController {
         var saved = canRemember ? services.folderViews.presentation(for: folder) : services.folderViews.defaults
         let previousGrouping = grouping
         grouping = canRemember ? saved.grouping : .none
+        setTabularDigits(canRemember && saved.tabularDigits, showing: showing)
         if let initialMode { saved.mode = initialMode }
         if let initialSort { saved.sort = initialSort }
         setIconSize(saved.iconSize, remember: false)
@@ -69,6 +71,13 @@ extension BrowserViewController {
             installActiveView()
         }
         folderOptions?.refresh()
+    }
+
+    private func setTabularDigits(_ enabled: Bool, showing: Bool) {
+        guard tabularDigits != enabled else { return }
+        tabularDigits = enabled
+        refreshListTypography()
+        if showing, effectiveMode == .list { refreshVisibleListRows() }
     }
 
     @objc func folderViewSettingsChanged(_ notification: Notification) {

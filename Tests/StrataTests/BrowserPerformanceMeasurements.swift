@@ -45,6 +45,74 @@ import Testing
         let milliseconds: [Double]
     }
 
+    @Test func measureTabularDigitFolderSwitches() async throws {
+        let variables = ProcessInfo.processInfo.environment
+        guard variables["STRATA_BENCHMARK_SCENARIO"] == "tabular-digits" else { return }
+        let count = Int(variables["STRATA_BENCHMARK_ENTRIES"] ?? "") ?? 5_000
+        try #require((100...100_000).contains(count))
+        let tree = try TestTree("first/", "second/")
+        let source = tree.url("first"), destination = tree.url("second")
+        for folder in [source, destination] { try await Self.seed(folder, count: count) }
+
+        let environment = try IndependentEnvironment()
+        environment.preferences.viewMode = BrowserViewMode.list.rawValue
+        let browser = BrowserViewController(services: environment.services)
+        let bounds = NSRect(x: 0, y: 0, width: 1000, height: 700)
+        let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = browser
+        browser.view.frame = bounds
+        defer { browser.stopBackgroundWork(); window.contentViewController = nil; window.close(); withExtendedLifetime(environment) {} }
+        let bitmap = try #require(browser.view.bitmapImageRepForCachingDisplay(in: bounds))
+        let settings = environment.services.folderViews
+        var firstFrames: [Bool: [Double]] = [:]
+        var completeFrames: [Bool: [Double]] = [:]
+
+        for round in 0..<25 {
+            for enabled in (round.isMultiple(of: 2) ? [false, true] : [true, false]) {
+                browser.load(source)
+                await browser.directoryReads.task?.value
+                var presentation = settings.defaults
+                presentation.tabularDigits = enabled
+                settings.save(presentation, for: destination)
+
+                let start = ContinuousClock.now
+                var firstFrame: Double?
+                let observer = BrowserContentObserver { browser in
+                    guard firstFrame == nil,
+                          browser.visibleRows.first?.url.deletingLastPathComponent().fileViewKey == destination.fileViewKey else { return }
+                    do {
+                        try draw(browser, bitmap: bitmap)
+                        firstFrame = Self.milliseconds(since: start)
+                    } catch { Issue.record(error) }
+                }
+                browser.delegate = observer
+                browser.load(destination)
+                await browser.directoryReads.task?.value
+                try #require(browser.visibleRows.count == count && browser.tabularDigits == enabled)
+                try draw(browser, bitmap: bitmap)
+                let completeFrame = Self.milliseconds(since: start)
+                let first = try #require(firstFrame)
+                if round > 0 {
+                    firstFrames[enabled, default: []].append(first)
+                    completeFrames[enabled, default: []].append(completeFrame)
+                }
+                withExtendedLifetime(observer) {}
+            }
+        }
+        for enabled in [false, true] {
+            let first = try #require(firstFrames[enabled]).sorted()
+            let complete = try #require(completeFrames[enabled]).sorted()
+            print("Tabular digits \(enabled), \(count) entries, \(first.count) switches: "
+                + "first frame median \(Self.median(first)) ms, p95 \(first[Int(ceil(Double(first.count) * 0.95)) - 1]) ms; "
+                + "complete frame median \(Self.median(complete)) ms, p95 \(complete[Int(ceil(Double(complete.count) * 0.95)) - 1]) ms")
+        }
+    }
+
+    private static func median(_ sorted: [Double]) -> Double {
+        (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+    }
+
     @Test func measureNativeMetadataReordering() async throws {
         let variables = ProcessInfo.processInfo.environment
         guard variables["STRATA_BENCHMARK_SCENARIO"] == "resort" else { return }

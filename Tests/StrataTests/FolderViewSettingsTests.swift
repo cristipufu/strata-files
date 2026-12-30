@@ -4,6 +4,42 @@ import Testing
 @testable import StrataModel
 
 @MainActor struct FolderViewSettingsTests {
+    @Test func tabularDigitsRestyleTheListAndFollowTheFolder() async throws {
+        let tree = try TestTree("first/2026-12-30.txt", "second/2026-12-31.txt")
+        let environment = try IndependentEnvironment(), browser = makeBrowser(environment)
+        defer { browser.stopBackgroundWork() }
+        let options = FolderViewOptions(settings: environment.services.folderViews)
+        options.bind(browser)
+        let first = tree.url("first"), second = tree.url("second")
+        browser.load(first); await browser.directoryReads.task?.value
+        #expect(!options.presentation.tabularDigits)
+        let regular = browser.listTypography
+        options.chooseTabularDigits(true)
+        let tabular = browser.listTypography
+        #expect(tabular != regular)
+        for font in [tabular.font, tabular.bold] {
+            let widths = (0...9).map { (String($0) as NSString).size(withAttributes: [.font: font]).width }
+            #expect(Set(widths).count == 1)
+        }
+        browser.load(second); await browser.directoryReads.task?.value
+        #expect(browser.listTypography == regular)
+        browser.load(first); await browser.directoryReads.task?.value
+        #expect(browser.listTypography == tabular)
+        browser.showResults(browser.topLevelEntries, total: 1)
+        #expect(browser.listTypography == regular)
+        browser.load(first); await browser.directoryReads.task?.value
+        #expect(browser.listTypography == tabular)
+        options.reset()
+        #expect(browser.listTypography == regular)
+    }
+
+    @Test func storedFolderSettingsWithoutTabularDigitsStillDecode() throws {
+        let presentation = FolderPresentation(mode: .list, sort: .init(key: .name, ascending: true), iconSize: 64)
+        var values = try #require(presentation.values)
+        values.removeValue(forKey: "tabularDigits")
+        #expect(FolderPresentation(values: values) == presentation)
+    }
+
     @Test func folderChoicesSurviveNavigationAndReopeningWithoutChangingDefaults() async throws {
         let tree = try TestTree("first/a.txt", "first/z.txt", "second/b.txt"), environment = try IndependentEnvironment()
         let browser = makeBrowser(environment), options = FolderViewOptions(settings: environment.services.folderViews)
@@ -42,6 +78,7 @@ import Testing
         model.chooseMode(.grid); model.chooseIconSize(140); model.chooseSort(.size); model.chooseAscending(false)
         #expect(peer.folderPresentation == a.folderPresentation)
         #expect(b.folderPresentation == unrelated)
+        model.chooseTabularDigits(true)
         model.useAsDefaults()
         let chosen = a.folderPresentation
         #expect(first.services.folderViews.defaults == chosen && other.services.folderViews.defaults == unrelated)

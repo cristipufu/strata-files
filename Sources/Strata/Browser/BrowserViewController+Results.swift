@@ -127,6 +127,7 @@ extension BrowserViewController {
             inlineRename.dropHeldListing()
             results.enter(iconSize: iconSize)
             ordering.enterResults()
+            refreshListTypography()
             folderOptions?.refresh()
             installActiveView()
             syncSortDescriptor()
@@ -140,6 +141,7 @@ extension BrowserViewController {
     func leaveResults() {
         ordering.leaveResults()
         if let size = results.leave() { setIconSize(size, remember: false) }
+        refreshListTypography()
         if folderSettingsChangedInResults, let directory {
             folderSettingsChangedInResults = false
             restoreFolderPresentation(at: directory, showing: false)
