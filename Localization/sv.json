@@ -710,6 +710,7 @@
       "other": "Komprimerar %lld objekt"
     },
     "Compressing “%@”": "Komprimerar ”%@”",
+    "Computer": "Dator",
     "Conflicted": "I konflikt",
     "Connect": "Anslut",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Anslut till en server (SMB, AFP, NFS, WebDAV)",

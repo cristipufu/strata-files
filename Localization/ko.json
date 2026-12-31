@@ -611,6 +611,7 @@
       "other": "%lld개 항목 압축 중"
     },
     "Compressing “%@”": "‘%@’ 압축 중",
+    "Computer": "컴퓨터",
     "Conflicted": "충돌",
     "Connect": "연결",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "서버에 연결(SMB, AFP, NFS, WebDAV)",

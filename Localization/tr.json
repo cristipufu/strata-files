@@ -710,6 +710,7 @@
       "other": "%lld öğe sıkıştırılıyor"
     },
     "Compressing “%@”": "“%@” sıkıştırılıyor",
+    "Computer": "Bilgisayar",
     "Conflicted": "Çakışmalı",
     "Connect": "Bağlan",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Bir sunucuya bağlan (SMB, AFP, NFS, WebDAV)",

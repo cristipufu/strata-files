@@ -6,6 +6,7 @@ enum Destination: Equatable {
     case search(String, scope: URL?)
     case recents
     case duplicates
+    case computer
 }
 
 /// One side of a window: a browser with its own place and back/forward history.
@@ -130,7 +131,7 @@ final class Pane {
             let shown = (browser.mode == .columns ? columnLocation : nil) ?? url
             let name = Places.displayName(shown, copies: browser.services.copies, names: browser.services.folderNames)
             return (name, Trash.isTrash(shown) ? "trash" : "folder")
-        case .search, .recents, .duplicates:
+        case .search, .recents, .duplicates, .computer:
             let title = ResultsTitle(described)
             return (title?.window ?? "", title?.symbol ?? "")
         }

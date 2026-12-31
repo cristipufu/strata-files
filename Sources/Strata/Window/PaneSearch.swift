@@ -49,7 +49,7 @@ import AppKit
         guard let pane else { return }
         switch pane.destination {
         case .search, .recents: break
-        case .folder, .duplicates: return
+        case .folder, .duplicates, .computer: return
         }
         refreshPending = true
         if task == nil { scheduleRefresh() }
@@ -67,7 +67,7 @@ import AppKit
     func refreshAfterFileChanges() {
         guard let pane, pane.browser.isShowingResults else { return }
         switch pane.destination {
-        case .folder: return
+        case .folder, .computer: return
         case .search, .recents:
             discardScan()
             runSearch()
@@ -116,7 +116,7 @@ import AppKit
         switch p.destination {
         case .search, .recents: runSearch()
         case .duplicates: findDuplicates()
-        case .folder: break
+        case .folder, .computer: break
         }
     }
 
@@ -159,7 +159,7 @@ import AppKit
                 await runQuery(text, in: scope, pane: p, generation: generation, target: target)
             case .recents:
                 await runRecents(in: p, generation: generation, target: target)
-            case .folder, .duplicates:
+            case .folder, .duplicates, .computer:
                 break
             }
         }
@@ -481,7 +481,7 @@ import AppKit
     func affects(_ changes: IndexChanges) -> Bool {
         guard let pane else { return false }
         switch pane.destination {
-        case .folder, .duplicates:
+        case .folder, .duplicates, .computer:
             return false
         case .recents:
             return changes.affectsRecents

@@ -710,6 +710,7 @@
       "other": "Compressione di %lld elementi"
     },
     "Compressing “%@”": "Compressione di “%@”",
+    "Computer": "Computer",
     "Conflicted": "In conflitto",
     "Connect": "Connetti",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Connettiti a un server (SMB, AFP, NFS, WebDAV)",

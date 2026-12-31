@@ -908,6 +908,7 @@
       "other": "Kompresuję %lld rzeczy"
     },
     "Compressing “%@”": "Kompresuję „%@”",
+    "Computer": "Komputer",
     "Conflicted": "W konflikcie",
     "Connect": "Połącz",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Połącz z serwerem (SMB, AFP, NFS, WebDAV)",

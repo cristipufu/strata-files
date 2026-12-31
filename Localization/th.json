@@ -614,6 +614,7 @@
       "other": "กำลังบีบอัด %lld รายการ"
     },
     "Compressing “%@”": "กำลังบีบอัด “%@”",
+    "Computer": "คอมพิวเตอร์",
     "Conflicted": "ขัดแย้งกัน",
     "Connect": "เชื่อมต่อ",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "เชื่อมต่อกับเซิร์ฟเวอร์ (SMB, AFP, NFS, WebDAV)",

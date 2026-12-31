@@ -248,6 +248,7 @@ extension BrowserWindowController {
         commands.add(.goBack)
         commands.add(.goForward)
         commands.add(.goRecents)
+        commands.add(.goComputer)
         commands.add(.goTrash)
         commands.add(.emptyTrash, keywords: ["Delete", "Erase"])
         commands.add(.goToFolder)

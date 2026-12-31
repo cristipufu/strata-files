@@ -35,7 +35,7 @@ extension BrowserWindowController {
         case .search(let text, let scope):
             notices.dismiss()
             return searchBar(for: owner, text: text, scope: scope)
-        case .duplicates, .recents:
+        case .duplicates, .recents, .computer:
             notices.dismiss()
             return nil
         }

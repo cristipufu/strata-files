@@ -152,6 +152,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(gitIntegrationChanged), name: .gitIntegrationDidChange, object: services.git)
         NotificationCenter.default.addObserver(self, selector: #selector(folderNamesRead), name: .folderNamesRead,
                                                object: services.folderNames)
+        NotificationCenter.default.addObserver(self, selector: #selector(computerVolumesChanged), name: .placesChecked,
+                                               object: services.places)
         services.preferences.notifications.addObserver(self, selector: #selector(sidebarModePrefChanged), name: .prefsChanged, object: nil)
         services.remote.notifications.addObserver(self, selector: #selector(serverDisconnected(_:)), name: .remoteServerDisconnected, object: services.remote.servers)
         for (name, action) in [(Notification.Name.volumeEjectionStarting, #selector(volumeEjectionStarting(_:))),
@@ -404,6 +406,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             switch origin.destination {
             case .folder: origin.browser.reloadFolder(nil)
             case .search, .recents, .duplicates: origin.search.run()
+            case .computer: break
             }
         }
     }
@@ -454,7 +457,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             let shown = (p.browser.mode == .columns ? p.columnLocation : nil) ?? url
             if bar.url != shown || bar.isShowingTitle { bar.url = shown }
             updateGitChrome(on: bar, destination: p.destination, location: shown)
-        case .search, .duplicates, .recents:
+        case .search, .duplicates, .recents, .computer:
             // Results: the path bar keeps the pane's place, without a repository, under the results' title.
             guard let title = ResultsTitle(p.destination) else { return }
             if bar.url != p.location { bar.url = p.location }
@@ -564,6 +567,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             p.browser.load(url, selection: selection)
         case .search, .recents, .duplicates:
             p.search.run()
+        case .computer:
+            p.browser.showComputer(services.places.snapshot.volumes, selection: selection)
+            services.places.refresh()
         }
         if p === pane {
             updateChrome()
@@ -595,6 +601,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             } else {
                 split.sidebar.highlight(services.savedSearches.all.first { $0.query == text && $0.scopePath == scope?.path }.map { .search($0) })
             }
+        case .computer:
+            setSearchField("")
+            showResultsTitle()
+            split.sidebar.highlight(nil)
         case .duplicates, .recents:
             setSearchField("")
             showResultsTitle()
@@ -623,7 +633,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func childToSelect(in destination: Destination, from origin: Destination) -> URL? {
-        guard case .folder(let target) = destination, case .folder(let from) = origin else { return nil }
+        guard case .folder(let from) = origin else { return nil }
+        if destination == .computer {
+            return from.path == "/" || services.places.snapshot.volumes.contains { $0.url.fileViewKey == from.fileViewKey } ? from : nil
+        }
+        guard case .folder(let target) = destination else { return nil }
         return ParentFolder.child(of: target, toward: from)
     }
 
@@ -645,14 +659,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func goToEnclosingFolder(_ sender: Any?) {
+        guard destination != .computer else { return }
         if case .folder = destination {
-            if browser.mode == .columns, browser.columns.focusParentColumn() { return }
             // In column view "here" is the focused column's folder, not the first column's.
             let current = (browser.mode == .columns ? browser.columns.activeDirectory : nil) ?? location
-            switch ParentFolder.up(from: current, containers: services.copies.containerCopies, servers: services.remote.copies) {
-            case .to(let parent, let selecting): navigate(to: parent, select: selecting)
-            case .none: break
-            case .refused: Sounds.beep()
+            switch ParentFolder.up(from: current, containers: services.copies.containerCopies, servers: services.remote.copies,
+                                   volumes: services.places.snapshot.volumes.map(\.url)) {
+            case .to(let parent, let selecting):
+                if browser.mode == .columns, browser.columns.focusParentColumn() { return }
+                navigate(to: parent, select: selecting)
+            case .computer(let selecting): go(.computer, select: selecting)
+            case .refused:
+                if browser.mode == .columns, browser.columns.focusParentColumn() { return }
+                Sounds.beep()
             }
         } else {
             navigate(to: location)
@@ -664,6 +683,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     @objc func goDocuments(_ sender: Any?) { navigate(to: Places.home.appending(path: "Documents")) }
     @objc func goDownloads(_ sender: Any?) { navigate(to: Places.home.appending(path: "Downloads")) }
     @objc func goApplications(_ sender: Any?) { navigate(to: URL(fileURLWithPath: "/Applications")) }
+    @objc func goComputer(_ sender: Any?) {
+        guard destination != .computer else { return }
+        go(.computer)
+    }
+
+    @objc private func computerVolumesChanged() {
+        guard !isClosed else { return }
+        for owner in allPanes where owner.destination == .computer {
+            owner.browser.showComputer(services.places.snapshot.volumes)
+        }
+    }
+
     @objc func goRecents(_ sender: Any?) { go(.recents) }
     @objc func goTrash(_ sender: Any?) { navigate(to: Trash.home) }
     func showDuplicates() { go(.duplicates) }
@@ -716,7 +747,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             if pane.browser.mode == .columns, let column = pane.columnLocation { places.append(column) }
             places.append(pane.location)
         case .search(_, let scope?): places.append(scope)
-        case .search, .recents, .duplicates: break
+        case .search, .recents, .duplicates, .computer: break
         }
         return places.first { VolumeEjector.isOnVolume($0, volume) }
     }
@@ -1057,11 +1088,7 @@ extension BrowserWindowController: NSMenuItemValidation {
              #selector(moveTabToOtherPane(_:)):
             return validateTabCommand(item) ?? false
         case #selector(goToEnclosingFolder(_:)):
-            if case .folder = destination {
-                let current = (browser.mode == .columns ? pane.columnLocation : nil) ?? location
-                return current.path != "/"
-            }
-            return true
+            return destination != .computer
         default: return true
         }
     }

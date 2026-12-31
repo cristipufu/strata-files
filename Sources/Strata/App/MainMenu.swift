@@ -137,6 +137,7 @@ enum MainMenu {
             StrataCommand.openDown.menuItem(),
             .separator(),
             StrataCommand.goRecents.menuItem(),
+            StrataCommand.goComputer.menuItem(),
             StrataCommand.goHome.menuItem(),
             StrataCommand.goDesktop.menuItem(),
             StrataCommand.goDocuments.menuItem(),

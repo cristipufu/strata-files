@@ -714,6 +714,7 @@
       "other": "Đang nén %lld mục"
     },
     "Compressing “%@”": "Đang nén “%@”",
+    "Computer": "Máy tính",
     "Conflicted": "Xung đột",
     "Connect": "Kết nối",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Kết nối với máy chủ (SMB, AFP, NFS, WebDAV)",

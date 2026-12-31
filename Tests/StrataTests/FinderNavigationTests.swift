@@ -22,6 +22,52 @@ struct FinderNavigationTests {
         }
     }
 
+    @Test func commandUpFromAMountedVolumeShowsComputerAndSelectsTheVolume() async throws {
+        _ = NSApplication.shared
+        let tree = try TestTree("Disk/file.txt", "Share/", "Other/")
+        let disk = tree.url("Disk")
+        let share = tree.url("Share")
+        let environment = try IndependentEnvironment(readPlaces: { _ in
+            PlaceChecks.Snapshot(volumes: [
+                Place(title: "Disk", url: disk, symbol: "externaldrive"),
+                Place(title: "Share", url: share, symbol: "network"),
+            ])
+        })
+        let services = environment.services
+        services.places.refresh()
+        await services.places.task?.value
+        let controller = BrowserWindowController(location: disk, secondPane: tree.url("Other"), services: services)
+        controller.split.splitView.autosaveName = nil
+        let window = try #require(controller.window)
+        window.setFrameAutosaveName("")
+        defer { window.contentViewController = nil }
+        let pane = controller.pane
+        let other = try #require(controller.panes.first { $0 !== pane })
+        await pane.browser.directoryReads.task?.value
+        let otherDestination = other.destination
+
+        controller.goToEnclosingFolder(nil)
+        #expect(pane.destination == .computer)
+        #expect(Set(pane.browser.topLevelEntries.map(\.fileViewKey)) == [disk.fileViewKey, share.fileViewKey])
+        #expect(pane.browser.topLevelEntries.allSatisfy { $0.isVolume })
+        #expect(pane.browser.selectedURLs.map(\.fileViewKey) == [disk.fileViewKey])
+        #expect(other.destination == otherDestination)
+
+        controller.goToEnclosingFolder(nil)
+        #expect(pane.destination == .computer)
+        controller.goBack(nil)
+        await pane.browser.directoryReads.task?.value
+        #expect(pane.displayedFolder?.fileViewKey == disk.fileViewKey)
+        controller.goForward(nil)
+        #expect(pane.destination == .computer)
+        #expect(pane.browser.selectedURLs.map(\.fileViewKey) == [disk.fileViewKey])
+
+        pane.browser.select([share])
+        pane.browser.openSelection(nil)
+        await pane.browser.directoryReads.task?.value
+        #expect(pane.displayedFolder?.fileViewKey == share.fileViewKey)
+    }
+
     private func checkCommandUp(mode: BrowserViewMode, paneIndex: Int) async throws {
         _ = NSApplication.shared
         let tree = try TestTree("left/child/item.txt", "left/sibling.txt", "right/child/item.txt", "right/sibling.txt", "late/")

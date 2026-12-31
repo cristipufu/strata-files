@@ -710,6 +710,7 @@
       "other": "Komprimerer %lld objekter"
     },
     "Compressing “%@”": "Komprimerer «%@»",
+    "Computer": "Datamaskin",
     "Conflicted": "I konflikt",
     "Connect": "Koble til",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Koble til en tjener (SMB, AFP, NFS, WebDAV)",

@@ -809,6 +809,7 @@
       "other": "Komprimování %lld položek"
     },
     "Compressing “%@”": "Komprimování „%@“",
+    "Computer": "Počítač",
     "Conflicted": "V konfliktu",
     "Connect": "Připojit",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Připojit k serveru (SMB, AFP, NFS, WebDAV)",
