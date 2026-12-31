@@ -710,6 +710,7 @@
       "other": "Tömörítés: %lld elem"
     },
     "Compressing “%@”": "Tömörítés: „%@”",
+    "Computer": "Számítógép",
     "Conflicted": "Ütközéses",
     "Connect": "Kapcsolódás",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Kapcsolódás szerverhez (SMB, AFP, NFS, WebDAV)",

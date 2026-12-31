@@ -1,14 +1,27 @@
 import AppKit
+import StrataModel
 
 /// Search results, recent files and duplicate groups shown in place of the folder, and a message while they're found.
 extension BrowserViewController {
+    func showComputer(_ volumes: [Place], selection: [URL]? = nil) {
+        let entries = volumes.map { volume in
+            FileEntry(url: volume.url, name: volume.url.lastPathComponent, isDirectory: true, isPackage: false,
+                      isHidden: false, isSymlink: false, isVolume: true, size: nil, modified: nil, created: nil,
+                      added: nil, kind: "", contentType: nil, displayName: volume.title)
+        }
+        if selection != nil { clearFilter() }
+        let requested = selection ?? pending.selection
+        showResults(entries, total: entries.count, selection: selection, localizeNames: false)
+        if entries.isEmpty, let requested, !requested.isEmpty { pending.selection = requested }
+    }
+
     /// Shows `entries` (search results or recent files) in place of the folder, keeping their order until a column
     /// header is clicked. `total` is how many matched before the list was capped.
-    func showResults(_ entries: [FileEntry], total: Int) {
+    func showResults(_ entries: [FileEntry], total: Int, selection requested: [URL]? = nil, localizeNames: Bool = true) {
         // A search refreshed because the index changed nearly always finds the same files: the list, its selection
         // and the Inspector stay as they are, and only rows whose size or date moved are redrawn.
-        if isShowingResults, pending.selection == nil, case .matched = results.tally, loadError == nil, updateResultsInPlace(entries) {
-            localizeResultNames()
+        if isShowingResults, requested == nil, pending.selection == nil, case .matched = results.tally, loadError == nil, updateResultsInPlace(entries) {
+            if localizeNames { localizeResultNames() }
             if results.tally != .matched(total) {
                 results.tally = .matched(total)
                 delegate?.browserContentDidChange(self)
@@ -17,13 +30,13 @@ extension BrowserViewController {
         }
         // Read before switching to the list: in other views the list's own selection is stale and could point at a file
         // nobody picked.
-        let selection = pending.selection ?? selectedURLs
+        let selection = requested ?? pending.selection ?? selectedURLs
         enterResults()
         loading.showResults()
         cancelMetadataReads()
         results.tally = .matched(total)
         listing.replace(entries, preservingNodes: false, sort: sort)
-        localizeResultNames()
+        if localizeNames { localizeResultNames() }
         reloadList()
         pushContent()
         restoreSelection(selection)

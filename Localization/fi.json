@@ -714,6 +714,7 @@
       "other": "Pakataan %lld kohdetta"
     },
     "Compressing “%@”": "Pakataan ”%@”",
+    "Computer": "Tietokone",
     "Conflicted": "Ristiriita",
     "Connect": "Yhdistä",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Yhdistä palvelimelle (SMB, AFP, NFS, WebDAV)",

@@ -3634,8 +3634,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Results.swift",
-    "find": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        loading.showResults()\n        cancelMetadataReads()\n        results.tally = .matched(total)",
-    "replace": "        let selection = pending.selection ?? selectedURLs\n        enterResults()\n        cancelMetadataReads()\n        results.tally = .matched(total)",
+    "find": "        let selection = requested ?? pending.selection ?? selectedURLs\n        enterResults()\n        loading.showResults()\n        cancelMetadataReads()\n        results.tally = .matched(total)",
+    "replace": "        let selection = requested ?? pending.selection ?? selectedURLs\n        enterResults()\n        cancelMetadataReads()\n        results.tally = .matched(total)",
     "rule": "Directory read ownership a folder response replaces search results",
     "tests": "DirectoryReadSessionTests/resultsAndMessagesInvalidateOutstandingFolderReads"
   },
@@ -3662,8 +3662,8 @@
   },
   {
     "file": "Strata/Browser/BrowserViewController+Results.swift",
-    "find": "isShowingResults, pending.selection == nil, case .matched = results.tally",
-    "replace": "isShowingResults, case .matched = results.tally",
+    "find": "isShowingResults, requested == nil, pending.selection == nil, case .matched = results.tally",
+    "replace": "isShowingResults, requested == nil, case .matched = results.tally",
     "rule": "Applied browser actions unchanged search results ignore the requested selection",
     "tests": "DirectoryReadSessionTests/pendingSelectionsApplyToRefreshedResultsAndGroups"
   },
@@ -7970,8 +7970,8 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "if browser.mode == .columns, browser.columns.focusParentColumn() { return }",
-    "replace": "// Leave focus in the deeper column.",
+    "find": "if browser.mode == .columns, browser.columns.focusParentColumn() { return }\n                navigate(to: parent, select: selecting)",
+    "replace": "// Leave focus in the deeper column.\n                navigate(to: parent, select: selecting)",
     "rule": "Finder parent navigation: Command Up leaves the focused child column and keeps going upward",
     "tests": "FinderNavigationTests"
   },
@@ -15816,8 +15816,8 @@
   },
   {
     "file": "Strata/Window/BrowserWindowController.swift",
-    "find": "        case .search, .recents, .duplicates: break",
-    "replace": "        case .search, .recents, .duplicates: places.append(pane.location)",
+    "find": "        case .search, .recents, .duplicates, .computer: break",
+    "replace": "        case .search, .recents, .duplicates, .computer: places.append(pane.location)",
     "rule": "Eject: Recents and Duplicates go Home with a disk they were opened from",
     "tests": "VolumeEjectorTests/panesLeaveADiskBeforeItsEjectedAndStayAway"
   },

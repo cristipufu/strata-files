@@ -131,6 +131,7 @@ struct StrataCommand {
     static let reloadFolder = Self(String(localized: "Reload"), #selector(BrowserViewController.reloadFolder(_:)), .browser, "r", symbol: "arrow.clockwise")
     static let goBack = Self(String(localized: "Back"), #selector(BrowserWindowController.goBack(_:)), .window, "[", symbol: "chevron.left")
     static let goForward = Self(String(localized: "Forward"), #selector(BrowserWindowController.goForward(_:)), .window, "]", symbol: "chevron.right")
+    static let goComputer = Self(String(localized: "Computer", comment: "Go menu and title of the mounted volumes view"), #selector(BrowserWindowController.goComputer(_:)), .window, "c", [.command, .shift], symbol: "desktopcomputer")
     static let goRecents = Self(String(localized: "Recents"), #selector(BrowserWindowController.goRecents(_:)), .window, "f", [.command, .shift], symbol: "clock")
     static let goHome = Self(String(localized: "Home"), #selector(BrowserWindowController.goHome(_:)), .window, "h", [.command, .shift], symbol: "house")
     static let goDesktop = Self(String(localized: "Desktop"), #selector(BrowserWindowController.goDesktop(_:)), .window, "d", [.command, .shift], symbol: "menubar.dock.rectangle")

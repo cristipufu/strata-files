@@ -12,10 +12,20 @@ struct ParentFolderTests {
         let servers = RemoteCopyStore(root: tree.url("Servers"), server: { $0 == server.id ? server : nil })
         let containers = ContainerCopyStore(root: tree.url("Containers"))
         let engineFolder = try containers.prepare(ContainerEngine(socket: "/tmp/strata-test.sock", name: "Docker", apiVersion: "1.41"))
-        let up = { (url: URL) in ParentFolder.up(from: url, containers: containers, servers: servers) }
+        let disk = URL(fileURLWithPath: "/Volumes/Fixture", isDirectory: true)
+        let share = URL(fileURLWithPath: "/Volumes/Fixture Share", isDirectory: true)
+        let up = { (url: URL) in
+            ParentFolder.up(from: url, containers: containers, servers: servers, volumes: [disk, share])
+        }
 
         #expect(up(tree.url("a/b")) == .to(tree.url("a/b").deletingLastPathComponent(), selecting: tree.url("a/b")))
-        #expect(up(URL(fileURLWithPath: "/")) == .none)
+        #expect(up(URL(fileURLWithPath: "/")) == .computer(selecting: URL(fileURLWithPath: "/")))
+        #expect(up(disk) == .computer(selecting: disk))
+        #expect(up(share) == .computer(selecting: share))
+        let child = share.appending(path: "Folder", directoryHint: .isDirectory)
+        #expect(up(child) == .to(share, selecting: child))
+        let lookalike = URL(fileURLWithPath: "/Volumes/Fixture Copy", isDirectory: true)
+        #expect(up(lookalike) == .to(lookalike.deletingLastPathComponent(), selecting: lookalike))
         #expect(up(engineFolder) == .refused)
         let top = servers.top(of: server.id)
         #expect(up(top) == .refused)

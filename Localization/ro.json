@@ -809,6 +809,7 @@
       "other": "Se comprimă %lld de articole"
     },
     "Compressing “%@”": "Se comprimă „%@”",
+    "Computer": "Computer",
     "Conflicted": "În conflict",
     "Connect": "Conectează",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Conectează-te la un server (SMB, AFP, NFS, WebDAV)",

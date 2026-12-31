@@ -22,6 +22,10 @@ struct ResultsTitle: Equatable {
             pathBar = String(localized: "Recents", comment: "Title of the view listing recently used files")
             window = pathBar
             symbol = "clock"
+        case .computer:
+            pathBar = StrataCommand.goComputer.title
+            window = pathBar
+            symbol = "desktopcomputer"
         case .duplicates:
             pathBar = String(localized: "Duplicates", comment: "Title of the view listing duplicate files")
             window = pathBar

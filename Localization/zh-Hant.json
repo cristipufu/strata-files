@@ -611,6 +611,7 @@
       "other": "正在壓縮%lld個項目"
     },
     "Compressing “%@”": "正在壓縮「%@」",
+    "Computer": "電腦",
     "Conflicted": "有衝突",
     "Connect": "連線",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "連接伺服器（SMB、AFP、NFS、WebDAV）",

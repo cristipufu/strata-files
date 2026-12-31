@@ -908,6 +908,7 @@
       "other": "Архівування %lld елемента"
     },
     "Compressing “%@”": "Архівування «%@»",
+    "Computer": "Компʼютер",
     "Conflicted": "З конфліктом",
     "Connect": "Підʼєднатися",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Підʼєднатися до сервера (SMB, AFP, NFS, WebDAV)",

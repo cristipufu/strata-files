@@ -710,6 +710,7 @@
       "other": "Comprimeren van %lld onderdelen"
     },
     "Compressing “%@”": "Comprimeren van “%@”",
+    "Computer": "Computer",
     "Conflicted": "Conflict",
     "Connect": "Verbind",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Verbind met een server (SMB, AFP, NFS, WebDAV)",

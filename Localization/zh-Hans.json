@@ -611,6 +611,7 @@
       "other": "正在压缩%lld个项目"
     },
     "Compressing “%@”": "正在压缩“%@”",
+    "Computer": "电脑",
     "Conflicted": "有冲突",
     "Connect": "连接",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "连接服务器（SMB、AFP、NFS、WebDAV）",

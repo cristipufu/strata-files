@@ -614,6 +614,7 @@
       "other": "Mengompresi %lld item"
     },
     "Compressing “%@”": "Mengompresi “%@”",
+    "Computer": "Komputer",
     "Conflicted": "Konflik",
     "Connect": "Hubungkan",
     "Connect to a server (SMB, AFP, NFS, WebDAV)": "Hubungkan ke server (SMB, AFP, NFS, WebDAV)",

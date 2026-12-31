@@ -18,6 +18,7 @@ extension SavedDestination {
             guard !text.isEmpty, text.utf8.count <= 8192 else { return nil }
             if let scope { return location(scope, kind: "search", query: text) }
             return SavedDestination(kind: "search", query: text)
+        case .computer: return SavedDestination(kind: "computer")
         case .recents: return SavedDestination(kind: "recents")
         case .duplicates: return SavedDestination(kind: "duplicates")
         }
@@ -43,6 +44,7 @@ extension SavedDestination {
             if path == nil && server == nil { return .search(query, scope: nil) }
             guard let scope = location() else { return nil }
             return .search(query, scope: scope)
+        case "computer" where path == nil && server == nil && query == nil: return .computer
         case "recents" where path == nil && server == nil && query == nil: return .recents
         case "duplicates" where path == nil && server == nil && query == nil: return .duplicates
         default: return nil
