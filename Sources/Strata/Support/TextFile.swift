@@ -60,15 +60,23 @@ nonisolated package struct TextFile: Sendable {
 
     /// Reads at most `limit` bytes of `url`, cut at a line boundary. Throws `NotText` for binary data.
     package static func read(_ url: URL, limit: Int = TextFile.limit) throws -> TextFile {
-        let (data, truncated) = try readPrefix(url, limit: limit)
+        let plainTXT = url.pathExtension.lowercased() == "txt"
+        let (data, truncated, hint) = try readPrefix(url, limit: limit, followingSymlinks: true, readEncoding: plainTXT)
         var bytes = data
         if truncated, let lastNewline = bytes.lastIndex(of: 0x0A) { bytes = bytes[..<lastNewline] }
-        guard let text = decode(bytes) else { throw NotText() }
+        let txt = plainTXT ? TXTEncoding(hint: hint, partial: truncated && bytes.count == data.count) : nil
+        guard let text = decode(bytes, txt: txt) else { throw NotText() }
         return TextFile(text: normalizeNewlines(text), isTruncated: truncated)
     }
 
     /// Up to `limit` bytes from the start of `url`, and whether there was more.
     package static func readPrefix(_ url: URL, limit: Int, followingSymlinks: Bool = true) throws -> (Data, Bool) {
+        let (data, truncated, _) = try readPrefix(url, limit: limit, followingSymlinks: followingSymlinks, readEncoding: false)
+        return (data, truncated)
+    }
+
+    private static func readPrefix(_ url: URL, limit: Int, followingSymlinks: Bool,
+                                   readEncoding: Bool) throws -> (Data, Bool, String.Encoding?) {
         guard limit >= 0, limit < Int.max, !DatalessFile.isDataless(url.path) else { throw NotText() }
         return try DatalessFile.withoutMaterializing {
             // A name ending in .txt can still be a FIFO or a device. Open without waiting for a writer and
@@ -82,7 +90,8 @@ nonisolated package struct TextFile: Sendable {
             guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
                   !DatalessFile.isDataless(status) else { throw NotText() }
             let data = try handle.read(upToCount: limit + 1) ?? Data()
-            return data.count > limit ? (data.prefix(limit), true) : (data, false)
+            let hint = readEncoding ? TXTEncoding.hint(for: descriptor) : nil
+            return (data.prefix(limit), data.count > limit, hint)
         }
     }
 
@@ -106,6 +115,10 @@ nonisolated package struct TextFile: Sendable {
 
     /// Decodes UTF-8 (with or without BOM), UTF-16 with a BOM, or falls back to Windows Latin 1. Nil for binary data.
     package static func decode(_ data: Data) -> String? {
+        decode(data, txt: nil)
+    }
+
+    private static func decode(_ data: Data, txt: TXTEncoding?) -> String? {
         if data.starts(with: [0xFF, 0xFE]) { return String(data: data.dropFirst(2), encoding: .utf16LittleEndian) }
         if data.starts(with: [0xFE, 0xFF]) { return String(data: data.dropFirst(2), encoding: .utf16BigEndian) }
         let sample = data.prefix(8192)
@@ -113,10 +126,14 @@ nonisolated package struct TextFile: Sendable {
         let controls = sample.count { $0 < 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0C && $0 != 0x0D && $0 != 0x1B }
         if sample.contains(0) || controls * 50 > sample.count { return nil }
         let body = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
-        if let text = String(data: body, encoding: .utf8) { return text }
-        // A read limit can split a multi-byte character; drop up to three trailing bytes before giving up on UTF-8.
-        for cut in 1...3 where body.count > cut {
-            if let text = String(data: body.dropLast(cut), encoding: .utf8) { return text }
+        if let txt {
+            if let text = txt.decode(body, hasBOM: body.count != data.count) { return text }
+        } else {
+            // Other preview formats retain the original UTF-8 prefix recovery.
+            if let text = String(data: body, encoding: .utf8) { return text }
+            for cut in 1...3 where body.count > cut {
+                if let text = String(data: body.dropLast(cut), encoding: .utf8) { return text }
+            }
         }
         return String(data: body, encoding: .windowsCP1252)
     }
@@ -129,5 +146,100 @@ nonisolated package struct TextFile: Sendable {
     /// "512 KB" style size for truncation notes.
     package static var limitDescription: String {
         ByteCountFormatter.string(fromByteCount: Int64(limit), countStyle: .binary)
+    }
+}
+
+private nonisolated struct TXTEncoding {
+    let hint: String.Encoding?
+    let partial: Bool
+
+    // Foundation may report a Windows code page for the same text. Don't bias detection by language.
+    private static let supported: Set<String.Encoding> = {
+        let encodings: [CFStringEncodings] = [
+            .GB_18030_2000, .GBK_95, .GB_2312_80, .EUC_CN, .dosChineseSimplif,
+            .big5, .dosChineseTrad, .shiftJIS, .dosJapanese, .EUC_JP, .EUC_KR, .dosKorean
+        ]
+        return Set(encodings.map { String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(UInt32($0.rawValue))) })
+    }()
+
+    // Read the hint from the same open file. Ignore oversized or conflicting declarations.
+    static func hint(for descriptor: Int32) -> String.Encoding? {
+        var bytes = [UInt8](repeating: 0, count: 128)
+        let size = fgetxattr(descriptor, "com.apple.TextEncoding", &bytes, bytes.count, 0, 0)
+        guard size > 0, let value = String(bytes: bytes.prefix(size), encoding: .ascii) else { return nil }
+        let fields = value.split(separator: ";", omittingEmptySubsequences: false)
+        guard let name = fields.first, !name.isEmpty, fields.count <= 2 else { return nil }
+        let cf = CFStringConvertIANACharSetNameToEncoding(String(name) as CFString)
+        guard cf != kCFStringEncodingInvalidId, fields.count == 1 || UInt32(fields[1]) == cf else { return nil }
+        let encoding = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
+        return supported.contains(encoding) || [.iso2022JP, .utf8, .windowsCP1252].contains(encoding) ? encoding : nil
+    }
+
+    func decode(_ data: Data, hasBOM: Bool) -> String? {
+        if hasBOM { return decodePrefix(data, as: .utf8) }
+        if let hint, let text = decodePrefix(data, as: hint) { return text }
+
+        // ISO-2022-JP uses only ASCII bytes, so its escape sequences must be checked before UTF-8.
+        if data.contains(0x1B),
+           data.range(of: Data([0x1B, 0x24, 0x42])) != nil || data.range(of: Data([0x1B, 0x24, 0x40])) != nil,
+           let text = decodePrefix(data, as: .iso2022JP) { return text }
+        if let text = decodePrefix(data, as: .utf8) { return text }
+        guard let encoding = detect(in: data) else { return nil }
+        return decodePrefix(data, as: encoding)
+    }
+
+    private func decodePrefix(_ data: Data, as encoding: String.Encoding) -> String? {
+        if let text = String(data: data, encoding: encoding) { return text }
+        // Only the preview byte limit can split a character. Never trim a complete file or a whole line.
+        guard partial else { return nil }
+        for cut in 1...3 where data.count > cut {
+            let tail = data.suffix(cut)
+            if encoding == .utf8 {
+                guard incompleteUTF8(tail) else { continue }
+            } else if encoding != .iso2022JP && data[data.endIndex - cut] < 0x80 {
+                continue
+            }
+            if let text = String(data: data.dropLast(cut), encoding: encoding) { return text }
+        }
+        return nil
+    }
+
+    private func incompleteUTF8(_ tail: Data) -> Bool {
+        guard let first = tail.first, tail.dropFirst().allSatisfy({ (0x80...0xBF).contains($0) }) else { return false }
+        // Exclude overlong sequences, surrogates and values above U+10FFFF.
+        if let second = tail.dropFirst().first {
+            switch first {
+            case 0xE0 where second < 0xA0, 0xED where second >= 0xA0,
+                 0xF0 where second < 0x90, 0xF4 where second >= 0x90: return false
+            default: break
+            }
+        }
+        switch first {
+        case 0xC2...0xDF: return tail.count < 2
+        case 0xE0...0xEF: return tail.count < 3
+        case 0xF0...0xF4: return tail.count < 4
+        default: return false
+        }
+    }
+
+    private func detect(in data: Data) -> String.Encoding? {
+        // Skip ASCII introductions. Only the sample goes through the detector, even on a long line.
+        guard let start = data.firstIndex(where: { $0 >= 0x80 }) else { return nil }
+        let sample = data[start...].prefix(8192)
+        let maySplitCharacter = partial || sample.endIndex < data.endIndex
+        for cut in 0...(maySplitCharacter ? 3 : 0) where sample.count > cut {
+            var text: NSString?
+            var lossy: ObjCBool = false
+            let raw = NSString.stringEncoding(for: sample.dropLast(cut), encodingOptions: [.allowLossyKey: false],
+                                              convertedString: &text, usedLossyConversion: &lossy)
+            let encoding = String.Encoding(rawValue: raw)
+            guard !lossy.boolValue, Self.supported.contains(encoding), let decoded = text as String? else { continue }
+            // Halfwidth katakana alone can be Windows-1252 symbols such as repeated fractions.
+            guard decoded.unicodeScalars.contains(where: {
+                $0.value >= 0x80 && !(0xFF66...0xFF9F).contains($0.value) && $0.properties.isAlphabetic
+            }) else { return nil }
+            return encoding
+        }
+        return nil
     }
 }
