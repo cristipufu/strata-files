@@ -486,9 +486,11 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                 continue
             }
             let childPath = item.isDirectory ? listing.path(of: item) : ""
-            let expectedNoise = item.isDirectory
+            let searchable = item.isDirectory && config.isSearchable(childPath)
+            let expectedNoise = item.isDirectory && !searchable
                 && (inherited.noise || listing.ownNoise[index] || (!config.noise.isEmpty && config.noise.contains(childPath)))
-            if needsAddingAgain(old, as: item, expectedNoise: expectedNoise, inheritedHidden: inherited.hidden, in: store) {
+            let expectedHidden = !searchable && (inherited.hidden || item.isHidden)
+            if needsAddingAgain(old, as: item, expectedNoise: expectedNoise, expectedHidden: expectedHidden, in: store) {
                 changes.record(changes.needsPath ? (item.isDirectory ? childPath : listing.path(of: item)) : "",
                                hiddenOrNoise: store.isHiddenOrNoise(old),
                                noise: store.isNoise(old) && ( !item.isDirectory || expectedNoise ))
@@ -527,12 +529,12 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
     /// file, another item took its name (a folder swapped in by renames), or it became hidden, visible, a symlink or
     /// a regular item. A folder whose noise status changed (a Cargo.toml or package.json appeared or went away next to
     /// it) is added again too, so its whole subtree picks up the new flag.
-    private func needsAddingAgain(_ old: Int32, as item: ScannedItem, expectedNoise: Bool, inheritedHidden: Bool,
+    private func needsAddingAgain(_ old: Int32, as item: ScannedItem, expectedNoise: Bool, expectedHidden: Bool,
                                   in store: borrowing IndexStore.Storage) -> Bool {
         let flags = store.flags[Int(old)]
         let noiseChanged = item.isDirectory && expectedNoise != (flags & IndexStore.Flag.noise != 0)
         let swapped = store.fileKey[Int(old)] != 0 && item.fileKey != 0 && store.fileKey[Int(old)] != item.fileKey
-        let flagsChanged = (inheritedHidden || item.isHidden) != (flags & IndexStore.Flag.hidden != 0)
+        let flagsChanged = expectedHidden != (flags & IndexStore.Flag.hidden != 0)
             || item.isSymlink != (flags & IndexStore.Flag.symlink != 0)
             || item.isMountPoint != (flags & IndexStore.Flag.mountPoint != 0)
         return store.isDirectory(old) != item.isDirectory || noiseChanged || swapped || flagsChanged
@@ -574,6 +576,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
             if item.isDirectory && !item.isMountPoint {
                 let childPath = listing.prefix + listing.name(of: item)
                 if config.noise.contains(childPath) { store.flags[Int(childID)] |= IndexStore.Flag.noise }
+                if config.isSearchable(childPath) { store.flags[Int(childID)] &= ~IndexStore.Flag.outsideSearch }
                 if !config.leavesOut(childPath) { changes.newFolders.append((childID, childPath)) }
                 changes.record(childPath, hiddenOrNoise: store.isHiddenOrNoise(childID),
                                noise: store.isNoise(childID))

@@ -124,7 +124,7 @@ nonisolated extension IndexStore.Storage {
     }
 
     /// Search leaves out more than caches: the Trash, the insides of sealed packages, and whole folders the settings
-    /// name (`wholesale`), such as ~/Library, which also holds iCloud Drive. None of those waits as a whole. A folder
+    /// name (`wholesale`), such as ~/Library, which also holds apps' documents. None of those waits as a whole. A folder
     /// inside one waits only when it is a cache, dependency or build folder by name.
     package func waitsAsTree(_ id: Int32, wholesale: Set<Int32>) -> Bool {
         guard isNoise(id) else { return false }
