@@ -40,6 +40,12 @@ for product in "${products[@]}"; do
     echo "$product records SDK $linked_sdk and minimum macOS $deployment. Expected SDK $expected_sdk and macOS $minimum." >&2
     exit 1
   fi
+  # The SDK takes these two operators from Foundation on macOS 27.2, where betas of 27.2 lack them: calling one crashes.
+  imports=$(xcrun nm -arch arm64 -u "$bins/$product")
+  if [[ "$imports" == *'$s10Foundation4DateV2geoi'* || "$imports" == *'$s10Foundation4DateV2leoi'* ]]; then
+    echo "$product compares dates with >= or <=, which crashes on betas of macOS 27.2. Use < or > instead." >&2
+    exit 1
+  fi
 done
 echo "Verified macOS SDK $expected_sdk and deployment target $minimum for all executables."
 

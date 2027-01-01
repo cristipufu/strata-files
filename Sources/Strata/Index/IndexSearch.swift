@@ -739,7 +739,7 @@ nonisolated package final class NameRegex: @unchecked Sendable {
 
     package func matches(_ name: String) -> Bool {
         let start = Date()
-        guard start <= deadline else {
+        if start > deadline {
             Self.lock.withLock { Self.givenUp += 1 }
             return false
         }

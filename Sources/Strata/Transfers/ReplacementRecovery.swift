@@ -411,7 +411,7 @@ package nonisolated final class ReplacementRecovery: Sendable {
             guard !Task.isCancelled else { break }
             guard let id = UUID(uuidString: name), let lease = try? lock(id) else { continue }
             defer { withExtendedLifetime(lease) {} }
-            guard let receipt = load(id), !receipt.committed || receipt.tracksUndo == true || now() >= receipt.expires,
+            guard let receipt = load(id), !receipt.committed || receipt.tracksUndo == true || !(now() < receipt.expires),
                   let parent = try? ownedParent(receipt), let dir = try? self.directory(receipt, parent: parent) else { continue }
             if !receipt.committed {
                 if let path = recoverInterrupted(receipt, parent: parent, dir: dir, lease: lease) { attention.append(path) }
@@ -428,7 +428,7 @@ package nonisolated final class ReplacementRecovery: Sendable {
                     }
                     try dir.move("previous", to: parent, as: receipt.destination.lastPathComponent, matching: receipt.previous)
                 }
-                guard now() >= receipt.expires else { continue }
+                if now() < receipt.expires { continue }
                 try dir.finishDisposal("previous", matching: receipt.previous)
                 try dir.finishDisposal("incoming", matching: receipt.incoming)
                 let old = try dir.itemIfPresent("previous"), new = try dir.itemIfPresent("incoming")

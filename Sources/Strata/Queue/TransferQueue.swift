@@ -412,7 +412,7 @@ package enum TransferUndo {
         receipt.undoRegistered = true
         undo.registerUndo(withTarget: undo) { undo in
             MainActor.assumeIsolated {
-                if let deadline = receipt.recoveryDeadline, Date() >= deadline { return }
+                if let deadline = receipt.recoveryDeadline, deadline.timeIntervalSinceNow <= 0 { return }
                 receipt.wasUndone = true
                 let removal: Containers = containers.urls.isEmpty ? .none : .remove(containers)
                 // Redo runs these last first: it moves the items again, then puts the copies back.

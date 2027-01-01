@@ -1193,8 +1193,8 @@
   },
   {
     "file": "Strata/Transfers/ReplacementRecovery.swift",
-    "find": "guard now() >= receipt.expires else { continue }",
-    "replace": "guard false else { continue }",
+    "find": "if now() < receipt.expires { continue }",
+    "replace": "if true { continue }",
     "rule": "Trashless replacement expires only at its retention deadline",
     "tests": "ReplacementRecoveryTests/expiryOnlyRemovesOwnedBackupAndUndoCannotRemoveInstalledFile"
   },
