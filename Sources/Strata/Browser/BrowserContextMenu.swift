@@ -35,6 +35,7 @@ struct BrowserContextMenu {
         /// tag row is shown.
         var appliedTags: () -> [String: Bool]
         var groupSelectionTitle: String?
+        var offersTerminalPaths = false
         var offersDownloadLink = false
         var offersCalculateSize = false
         var favoriteTags: [FinderTag] = []
@@ -90,6 +91,7 @@ struct BrowserContextMenu {
         add(.copy, to: menu)
         add(.cut, to: menu)
         add(.copyPath, to: menu)
+        if facts.offersTerminalPaths { add(.copyPathForTerminal, to: menu) }
         add(.addToShelf, to: menu)
         if !inTrash, facts.canTag { addTagItems(to: menu) }
         if selected.contains(where: \.isFolder) { add(.addToSidebar, to: menu) }

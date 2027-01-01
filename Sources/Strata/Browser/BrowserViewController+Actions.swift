@@ -265,6 +265,18 @@ extension BrowserViewController {
         clipboardCommands.copyPaths(selection.isEmpty ? [here].compactMap { $0 } : selection)
     }
 
+    func canCopyPathsForTerminal(_ urls: [URL]) -> Bool {
+        !urls.isEmpty && urls.allSatisfy { $0.isFileURL && !isReadOnlyCopy($0) }
+    }
+
+    @objc func copyPathForTerminal(_ sender: Any?) {
+        if let captured = (sender as? NSMenuItem)?.representedObject as? SelectionTarget, !captured.matches(self) { return }
+        let urls = selectedURLs
+        guard canCopyPathsForTerminal(urls) else { return }
+        let arguments = urls.map { ShellQuote.quoteIfNeeded($0.path) }
+        services.clipboard.copyText(arguments.joined(separator: " "))
+    }
+
     /// Adds the selected folders (or, with nothing selected, this folder) to the sidebar's favorites.
     @objc func addToSidebar(_ sender: Any?) {
         let folders = selectedEntries.filter(\.isFolder).map(\.url)

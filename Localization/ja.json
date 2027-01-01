@@ -652,6 +652,7 @@
     "Copy instead of move": "移動せずにコピー",
     "Copy into Current Folder": "現在のフォルダにコピー",
     "Copy Path": "パスをコピー",
+    "Copy Path for Terminal": "ターミナル用にパスをコピー",
     "Copy path": "パスをコピー",
     "Copy selection to the other pane": "選択項目をもう一方のペインにコピー",
     "Copy To": "コピー先",
