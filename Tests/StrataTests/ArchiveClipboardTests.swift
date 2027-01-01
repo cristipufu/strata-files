@@ -37,6 +37,7 @@ struct ArchiveClipboardTests {
         try #require(browser.selectedEntries.count == 1)
         #expect(browser.validateMenuItem(StrataCommand.copyPath.menuItem()))
         let menu = browser.makeContextMenu()
+        #expect(!menu.items.contains { $0.action == StrataCommand.copyPathForTerminal.action })
         let command = try #require(menu.items.first { $0.action == StrataCommand.copyPath.action })
         #expect(browser.validateMenuItem(command))
         browser.copyPath(nil)

@@ -55,6 +55,7 @@ extension BrowserViewController {
         facts.offersDownloadLink = PaneCommandAvailability.answer(for: StrataCommand.copyDownloadLink.action, represented: nil, in: self).isEnabled
         facts.offersCalculateSize = calculation != nil
         let urls = facts.selection.map(\.url)
+        facts.offersTerminalPaths = canCopyPathsForTerminal(urls)
         let selection = SelectionTarget(browser: self, urls: urls)
         let contextMenu = services.fileServiceMenus.menu(for: selection)
         let menu = BrowserContextMenu(facts: facts, target: self, openWithItem: { source in
@@ -62,7 +63,8 @@ extension BrowserViewController {
         }, actionsItem: customActionsItem(selection, entries: facts.selection, background: background)) { [weak self] tag in
             self?.toggle(tag, on: urls)
         }.make(in: contextMenu)
-        let boundCommands: [StrataCommand] = [.getInfo, .copyPath, .editRemoteFile, .copyDownloadLink, .objectDetails,
+        let boundCommands: [StrataCommand] = [.getInfo, .copyPath, .copyPathForTerminal, .editRemoteFile, .copyDownloadLink,
+                                              .objectDetails,
                                               .showPackageContents, .openArchiveAsFolder, .compress, .compressWithOptions, .newFolderWithSelection]
         for command in boundCommands {
             menu.items.first { $0.action == command.action }?.representedObject = selection
@@ -312,6 +314,9 @@ extension BrowserViewController: NSMenuItemValidation, PaneCommandState {
         }
         if action == StrataCommand.getInfo.action { return canGetInfo(item.representedObject) }
         if let captured = item.representedObject as? SelectionTarget, !captured.matches(self) { return false }
+        if action == StrataCommand.copyPathForTerminal.action {
+            return canCopyPathsForTerminal(selectedURLs)
+        }
         if let shown = validateViewOption(item, action) { return shown }
         let answer = PaneCommandAvailability.answer(for: action, represented: item.representedObject, in: self)
         if let title = answer.title { item.title = title }

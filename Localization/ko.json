@@ -652,6 +652,7 @@
     "Copy instead of move": "이동 대신 복사",
     "Copy into Current Folder": "현재 폴더에 복사",
     "Copy Path": "경로 복사",
+    "Copy Path for Terminal": "터미널용 경로 복사",
     "Copy path": "경로 복사",
     "Copy selection to the other pane": "선택 항목을 다른 패널로 복사",
     "Copy To": "다음으로 복사",
