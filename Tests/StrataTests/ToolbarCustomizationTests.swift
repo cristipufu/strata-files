@@ -301,6 +301,22 @@ struct ToolbarCustomizationTests {
         withExtendedLifetime((environment, state)) {}
     }
 
+    @Test func theShelfIsAnOptionalButtonOutsideTheDefaultSet() throws {
+        let tree = try TestTree("left/", "right/"), state = try TestTree()
+        let environment = try PreviewEnvironment(state), owner = controller(tree, environment)
+        defer { owner.window?.contentViewController = nil; owner.panes.forEach { $0.stopBackgroundWork() } }
+        let id = BrowserToolbar.identifier(.toggleShelf)
+        #expect(!BrowserToolbar.defaults.contains(id) && BrowserToolbar.allowed.filter { $0 == id }.count == 1)
+        let toolbar = try #require(owner.window?.toolbar)
+        #expect(!toolbar.itemIdentifiers.contains(id))
+        toolbar.itemIdentifiers = [id]
+        let item = try #require(toolbar.items.first)
+        #expect(item.label == "Shelf" && item.toolTip == "Shelf" && item.image != nil)
+        #expect(item.target === owner && item.action == #selector(BrowserWindowController.performToolbarCommand(_:)))
+        #expect(environment.preferences.toolbarItems == [id.rawValue])
+        withExtendedLifetime((environment, state)) {}
+    }
+
     @Test func removedAndForeignItemsAndNativeEditingCannotTriggerFileCommands() async throws {
         let tree = try TestTree("left/a", "right/a"), state = try TestTree()
         let environment = try PreviewEnvironment(state), owner = controller(tree, environment)
