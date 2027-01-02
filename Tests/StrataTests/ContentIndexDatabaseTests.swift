@@ -24,6 +24,87 @@ struct ContentIndexDatabaseTests {
         return (revision, documents)
     }
 
+    @Test func summariesAndBodiesCommitAndRollBackTogether() throws {
+        let tree = try TestTree()
+        let storage = context(tree)
+        let database = database(storage)
+        let first = try database.commitDocuments(replacing: .empty) { write in
+            for id in 1...4 {
+                try write(id, .document(Data([UInt8(id)])))
+                try write(id, .summary(Data([UInt8(id + 10)])))
+            }
+        }
+        func check(_ revision: ContentIndexDatabase.Revision, summaries: Set<Int>, bodies: [Int: Data]) throws {
+            var cached: [Int: Data] = [:]
+            var fallback: [Int: Data] = [:]
+            let loaded = try database.load(catalog: { id, entry in
+                guard id != 3 else { return false }
+                cached[id] = entry
+                return true
+            }, snapshot: { _ in Issue.record("Unexpected snapshot") }, document: { fallback[$0] = $1 })
+            #expect(loaded == revision)
+            #expect(cached == Dictionary(uniqueKeysWithValues: summaries.map { ($0, Data([UInt8($0 + 10)])) }))
+            #expect(fallback == bodies)
+        }
+        try check(first, summaries: [1, 2, 4], bodies: [3: Data([3])])
+        #expect(throws: ContentIndexDatabase.Failure.invalidIndex) {
+            _ = try database.commitDocuments(replacing: first) { write in
+                try write(1, .document(Data([9])))
+                try write(2, .document(nil))
+                try write(1, .summary(Data(repeating: 1, count: 16 * 1024 + 1)))
+            }
+        }
+        try check(first, summaries: [1, 2, 4], bodies: [3: Data([3])])
+
+        // Exercise the SQL used by earlier builds, which cannot know about the catalog.
+        let url = storage.directory.appending(path: "semantic").appending(path: ContentIndexDatabase.name)
+        let connection = try IndexDatabase(file: url, key: storage.databaseKey(for: url))
+        try connection.transaction(writing: true) {
+            try connection.execute("UPDATE documents SET body = x'09' WHERE id = 1")
+            try connection.execute("DELETE FROM documents WHERE id = 2")
+            try connection.execute("INSERT INTO catalog(id, entry) VALUES (9, x'ff')")
+        }
+        try check(first, summaries: [4], bodies: [1: Data([9]), 3: Data([3])])
+        let next = try database.commit(replacing: first) { try $0(9, Data([8])) }
+        try check(next, summaries: [4], bodies: [1: Data([9]), 3: Data([3]), 9: Data([8])])
+    }
+
+    @Test func selectedRowsRequireTheRankedRevisionAndReleaseStatementsAfterFailure() throws {
+        let tree = try TestTree()
+        let storage = context(tree)
+        let database = database(storage)
+        let first = try database.commit(replacing: .empty) { write in
+            for id in 1...4 { try write(id, Data([UInt8(id)])) }
+        }
+        var values: [Int: Data] = [:]
+        try database.readDocuments([4, 2], at: first) { values[$0] = $1 }
+        #expect(values == [2: Data([2]), 4: Data([4])])
+        for bad in [0, -1, 5, Int.max] {
+            #expect(throws: ContentIndexDatabase.Failure.invalidIndex) {
+                try database.readDocuments([bad], at: first) { _, _ in Issue.record("Read an invalid row") }
+            }
+        }
+        #expect(throws: CancellationError.self) {
+            try database.readDocuments([1, 2], at: first) { id, _ in
+                #expect(id == 1)
+                throw CancellationError()
+            }
+        }
+        let second = try database.commit(replacing: first) { try $0(2, Data([9])) }
+        #expect(throws: ContentIndexDatabase.Failure.changed) {
+            try database.readDocuments([2], at: first) { _, _ in Issue.record("Read a replacement as an old result") }
+        }
+        #expect(throws: ContentIndexDatabase.Failure.changed) {
+            try self.database(storage, embeddings: 2).readDocuments([2], at: second) { _, _ in Issue.record("Wrong embedding format") }
+        }
+        try database.readDocuments([2], at: second) { _, data in #expect(data == Data([9])) }
+        try database.remove()
+        #expect(throws: ContentIndexDatabase.Failure.changed) {
+            try database.readDocuments([2], at: second) { _, _ in Issue.record("Revived a deleted row") }
+        }
+        #expect(try database.size() == 0)
+    }
+
     @Test func aFailedFirstPublicationLeavesNoDatabaseOrTemporary() throws {
         let tree = try TestTree("state/semantic/notes.txt")
         let database = database(context(tree))

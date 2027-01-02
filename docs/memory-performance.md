@@ -5,9 +5,14 @@ same fixtures and compiler settings. Measurements from 19 October 2026 are media
 Apple silicon Mac (macOS 26.7.1, Apple Swift 6.4 / Xcode 27.1, build 27A9275), in MiB (1,048,576 bytes).
 They describe the measured workloads, not a promised reduction for every running Strata Files instance.
 
-For current content search, run the [content index benchmark](../benchmarks/semantic-index/README.md).
-The historical measurements below used `scripts/benchmark-memory.sh semantic 50000` at `28b87b35`.
-That benchmark compiles production code with optimization and
+For current file indexing, run the [file index memory benchmark](../benchmarks/index-memory/README.md).
+It compares the two storage policies on the same files and checks folder sizes after changes, restarts,
+recursive refreshes and repair.
+For content search, run the [content index benchmark](../benchmarks/semantic-index/README.md).
+It reports background indexing, an unchanged scan using the catalog alone, loading data for a search,
+and the footprint after releasing the search cache.
+To reproduce the historical measurements below, use the code and script at `28b87b35`.
+The content workload uses `scripts/benchmark-memory.sh semantic 50000`. It compiles production code with optimization and
 `DEBUG` storage isolation, uses an encrypted synthetic version-3 index, and checks an exact content-search result.
 It never reads the app's index or Keychain. The fixture builder's freed allocations are returned before measuring;
 the load measurement includes allocations made by the normal reader. The script repeats each workload three times.

@@ -3,9 +3,25 @@ import os
 
 /// Plain-English searches ("pdfs from last week bigger than 10mb") become index filters. Explicit syntax
 /// (`ext:`, `size:`, …) always wins; plain name searches ("invoice") are left alone.
-package nonisolated enum NaturalQuery {
+package nonisolated struct NaturalQuery {
+    package let syntax: IndexQuery
+    let interpretation: (query: IndexQuery, filter: SearchFilter)?
+
+    package init(_ text: String) {
+        syntax = IndexQuery.parse(text)
+        interpretation = Self.interpret(text, syntax: syntax)
+    }
+
+    package var filtersBySize: Bool {
+        let query = interpretation?.query ?? syntax
+        return query.minSize != nil || query.maxSize != nil
+    }
+
     package static func interpret(_ text: String) -> (query: IndexQuery, filter: SearchFilter)? {
-        let syntax = IndexQuery.parse(text)
+        Self(text).interpretation
+    }
+
+    private static func interpret(_ text: String, syntax: IndexQuery) -> (query: IndexQuery, filter: SearchFilter)? {
         guard syntax.extensions.isEmpty, syntax.kind == nil, syntax.minSize == nil, syntax.maxSize == nil,
               syntax.modifiedAfter == nil, syntax.modifiedBefore == nil, syntax.scopePath == nil,
               syntax.scopeNames.isEmpty, syntax.pathTerms.isEmpty, syntax.excludedTerms.isEmpty,
@@ -59,6 +75,9 @@ extension IndexSearch {
         /// Keeps this source's results per query (the index's part of a folder search doesn't change while the folder
         /// is read, so it isn't searched again on every refresh).
         package var cache: ResultCache? = nil
+        package var scopedFiles: IndexScopedFiles? = nil
+
+        var isInvalidated: Bool { scopedFiles?.isInvalidated() ?? false }
     }
 
     /// Results by query, for a source that doesn't change while it's searched repeatedly.
@@ -81,8 +100,9 @@ extension IndexSearch {
     /// A search as typed: plain English when it reads as such (name matches first, then what the reading found), the
     /// search syntax otherwise. The index and folder searches (`FolderSearch`) both run it, over their own stores.
     package static func understand(_ text: String, scopePath: String?, in store: IndexStore,
-                           limit: Int) async -> (hits: [IndexHit], total: Int, interpretation: SearchFilter?) {
-        await understand(text, sources: [Source(store: store, scopePath: scopePath, depth: 0)], limit: limit)
+                                   limit: Int, scopedFiles: IndexScopedFiles? = nil) async
+        -> (hits: [IndexHit], total: Int, interpretation: SearchFilter?) {
+        await understand(text, sources: [Source(store: store, scopePath: scopePath, depth: 0, scopedFiles: scopedFiles)], limit: limit)
     }
 
     /// `understand` over several stores at once, merged by score: a folder search reads the parts of a folder the
@@ -100,17 +120,20 @@ extension IndexSearch {
                                    isCancelled: @escaping @Sendable () -> Bool) -> (hits: [IndexHit], total: Int, interpretation: SearchFilter?) {
         guard !isCancelled() else { return ([], 0, nil) }
         func runAll(_ query: IndexQuery, limit: Int, tag: String) -> (hits: [IndexHit], total: Int) {
+            let limit = max(0, limit)
             var hits: [IndexHit] = []
             var total = 0
             for (index, source) in sources.enumerated() {
                 guard !isCancelled() else { return ([], 0) }
+                guard !source.isInvalidated else { continue }
                 var scoped = query
                 if let root = source.scopePath {
-                    if source.depth > 0, let asked = query.scopePath {
-                        // An index folder inside a folder search, with `in:` naming a path: search where they overlap.
-                        if asked == root || asked.hasPrefix(root + "/") {
+                    if source.depth > 0, let path = query.scopePath {
+                        // Compare the same spelling even if the request uses the kernel's /private prefix.
+                        let asked = PathSpelling.short(path), indexed = PathSpelling.short(root)
+                        if asked == indexed || asked.hasPrefix(indexed + "/") {
                             scoped.scopePath = asked
-                        } else if root.hasPrefix(asked == "/" ? "/" : asked + "/") {
+                        } else if indexed.hasPrefix(asked == "/" ? "/" : asked + "/") {
                             scoped.scopePath = root
                         } else {
                             continue
@@ -119,8 +142,11 @@ extension IndexSearch {
                         scoped.scopePath = root
                     }
                 }
-                let search = { run(scoped, in: source.store, limit: limit, isCancelled: isCancelled) }
+                let search = {
+                    run(scoped, in: source.store, limit: limit, scopedFiles: source.scopedFiles, isCancelled: isCancelled)
+                }
                 let result = source.cache?.value("\(tag)|\(index)|\(limit)|\(text)", isCancelled: isCancelled, search) ?? search()
+                guard !source.isInvalidated else { continue }
                 total += result.total
                 hits += source.depth == 0 ? result.hits : result.hits.map { $0.scored($0.score - 2 * source.depth) }
             }
@@ -128,15 +154,15 @@ extension IndexSearch {
             hits.sort { $0.score != $1.score ? $0.score > $1.score : $0.path < $1.path }
             return (Array(hits.prefix(limit)), total)
         }
-        guard let interpreted = NaturalQuery.interpret(text) else {
-            let query = IndexQuery.parse(text)
-            guard !query.isEmpty else { return ([], 0, nil) }
-            let result = runAll(query, limit: limit, tag: "syntax")
+        let input = NaturalQuery(text)
+        let plain = input.syntax
+        guard let interpreted = input.interpretation else {
+            guard !plain.isEmpty else { return ([], 0, nil) }
+            let result = runAll(plain, limit: limit, tag: "syntax")
             return (result.hits, result.total, nil)
         }
         // The words may also be a name ("Code", "Pictures", "notes.txt"): those matches come first, then what the
         // plain-English reading found.
-        let plain = IndexQuery.parse(text)
         let named: (hits: [IndexHit], total: Int) = plain.isEmpty ? ([], 0) : runAll(plain, limit: 50, tag: "named")
         let result = runAll(interpreted.query, limit: limit, tag: "reading")
         let namedPaths = Set(named.hits.map(\.path))

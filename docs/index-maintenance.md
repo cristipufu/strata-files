@@ -4,6 +4,58 @@ File events are aggregated into folder refreshes as they arrive, bounded to 4,09
 the index worker. The worker processes up to 128 folder requests per batch. Repeated events for one
 folder share a request, and excluded paths consume no folder slots.
 
+## Instant folder sizes and searchable files
+
+A full scan reads every eligible directory once. The folder table records its logical bytes, allocated bytes
+and file count, including descendants. The file table holds logical and allocated sizes for searchable files
+so size filters, duplicate detection and incremental updates can use them. A bitmap and the number of earlier
+directories in each group of 64 entries map a search row to its place in either table. A folder-size lookup
+reads one total. Both tables share the same tree and commit with the same filesystem event position.
+
+Each logical or allocated size through 2,147,483,647 bytes fits directly in a 32-bit word.
+A larger value gets its own 64-bit slot. If the file shrinks, the slot stays with that entry until
+compaction. The reader verifies that every slot has exactly one owner before looking up any value.
+
+Two entries with identical name bytes can point to the same immutable name. Their paths, sizes and
+timestamps remain independent. A bounded cache checks the exact bytes before sharing a name, including
+its case and Unicode spelling. A collision simply stores a new copy. On restart each saved reference must
+cover a complete earlier name. The index limits new entries so compaction can always fit every retained name even if none can be shared.
+
+In trees that ordinary searches skip, immediate files contribute only to the containing folder's totals.
+They have no individual name, timestamp or size row. Replacing them leaves no deleted rows. An unknown
+allocation stays unknown even when all subfolders have complete totals.
+
+This covers the home Library, version control metadata, the Trash, the contents of opaque packages, and
+generated folders such as `node_modules`, `.cache`, `.build`, `Caches` and `DerivedData`. Packages such as
+apps are searchable by name. Project-specific output folders require a marker in the same parent folder.
+For example, `target` qualifies beside `Cargo.toml` or `pom.xml`. Adding or removing a marker reclassifies
+the subtree. Hidden files in ordinary folders still have individual records so a leading dot can find them.
+Explicitly excluded paths and mounted volumes contribute neither files nor bytes.
+
+For a change to an individual file in a summarized tree, the worker lists its containing directory.
+Multiple changes in one batch share the read. The worker replaces that directory's direct contribution,
+reuses child folder totals and propagates the difference to ancestors. It reads new subdirectories and
+subtracts the full contribution of any removed subdirectory.
+A failed read cannot replace the last complete listing with an empty result. Excluding a folder clears its
+direct contribution along with its indexed children. A large burst can refresh folder sizes without rerunning
+ordinary name searches or Recents. Size filters recheck visible folders whose totals may have changed.
+A source change mixed into that burst still reaches ordinary searches.
+
+Ordinary searches remain in memory. An explicit scope such as `in:target`, `node_modules/pkg/data` or the
+current folder inside a summarized tree can request file names on demand. The search uses the worker's directory
+readers, skips unread and mounted trees, and never holds the store lock during I/O. It retains a bounded
+selection of results and discards the listings. A broad explicit scope can take longer than an indexed search.
+
+A scan, a repair and a scoped search group small directories into one request to a reader thread. Each
+request stops after the listing that brings item and name buffers to 1 MiB. A single directory can be
+larger. The next batch resumes at the first unread folder, and a repair can checkpoint at that boundary.
+During a recursive refresh each parallel reader uses the same budget. The refresh owns the pending
+reads and cancels them when it stops. An unfinished batch leaves unread siblings on its work list.
+
+The [file index memory benchmark](../benchmarks/index-memory/README.md) compares both retention policies
+on the same tree through a build, restart, bursts of changes, another restart, a recursive refresh and a full repair.
+It also upgrades a saved full index and checks the result in a new process.
+
 ## The journal the index follows
 
 The saved index records how far its events had got and which journal that position belongs to: macOS keeps one
@@ -15,7 +67,7 @@ when every watched folder's volume still keeps the journal the index was saved w
 
 ## How changes reach disk
 
-Search and folder-size lookups read the live columns in memory. SQLCipher keeps a base snapshot in 16 KiB
+Ordinary searches and folder-size lookups read the live columns in memory. SQLCipher keeps a base snapshot in 16 KiB
 blocks. Each ordinary save records the latest values of changed entries and the filesystem event position
 in one encrypted transaction. Repeated changes to the same entry share a write. On restart Strata Files loads
 the base, replays its committed changes, validates the index and resumes filesystem events from that position.
@@ -36,8 +88,14 @@ updates differences and trims obsolete blocks. The replacement and its checkpoin
 SQLite connection is busy, the worker schedules a retry. A directory lock coordinates loading, publishing,
 and removing the database and its recovery files across running copies.
 
-On upgrade, Strata Files imports the v9 database, preserving entry IDs and its filesystem checkpoint, and writes the
-v10 base once. The older copy keeps its v9 database. A direct upgrade from v8 can import its sealed snapshot.
+On upgrade, Strata Files imports the v10 database with committed edits, preserving folder totals and the
+filesystem checkpoint. It reads names in 16 KiB blocks, checks the original offsets and shares repeated
+names while validating the tree. A second bitmap maps surviving rows to their new positions. The temporary
+tree is released before sizes, file counts, dates and file keys stream into their final columns. The worker
+writes a v11 base once. The v10 file stays available to an older copy. Direct upgrades from v9 and v8
+can still import the older database or sealed snapshot.
+Conversion and compaction use the same row map for the next directory, both ends of a wrapped repair
+and any deferred work. The repair can resume without skipping folders or restarting the sweep.
 A missing or unusable index or a change of roots requires a new scan. Turning indexing off and on starts a fresh scan.
 
 ## Content search
@@ -46,6 +104,34 @@ Content search has a separate SQLCipher database in `semantic/index-v4.sealed`. 
 document's stamp, title, passages, page offsets, keyword counts and vectors. A file with no readable
 text keeps its stamp and adds nothing to search results. The database uses a stable integer for each
 document. Its ID stays with the path when an edit recycles the passage rows in memory.
+
+Both a scan and a targeted refresh skip the same generated folders as file name search.
+They check sibling project files only for potential output folders under a content root.
+Content search also skips hidden items, Git work trees and its own exclusions.
+
+Background maintenance keeps a catalog of saved paths, stamps, IDs and passage counts.
+It holds new passages until their checkpoint commits. An encrypted table in the same
+database supplies this catalog. Changing a document invalidates its old entry even in an older version
+of Strata. Missing or malformed entries fall back to reading and validating the individual documents.
+The next edit fills in those entries as part of the same transaction.
+
+A content query loads keyword statistics and vectors on demand. Repeated queries reuse the words
+in file names and titles. Vectors grow in blocks of 512 passages. A block without any embeddings needs
+no vector storage. The first block grows with the data.
+Additional blocks use anonymous memory pages that macOS reclaims when the last owner releases them.
+File name results can appear while that load runs.
+Searches outside the content roots skip this work. For a folder inside those roots, the catalog identifies
+the documents needed for the search. If those fit in one batch of up to 512 documents and 2,048 passages,
+Strata Files can load just those rows. Larger queries use a sequential read. Concurrent queries share
+the active read and then check for any documents they still need. The last caller leaving cancels the read.
+A narrower query can skip whole vector blocks containing no documents from its folder.
+New edits, deletions and resets take precedence over a delayed read.
+
+Only the winning passages supply preview text. Each group of up to 32 comes from the same database
+revision as the ranking data or from the index's own pending edits. A replaced document cannot supply
+an older result's snippet. Saved search data returns to the catalog after a minute without a query.
+On a memory pressure warning the last active query releases it immediately. Unsaved edits survive either
+kind of release.
 
 A scan checkpoints finished documents every 30 seconds and saves the rest at completion
 or cooperative cancellation. A targeted refresh groups the operation's results on the same schedule. Repeated
@@ -99,9 +185,11 @@ and passes at most 64 directory paths to one utility-priority reader. A batch ne
 Between batches with directories it yields for the time the batch took, capped at 50 ms. New events
 and searches can proceed during that pause. Initial indexing and deep refreshes use up to two
 utility-priority readers per group. An explicitly requested folder search chooses its own parallelism.
-The comparison retains unchanged entries and their IDs. New directories join the end of the walk.
+The comparison retains unchanged entries. New directories join the end of the walk.
+At least 50,000 deleted rows occupying a quarter of the index qualify it for compaction, even during
+a repair. When compaction renumbers the surviving entries, it also updates the repair cursor.
 A checkpoint commits the next entry ID together with the changed values. The next launch resumes
-there if the volume journals still match. Compaction waits until the walk finishes.
+there if the volume journals still match.
 
 If events go missing again during repair, the worker continues from its current entry to the previous
 end of the index, then revisits the entries before that position. The end stays fixed on this part of
@@ -291,7 +379,7 @@ starts its cooldown at completion.
 
 What waits is narrower than what search leaves out. The Trash, the insides of sealed packages, and folders the
 settings keep out of search as a whole, such as `~/Library` with iCloud Drive in it, do not wait. A folder inside
-one of them waits only when it is a cache, dependency or build folder by name.
+one of them waits when it qualifies as a cache, dependency or build folder, including through a project marker.
 
 A folder a pass finds for the first time is read by that pass, whatever it is, so nothing is listed without its
 total. The index keeps its entries and totals while a tree waits and goes on showing them: a total can trail a busy

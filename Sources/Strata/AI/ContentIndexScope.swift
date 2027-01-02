@@ -3,19 +3,44 @@ import Synchronization
 
 /// One immutable policy per operation. A settings change invalidates work already suspended in extraction or ranking.
 package nonisolated final class ContentIndexScope: Sendable {
+    /// Prefixes are shared by every document checked for one root or one search.
+    struct Folder: Sendable {
+        let path: String
+        private let prefix: String
+
+        init(_ path: String) {
+            self.path = path
+            prefix = path == "/" ? "/" : path + "/"
+        }
+
+        func contains(_ candidate: String) -> Bool {
+            candidate == path || candidate.hasPrefix(prefix)
+        }
+    }
+
     package struct Snapshot: Sendable {
         let version = UUID()
         let enabled: Bool
         let roots: [URL]
         let excluded: IndexExcludedFolders
+        private let folders: [Folder]
 
-        func root(for path: String) -> URL? {
-            guard enabled, !excluded.covers(path) else { return nil }
-            return roots.first { Self.contains(path, in: $0.path) }
+        init(enabled: Bool, roots: [URL], excluded: IndexExcludedFolders) {
+            self.enabled = enabled
+            self.roots = roots
+            self.excluded = excluded
+            folders = roots.map { Folder($0.path) }
         }
 
-        static func contains(_ path: String, in folder: String) -> Bool {
-            path == folder || path.hasPrefix(folder == "/" ? "/" : folder + "/")
+        func root(for path: String) -> URL? {
+            guard enabled, !excluded.covers(path), let index = folders.firstIndex(where: { $0.contains(path) }) else { return nil }
+            return roots[index]
+        }
+
+        func intersects(_ folder: String) -> Bool {
+            guard enabled, !excluded.covers(folder) else { return false }
+            let scope = Folder(folder)
+            return folders.contains { $0.contains(folder) || scope.contains($0.path) }
         }
     }
 
@@ -34,6 +59,12 @@ package nonisolated final class ContentIndexScope: Sendable {
             }
             return false
         }
+    }
+
+    package func searches(in folder: URL?) -> Bool {
+        let policy = current
+        guard let folder else { return policy.enabled && !policy.roots.isEmpty }
+        return policy.intersects(PathSpelling.short(folder))
     }
 
     var current: Snapshot { state.withLock { $0 } }

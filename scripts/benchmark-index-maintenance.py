@@ -3,11 +3,53 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-STORE = "Sources/Strata/Index/IndexStore.swift"
+STORE_SOURCES = tuple(f"Sources/Strata/Index/{name}.swift" for name in (
+    "IndexStore", "IndexSizes", "IndexRanks", "IndexColumn", "IndexByteColumn", "IndexNameCache", "IndexTopology",
+    "IndexCompaction", "IndexFolderKind", "IndexFolderListing",
+)) + ("Sources/Strata/Support/PathSpelling.swift",)
+
+
+def source_at(path, revision):
+    if revision:
+        return subprocess.check_output(["git", "show", f"{revision}:{path}"], cwd=ROOT, text=True)
+    return (ROOT / path).read_text()
+
+
+def storage_commit_hook(revision):
+    """The v10 store's commit hook lived beside the database writer. Compile the original method alone."""
+    source = source_at("Sources/Strata/Index/IndexPersistence.swift", revision)
+    hook = re.search(r"^    mutating func clearCommittedBlocks\(\) \{.*?^    \}$", source, re.MULTILINE | re.DOTALL)
+    if hook is None:
+        raise RuntimeError(f"No standalone storage commit hook found in {revision}")
+    return "nonisolated extension IndexStore.Storage {\n" + hook.group() + "\n}\n"
+
+
+def store_inputs(scratch, revision):
+    """Use each revision's own store and columns with the same arithmetic and timing harness."""
+    scratch.mkdir()
+    if revision:
+        available = subprocess.check_output(
+            ["git", "ls-tree", "-r", "--name-only", revision, "--", *STORE_SOURCES],
+            cwd=ROOT, text=True).splitlines()
+    else:
+        available = STORE_SOURCES
+    sources = {Path(path).name: source_at(path, revision) for path in available}
+    if revision and "clearCommittedBlocks()" in sources["IndexStore.swift"] and not any(
+            "func clearCommittedBlocks()" in source for source in sources.values()):
+        sources["StorageCommit.swift"] = storage_commit_hook(revision)
+    paths = []
+    for name, source in sources.items():
+        local = scratch / name
+        local.write_text(source.replace("import StrataSupport\n", ""))
+        paths.append(str(local))
+    if "IndexFolderKind.swift" not in sources:
+        paths.extend(["-D", "LEGACY_INDEX_CLASSIFICATION"])
+    return paths
 
 
 def main():
@@ -16,26 +58,24 @@ def main():
     args = parser.parse_args()
     environment = dict(os.environ)
     environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
-    sources = []
+    variants = []
     if args.baseline:
         revision = subprocess.check_output(
             ["git", "rev-parse", "--verify", "--end-of-options", args.baseline + "^{commit}"],
             cwd=ROOT, text=True).strip()
-        source = subprocess.check_output(["git", "show", f"{revision}:{STORE}"], cwd=ROOT, text=True)
-        sources.append(("baseline", source))
-    sources.append(("current", (ROOT / STORE).read_text()))
+        variants.append(("baseline", revision))
+    variants.append(("current", None))
     with tempfile.TemporaryDirectory(prefix="strata-index-maintenance-") as temporary:
         scratch = Path(temporary)
         executables = []
-        for label, source in sources:
-            store = scratch / f"{label}.swift"
-            store.write_text(source.replace("import StrataSupport\n", ""))
+        for label, revision in variants:
+            sources = store_inputs(scratch / (label + "-sources"), revision)
             executable = scratch / label
             subprocess.run([
                 "xcrun", "swiftc", "-O", "-swift-version", "6", "-parse-as-library", "-package-name", "Strata",
                 "-default-isolation", "MainActor", "-enable-upcoming-feature", "NonisolatedNonsendingByDefault",
                 "-Xllvm", "-sil-disable-pass=optimize-hop-to-executor", "-module-cache-path", str(scratch / "modules"),
-                str(store), "Sources/Strata/Support/Format.swift", "Tests/Benchmarks/IndexMaintenanceBenchmark.swift",
+                *sources, "Sources/Strata/Support/Format.swift", "Tests/Benchmarks/IndexMaintenanceBenchmark.swift",
                 "-o", str(executable),
             ], cwd=ROOT, env=environment, check=True)
             executables.append((label, executable))

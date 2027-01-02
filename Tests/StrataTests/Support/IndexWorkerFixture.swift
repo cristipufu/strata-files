@@ -26,6 +26,7 @@ nonisolated struct IndexWorkerFixture {
 
     /// `storage`: an earlier fixture's, to launch again over the index it saved.
     @MainActor static func start(_ tree: TestTree, storage: SecureStorage.Context? = nil,
+                                 fileDetail: IndexFileDetail = .searchableFiles,
                                  clock: OSAllocatedUnfairLock<UInt64> = .init(initialState: 1_000_000_000),
                                  fastFlushInterval: TimeInterval = 3600, deferredInterval: TimeInterval = 2,
                                  noise: Set<String> = [], excluding excluded: [String] = [],
@@ -44,7 +45,7 @@ nonisolated struct IndexWorkerFixture {
                                  file: tree.url(".state/index.sealed"), storage: storage)
         let timers = OSAllocatedUnfairLock(initialState: [Timer]())
         let capture: IndexWorker.Schedule = { delay, action in timers.withLock { $0.append((delay, action)) } }
-        let worker = IndexWorker(watchesChanges: startEvents != nil, saveInterval: .infinity,
+        let worker = IndexWorker(watchesChanges: startEvents != nil, saveInterval: .infinity, fileDetail: fileDetail,
                                  fastFlushInterval: fastFlushInterval, deferredFlushInterval: deferredInterval,
                                  now: { clock.withLock { $0 } }, readClock: readClock, readDirectory: read,
                                  readItem: item, readScannedDirectory: scan,

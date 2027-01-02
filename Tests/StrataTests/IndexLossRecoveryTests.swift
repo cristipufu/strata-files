@@ -303,15 +303,15 @@ struct IndexLossRecoveryTests {
         fixture.worker.receive([.change(dependency, id: start + 11), .change(docs, id: start + 12),
                                 .historyDone(id: start + 13)])
         try await watching.applied("docs/later.txt")
-        let file = try #require(fixture.currentStore.read { $0.lookup(tree.url("project/node_modules/a/file.js").path) })
-        #expect(fixture.currentStore.read { $0.size[Int(file)] } != 18)
+        let dependencyID = try #require(fixture.currentStore.read { $0.lookup(dependency) })
+        #expect(fixture.currentStore.read { $0.sizes[Int(dependencyID)].bytes } != 18)
         #expect(fixture.delays == [10, 5] && watching.phases.last == .ready)
         // The index is saved with the later change, and still does not claim the tree's change before it is read.
         #expect(try fixture.savedEventID == start + 10)
 
         fixture.clock.withLock { $0 += 5_000_000_000 }
         try await fixture.fire(1)
-        #expect(fixture.currentStore.read { $0.size[Int(file)] } == 18)
+        #expect(fixture.currentStore.read { $0.sizes[Int(dependencyID)].bytes } == 18)
         #expect(try fixture.savedEventID == start + 13)
         #expect(watching.phases.scans == 0 && watching.phases.last == .ready)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
@@ -376,8 +376,8 @@ struct IndexLossRecoveryTests {
         await fixture.checkpoint()
         fixture.clock.withLock { $0 += 5_000_000_000 }
         try await fixture.fire(3)
-        let file = try #require(fixture.currentStore.read { $0.lookup(tree.url("project/node_modules/a/file.js").path) })
-        #expect(fixture.currentStore.read { $0.size[Int(file)] } == 18)
+        let dependencyID = try #require(fixture.currentStore.read { $0.lookup(dependency) })
+        #expect(fixture.currentStore.read { $0.sizes[Int(dependencyID)].bytes } == 18)
         #expect(watching.phases.scans == 0 && watching.phases.last == .ready)
         #expect(tree.text("docs/a.txt") == "docs/a.txt")
     }
@@ -430,8 +430,8 @@ struct IndexLossRecoveryTests {
         try await fixture.waitForRepair()
         #expect(phases.scans == 0 && fixture.storeCount == 1 && phases.last == .ready)
         #expect(try Data(contentsOf: fixture.config.file) != saved)
-        let file = try #require(fixture.currentStore.read { $0.lookup(tree.url("project/node_modules/a/file.js").path) })
-        #expect(fixture.currentStore.read { $0.size[Int(file)] } == 18)
+        let dependencyID = try #require(fixture.currentStore.read { $0.lookup(dependency) })
+        #expect(fixture.currentStore.read { $0.sizes[Int(dependencyID)].bytes } == 18)
         #expect(dependencyReads.withLock { $0 } == 1 && fixture.delays == [5, 10, 9])
         #expect(tree.text("docs/a.txt") == "docs/a.txt" && tree.text("docs/new.txt") == "docs/new.txt")
     }

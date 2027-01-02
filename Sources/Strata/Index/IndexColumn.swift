@@ -1,6 +1,6 @@
 import Foundation
 
-/// Physical layout shared by v9 snapshots and the v10 base plus sparse updates.
+/// The v9 snapshots and subsequent database formats share the same block size.
 nonisolated enum IndexBlockLayout {
     static let byteCapacity = 16 * 1024
 }
@@ -28,10 +28,13 @@ nonisolated package struct IndexColumn<Element: FixedWidthInteger & Sendable>: R
     package var endIndex: Int { values.count }
     package var count: Int { values.count }
 
+    package subscript(bounds: Range<Int>) -> ArraySlice<Element> { values[bounds] }
+
     package subscript(index: Int) -> Element {
         get { values[index] }
         set {
-            if index < savedCount, newValue != values[index] { modified.insert(index) }
+            guard values[index] != newValue else { return }
+            if index < savedCount { modified.insert(index) }
             values[index] = newValue
         }
     }
@@ -78,5 +81,21 @@ nonisolated package struct IndexColumn<Element: FixedWidthInteger & Sendable>: R
             for range in modified.rangeView { try emit(range) }
             if savedCount < count { try emit(savedCount..<count) }
         }
+    }
+}
+
+/// Clear dirty ranges only after this revision of every column was committed together.
+nonisolated extension IndexStore.Storage {
+    mutating func clearCommittedBlocks() {
+        parent.didCommit()
+        firstChild.didCommit()
+        nextSibling.didCommit()
+        nameStart.didCommit()
+        nameLength.didCommit()
+        sizes.didCommit()
+        mtime.didCommit()
+        fileKey.didCommit()
+        flags.didCommit()
+        names.didCommit()
     }
 }

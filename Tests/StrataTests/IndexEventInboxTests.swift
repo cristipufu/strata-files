@@ -108,6 +108,43 @@ struct IndexEventInboxTests {
 
     }
 
+    @Test func consecutiveFilesKeepTheEarliestCursorAndRespectExclusionsAndDeepRefreshes() throws {
+        let inbox = IndexEventInbox(folderLimit: 2), generation = UUID()
+        inbox.reset(generation: generation, roots: ["/fixture"], excluded: ["/fixture/a/private"])
+        let file = FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsFile)
+        let deep = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs)
+        #expect(inbox.append([
+            .init(path: "/fixture/a/first", flags: file, id: 8),
+            .init(path: "/fixture/a/private", flags: file, id: 1),
+            .init(path: "/fixture/a/next", flags: file, id: 6),
+            .init(path: "/fixture/b/x", flags: file, id: 9),
+            .init(path: "/fixture/b///", flags: deep, id: 5),
+            .init(path: "/fixture/b/y", flags: file, id: 7),
+            .init(path: "/fixture/a/later", flags: file, id: 10),
+        ], generation: generation))
+        let batch = try #require(inbox.take())
+        #expect(batch.folders["/fixture/a"]?.names == ["first", "next", "later"])
+        #expect(batch.folders["/fixture/b"]?.isDeep == true)
+        #expect(batch.folderEventIDs == ["/fixture/a": 6, "/fixture/b": 5])
+        #expect(batch.lastID == 10)
+    }
+
+    @Test func invalidationDuringReplayDropsAnUnflushedBatchOfSiblings() throws {
+        let inbox = IndexEventInbox(), generation = UUID()
+        inbox.reset(generation: generation, roots: ["/fixture"], waitingForHistory: true)
+        let changed = FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged)
+        let file = FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsFile)
+        #expect(inbox.append([
+            .init(path: "/fixture/a/first", flags: file, id: 1),
+            .init(path: "/fixture/a/next", flags: file, id: 2),
+            .init(path: "/fixture", flags: changed, id: 3),
+            .init(path: "/fixture/b/later", flags: file, id: 4),
+        ], generation: generation))
+        let batch = try #require(inbox.take())
+        #expect(batch.folders.isEmpty && batch.folderEventIDs.isEmpty)
+        #expect(batch.invalidation?.id == 3 && batch.lastID == 4)
+    }
+
     @Test func aWideFolderBurstNeedsOnlyOneShallowListing() throws {
         let inbox = IndexEventInbox(folderLimit: 2), generation = UUID()
         inbox.reset(generation: generation, roots: ["/fixture"])

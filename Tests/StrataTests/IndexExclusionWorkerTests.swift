@@ -38,7 +38,7 @@ struct IndexExclusionWorkerTests {
 
     private func totals(_ store: IndexStore, at path: String) throws -> (size: Int64, files: UInt32, allocated: Int64?) {
         let id = try #require(store.read { $0.lookup(path) })
-        return store.read { ($0.size[Int(id)], $0.fileCount[Int(id)], $0.allocatedSize(id)) }
+        return store.read { ($0.sizes[Int(id)].bytes, $0.sizes[Int(id)].files, $0.allocatedSize(id)) }
     }
 
     private func flags(_ store: IndexStore, at path: String) throws -> UInt16 {

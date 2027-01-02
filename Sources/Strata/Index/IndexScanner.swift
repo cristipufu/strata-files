@@ -189,52 +189,14 @@ nonisolated package enum BulkDirectoryReader {
             }
         }
     }
-
-    /// Reads a batch of folders across `workers` threads, transforming each listing before storing it.
-    package static func readBatch<Folder: Sendable, Output: Sendable>(
-        _ folders: [Folder], workers: Int,
-        qos: DispatchQoS = .default, group: DispatchGroup? = nil,
-        path: @escaping @Sendable (Folder) -> String,
-        read: @escaping @Sendable (String, inout [ScannedItem], inout [UInt8], () -> Bool) -> Int32,
-        shouldStop: @escaping @Sendable () -> Bool,
-        results: OSAllocatedUnfairLock<[Output?]>,
-        cancelled: OSAllocatedUnfairLock<Bool>,
-        transform: @escaping @Sendable (Folder, Int32, [ScannedItem], [UInt8]) -> Output
-    ) {
-        let nextIndex = OSAllocatedUnfairLock(initialState: 0)
-        let work: @Sendable (Int) -> Void = { _ in
-            while true {
-                if cancelled.withLock({ $0 }) || shouldStop() { break }
-                let index = nextIndex.withLock { current -> Int? in
-                    guard current < folders.count else { return nil }
-                    defer { current += 1 }
-                    return current
-                }
-                guard let index else { break }
-                var items: [ScannedItem] = []
-                var names: [UInt8] = []
-                let folder = folders[index]
-                let error = read(path(folder), &items, &names, shouldStop)
-                if error == ECANCELED {
-                    cancelled.withLock { $0 = true }
-                }
-                let output = transform(folder, error, items, names)
-                results.withLock { $0[index] = output }
-            }
-        }
-        if let group {
-            startParallel(workers: workers, qos: qos, group: group, body: work)
-        } else {
-            runParallel(workers: workers, qos: qos, body: work)
-        }
-    }
 }
 
-/// Walks directory trees in parallel and records everything in an `IndexStore`.
+/// Walks directory trees in parallel and records the entries kept by an `IndexStore`.
 nonisolated package final class IndexScanner: @unchecked Sendable {
     private struct Job {
         let id: Int32
         let path: String
+        let summarizing: Bool
     }
 
     private let store: IndexStore
@@ -294,9 +256,7 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
     private struct ScannedFolder {
         let id: Int32
         let error: Int32
-        let items: [ScannedItem]
-        let names: [UInt8]
-        let ownNoise: [Bool]
+        let listing: IndexFolderListing
         let folders: [(offset: Int, path: String, noise: Bool)]
     }
 
@@ -304,14 +264,38 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
     package func scan(_ folders: [(id: Int32, path: String)], threads: Int = IndexScanner.performanceCores,
                       qos: DispatchQoS? = nil) {
         let workerCount = max(1, threads)
-        condition.lock()
-        jobs.append(contentsOf: folders.map { Job(id: $0.id, path: $0.path) })
-        condition.unlock()
+        guard !cancelledState.withLock({ $0 }) else { return }
+        guard let initial = initialJobs(for: folders) else { cancel(); return }
+        condition.withLock { jobs.append(contentsOf: initial) }
+        defer { releaseJobStorage() }
         guard let qos else {
             DispatchQueue.concurrentPerform(iterations: workerCount) { _ in work(threads: workerCount) }
             return
         }
         BulkDirectoryReader.runParallel(workers: workerCount, qos: qos) { _ in self.work(threads: workerCount) }
+    }
+
+    /// A failed root append returns a negative ID. Validate the entire input before reading
+    /// any path or using an ID as a column offset.
+    private func initialJobs(for folders: [(id: Int32, path: String)]) -> [Job]? {
+        store.read { storage in
+            var result: [Job] = []
+            for folder in folders {
+                let id = folder.id
+                guard id >= 0, Int(id) < storage.count, storage.isLive(id), storage.isDirectory(id) else { return nil }
+                result.append(Job(id: id, path: folder.path, summarizing: storage.summarizesFiles(in: id)))
+            }
+            return result
+        }
+    }
+
+    /// The caller can cache a finished scan. Release the queue's high-water capacity and
+    /// any cancelled paths on the scanning thread, outside the progress lock.
+    private func releaseJobStorage() {
+        var discarded: [Job] = []
+        condition.withLock {
+            if active == 0, cancelled || jobs.isEmpty { swap(&jobs, &discarded) }
+        }
     }
 
     /// How many threads should read `path`'s volume. Measured on a 10+4-core Mac: a writable volume peaked at one
@@ -335,6 +319,8 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
     }()
 
     private func work(threads: Int) {
+        // The caller's stop callback runs at the requested scan priority, even before the first read.
+        guard !isCancelled else { return }
         // The index's folders are read on the reader's threads, into their buffers: only another scan reads here.
         let buffer = reads == nil ? BulkDirectoryReader.ReadBuffer() : nil
         defer { buffer?.deallocate() }
@@ -344,58 +330,63 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
         while true {
             let batch = nextJobs(threads: threads)
             guard !batch.isEmpty else { break }
-            batchResults.removeAll(keepingCapacity: true)
+            let listings = read(batch, with: buffer)
             var batchScanned = 0
-            for (job, listing) in zip(batch, read(batch, with: buffer)) {
-                let error = listing.status, items = listing.items, names = listing.names
-                if error == ECANCELED { break }
-                // Work out child folder paths and noise classification before taking the store lock.
-                let prefix = job.path.hasSuffix("/") ? job.path : job.path + "/"
+            for (job, listing) in zip(batch, listings) {
+                if listing.status == ECANCELED {
+                    if isCancelled { break }
+                    // One directory can fail with ECANCELED even while the scan is still wanted.
+                    continue
+                }
+                // Never publish the partial totals of a failed read.
+                guard !job.summarizing || listing.status == 0,
+                      let contents = IndexFolderListing(items: listing.items, names: listing.names, path: job.path,
+                                                        summarizing: job.summarizing) else { continue }
                 var folders: [(offset: Int, path: String, noise: Bool)] = []
-                for (offset, item) in items.enumerated() where item.isDirectory && !item.isMountPoint {
-                    let path = prefix + String(decoding: names[item.nameOffset..<(item.nameOffset + item.nameLength)], as: UTF8.self)
+                for (offset, item) in contents.items.enumerated() where item.isDirectory && !item.isMountPoint {
+                    let path = contents.path(of: item)
                     if !excluded.covers(path) { folders.append((offset, path, noiseFolders.contains(path))) }
                 }
-                let ownNoise = names.withUnsafeBytes { IndexStore.ownNoise(items, nameBuffer: $0) }
-                batchScanned += items.count
-                batchResults.append(ScannedFolder(id: job.id, error: error, items: items, names: names,
-                                                  ownNoise: ownNoise, folders: folders))
+                batchScanned += listing.items.count
+                batchResults.append(ScannedFolder(id: job.id, error: listing.status, listing: contents, folders: folders))
             }
-            var childJobs: [Job] = []
+            // Return jobs beyond the reader's byte budget along with newly discovered folders.
+            var pending = Array(batch.dropFirst(listings.count))
             var overflowed = false
             store.write { store in
                 for folder in batchResults {
-                    if folder.error == 0 {
-                        store.flags[Int(folder.id)] &= ~(IndexStore.Flag.unreadDirectory | IndexStore.Flag.unknownAllocation)
+                    let listing = folder.listing
+                    let ids = listing.names.withUnsafeBytes {
+                        store.appendChildren(listing.items, nameBuffer: $0, of: folder.id, folderKinds: listing.folderKinds)
                     }
-                    let ids = folder.names.withUnsafeBytes {
-                        store.appendChildren(folder.items, nameBuffer: $0, of: folder.id, ownNoise: folder.ownNoise)
-                    }
-                    if ids.count != folder.items.count { overflowed = true }
+                    guard ids.count == listing.items.count else { overflowed = true; continue }
+                    if folder.error == 0 { store.finishScan(of: folder.id, directFiles: listing.directFiles) }
                     for child in folder.folders where child.offset < ids.count {
                         let childID = ids.lowerBound + Int32(child.offset)
-                        if child.noise { store.flags[Int(childID)] |= IndexStore.Flag.noise }
-                        childJobs.append(Job(id: childID, path: child.path))
+                        if child.noise { store.markNoiseFolder(childID) }
+                        pending.append(Job(id: childID, path: child.path, summarizing: store.summarizesFiles(in: childID)))
                     }
                 }
             }
+            batchResults.removeAll(keepingCapacity: true)
             if overflowed { cancel() }
-            finish(adding: childJobs, scanned: batchScanned)
+            finish(adding: pending, scanned: batchScanned)
         }
     }
 
-    /// The folders of `batch` as read, in order, as far as the scan was not cancelled. The index's are read through
-    /// `reads`, a whole batch on one thread; any other scan reads them here.
+    /// Read a prefix in order. A temporary folder search reads on its own threads with the same budget.
     private func read(_ batch: [Job], with buffer: BulkDirectoryReader.ReadBuffer?) -> [IndexFolderReads.Listing] {
-        if let reads { return reads.readScanned(batch.map(\.path)) { self.isCancelled } }
+        if let reads { return reads.readScanBatch(batch.map(\.path)) { self.isCancelled } }
         guard let buffer else { return [] }
         var listings: [IndexFolderReads.Listing] = []
+        var budget = IndexFolderReads.batchBytes
         for job in batch where !isCancelled {
             var listing = IndexFolderReads.Listing(status: 0)
             listing.status = BulkDirectoryReader.read(job.path, items: &listing.items, names: &listing.names,
                                                       buffer: buffer.raw) { self.isCancelled }
             listings.append(listing)
-            if listing.status == ECANCELED { break }
+            budget -= listing.storageBytes
+            if budget <= 0 || listing.status == ECANCELED { break }
         }
         return listings
     }
@@ -415,7 +406,7 @@ nonisolated package final class IndexScanner: @unchecked Sendable {
 
     private func finish(adding children: [Job], scanned: Int) {
         condition.lock()
-        jobs.append(contentsOf: children)
+        if !cancelled { jobs.append(contentsOf: children) }
         active -= 1
         self.scanned += scanned
         if !children.isEmpty || active == 0 {

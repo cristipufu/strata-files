@@ -61,10 +61,9 @@ package actor SemanticIndex {
         package var maxFiles = 40_000
         /// Skip folders that are git work trees.
         package var skipsRepositories = true
-        package var excludedFolderNames: Set<String> = [
-            "node_modules", ".git", "build", ".build", "DerivedData", "Pods", "Carthage", "vendor", "__pycache__", ".venv",
-            "venv", "target", "dist", "Library",
-        ]
+        package var excludedFolderNames = Set(IndexFolderKind.generatedFolderNames).union([
+            ".git", "build", "Carthage", "vendor", "target", "dist", "Library",
+        ])
         /// Results below this blended score are dropped.
         package var minimumScore: Float = 0.2
         /// Whether a file is a dataless cloud placeholder (`SF_DATALESS`) that must not be materialized by indexing.
@@ -104,25 +103,28 @@ package actor SemanticIndex {
     }
 
     private nonisolated final class Load {
+        enum Outcome { case ready, retryAll, failed }
         let id: UUID
+        let detail: SemanticDetail
         let task: Task<Void, Never>
-        var readers: [UUID: CheckedContinuation<Bool, Never>] = [:]
+        var readers: [UUID: CheckedContinuation<Outcome, Never>] = [:]
+        var revisions: [ContentIndexDatabase.Revision] = []
 
-        init(id: UUID, task: Task<Void, Never>) {
+        init(id: UUID, detail: SemanticDetail, task: Task<Void, Never>) {
             self.id = id
+            self.detail = detail
             self.task = task
         }
 
-        func finish(_ accepted: Bool) {
+        func finish(_ outcome: Outcome) {
             let waiting = readers.values
             readers.removeAll()
-            for reader in waiting { reader.resume(returning: accepted) }
+            for reader in waiting { reader.resume(returning: outcome) }
         }
     }
 
     private enum State {
         case unloaded
-        case loading(Load)
         case ready
         case unavailable
         case failedReset
@@ -132,11 +134,17 @@ package actor SemanticIndex {
     private let storage: any SemanticStorage
     private var library: SemanticLibrary
     private var state: State = .unloaded
+    private var reading: Load?
     private var writing: Write?
+    private var activeSearches = 0
+    private var releaseWhenIdle = false
+    private var idleRelease: Task<Void, Never>?
+    private let waitForIdle: @Sendable () async -> Void
     private var generation = UUID()
     private var pass: Pass?
     private var refreshes: [String: UUID] = [:]
     private static let checkpointInterval: Duration = .seconds(30)
+    static let waitForSearchIdle: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(60)) }
     private let log = Logger(subsystem: "dev.strata.app", category: "content-index")
     private let now: @Sendable () -> ContinuousClock.Instant
     private var lastSave: ContinuousClock.Instant
@@ -148,10 +156,12 @@ package actor SemanticIndex {
     }
 
     init(configuration: Configuration, storage: any SemanticStorage, indexEmbedder: Embedder? = nil,
-         queryEmbedder: Embedder? = nil, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+         queryEmbedder: Embedder? = nil, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+         waitForIdle: @escaping @Sendable () async -> Void = SemanticIndex.waitForSearchIdle) {
         scope = ContentIndexScope(roots: configuration.roots)
         self.configuration = configuration
         self.storage = storage
+        self.waitForIdle = waitForIdle
         self.now = now
         lastSave = now()
         library = SemanticLibrary(sentences: configuration.sentenceEmbeddings)
@@ -159,7 +169,9 @@ package actor SemanticIndex {
         self.queryEmbedder = queryEmbedder ?? Embedder(label: "dev.strata.semantic.query", qos: .userInitiated, sentences: configuration.sentenceEmbeddings)
     }
 
-    package var indexedFileCount: Int { library.corpus.indexedFileCount }
+    deinit { idleRelease?.cancel() }
+
+    package var indexedFileCount: Int { library.indexedFileCount }
     package var vectorStorageBytes: (word: Int, sentence: Int) { library.corpus.vectorStorageBytes }
 
     // MARK: - Indexing
@@ -205,13 +217,12 @@ package actor SemanticIndex {
 
     private func reconcile(_ scanned: Scan, in current: Pass) -> [Change] {
         // A targeted refresh or deletion after the scan began owns that path for the rest of the pass.
-        for path in library.corpus.files.keys where scanned.found[path] == nil && !Self.isDatalessOrInsideDataless(path, dataless: scanned.dataless) {
+        for path in library.paths where scanned.found[path] == nil && !Self.isDatalessOrInsideDataless(path, dataless: scanned.dataless) {
             if !current.refreshed.contains(path) { library.remove(path) }
         }
         return scanned.found.filter { path, stamp in
             guard !current.refreshed.contains(path) else { return false }
-            guard let existing = library.corpus.files[path] else { return true }
-            return existing.size != stamp.size || existing.modified != stamp.modified
+            return library.stamp(at: path) != stamp
         }
         .sorted { $0.value.modified > $1.value.modified }
     }
@@ -237,7 +248,7 @@ package actor SemanticIndex {
     }
 
     private func hasRoom(for path: String) -> Bool {
-        library.corpus.files[path] != nil || library.corpus.files.count < configuration.maxFiles
+        library.stamp(at: path) != nil || library.documentCount < configuration.maxFiles
     }
 
     private func claim(_ path: String, for request: UUID) {
@@ -321,57 +332,158 @@ package actor SemanticIndex {
 
     // MARK: - Search
 
+    private func beginSearch() -> UUID {
+        idleRelease?.cancel()
+        idleRelease = nil
+        activeSearches += 1
+        return generation
+    }
+
+    private func endSearch(_ request: UUID) {
+        guard generation == request else { return }
+        activeSearches -= 1
+        guard activeSearches == 0 else { return }
+        if releaseWhenIdle {
+            releaseSearchCache()
+            return
+        }
+        idleRelease = Task(priority: .utility) { [weak self, waitForIdle] in
+            await waitForIdle()
+            await self?.searchBecameIdle()
+        }
+    }
+
+    /// Under memory pressure an in-flight query keeps its rows through snippet scoring.
+    /// The last caller releases them without the usual grace period.
+    package func releaseSearchCache() {
+        idleRelease?.cancel()
+        idleRelease = nil
+        releaseWhenIdle = activeSearches > 0
+        if !releaseWhenIdle { releaseSavedPassagesIfIdle() }
+    }
+
+    private func searchBecameIdle() {
+        guard !Task.isCancelled else { return }
+        idleRelease = nil
+        releaseSavedPassagesIfIdle()
+    }
+
+    private func releaseSavedPassagesIfIdle() {
+        guard writing == nil, reading == nil else { return }
+        if activeSearches == 0, idleRelease == nil { library.releasePassages() }
+        else { library.releaseText() }
+    }
+
     /// Documents whose content best matches `text`, best first.
     package func search(_ text: String, in folder: URL? = nil, limit: Int = 20) async -> [SemanticHit] {
         let policy = scope.current
         guard !Task.isCancelled, policy.enabled else { return [] }
-        let request = generation
-        guard await loadIfNeeded(), request == generation else { return [] }
+        let scopePath = folder.map(PathSpelling.short)
+        if let scopePath, !policy.intersects(scopePath) { return [] }
+        let request = beginSearch()
+        defer { endSearch(request) }
+        guard await loadForSearch(in: scopePath), request == generation else { return [] }
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !Task.isCancelled, !query.isEmpty, !library.corpus.files.isEmpty, limit > 0,
-              let signals = await signals(for: query, in: folder.map(PathSpelling.short), policy: policy),
-              generation == request, scope.accepts(policy) else { return [] }
+              let matches = await bestMatches(for: query, in: scopePath, policy: policy, limit: limit),
+              isCurrent(request, policy) else { return [] }
 
-        var ranked: [(candidate: QuerySignals.Candidate, score: Float, semantic: Float)] = []
-        for candidate in signals.candidates {
-            guard !Task.isCancelled else { return [] }
-            let semantic = signals.semantic(word: candidate.word, sentence: candidate.sentence)
-            // Some shared words, or clearly closer in meaning than the rest of the collection.
-            let relevant = candidate.keyword >= 0.12 || candidate.name > 0 || signals.isClearlyRelated(word: candidate.word)
-            let score = Self.blend(semantic: semantic, keyword: candidate.keyword, nameBonus: candidate.name)
-            if relevant, score >= configuration.minimumScore { ranked.append((candidate, score, semantic)) }
+        var hits: [(SemanticRanking.Candidate, SemanticHit)] = []
+        let winners = matches.winners
+        for start in stride(from: 0, to: winners.count, by: Self.excerptBatchSize) {
+            guard isCurrent(request, policy) else { return [] }
+            let batch = winners[start...].prefix(Self.excerptBatchSize)
+            let passages = await excerpts(for: batch, request: request, policy: policy)
+            for match in batch {
+                guard isCurrent(request, policy) else { return [] }
+                let candidate = match.candidate
+                guard let file = library.corpus.files[candidate.path], file.revision == candidate.revision,
+                      let passage = passages[candidate.path] else { continue }
+                let snippet = await Self.snippet(passage.text, chunkStart: passage.start, pages: passage.pages,
+                                                 terms: matches.terms, queryVector: matches.queryWordVector, embedder: queryEmbedder)
+                guard isCurrent(request, policy) else { return [] }
+                let hit = SemanticHit(url: URL(filePath: candidate.path, directoryHint: .notDirectory),
+                                      title: file.title, score: match.score, snippet: snippet.text,
+                                      highlights: snippet.highlights, page: snippet.page,
+                                      semanticScore: match.semantic, keywordScore: candidate.keyword)
+                hits.append((candidate, hit))
+            }
         }
-        ranked.sort { $0.score > $1.score }
-
-        var hits: [(QuerySignals.Candidate, SemanticHit)] = []
-        for match in ranked.prefix(limit) {
-            guard !Task.isCancelled else { return [] }
-            let candidate = match.candidate
-            guard let file = library.corpus.files[candidate.path], file.revision == candidate.revision,
-                  // The passage to quote: best blend of meaning and wording within this document.
-                  let chunk = file.chunks.max(by: { signals.chunkScore($0) < signals.chunkScore($1) }) else { continue }
-            let snippet = await Self.snippet(chunk.text, chunkStart: chunk.start, pages: chunk.pages, terms: Set(signals.terms),
-                                             queryVector: signals.queryWordVector, embedder: queryEmbedder)
-            guard !Task.isCancelled, generation == request, scope.accepts(policy) else { return [] }
-            let hit = SemanticHit(url: URL(filePath: candidate.path, directoryHint: .notDirectory),
-                                  title: file.title, score: match.score, snippet: snippet.text,
-                                  highlights: snippet.highlights, page: snippet.page,
-                                  semanticScore: match.semantic, keywordScore: candidate.keyword)
-            hits.append((candidate, hit))
-        }
-        guard scope.accepts(policy), !Task.isCancelled else { return [] }
+        guard isCurrent(request, policy) else { return [] }
         // An earlier hit can change while a later snippet is being scored.
         return hits.compactMap { candidate, hit in
             library.corpus.files[candidate.path]?.revision == candidate.revision ? hit : nil
         }
     }
 
+    /// Release the query's full score arrays before waiting for snippets.
+    private func bestMatches(for query: String, in folder: String?, policy: ContentIndexScope.Snapshot,
+                             limit: Int) async -> SemanticRanking.Selection? {
+        guard let ranking = await signals(for: query, in: folder, policy: policy) else { return nil }
+        return ranking.select(in: library.corpus, limit: limit, minimumScore: configuration.minimumScore)
+    }
+
+    private static let excerptBatchSize = 32
+
+    private func isCurrent(_ request: UUID, _ policy: ContentIndexScope.Snapshot) -> Bool {
+        !Task.isCancelled && generation == request && scope.accepts(policy)
+    }
+
+    private struct Excerpts {
+        var local: [String: SemanticPassage] = [:]
+        var needed: [Int: SemanticPassage.Request] = [:]
+    }
+
+    private func selectExcerpts(_ winners: ArraySlice<SemanticRanking.Winner>) -> Excerpts {
+        var selected = Excerpts()
+        for match in winners {
+            let candidate = match.candidate
+            guard library.corpus.files[candidate.path]?.revision == candidate.revision else { continue }
+            if let local = library.corpus.passage(at: candidate.path, position: match.position) {
+                selected.local[candidate.path] = local
+            } else if let saved = library.excerptRequest(at: candidate.path, position: match.position) {
+                selected.needed[saved.id] = saved.request
+            }
+        }
+        return selected
+    }
+
+    private func excerpts(for winners: ArraySlice<SemanticRanking.Winner>, request: UUID,
+                          policy: ContentIndexScope.Snapshot) async -> [String: SemanticPassage] {
+        // Retry one local checkpoint. Re-select only unchanged winners so a removed
+        // document cannot cost its neighbors their snippets.
+        for attempt in 0...1 {
+            guard isCurrent(request, policy) else { return [:] }
+            var selected = selectExcerpts(winners)
+            guard !selected.needed.isEmpty else { return selected.local }
+            let revision = library.revision
+            do {
+                let read = try await storage.passages(selected.needed, at: revision)
+                selected.local.merge(read) { local, _ in local }
+            } catch ContentIndexDatabase.Failure.changed {
+                guard isCurrent(request, policy) else { return [:] }
+                if library.revision == revision, let writing { await acknowledge(writing) }
+                guard isCurrent(request, policy) else { return [:] }
+                if attempt == 0, library.revision != revision { continue }
+                if library.revision == revision, !library.hasChanges, writing == nil, pass == nil, refreshes.isEmpty {
+                    invalidate()
+                    state = .unloaded
+                }
+            } catch {
+                if !Task.isCancelled { log.error("Could not read content matches: \(error.localizedDescription)") }
+            }
+            return selected.local
+        }
+        return [:]
+    }
+
     /// Diagnostics: the raw signals behind a search, per document (best passage cosines, keyword score, name overlap).
     package func explain(_ text: String) async -> [(url: URL, word: Float, sentence: Float, keyword: Float, name: Float)] {
         let policy = scope.current
         guard !Task.isCancelled, policy.enabled else { return [] }
-        let request = generation
-        guard await loadIfNeeded(), request == generation else { return [] }
+        let request = beginSearch()
+        defer { endSearch(request) }
+        guard await loadForSearch(in: nil), request == generation else { return [] }
         guard !Task.isCancelled, let signals = await signals(for: text, in: nil, policy: policy),
               generation == request, scope.accepts(policy) else { return [] }
         return signals.candidates.compactMap {
@@ -380,112 +492,13 @@ package actor SemanticIndex {
         }
     }
 
-    private func signals(for query: String, in folder: String?, policy: ContentIndexScope.Snapshot) async -> QuerySignals? {
+    private func signals(for query: String, in folder: String?, policy: ContentIndexScope.Snapshot) async -> SemanticRanking? {
         guard !Task.isCancelled, scope.accepts(policy) else { return nil }
         let request = generation
         let terms = Array(Set(Terms.normalize(query)))
         let embedding = await queryEmbedder.embed([query]).first ?? PassageEmbedding()
         guard !Task.isCancelled, request == generation, scope.accepts(policy) else { return nil }
-        let (wordCosines, sentenceCosines) = library.corpus.similarities(to: embedding)
-        guard !Task.isCancelled else { return nil }
-        let eligible = library.corpus.files.filter { path, file in
-            !file.chunks.isEmpty && policy.root(for: path) != nil
-                && (folder.map { ContentIndexScope.Snapshot.contains(path, in: $0) } ?? true)
-        }
-        let keyword = KeywordScorer(terms: terms, files: eligible)
-        var candidates: [QuerySignals.Candidate] = []
-        for (path, file) in eligible {
-            guard !Task.isCancelled else { return nil }
-            let name = keyword.nameOverlap(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent, title: file.title)
-            candidates.append(.init(path: path, revision: file.revision, word: file.chunks.map { wordCosines[safe: $0.row] }.max() ?? 0,
-                                    sentence: file.chunks.map { sentenceCosines[safe: $0.row] }.max() ?? 0,
-                                    keyword: file.chunks.map(keyword.score).max() ?? 0, name: name))
-        }
-        return QuerySignals(terms: terms, queryWordVector: embedding.word, candidates: candidates,
-                            wordCosines: wordCosines, sentenceCosines: sentenceCosines, keyword: keyword)
-    }
-
-    /// Everything computed once per query.
-    private nonisolated struct QuerySignals {
-        struct Candidate {
-            let path: String
-            let revision: UUID
-            let word: Float
-            let sentence: Float
-            let keyword: Float
-            let name: Float
-        }
-
-        let terms: [String]
-        let queryWordVector: [Float]?
-        let candidates: [Candidate]
-        let wordCosines: [Float]
-        let sentenceCosines: [Float]
-        let keyword: KeywordScorer
-        let wordCalibration: Calibration
-        let sentenceCalibration: Calibration?
-
-        init(terms: [String], queryWordVector: [Float]?, candidates: [Candidate], wordCosines: [Float], sentenceCosines: [Float],
-             keyword: KeywordScorer) {
-            self.terms = terms
-            self.queryWordVector = queryWordVector
-            self.candidates = candidates
-            self.wordCosines = wordCosines
-            self.sentenceCosines = sentenceCosines
-            self.keyword = keyword
-            wordCalibration = Calibration(candidates.map(\.word), prior: Calibration.wordPrior, minimumSpread: Calibration.wordSpread)
-            sentenceCalibration = sentenceCosines.isEmpty ? nil
-                : Calibration(candidates.map(\.sentence), prior: Calibration.sentencePrior, minimumSpread: Calibration.sentenceSpread)
-        }
-
-        func semantic(word: Float, sentence: Float) -> Float {
-            let fromWords = queryWordVector == nil ? nil : wordCalibration.semantic(word)
-            let fromSentences = sentenceCalibration?.semantic(sentence)
-            switch (fromWords, fromSentences) {
-            case let (w?, s?): return 0.75 * w + 0.25 * s
-            case let (w?, nil): return w
-            case let (nil, s?): return s
-            default: return 0
-            }
-        }
-
-        func isClearlyRelated(word: Float) -> Bool {
-            queryWordVector != nil && wordCalibration.isClearlyRelated(word)
-        }
-
-        func chunkScore(_ chunk: IndexedFile.Chunk) -> Float {
-            SemanticIndex.blend(semantic: semantic(word: wordCosines[safe: chunk.row], sentence: sentenceCosines[safe: chunk.row]),
-                                keyword: keyword.score(chunk), nameBonus: 0)
-        }
-    }
-
-    /// Embedding cosines depend on the query (a short query scores low against everything), so each document is measured
-    /// against the collection's typical score for this query rather than on an absolute scale.
-    package nonisolated struct Calibration {
-        package static let wordPrior: Float = 0.45
-        package static let wordSpread: Float = 0.25
-        package static let sentencePrior: Float = 0.1
-        package static let sentenceSpread: Float = 0.25
-
-        package let typical: Float
-        package let spread: Float
-
-        package init(_ cosines: [Float], prior: Float, minimumSpread: Float) {
-            let sorted = cosines.sorted()
-            let median = sorted.isEmpty ? prior : sorted[sorted.count / 2]
-            // Small collections give a noisy median; lean on the usual unrelated level until there are enough documents.
-            let weight = Float(sorted.count) / Float(sorted.count + 8)
-            typical = weight * median + (1 - weight) * prior
-            spread = max((sorted.last ?? 0) - typical, minimumSpread)
-        }
-
-        package func semantic(_ cosine: Float) -> Float { min(1, max(0, (cosine - typical) / spread)) }
-
-        package func isClearlyRelated(_ cosine: Float) -> Bool { cosine - typical >= 0.6 * spread }
-    }
-
-    package nonisolated static func blend(semantic: Float, keyword: Float, nameBonus: Float) -> Float {
-        min(1, 0.6 * semantic + 0.4 * keyword.squareRoot() + 0.1 * nameBonus)
+        return SemanticRanking(terms: terms, embedding: embedding, corpus: library.corpus, folder: folder, policy: policy)
     }
 
     // MARK: - Snippets
@@ -586,13 +599,25 @@ package actor SemanticIndex {
         .fileSizeKey, .contentModificationDateKey, .contentTypeKey,
     ]
 
-    private nonisolated static func classify(_ url: URL, configuration: Configuration) -> Candidate {
+    private nonisolated static func isBuildOutput(_ folder: URL) -> Bool {
+        guard let isMarker = IndexFolderKind.markerForBuildOutput(named: folder.lastPathComponent),
+              let siblings = FileManager.default.enumerator(at: folder.deletingLastPathComponent(),
+                  includingPropertiesForKeys: [], options: .skipsSubdirectoryDescendants) else { return false }
+        for case let item as URL in siblings {
+            if Task.isCancelled { return false }
+            if !item.hasDirectoryPath && isMarker(item.lastPathComponent) { return true }
+        }
+        return false
+    }
+
+    private nonisolated static func classify(_ url: URL, configuration: Configuration, isRoot: Bool = false) -> Candidate {
         guard !url.lastPathComponent.hasPrefix("."), let values = try? url.resourceValues(forKeys: candidateKeys),
               values.isHidden != true, values.isSymbolicLink != true else { return .skip }
         if values.isDirectory == true, values.isPackage != true {
             if configuration.isDataless(url) { return .dataless }
             if configuration.excludedFolderNames.contains(url.lastPathComponent)
-                || (configuration.skipsRepositories && FileManager.default.fileExists(atPath: url.appending(path: ".git").path)) {
+                || (configuration.skipsRepositories && FileManager.default.fileExists(atPath: url.appending(path: ".git").path))
+                || (!isRoot && isBuildOutput(url)) {
                 return .skipDirectory
             }
             return .directory
@@ -608,7 +633,7 @@ package actor SemanticIndex {
     @concurrent private static func refreshCandidate(_ url: URL, root: URL, configuration: Configuration) async -> Candidate {
         DatalessFile.withoutMaterializing {
             let components = url.pathComponents.dropFirst(root.pathComponents.count)
-            switch classify(root, configuration: configuration) {
+            switch classify(root, configuration: configuration, isRoot: true) {
             case .directory: break
             case .dataless: return .dataless
             default: return .skip
@@ -632,7 +657,7 @@ package actor SemanticIndex {
             var found: [String: FileStamp] = [:]
             var dataless: Set<String> = []
             for root in policy.roots where !policy.excluded.covers(root.path) {
-                switch classify(root, configuration: configuration) {
+                switch classify(root, configuration: configuration, isRoot: true) {
                 case .directory: break
                 case .dataless: dataless.insert(root.path); continue
                 default: continue
@@ -724,18 +749,40 @@ package actor SemanticIndex {
 
     // MARK: - Persistence
 
-    private func loadIfNeeded() async -> Bool {
-        switch state {
-        case .unloaded, .loading: break
-        case .ready, .unavailable, .failedReset: return true
-        case .resetting: return false
+    private func loadIfNeeded(_ detail: SemanticDetail = .catalog) async -> Bool {
+        let request = generation
+        if case .unloaded = state {
+            guard await read(detail) == .ready, request == generation, !Task.isCancelled else { return false }
         }
+        switch state {
+        case .unloaded, .resetting: return false
+        case .unavailable, .failedReset, .ready: return true
+        }
+    }
 
+    private func loadForSearch(in folder: String?) async -> Bool {
+        let request = generation
+        guard await loadIfNeeded(folder == nil ? .passages : .catalog) else { return false }
+        // A query may have shared startup's catalog or another folder's read. Reconsider
+        // just the missing documents after each shared read.
+        var retryAll = false
+        while let detail = library.passagesNeeded(in: retryAll ? nil : folder) {
+            guard request == generation, !Task.isCancelled else { return false }
+            switch await read(detail) {
+            case .failed: return false
+            case .retryAll: retryAll = true
+            case .ready: break
+            }
+        }
+        return request == generation && !Task.isCancelled
+    }
+
+    private func read(_ detail: SemanticDetail) async -> Load.Outcome {
         let reader = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                guard !Task.isCancelled else { continuation.resume(returning: false); return }
-                let load = currentLoad()
+                guard !Task.isCancelled else { continuation.resume(returning: .failed); return }
+                let load = currentLoad(detail)
                 load.readers[reader] = continuation
             }
         } onCancel: {
@@ -743,38 +790,79 @@ package actor SemanticIndex {
         }
     }
 
-    private func currentLoad() -> Load {
-        if case .loading(let load) = state { return load }
+    private func currentLoad(_ detail: SemanticDetail) -> Load {
+        if let reading { return reading }
         let id = UUID()
-        let load = Load(id: id, task: Task.detached(priority: .utility) { [weak self, storage] in
-            let result = Result { try storage.load() }
+        let priority: TaskPriority = activeSearches == 0 ? .utility : .userInitiated
+        let load = Load(id: id, detail: detail, task: Task.detached(priority: priority) { [weak self, storage] in
+            let result = Result { try storage.load(detail) }
             await self?.finishLoad(id, result)
         })
-        state = .loading(load)
+        load.revisions.append(library.revision)
+        reading = load
         return load
     }
 
     private func cancelReader(_ id: UUID) {
-        guard case .loading(let load) = state, let reader = load.readers.removeValue(forKey: id) else { return }
+        guard let load = reading, let reader = load.readers.removeValue(forKey: id) else { return }
         if load.readers.isEmpty {
-            state = .unloaded
+            reading = nil
             load.task.cancel()
         }
-        reader.resume(returning: false)
+        reader.resume(returning: .failed)
     }
 
-    private func finishLoad(_ id: UUID, _ result: Result<SemanticLibrary, Error>) {
-        guard case .loading(let load) = state, load.id == id else { return }
-        switch result {
-        case .success(let loaded):
-            library = loaded
-            state = .ready
-        case .failure(let error):
-            // A failed read is never permission to overwrite the previous store.
-            state = .unavailable
+    private func finishLoad(_ id: UUID, _ result: consuming Result<SemanticLibrary, Error>) async {
+        guard let load = reading, load.id == id else { return }
+        do {
+            let loaded = try result.get()
+            // SQL can already expose our new revision before the saving task gets back to this actor.
+            if let writing, !load.revisions.contains(loaded.revision) {
+                await acknowledge(writing)
+                guard reading === load else { return }
+            }
+            if case .ready = state {
+                try restorePassages(from: loaded, during: load)
+            } else {
+                library = loaded
+                state = .ready
+            }
+            reading = nil
+            releaseSavedPassagesIfIdle()
+            load.finish(.ready)
+        } catch {
+            reading = nil
+            // A failed initial read allows in-memory indexing but never overwrites the store.
+            // A failed passage read leaves the existing catalog and outstanding edits intact.
             log.error("Could not load content index: \(error.localizedDescription)")
+            if case .unloaded = state {
+                state = .unavailable
+                load.finish(.ready)
+            } else {
+                if case .selected = load.detail, error is ContentIndexDatabase.Failure || error is DecodingError {
+                    load.finish(.retryAll)
+                } else {
+                    load.finish(.failed)
+                }
+            }
         }
-        load.finish(true)
+    }
+
+    private func restorePassages(from loaded: consuming SemanticLibrary, during load: Load) throws {
+        if case .selected = load.detail {
+            guard load.revisions.contains(loaded.revision) else { throw ContentIndexDatabase.Failure.changed }
+            try library.restoreSelection(from: loaded)
+            return
+        }
+        // An authoritative read can replace a clean catalog. Preserve any active
+        // scoped hits from this revision when another query expands to all documents.
+        if load.revisions.count == 1, !library.hasChanges, writing == nil, pass == nil, refreshes.isEmpty,
+           library.corpus.files.isEmpty || loaded.revision != library.revision {
+            library = loaded
+            return
+        }
+        guard load.revisions.contains(loaded.revision) else { throw ContentIndexDatabase.Failure.changed }
+        try library.restorePassages(from: loaded)
     }
 
     private func currentWrite() throws -> Write {
@@ -800,11 +888,16 @@ package actor SemanticIndex {
                 log.error("Could not prepare content index: \(error.localizedDescription)")
                 return false
             }
-            let result = await write.task.result
-            guard request == generation else { return false }
-            if writing?.task == write.task { finish(write, result) }
-            if case .failure = result { return false }
+            guard await acknowledge(write), request == generation else { return false }
         }
+        return true
+    }
+
+    @discardableResult
+    private func acknowledge(_ write: Write) async -> Bool {
+        let result = await write.task.result
+        if writing?.task == write.task { finish(write, result) }
+        if case .failure = result { return false }
         return true
     }
 
@@ -813,7 +906,9 @@ package actor SemanticIndex {
         lastSave = now()
         switch result {
         case .success(let revision):
+            reading?.revisions.append(revision)
             library.committed(write.checkpoint, as: revision)
+            if !library.hasChanges { releaseSavedPassagesIfIdle() }
         case .failure(ContentIndexDatabase.Failure.changed):
             // Another copy committed or cleared the store. A stale writer must reload the winner
             // and reconcile against the filesystem before it can make further changes.
@@ -822,12 +917,20 @@ package actor SemanticIndex {
             log.notice("Another copy changed the content index")
         case .failure(let error):
             library.retry(write.checkpoint)
+            releaseSavedPassagesIfIdle()
             log.error("Could not save content index: \(error.localizedDescription)")
         }
     }
 
     private func invalidate() {
         generation = UUID()
+        reading?.task.cancel()
+        reading?.finish(.failed)
+        reading = nil
+        idleRelease?.cancel()
+        idleRelease = nil
+        activeSearches = 0
+        releaseWhenIdle = false
         pass = nil
         refreshes = [:]
         writing = nil
@@ -840,16 +943,9 @@ package actor SemanticIndex {
         if case .resetting(let existing) = state {
             task = existing
         } else {
-            let reading: Task<Void, Never>?
-            if case .loading(let load) = state {
-                reading = load.task
-                load.finish(false)
-            } else {
-                reading = nil
-            }
+            let reading = self.reading?.task
             let write = writing?.task
             invalidate()
-            reading?.cancel()
             write?.cancel()
             task = Task.detached(priority: .utility) { [storage] in
                 await reading?.value
@@ -875,63 +971,5 @@ package actor SemanticIndex {
 
     @concurrent nonisolated package func storeSize() async -> Int64 {
         (try? storage.size()) ?? 0
-    }
-}
-
-private nonisolated extension Array where Element == Float {
-    subscript(safe index: Int) -> Float { indices.contains(index) ? self[index] : 0 }
-}
-
-// MARK: - Keyword scoring
-
-/// BM25 over passages, using the term hashes stored with each passage.
-private nonisolated struct KeywordScorer {
-    let terms: [String]
-    let hashes: [UInt32]
-    let idf: [Float]
-    let averageLength: Float
-    let maximum: Float
-    private let k1: Float = 1.2
-    private let b: Float = 0.75
-
-    init(terms: [String], files: [String: IndexedFile]) {
-        self.terms = terms
-        hashes = terms.map(Terms.hash)
-        var documentFrequency = [Int](repeating: 0, count: terms.count)
-        var passages = 0
-        var totalLength = 0
-        for file in files.values {
-            if Task.isCancelled { break }
-            for chunk in file.chunks {
-                passages += 1
-                let (nextTotal, overflow) = totalLength.addingReportingOverflow(chunk.length)
-                totalLength = overflow ? .max : nextTotal
-                for (index, hash) in hashes.enumerated() where chunk.count(of: hash) > 0 { documentFrequency[index] += 1 }
-            }
-        }
-        let n = Float(max(passages, 1))
-        idf = documentFrequency.map { df in log(1 + (n - Float(df) + 0.5) / (Float(df) + 0.5)) }
-        averageLength = Float(totalLength) / n
-        maximum = idf.reduce(0, +) * (k1 + 1)
-    }
-
-    /// 0…1: the share of the best possible score (every query word, repeated often).
-    func score(_ chunk: IndexedFile.Chunk) -> Float {
-        guard maximum > 0 else { return 0 }
-        var total: Float = 0
-        let norm = k1 * (1 - b + b * Float(chunk.length) / max(averageLength, 1))
-        for (index, hash) in hashes.enumerated() {
-            let tf = Float(chunk.count(of: hash))
-            guard tf > 0 else { continue }
-            total += idf[index] * tf * (k1 + 1) / (tf + norm)
-        }
-        return total / maximum
-    }
-
-    /// Share of query words found in the file name or title.
-    func nameOverlap(_ name: String, title: String?) -> Float {
-        guard !terms.isEmpty else { return 0 }
-        let stems = Set(Terms.normalize(name + " " + (title ?? "")))
-        return Float(terms.filter(stems.contains).count) / Float(terms.count)
     }
 }

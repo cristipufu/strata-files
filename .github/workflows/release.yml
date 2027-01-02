@@ -134,6 +134,11 @@ jobs:
           products="$(scripts/swift-macos.sh build -c release --show-bin-path)"
           python3 benchmarks/index-writes/run.py --binary "$products/StrataIndexWriteBench" --sustained-binary "$products/StrataIndexReplayCheck" --explain-step 8 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-write-profile.json"
 
+      - name: Check file index memory and folder sizes
+        run: |
+          products="$(scripts/swift-macos.sh build -c release --show-bin-path)"
+          python3 benchmarks/index-memory/run.py --binary "$products/StrataIndexMemoryBench" --events files --trials 1 --output "$RUNNER_TEMP/strata-test-diagnostics/release/index-memory.json"
+
       - name: Resolve locked packages
         run: python3 scripts/resolve-packages.py --scratch-path .build/sanitizers/address
 

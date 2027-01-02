@@ -174,6 +174,7 @@ extension Notification.Name {
         started = false
         run += 1
         let retiring = worker
+        retiring?.invalidateGeneratedSearches()
         worker = nil
         store = nil
         storeRoots = []
@@ -454,7 +455,7 @@ extension Notification.Name {
 
     private func lookupStatus(for path: String, in store: borrowing IndexStore.Storage) -> FolderSizeLookup {
         guard !isExcluded(path) else { return .unindexed }
-        if let id = lookup(path, in: store) {
+        if let id = store.lookupScope(path) {
             guard store.isDirectory(id), store.flags[Int(id)] & IndexStore.Flag.symlink == 0, !isExcludedLocked(store, id) else {
                 return .unindexed
             }
@@ -462,9 +463,7 @@ extension Notification.Name {
             if isUnreadLocked(store, id) {
                 return isReadingWhatItCovers ? .pending : .unindexed
             }
-            return .indexed(FolderSize(bytes: store.size[Int(id)], files: Int(store.fileCount[Int(id)]),
-                                       allocatedBytes: store.allocated[Int(id)],
-                                       allocationComplete: store.allocatedSize(id) != nil))
+            return .indexed(Self.folderSize(id, in: store))
         }
         if pendingConfigCount > 0, isWithinConfiguredScope(path) {
             return .pending
@@ -484,11 +483,17 @@ extension Notification.Name {
         guard isWithinIndexedScope(path) else { return nil }
         var current = IndexRefresh.splitPath(path).parent
         while !current.isEmpty {
-            if let id = lookup(current, in: store) { return id }
+            if let id = store.lookupScope(current) { return id }
             if current == "/" { break }
             current = IndexRefresh.splitPath(current).parent
         }
         return nil
+    }
+
+    private static func folderSize(_ id: Int32, in store: borrowing IndexStore.Storage) -> FolderSize {
+        let total = store.sizes[Int(id)]
+        return FolderSize(bytes: total.bytes, files: Int(total.files), allocatedBytes: total.allocated,
+                          allocationComplete: store.flags[Int(id)] & IndexStore.Flag.unknownAllocation == 0)
     }
 
     /// Total size and file count of a folder, if it's currently readable from the index.
@@ -500,10 +505,9 @@ extension Notification.Name {
             if storeRoots.isEmpty, !store.roots.isEmpty {
                 readRoots = Self.shortPaths(store.roots.map(\.path))
             }
-            guard let id = self.lookup(path, in: store), store.isDirectory(id), !isExcludedLocked(store, id) else { return nil }
+            guard let id = store.lookupScope(path), store.isDirectory(id), !isExcludedLocked(store, id) else { return nil }
             if isActivelyUpdating, isUnreadLocked(store, id) { return nil }
-            return FolderSize(bytes: store.size[Int(id)], files: Int(store.fileCount[Int(id)]), allocatedBytes: store.allocated[Int(id)],
-                              allocationComplete: store.allocatedSize(id) != nil)
+            return Self.folderSize(id, in: store)
         } ?? nil
         if let readRoots { storeRoots = readRoots }
         return result
@@ -515,27 +519,20 @@ extension Notification.Name {
         guard let store else { return [:] }
         let base = folder.lexicallyStandardized.path
         return store.tryRead { store -> [String: FolderSize] in
-            guard let id = self.lookup(base, in: store) else { return [:] }
+            guard let id = store.lookupScope(base) else { return [:] }
             var sizes: [String: FolderSize] = [:]
             let prefix = base == "/" ? "/" : base + "/"
-            for child in store.children(of: id) where store.isDirectory(child) && !isExcludedLocked(store, child)
-                && !isUnreadLocked(store, child) {
-                sizes[prefix + store.name(child)] = FolderSize(bytes: store.size[Int(child)], files: Int(store.fileCount[Int(child)]),
-                                                              allocatedBytes: store.allocated[Int(child)], allocationComplete: store.allocatedSize(child) != nil)
+            store.forEachChild(of: id) { child in
+                guard store.isDirectory(child), !isExcludedLocked(store, child), !isUnreadLocked(store, child) else { return }
+                sizes[prefix + store.name(child)] = Self.folderSize(child, in: store)
             }
             return sizes
         } ?? [:]
     }
 
-    private func lookup(_ path: String, in store: borrowing IndexStore.Storage) -> Int32? {
-        if let id = store.lookup(path) { return id }
-        let system = PathSpelling.system(path)
-        return system == path ? nil : store.lookup(system)
-    }
-
     /// Excluded folders are present as entries but never descended into, so their size would read as zero.
     private func isExcludedLocked(_ store: borrowing IndexStore.Storage, _ id: Int32) -> Bool {
-        guard store.firstChild[Int(id)] < 0, store.size[Int(id)] == 0 else { return false }
+        guard store.firstChild[Int(id)] < 0, store.sizes[Int(id)].bytes == 0 else { return false }
         let path = PathSpelling.short(store.path(of: id))
         return excluded.contains(path) || chosen.contains(path)
     }
@@ -547,7 +544,7 @@ extension Notification.Name {
     }
 
     private func isUnreadLocked(_ store: borrowing IndexStore.Storage, _ id: Int32) -> Bool {
-        store.parent[Int(id)] >= 0 && store.firstChild[Int(id)] < 0 && store.size[Int(id)] == 0
+        store.parent[Int(id)] >= 0 && store.firstChild[Int(id)] < 0 && store.sizes[Int(id)].bytes == 0
             && (store.flags[Int(id)] & IndexStore.Flag.unreadDirectory != 0)
     }
 
@@ -557,7 +554,7 @@ extension Notification.Name {
     private func holdsUnread(_ path: String) -> Bool {
         // What the index leaves out is outside it, and measured as before; what it is about to read waits for it.
         guard let store, !isReadingWhatItCovers, !isExcluded(path) else { return false }
-        let unread = store.tryRead { store in lookup(path, in: store).map { isUnreadLocked(store, $0) } ?? false }
+        let unread = store.tryRead { store in store.lookupScope(path).map { isUnreadLocked(store, $0) } ?? false }
         if let unread { return unread }
         // A writer holds the index: no walk is started on a guess, and the folder is asked about again after it.
         guard isWithinIndexedScope(path) else { return false }
@@ -576,11 +573,11 @@ extension Notification.Name {
         return roots.contains { Self.isSameOrDescendant(path, of: $0) }
     }
 
-    private static func isSameOrDescendant(_ path: String, of root: String) -> Bool {
+    nonisolated private static func isSameOrDescendant(_ path: String, of root: String) -> Bool {
         path == root || path.hasPrefix(root == "/" ? "/" : root + "/")
     }
 
-    private static func shortPaths(_ paths: [String]) -> [String] {
+    nonisolated private static func shortPaths(_ paths: [String]) -> [String] {
         paths.map(PathSpelling.short)
     }
 
@@ -588,18 +585,27 @@ extension Notification.Name {
         Set(paths.map(PathSpelling.short))
     }
 
+    private func ownsSearch(in searched: IndexStore, files: IndexScopedFiles?) -> Bool {
+        store === searched && !Task.isCancelled && files?.isInvalidated() != true
+    }
+
     package func search(_ text: String, in scope: URL? = nil, limit: Int = 500) async -> (hits: [IndexHit], total: Int)? {
         guard let store else { return nil }
         var query = IndexQuery.parse(text)
         if let scope { query.scopePath = scope.lexicallyStandardized.path }
         guard !query.isEmpty else { return ([], 0) }
-        return await Self.run(query, store, limit)
+        let files = worker?.scopedFiles(excluding: chosen.paths)
+        let result = await Self.run(query, store, limit, scopedFiles: files)
+        return ownsSearch(in: store, files: files) ? result : nil
     }
 
     /// Like `search`, but plain English is understood too; returns how it was interpreted when it was.
     package func understand(_ text: String, in scope: URL? = nil, limit: Int = 500) async -> (hits: [IndexHit], total: Int, interpretation: SearchFilter?)? {
         guard let store else { return nil }
-        return await IndexSearch.understand(text, scopePath: scope?.lexicallyStandardized.path, in: store, limit: limit)
+        let files = worker?.scopedFiles(excluding: chosen.paths)
+        let result = await IndexSearch.understand(text, scopePath: scope?.lexicallyStandardized.path,
+                                                  in: store, limit: limit, scopedFiles: files)
+        return ownsSearch(in: store, files: files) ? result : nil
     }
 
     /// The index's roots inside `folder` (your home folder and Applications, when searching `/` or `/Users`): a folder
@@ -607,15 +613,19 @@ extension Notification.Name {
     package func indexedParts(inside folder: URL) async -> FolderSearch.IndexedParts? {
         guard let store else { return nil }
         let base = await Self.resolved(folder)
-        return await Self.indexedParts(inside: base, store: store)
+        guard self.store === store, !Task.isCancelled else { return nil }
+        let files = worker?.scopedFiles(excluding: chosen.paths)
+        let parts = await Self.indexedParts(inside: base, store: store, scopedFiles: files)
+        return ownsSearch(in: store, files: files) ? parts : nil
     }
 
-    @concurrent private static func indexedParts(inside base: String, store: IndexStore) async -> FolderSearch.IndexedParts? {
+    @concurrent private static func indexedParts(inside base: String, store: IndexStore,
+                                                 scopedFiles: IndexScopedFiles?) async -> FolderSearch.IndexedParts? {
         let prefix = base == "/" ? "/" : base + "/"
-        let roots = store.read { store in store.roots.map(\.path) }
+        let roots = store.read { store in Self.shortPaths(store.roots.map(\.path)) }
             .filter { $0.hasPrefix(prefix) }
             .map { FolderSearch.IndexedParts.Root(path: $0, depth: $0.dropFirst(prefix.count).split(separator: "/").count) }
-        return roots.isEmpty ? nil : FolderSearch.IndexedParts(store: store, roots: roots)
+        return roots.isEmpty ? nil : FolderSearch.IndexedParts(store: store, roots: roots, scopedFiles: scopedFiles)
     }
 
     /// Whether a search in `folder` can use the index: the folder is in it and wasn't left out (folders kept out for
@@ -624,18 +634,18 @@ extension Notification.Name {
     package func covers(_ folder: URL) async -> Bool {
         guard let store else { return false }
         let path = await Self.resolved(folder)
-        if isExcluded(path) { return false }
-        guard let root = await Self.coveringRoot(path, store: store) else { return false }
-        return await Self.sameVolume(path, root)
+        func current() -> Bool { self.store === store && !Task.isCancelled && !isExcluded(path) }
+        guard current(), let root = await Self.coveringRoot(path, store: store), current(),
+              await Self.sameVolume(path, root) else { return false }
+        return current()
     }
 
     @concurrent private static func coveringRoot(_ path: String, store: IndexStore) async -> String? {
         store.read { store in
-            guard let root = store.roots.first(where: { path == $0.path || path.hasPrefix($0.path + "/") }),
-                  let id = store.lookup(path),
+            guard let id = store.lookupScope(path),
                   store.flags[Int(id)] & (IndexStore.Flag.directory | IndexStore.Flag.symlink) == IndexStore.Flag.directory
             else { return nil }
-            return root.path
+            return store.roots.first { isSameOrDescendant(path, of: PathSpelling.short($0.path)) }?.path
         }
     }
 
@@ -721,6 +731,7 @@ extension Notification.Name {
     }
 
     private func exclusionsChanged() {
+        worker?.invalidateGeneratedSearches()
         chosen = IndexExcludedFolders(spelledChoices())
         resolveChosen()
         // The index first takes the change as pending, then rows are told: a folder taken off the list is then the
@@ -742,6 +753,7 @@ extension Notification.Name {
             guard !Task.isCancelled, let self else { return }
             let resolved = IndexExcludedFolders(Self.spellings(of: real, roots: roots))
             guard !resolved.isSubset(of: chosen) else { return }
+            worker?.invalidateGeneratedSearches()
             for folder in resolved.paths { chosen.insert(folder) }
             publishChangesNow(.all)
         }
@@ -792,10 +804,11 @@ extension Notification.Name {
     }
 
     @concurrent
-    private nonisolated static func run(_ query: IndexQuery, _ store: IndexStore, _ limit: Int) async -> (hits: [IndexHit], total: Int) {
+    private nonisolated static func run(_ query: IndexQuery, _ store: IndexStore, _ limit: Int,
+                                        scopedFiles: IndexScopedFiles?) async -> (hits: [IndexHit], total: Int) {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
-            IndexSearch.run(query, in: store, limit: limit, isCancelled: { cancelled.withLock { $0 } })
+            IndexSearch.run(query, in: store, limit: limit, scopedFiles: scopedFiles, isCancelled: { cancelled.withLock { $0 } })
         } onCancel: { cancelled.withLock { $0 = true } }
     }
 
@@ -918,7 +931,7 @@ extension FileIndex {
     package func includesHiddenOrNoise(_ scopePath: String) -> Bool {
         guard let store else { return true }
         return store.tryRead { store in
-            guard let id = store.lookup(scopePath) else { return true }
+            guard let id = store.lookupScope(scopePath) else { return true }
             return store.isHiddenOrNoise(id) || store.isOpaquePackage(id)
         } ?? true
     }

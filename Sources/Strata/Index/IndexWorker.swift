@@ -48,9 +48,16 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "dev.strata.index", qos: .utility)
     private var config: IndexConfig? {
         // A root that does not answer is waited for: an index without it would replace one that has it.
-        didSet { reads.alwaysWait(for: config?.roots ?? []) }
+        didSet {
+            reads.alwaysWait(for: config?.roots ?? [])
+            if oldValue?.roots != config?.roots || oldValue?.excluded != config?.excluded {
+                searchPolicy.withLock { $0 = SearchPolicy(excluded: config?.excluded ?? []) }
+            }
+        }
     }
-    private var store: IndexStore?
+    private var store: IndexStore? {
+        didSet { invalidateGeneratedSearches() }
+    }
     private var lastEventID: UInt64 = 0
     private var pendingEventID: UInt64 = 0
     private var savedExcluded: Set<String> = []
@@ -83,9 +90,20 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     package static let compactionDelay: TimeInterval = 1
     package static let defaultDeferredFlushInterval: TimeInterval = 2.0
     private let saveInterval: TimeInterval
-    /// A full scan holds `queue` for its whole run; read from other threads, so `saveNow` never waits on it.
-    private let scanning = OSAllocatedUnfairLock(initialState: false)
-    private let rebuildRequested = OSAllocatedUnfairLock(initialState: false)
+    /// One transition accepts a rebuild or coalesces it with an existing request or scan.
+    private enum ScanState {
+        case idle, requested, scanning
+
+        mutating func request() -> Bool {
+            guard self == .idle else { return false }
+            self = .requested
+            return true
+        }
+    }
+
+    private let scanState = OSAllocatedUnfairLock(initialState: ScanState.idle)
+    private var rebuildPending: Bool { scanState.withLock { $0 == .requested } }
+
     /// Set at quit: catching up (a deep refresh can take minutes on a busy disk) gives up past it rather than hold quit.
     private let quitDeadline = OSAllocatedUnfairLock<UInt64?>(initialState: nil)
     /// Catching up stopped part way: the index isn't saved, so the file on disk keeps its older event ID and the next
@@ -94,8 +112,16 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     private let events = FSEventsStream()
     private let incoming: IndexEventInbox
     private let watchesChanges: Bool
+    private let fileDetail: IndexFileDetail
     /// Every folder the index reads is read through this, so one that stops answering holds nothing up.
     private let reads: IndexFolderReads
+    /// A search can start before a freshly loaded store has finished applying new exclusions.
+    /// Capture the policy and its revision together without borrowing the worker's queue.
+    private struct SearchPolicy: Sendable {
+        var revision = UUID()
+        let excluded: Set<String>
+    }
+    private let searchPolicy = OSAllocatedUnfairLock(initialState: SearchPolicy(excluded: []))
     private let startEvents: (@Sendable ([String], UInt64) -> Bool)?
     private let journal: @Sendable ([String]) -> [String]?
     private let mountedVolumes: IndexMountedVolumes.Reader
@@ -125,6 +151,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
 
     /// Recorded batches can be applied without a live stream changing their order in headless tests.
     package init(watchesChanges: Bool = true, saveInterval: TimeInterval = IndexWorker.defaultSaveInterval,
+                 fileDetail: IndexFileDetail = .searchableFiles,
                  fastFlushInterval: TimeInterval = IndexWorker.defaultFastFlushInterval,
                  deferredFlushInterval: TimeInterval = IndexWorker.defaultDeferredFlushInterval,
                  now: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds },
@@ -138,6 +165,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
                  schedule: Schedule? = nil) {
         self.incoming = IndexEventInbox(now: now)
         self.watchesChanges = watchesChanges
+        self.fileDetail = fileDetail
         self.saveInterval = saveInterval
         self.hotFolders = IndexHotFolders(fastInterval: fastFlushInterval, deferredInterval: deferredFlushInterval)
         self.now = now
@@ -148,6 +176,22 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         self.journal = journal
         self.mountedVolumes = mountedVolumes
         self.schedule = schedule
+    }
+
+    package func invalidateGeneratedSearches() {
+        searchPolicy.withLock { $0.revision = UUID() }
+    }
+
+    /// The mount table can change between the worker's last refresh and a search. Consult it
+    /// off the main thread once per explicit search, using this worker's own volume reader.
+    package func scopedFiles(excluding chosen: Set<String> = []) -> IndexScopedFiles {
+        let issued = searchPolicy.withLock { $0 }
+        return IndexScopedFiles(reads: reads, exclusions: { [mountedVolumes] roots in
+            IndexExcludedFolders(issued.excluded.union(mountedVolumes(roots)).union(chosen.map(PathSpelling.system)))
+        }, isInvalidated: { [weak self] in
+            guard let self else { return true }
+            return self.searchPolicy.withLock { $0.revision != issued.revision } || self.shouldStopRefresh
+        })
     }
 
     package func start(_ config: IndexConfig, importingPreviousIndex: Bool = true, completion: @escaping @Sendable () -> Void = {}) {
@@ -166,16 +210,9 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     }
 
     package func rebuildNow() {
-        guard !scanning.withLock({ $0 }) else { return }
-        let accepted = rebuildRequested.withLock { requested in
-            guard !requested else { return false }
-            requested = true
-            return true
-        }
-        guard accepted else { return }
+        guard scanState.withLock({ $0.request() }) else { return }
         queue.async {
-            guard self.rebuildRequested.withLock({ $0 }) else { return }
-            defer { self.rebuildRequested.withLock { $0 = false } }
+            guard self.rebuildPending else { return }
             self.rebuild()
         }
     }
@@ -186,7 +223,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     /// next launch catches up from the last save (saves are atomic, so one cut short by quitting leaves the previous file).
     package func saveNow() {
         quitDeadline.withLock { $0 = DispatchTime.now().uptimeNanoseconds + 500_000_000 }
-        guard !scanning.withLock({ $0 }) else { return }
+        guard scanState.withLock({ $0 != .scanning }) else { return }
         let saved = DispatchSemaphore(value: 0)
         queue.async(qos: .userInitiated, flags: .enforceQoS) {
             self.save()
@@ -228,7 +265,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
 
     /// Whether quit's deadline has passed or a full rebuild has been requested (any thread).
     private var shouldStopRefresh: Bool {
-        pastQuitDeadline || rebuildRequested.withLock { $0 }
+        pastQuitDeadline || rebuildPending
     }
 
     /// Whether quit's deadline has passed (any thread).
@@ -284,9 +321,8 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         repairGeneration = UUID()
         discardQueuedWork()
         publish(.loading)
-        if let (loaded, header) = savedIndex(config, importingPreviousIndex: importingPreviousIndex) {
+        if let (loaded, header, restoredRoots) = savedIndex(config, importingPreviousIndex: importingPreviousIndex) {
             log.info("Loaded \(loaded.read { $0.count }) entries, replaying events since \(header.eventID)")
-            let restoredRoots = loaded.write { $0.restoreDeletedRoots() }
             let needsRepair = restoredRoots || (watchesChanges && !isKeptNow(header.journal, config))
             store = loaded
             onStore?(loaded)
@@ -318,17 +354,34 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
 
     /// The saved index, when it is one to go on from. One that is not is let go here, before everything is read
     /// again, so the two are never held together.
-    private func savedIndex(_ config: IndexConfig, importingPreviousIndex: Bool) -> (IndexStore, IndexPersistence.Header)? {
+    private func savedIndex(_ config: IndexConfig, importingPreviousIndex: Bool) -> (IndexStore, IndexPersistence.Header, Bool)? {
         let loadResult = Result {
-            try IndexPersistence.loadForStartup(from: config.file, storage: config.storage, importingPreviousIndex: importingPreviousIndex) {
+            try IndexPersistence.loadForStartup(from: config.file, storage: config.storage,
+                                                importingPreviousIndex: importingPreviousIndex, fileDetail: fileDetail) {
                 if self.pastQuitDeadline { throw CancellationError() }
             }
         }
-        guard case .success(let (loaded, header)) = loadResult, header.roots.map(\.path) == config.roots else {
+        guard case .success(let (loaded, savedHeader)) = loadResult, savedHeader.roots.map(\.path) == config.roots else {
             log.info("Full scan: \(String(describing: loadResult.map { $0.1.roots.map(\.path) }))")
             return nil
         }
-        return (loaded, header)
+        let restoredRoots = loaded.write { $0.restoreDeletedRoots() }
+        var header = savedHeader
+        if loaded.read({ $0.fileDetail }) != fileDetail {
+            guard fileDetail == .searchableFiles else { return nil }
+            do {
+                let mapping = try loaded.write { storage in
+                    try storage.summarizeUnsearchableFiles {
+                        if self.pastQuitDeadline { throw CancellationError() }
+                    }
+                }
+                if let mapping { header.repair = header.repair?.remapped(mapping.position) }
+            } catch {
+                log.info("Cancelled conversion of the saved index")
+                return nil
+            }
+        }
+        return (loaded, header, restoredRoots)
     }
 
     /// Whether `journal` is the one kept now for every watched folder. What changed since a position can only be
@@ -339,14 +392,22 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     }
 
     private func rebuild() {
-        guard let config else { return }
+        scanState.withLock { $0 = .scanning }
+        let completed = scanAndSave()
+        // A ready callback can immediately request the next scan.
+        scanState.withLock { $0 = .idle }
+        guard completed else { return }
+        if watchesChanges, !watchingFailed { publish(.updating) }
+        finishUpdates()
+    }
+
+    private func scanAndSave() -> Bool {
+        guard let config else { return false }
         // Quitting: no full scan now (the next launch does it).
         if quitDeadline.withLock({ $0 != nil }) {
             interrupted = true
-            return
+            return false
         }
-        scanning.withLock { $0 = true }
-        defer { scanning.withLock { $0 = false } }
         let previousEventID = lastEventID
         let previousPendingID = pendingEventID
         events.stop()
@@ -358,7 +419,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         // Start listening from `startEventID` before scanning so changes during the scan buffer in `incoming`
         // instead of replaying from disk afterwards; a loss in this window is reported and waits like any later one.
         startWatching(config, replay: .monitoring)
-        let fresh = IndexStore()
+        let fresh = IndexStore(fileDetail: fileDetail)
         fresh.write { $0.reserve(entries: IndexStore.estimatedEntries(under: config.roots)) }
         let scanner = IndexScanner(store: fresh, excluded: config.excluded, noiseFolders: config.noise, reads: reads) { [weak self] in
             self?.pastQuitDeadline == true
@@ -383,7 +444,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
             lastEventID = previousEventID
             pendingEventID = previousPendingID
             interrupted = true
-            return
+            return false
         }
         fresh.write { fresh in fresh.aggregate() }
         repair = nil
@@ -400,8 +461,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         compactionScheduled = false
         onStore?(fresh)
         save()
-        if watchesChanges, !watchingFailed { publish(.updating) }
-        finishUpdates()
+        return true
     }
 
     private func startWatching(_ config: IndexConfig, replay: IndexEventInbox.Replay = .launch) {
@@ -429,7 +489,8 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
     }
 
     private func finishUpdates() {
-        guard pending.isEmpty, repair == nil, !interrupted, !lossRecovery.isWaiting else { return }
+        guard pending.isEmpty, repair == nil, !interrupted, !lossRecovery.isWaiting,
+              scanState.withLock({ $0 == .idle }) else { return }
         if watchingFailed { publish(.unavailable); return }
         guard !awaitingHistory else { return }
         publish(.ready)
@@ -466,8 +527,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         if emptied { scheduleCompaction() }
         let interrupted = pass.interrupted
         self.interrupted = interrupted
-        if interrupted, rebuildRequested.withLock({ $0 }) {
-            defer { rebuildRequested.withLock { $0 = false } }
+        if interrupted, rebuildPending {
             rebuild()
             return
         }
@@ -483,13 +543,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         for path in config.excluded.sorted() {
             let removed = store.write { store in
                 guard let id = store.lookup(path), store.isDirectory(id) else { return false }
-                let children = store.children(of: id)
-                // Left as a scan leaves a folder it doesn't read: unread, so neither its allocated size nor any
-                // ancestor's claims a complete total that silently leaves it out.
-                store.flags[Int(id)] |= IndexStore.Flag.unreadDirectory
-                store.removeChildren(children, of: id)
-                store.refreshAllocationKnown(from: id)
-                return !children.isEmpty
+                return store.emptyAndMarkUnread(id)
             }
             emptied = emptied || removed
         }
@@ -850,8 +904,7 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         }
         let interrupted = pass.interrupted
         self.interrupted = interrupted
-        if interrupted, rebuildRequested.withLock({ $0 }) {
-            defer { rebuildRequested.withLock { $0 = false } }
+        if interrupted, rebuildPending {
             rebuild()
             return
         }
@@ -869,8 +922,9 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         if !interrupted, !pending.isEmpty {
             scheduleDeferredFlush()
         }
-        // Coalesced events may cover unchanged folders. Only actual differences need a save and a UI refresh.
+        // A rename inside a summarized folder can change scoped results without changing any saved totals.
         if changed { markChanged(pass.changes, scheduleSave: pass.nonNoiseChanged && !interrupted) }
+        else if pass.changes.hasChanges { onChange?(pass.changes) }
     }
 
     private func restoreUnfinished(_ remaining: ArraySlice<IndexRefreshTree.Entry>) {
@@ -959,12 +1013,16 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
         IndexHotFolders.isCovered(path, by: roots)
     }
 
-    /// Deleted entries are only flagged; when they pile up (caches, build folders and node_modules churn), memory,
-    /// the saved file and every search grow with them. Past a quarter of the index, rebuild it without them.
+    /// Bursts of directory replacements can still leave deleted rows. The cursor moves with
+    /// their surviving neighbors, so repeated event loss cannot defer reclamation indefinitely.
+    static let minimumDeletedForCompaction = 50_000
+    private static let deletedFractionDenominator = 4
+
     private func compactIfNeeded() {
-        guard repair == nil, let store else { return }
-        let (total, deleted) = store.read { store in (store.count, store.deletedCount()) }
-        guard deleted >= 50_000, deleted * 4 >= total else { return }
+        guard let store else { return }
+        let (total, deleted) = store.read { ($0.count, $0.deletedCount()) }
+        guard deleted >= Self.minimumDeletedForCompaction,
+              deleted * Self.deletedFractionDenominator >= total else { return }
         compact()
     }
 
@@ -977,20 +1035,29 @@ nonisolated package final class IndexWorker: @unchecked Sendable {
 
     /// A save compacts first when one is due, so the file it writes is already the smaller index.
     private func compactIfScheduled() {
-        guard repair == nil, compactionScheduled else { return }
+        guard compactionScheduled else { return }
         compactionScheduled = false
         compact()
     }
 
     private func compact() {
-        guard repair == nil, let store else { return }
-        let (total, deleted) = store.read { store in (store.count, store.deletedCount()) }
+        guard let store else { return }
+        let (total, deleted) = store.read { ($0.count, $0.deletedCount()) }
         guard deleted > 0 else { return }
-        let fresh = store.read { store in store.compacted() }
-        self.store = fresh
-        dirty = true
-        onStore?(fresh)
-        log.info("Compacted index: \(total) → \(fresh.read { $0.count }) entries")
+        do {
+            let (fresh, mapping) = try store.read { storage in
+                try storage.compacted { if shouldStopRefresh { throw CancellationError() } }
+            }
+            guard !shouldStopRefresh else { return }
+            repair = repair?.remapped(mapping.position)
+            self.store = fresh
+            dirty = true
+            onStore?(fresh)
+            log.info("Compacted index: \(total) → \(fresh.read { $0.count }) entries")
+        } catch {
+            // The published store and repair cursor still belong to each other.
+            log.info("Cancelled index compaction")
+        }
     }
 
     private func markChanged(_ changes: IndexChanges = .all, scheduleSave: Bool = true) {

@@ -16,7 +16,8 @@ class SemanticBenchmarkTests(unittest.TestCase):
             with self.subTest(size=size), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 fixtures.populate(root, 3, size)
-                paths = [root / "documents" / fixtures.name(i) for i in range(3)]
+                paths = [fixtures.document(root, i) for i in range(3)]
+                self.assertEqual(list((root / "documents" / "project").iterdir()), [paths[0]])
                 original = [(p.read_bytes(), p.stat().st_mtime_ns) for p in paths]
                 self.assertGreater(original[0][1], original[1][1])
                 self.assertGreater(original[1][1], original[2][1])
@@ -40,6 +41,24 @@ class SemanticBenchmarkTests(unittest.TestCase):
                 self.assertEqual(exit.exception.code, 2)
             build.assert_not_called()
             self.assertEqual(report.read_bytes(), b"earlier report")
+
+    def test_catalog_rejects_retained_vectors_and_work_on_unchanged_documents(self):
+        clean = dict(wordBytes=0, sentenceBytes=0, physicalBytes=0, sqlite=dict(writeCalls=0), processed=0, indexed=32)
+        run.check_catalog("build", clean)
+        run.check_unchanged("catalog", clean, 32)
+        for key in ("wordBytes", "sentenceBytes"):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, "passage vectors"):
+                run.check_catalog("catalog", dict(clean, **{key: 1}))
+        for change in (dict(physicalBytes=1), dict(sqlite=dict(writeCalls=1)), dict(processed=1), dict(indexed=31)):
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "changed documents"):
+                run.check_unchanged("catalog", dict(clean, **change), 32)
+
+    def test_scoped_search_keeps_only_the_selected_document_warm(self):
+        scoped = dict(firstHit=fixtures.name(0), indexed=200, wordBytes=2048, sentenceBytes=0)
+        run.check_scope(scoped, dict(wordBytes=131072))
+        for change in (dict(firstHit=fixtures.name(1)), dict(wordBytes=0), dict(wordBytes=131072)):
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "Scoped"):
+                run.check_scope(dict(scoped, **change), dict(wordBytes=131072))
 
     def test_all_trials_must_meet_each_limit(self):
         trial = dict(build=dict(physicalBytes=399, storeBytes=100),

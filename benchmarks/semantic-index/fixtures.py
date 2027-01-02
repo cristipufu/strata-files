@@ -57,8 +57,13 @@ def body(number, size, version):
     return (start + text * (size // len(text) + 1))[:size]
 
 
+def document(root, number):
+    folder = root / "documents"
+    return (folder / "project" if number == 0 else folder) / name(number)
+
+
 def write(root, number, size, version=0):
-    path = root / "documents" / name(number)
+    path = document(root, number)
     path.write_text(body(number, size, version), encoding="utf-8")
     # Newest first is the indexer's processing order, even after a restart.
     stamp = 1_700_000_000 + 100_000 * version - number
@@ -66,6 +71,6 @@ def write(root, number, size, version=0):
 
 
 def populate(root, count, size):
-    (root / "documents").mkdir()
+    (root / "documents" / "project").mkdir(parents=True)
     for number in range(count):
         write(root, number, size)

@@ -13,6 +13,11 @@ package nonisolated struct ContentIndexDatabase: Sendable {
 
     package enum Failure: Error { case changed, invalidIndex }
 
+    package enum Change {
+        case document(Data?)
+        case summary(Data)
+    }
+
     private struct Header: Codable {
         let version: Int
         let embeddings: Int
@@ -64,6 +69,11 @@ package nonisolated struct ContentIndexDatabase: Sendable {
 
     /// An invalid payload still occupies its ID and counts towards the reader's file limit.
     package func load(snapshot: (Data) throws -> Void, document: (Int, Data?) throws -> Void) throws -> Revision {
+        try load(catalog: nil, snapshot: snapshot, document: document)
+    }
+
+    package func load(catalog: ((Int, Data) throws -> Bool)?, snapshot: (Data) throws -> Void,
+                      document: (Int, Data?) throws -> Void) throws -> Revision {
         try withFiles(.shared, missing: { _ in .empty }) { files in
             // Early builds kept a plaintext copy. Never follow a link at the cache directory.
             try files.remove(format: .plain, named: Self.plaintext)
@@ -76,7 +86,14 @@ package nonisolated struct ContentIndexDatabase: Sendable {
             let database = try IndexDatabase(file: files.url, key: storage.databaseKey(for: file))
             return try database.transaction(writing: false) {
                 let header = try header(in: database)
-                if accepts(header) { try readDocuments(in: database, document) }
+                if accepts(header) {
+                    if let catalog, try ContentIndexCatalog.exists(in: database) {
+                        try ContentIndexCatalog.read(in: database, maximumDocumentBytes: Self.maximumDocumentBytes,
+                                                     accept: catalog, fallback: document)
+                    } else {
+                        try readDocuments(in: database, document)
+                    }
+                }
                 return .database(header.revision)
             }
         }
@@ -116,10 +133,48 @@ package nonisolated struct ContentIndexDatabase: Sendable {
         }
     }
 
+    /// A snippet belongs to the revision that ranked the document. Read only the winning
+    /// IDs in one transaction so a replaced row can never supply an older result's text.
+    package func readDocuments(_ ids: [Int], at revision: Revision, document: (Int, Data) throws -> Void) throws {
+        guard !ids.isEmpty else { return }
+        guard case .database = revision else { throw Failure.changed }
+        try withFiles(.shared, missing: { _ in throw Failure.changed }) { files in
+            guard try files.identity(of: Self.name) != nil else { throw Failure.changed }
+            let database = try IndexDatabase(file: files.url, key: storage.databaseKey(for: file))
+            try database.transaction(writing: false) {
+                let header = try header(in: database)
+                guard accepts(header), revision == .database(header.revision) else { throw Failure.changed }
+                let row = try database.prepare("""
+                    SELECT body FROM documents
+                    WHERE id = ? AND typeof(body) = 'blob' AND length(body) BETWEEN 1 AND \(Self.maximumDocumentBytes)
+                    """)
+                for id in ids {
+                    try Task.checkCancellation()
+                    guard id > 0, id < Int.max else { throw Failure.invalidIndex }
+                    defer { row.reset() }
+                    try row.integer(id, at: 1)
+                    guard try row.next() else { throw Failure.invalidIndex }
+                    try autoreleasepool { try document(id, row.data(at: 0)) }
+                }
+            }
+        }
+    }
+
     /// The caller streams one document at a time, including on the first save of an old snapshot.
     /// A deletion has no payload. Each commit replaces exactly the revision the writer loaded.
     package func commit(replacing expected: Revision,
                         changes: (_ write: (Int, Data?) throws -> Void) throws -> Void) throws -> Revision {
+        try commitRows(replacing: expected) { rows in
+            try changes { id, data in try rows.apply(id, .document(data)) }
+        }
+    }
+
+    package func commitDocuments(replacing expected: Revision,
+                                 changes: (_ write: (Int, Change) throws -> Void) throws -> Void) throws -> Revision {
+        try commitRows(replacing: expected) { rows in try changes(rows.apply) }
+    }
+
+    private func commitRows(replacing expected: Revision, _ write: (Writer) throws -> Void) throws -> Revision {
         let key = try storage.databaseKey(for: file)
         if expected == .empty { storage.makeFolder(file.deletingLastPathComponent()) }
         return try withFiles(.exclusive, missing: { error in
@@ -134,7 +189,7 @@ package nonisolated struct ContentIndexDatabase: Sendable {
                     } else {
                         try checkRevision(in: database, replacing: expected)
                     }
-                    try apply(changes, in: database)
+                    try write(Writer(database))
                     try Task.checkCancellation()
                     return try advanceRevision(in: database)
                 }
@@ -178,20 +233,31 @@ package nonisolated struct ContentIndexDatabase: Sendable {
         if !accepts(header) { try database.execute("DELETE FROM documents") }
     }
 
-    private func apply(_ changes: (_ write: (Int, Data?) throws -> Void) throws -> Void, in database: IndexDatabase) throws {
-        let put = try database.prepare("""
-            INSERT INTO documents(id, body) VALUES(?, ?)
-            ON CONFLICT(id) DO UPDATE SET body=excluded.body
-            """)
-        let remove = try database.prepare("DELETE FROM documents WHERE id=?")
-        try changes { id, data in
+    private struct Writer {
+        private let catalog: ContentIndexCatalog
+        private let put: IndexDatabase.Statement
+        private let remove: IndexDatabase.Statement
+
+        init(_ database: IndexDatabase) throws {
+            catalog = try ContentIndexCatalog(writing: database)
+            put = try database.prepare("""
+                INSERT INTO documents(id, body) VALUES(?, ?)
+                ON CONFLICT(id) DO UPDATE SET body=excluded.body
+                """)
+            remove = try database.prepare("DELETE FROM documents WHERE id=?")
+        }
+
+        func apply(_ id: Int, _ change: Change) throws {
             try Task.checkCancellation()
             guard id > 0, id < Int.max else { throw Failure.invalidIndex }
-            if let data {
-                guard (1...Self.maximumDocumentBytes).contains(data.count) else { throw Failure.invalidIndex }
+            switch change {
+            case .summary(let entry):
+                try catalog.store(entry, for: id)
+            case .document(.some(let data)):
+                guard (1...ContentIndexDatabase.maximumDocumentBytes).contains(data.count) else { throw Failure.invalidIndex }
                 try put.integer(id, at: 1)
                 try data.withUnsafeBytes { try put.write(bytes: $0, at: 2) }
-            } else {
+            case .document(nil):
                 try remove.integer(id, at: 1)
                 try remove.run()
             }

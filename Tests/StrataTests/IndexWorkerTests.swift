@@ -173,7 +173,7 @@ struct IndexWorkerTests {
         await save(fixture.worker)
         for name in ["original.txt", "alias.txt"] {
             let id = try #require(fixture.store.read { $0.lookup(tree.url("files/" + name).path) })
-            #expect(fixture.store.read { $0.size[Int(id)] } == 7)
+            #expect(fixture.store.read { $0.sizes[Int(id)].bytes } == 7)
             #expect(tree.text("files/" + name) == "changed")
         }
         #expect(tree.text("files/keep.txt") == "files/keep.txt")
@@ -194,7 +194,7 @@ struct IndexWorkerTests {
         await save(fixture.worker)
         #expect(reads.withLock { $0 } == (large ? 1 : 0))
         let id = try #require(fixture.store.read { $0.lookup(tree.url("files/file-0.txt").path) })
-        #expect(fixture.store.read { $0.size[Int(id)] } == 7)
+        #expect(fixture.store.read { $0.sizes[Int(id)].bytes } == 7)
         #expect(tree.text("files/file-0.txt") == "changed")
     }
 
@@ -216,7 +216,7 @@ struct IndexWorkerTests {
         #expect(reads.withLock { $0 } == (error == ECANCELED ? 0 : 1))
         #expect(try Data(contentsOf: fixture.config.file) == previous)
         let original = try #require(fixture.store.read { $0.lookup(tree.url("files/a.txt").path) })
-        #expect(fixture.store.read { $0.size[Int(original)] } == "files/a.txt".utf8.count)
+        #expect(fixture.store.read { $0.sizes[Int(original)].bytes } == "files/a.txt".utf8.count)
         #expect(fixture.store.read { $0.lookup(tree.url("files/b.txt").path) } != nil)
         #expect(tree.text("files/a.txt") == "changed")
         #expect(tree.text("files/b.txt") == "files/b.txt")
@@ -245,14 +245,14 @@ struct IndexWorkerTests {
         let (loaded, _) = try IndexPersistence.load(from: fixture.config.file, storage: .shared)
         let changed = try #require(loaded.read { $0.lookup(tree.url("files/file-0.txt").path) })
         let replacement = try #require(loaded.read { $0.lookup(tree.url("files/file-1.txt").path) })
-        #expect(loaded.read { $0.size[Int(changed)] } == 7)
-        #expect(loaded.read { $0.size[Int(replacement)] } == 11)
+        #expect(loaded.read { $0.sizes[Int(changed)].bytes } == 7)
+        #expect(loaded.read { $0.sizes[Int(replacement)].bytes } == 11)
         #expect(replacement != replaced)
         #expect(loaded.read { $0.lookup(tree.url("files/file-2.txt").path) } == nil)
         #expect(loaded.read { $0.lookup(tree.url("files/new.txt").path) } != nil)
         #expect(loaded.read { $0.lookup(tree.url("files/file-99.txt").path) } == unchanged)
         let folder = try #require(loaded.read { $0.lookup(tree.url("files").path) })
-        #expect(loaded.read { $0.fileCount[Int(folder)] } == 1000)
+        #expect(loaded.read { $0.sizes[Int(folder)].files } == 1000)
         #expect(tree.text("files/file-99.txt") == "files/file-99.txt")
         #expect(tree.text("files/file-0.txt") == "changed")
         let decomposed = "cafe\u{0301}.txt", composed = "caf\u{00E9}.txt"
@@ -324,6 +324,29 @@ struct IndexWorkerTests {
         #expect(tree.text("files/kept.txt") == "files/kept.txt")
     }
 
+    @Test func eachReadyNoticeAcceptsANewRebuildImmediately() async throws {
+        let tree = try TestTree(".state/", "kept.txt")
+        let config = IndexConfig(roots: [tree.root.path], excluded: [tree.url(".state").path], noise: [],
+                                 file: tree.url(".state/index.sealed"), storage: .shared)
+        let worker = IndexWorker(watchesChanges: false)
+        let phases = OSAllocatedUnfairLock(initialState: [IndexWorker.Phase]())
+        worker.onPhase = { [weak worker] phase in
+            guard phase == .ready || phase == .scanning(items: 0) else { return }
+            let requestAgain = phases.withLock { recorded in
+                recorded.append(phase)
+                return phase == .ready && recorded.count < 6
+            }
+            if requestAgain { worker?.rebuildNow() }
+        }
+        await withCheckedContinuation { done in worker.start(config) { done.resume() } }
+        // Each ready callback can enqueue the next scan behind a barrier already waiting on the worker.
+        for _ in 0..<2 {
+            await withCheckedContinuation { done in worker.saveWhenIdle { done.resume() } }
+        }
+        let cycle: [IndexWorker.Phase] = [.scanning(items: 0), .ready]
+        #expect(phases.withLock { $0 } == cycle + cycle + cycle)
+    }
+
     @Test func aRebuildDuringTheInitialScanDoesNotQueueAnotherFullScan() async throws {
         let tree = try TestTree(".state/", "kept.txt")
         let config = IndexConfig(roots: [tree.root.path], excluded: [tree.url(".state").path], noise: [],
@@ -367,15 +390,15 @@ struct IndexWorkerTests {
                 let id = try #require(current)
                 #expect((id == previous) == (i % 3 == 2))
                 let content = i % 3 == 0 ? "updated-\(i)" : path
-                #expect(saved.read { $0.size[Int(id)] } == Int64(content.utf8.count))
+                #expect(saved.read { $0.sizes[Int(id)].bytes } == Int64(content.utf8.count))
                 #expect(tree.text(path) == content)
                 expected.append(path)
                 bytes += content.utf8.count
             }
             #expect((saved.read { $0.flags[Int(previous)] } & IndexStore.Flag.deleted != 0) == (i % 3 != 2))
         }
-        #expect(saved.read { $0.fileCount[Int(directory)] } == 41)
-        #expect(saved.read { $0.size[Int(directory)] } == Int64(bytes))
+        #expect(saved.read { $0.sizes[Int(directory)].files } == 41)
+        #expect(saved.read { $0.sizes[Int(directory)].bytes } == Int64(bytes))
         #expect(tree.snapshot() == expected.sorted())
     }
 
@@ -405,7 +428,7 @@ struct IndexWorkerTests {
         #expect(counts[tree.url("survivor/deep").path] == 1)
         let (loaded, _) = try IndexPersistence.load(from: fixture.config.file, storage: .shared)
         let kept = try #require(loaded.read { $0.lookup(tree.url("survivor/deep/kept.txt").path) })
-        #expect(loaded.read { $0.size[Int(kept)] } == 7)
+        #expect(loaded.read { $0.sizes[Int(kept)].bytes } == 7)
         #expect(tree.text("blocked/keep.txt") == "blocked/keep.txt")
     }
 
@@ -429,8 +452,8 @@ struct IndexWorkerTests {
              tree.url("existing").path, tree.url("existing/deep").path].map { ($0, 1) }))
         let (loaded, _) = try IndexPersistence.load(from: fixture.config.file, storage: .shared)
         let root = try #require(loaded.read { $0.lookup(tree.root.path) })
-        #expect(loaded.read { $0.fileCount[Int(root)] } == 2)
-        #expect(loaded.read { $0.size[Int(root)] } == Int64("added/deep/file.txt".utf8.count + "existing/deep/kept.txt".utf8.count))
+        #expect(loaded.read { $0.sizes[Int(root)].files } == 2)
+        #expect(loaded.read { $0.sizes[Int(root)].bytes } == Int64("added/deep/file.txt".utf8.count + "existing/deep/kept.txt".utf8.count))
         #expect(tree.snapshot() == [".state/", ".state/index.sealed", "added/", "added/deep/", "added/deep/file.txt",
                                     "existing/", "existing/deep/", "existing/deep/kept.txt"])
     }
@@ -763,9 +786,9 @@ struct IndexWorkerTests {
         let (loaded, _) = try IndexPersistence.load(from: fixture.config.file, storage: .shared)
         let a = try #require(loaded.read { $0.lookup(tree.url("a").path) })
         let b = try #require(loaded.read { $0.lookup(tree.url("b").path) })
-        #expect(loaded.read { $0.size[Int(a)] } == Int64(first.count))
-        #expect(loaded.read { $0.size[Int(b)] } == Int64(second.count + "b/new/added.txt".utf8.count))
-        #expect(loaded.read { $0.fileCount[Int(b)] } == 2)
+        #expect(loaded.read { $0.sizes[Int(a)].bytes } == Int64(first.count))
+        #expect(loaded.read { $0.sizes[Int(b)].bytes } == Int64(second.count + "b/new/added.txt".utf8.count))
+        #expect(loaded.read { $0.sizes[Int(b)].files } == 2)
         #expect(loaded.read { $0.lookup(tree.url("b/new/added.txt").path) } != nil)
         #expect(tree.text("untouched/z.txt") == "untouched/z.txt")
         #expect(tree.snapshot() == [".state/", ".state/index.sealed", "a/", "a/deep/", "a/deep/x.txt", "b/",
@@ -793,7 +816,7 @@ struct IndexWorkerTests {
         #expect(loaded.read { $0.lookup(tree.url("gone-a").path) } == nil)
         #expect(loaded.read { $0.lookup(tree.url("gone-b").path) } == nil)
         let kept = try #require(loaded.read { $0.lookup(tree.url("survivor/deep/kept.txt").path) })
-        #expect(loaded.read { $0.size[Int(kept)] } == 7)
+        #expect(loaded.read { $0.sizes[Int(kept)].bytes } == 7)
         #expect(loaded.read { $0.lookup(tree.url("other/z.txt").path) } != nil)
         #expect(tree.snapshot() == [".state/", ".state/index.sealed", "other/", "other/z.txt",
             "survivor/", "survivor/deep/", "survivor/deep/kept.txt"])
@@ -818,7 +841,7 @@ struct IndexWorkerTests {
         #expect(loaded.read { $0.lookup(tree.url("gone-a").path) } == nil)
         #expect(loaded.read { $0.lookup(tree.url("gone-b").path) } == nil)
         let kept = try #require(loaded.read { $0.lookup(tree.url("survivor/deep/kept.txt").path) })
-        #expect(loaded.read { $0.size[Int(kept)] } == 7, "The failed ancestor read cannot suppress this child's event.")
+        #expect(loaded.read { $0.sizes[Int(kept)].bytes } == 7, "The failed ancestor read cannot suppress this child's event.")
         #expect(tree.snapshot() == [".state/", ".state/index.sealed", "survivor/", "survivor/deep/", "survivor/deep/kept.txt"])
     }
 
@@ -841,7 +864,7 @@ struct IndexWorkerTests {
         #expect(reads.withLock { $0[siblingPath] } == 1)
         let (loaded, _) = try IndexPersistence.load(from: fixture.config.file, storage: .shared)
         let sibling = try #require(loaded.read { $0.lookup(tree.url("ab/kept.txt").path) })
-        #expect(loaded.read { $0.size[Int(sibling)] } == 7)
+        #expect(loaded.read { $0.sizes[Int(sibling)].bytes } == 7)
         #expect(loaded.read { $0.lookup(tree.url("a/gone").path) } == nil)
         #expect(tree.snapshot() == [".state/", ".state/index.sealed", "a/", "a/kept.txt", "ab/", "ab/kept.txt"])
     }
@@ -858,12 +881,12 @@ struct IndexWorkerTests {
         })
         let file = try #require(fixture.store.read { $0.lookup(tree.url("file.txt").path) })
         let initial = try #require(fixture.store.read { $0.allocatedSize(file) })
-        let logical = fixture.store.read { $0.size[Int(file)] }
+        let logical = fixture.store.read { $0.sizes[Int(file)].bytes }
         allocatedOverride.withLock { $0 = initial + 4096 }
         fixture.worker.receive([.init(path: tree.root.path, flags: 0, id: 1)])
         await save(fixture.worker)
         let (loaded, _) = try IndexPersistence.load(from: fixture.config.file, storage: .shared)
-        #expect(loaded.read { $0.size[Int(file)] } == logical)
+        #expect(loaded.read { $0.sizes[Int(file)].bytes } == logical)
         #expect(loaded.read { $0.allocatedSize(file) } == initial + 4096)
         #expect(loaded.read { $0.allocatedSize(0) } == nil) // The .state subtree is deliberately excluded.
         #expect(fixture.changes.withLock { $0 } == 1)
@@ -895,7 +918,7 @@ struct IndexWorkerTests {
         #expect(loaded.read { $0.lookup(tree.url("files/gone.txt").path) } == nil)
         #expect(loaded.read { $0.lookup(tree.url("files/gone-too").path) } == nil)
         #expect(loaded.read { $0.lookup(tree.url("files/kept.txt").path) } != nil)
-        #expect(loaded.read { ($0.size[Int(files)], $0.fileCount[Int(files)]) } == (Int64("files/kept.txt".utf8.count), 1))
+        #expect(loaded.read { ($0.sizes[Int(files)].bytes, $0.sizes[Int(files)].files) } == (Int64("files/kept.txt".utf8.count), 1))
         #expect(tree.snapshot() == [".state/", ".state/index.sealed", "files/", "files/kept.txt"])
     }
 
@@ -910,7 +933,10 @@ struct IndexWorkerTests {
         try tree.add(["project/Cargo.toml"])
         fixture.worker.receive([.init(path: tree.url("project").path, flags: 0, id: 1)])
         await save(fixture.worker)
-        #expect(try isNoise("project/target") && isNoise("project/target/debug") && isNoise("project/target/debug/app.o"))
+        #expect(try isNoise("project/target") && isNoise("project/target/debug"))
+        let debug = try #require(fixture.store.read { $0.lookup(tree.url("project/target/debug").path) })
+        #expect(fixture.store.read { $0.summarizesFiles(in: debug) && $0.sizes[Int(debug)].files == 1 })
+        #expect(fixture.store.read { $0.lookup(tree.url("project/target/debug/app.o").path) } == nil)
         #expect(try !isNoise("project/src") && !isNoise("project/src/main.rs"))
         try FileManager.default.removeItem(at: tree.url("project/Cargo.toml"))
         fixture.worker.receive([.init(path: tree.url("project").path, flags: 0, id: 2)])
@@ -995,8 +1021,9 @@ struct IndexWorkerTests {
         let afterIdleSave = try Data(contentsOf: config.file)
         #expect(afterIdleSave != initialSaved)
         let (loadedAfterNoise, headerAfterNoise) = try IndexPersistence.load(from: config.file, storage: .shared)
-        let cacheID = try #require(loadedAfterNoise.read { $0.lookup(tree.url("Library/Caches/cache.db").path) })
-        #expect(loadedAfterNoise.read { $0.size[Int(cacheID)] } == 6 && headerAfterNoise.eventID == initialHeader.eventID + 1)
+        let cacheID = try #require(loadedAfterNoise.read { $0.lookup(tree.url("Library/Caches").path) })
+        #expect(loadedAfterNoise.read { $0.summarizesFiles(in: cacheID) })
+        #expect(loadedAfterNoise.read { $0.sizes[Int(cacheID)].bytes } == 6 && headerAfterNoise.eventID == initialHeader.eventID + 1)
 
         try Data("updated note".utf8).write(to: tree.url("Documents/note.txt"))
         worker.receive([.init(path: tree.url("Documents/note.txt").path,
@@ -1008,7 +1035,7 @@ struct IndexWorkerTests {
         }
         let (loadedAfterUser, headerAfterUser) = try IndexPersistence.load(from: config.file, storage: .shared)
         let noteID = try #require(loadedAfterUser.read { $0.lookup(tree.url("Documents/note.txt").path) })
-        #expect(loadedAfterUser.read { $0.size[Int(noteID)] } == 12 && headerAfterUser.eventID == initialHeader.eventID + 2)
+        #expect(loadedAfterUser.read { $0.sizes[Int(noteID)].bytes } == 12 && headerAfterUser.eventID == initialHeader.eventID + 2)
         #expect(tree.text("Documents/note.txt") == "updated note")
     }
 
@@ -1159,7 +1186,7 @@ struct IndexWorkerTests {
         #expect(header.eventID == initialHeader.eventID + 5000)
         #expect(loaded.read { $0.lookup(tree.url("busy/sub/added.txt").path) } != nil)
         let noteID = try #require(loaded.read { $0.lookup(tree.url("notes/note.txt").path) })
-        #expect(loaded.read { $0.size[Int(noteID)] } == 12)
+        #expect(loaded.read { $0.sizes[Int(noteID)].bytes } == 12)
         #expect(loaded.read { $0.lookup(otherTree.url("app.txt").path) } != nil)
         #expect(tree.text("calm/kept.txt") == "calm/kept.txt")
     }
@@ -1241,7 +1268,7 @@ struct IndexWorkerTests {
                 #expect(loaded.read { $0.lookup(tree.url(item).path) } != nil, "\(item)")
             }
             let rootFileID = try #require(loaded.read { $0.lookup(tree.url("root-file.txt").path) })
-            #expect(loaded.read { $0.size[Int(rootFileID)] } == 12)
+            #expect(loaded.read { $0.sizes[Int(rootFileID)].bytes } == 12)
 
             // A non-overflowing burst in a new folder scans that subtree once and covers remaining file events in it.
             reads.withLock { $0.removeAll() }
@@ -1482,7 +1509,7 @@ struct IndexWorkerTests {
         #expect(phases.withLock { $0.last } == .updating)
         let (partialStore, partialHeader) = try IndexPersistence.load(from: config.file, storage: .shared)
         let calmFileID = try #require(partialStore.read { $0.lookup(tree.url("calm/note.txt").path) })
-        #expect(partialStore.read { $0.size[Int(calmFileID)] } == 12)
+        #expect(partialStore.read { $0.sizes[Int(calmFileID)].bytes } == 12)
         #expect(partialHeader.eventID == initialHeader.eventID + 19)
 
         // Once the deferred read finishes, both `hot` events (+20 and +21) were coalesced into a single read.
@@ -1492,7 +1519,7 @@ struct IndexWorkerTests {
         #expect(phases.withLock { $0.last } == .ready)
         let (finalStore, finalHeader) = try IndexPersistence.load(from: config.file, storage: .shared)
         let hotFileID = try #require(finalStore.read { $0.lookup(tree.url("hot/file.txt").path) })
-        #expect(finalStore.read { $0.size[Int(hotFileID)] } == 11)
+        #expect(finalStore.read { $0.sizes[Int(hotFileID)].bytes } == 11)
         #expect(finalHeader.eventID == initialHeader.eventID + 30)
         #expect(tree.text("calm/note.txt") == "updated calm")
     }

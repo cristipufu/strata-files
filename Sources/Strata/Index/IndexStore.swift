@@ -32,11 +32,11 @@ nonisolated package struct ScannedItem: Sendable {
     }
 }
 
-/// Every file and folder under the indexed roots, stored column by column so millions of entries stay compact
-/// (48 bytes plus the name each) and fast to scan.
+/// Folders and searchable files under the indexed roots, stored column by column so millions of entries stay compact
+/// and fast to scan. Only folders have a file count in the persistent index.
 ///
 /// Children always get larger ids than their parent, which lets folder sizes be summed in one reverse pass.
-/// Deleted entries are flagged rather than removed; ids stay stable until the next full rebuild.
+/// Deleted entries keep their IDs until the worker publishes a new, compacted store.
 /// Columns are private to a readers–writer lock. Read scopes borrow storage; write scopes alone may mutate it.
 nonisolated package final class IndexStore: @unchecked Sendable {
     package enum Flag {
@@ -53,6 +53,11 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         package static let unknownAllocation: UInt16 = 1 << 7
         package static let unreadDirectory: UInt16 = 1 << 8
         package static let mountPoint: UInt16 = 1 << 9
+        /// Children are folders only. Direct files contribute to the totals without individual rows.
+        package static let summarized: UInt16 = 1 << 10
+        static let unknownDirectAllocation: UInt16 = 1 << 11
+        /// A generated tree can wait for quiet even when a containing folder already omits file names.
+        static let generated: UInt16 = 1 << 12
     }
 
     private let persistenceLock = NSLock()
@@ -60,8 +65,8 @@ nonisolated package final class IndexStore: @unchecked Sendable {
     private var storage: Storage
     private let lock = UnsafeMutablePointer<pthread_rwlock_t>.allocate(capacity: 1)
 
-    package init() {
-        storage = Storage()
+    package init(fileDetail: IndexFileDetail = .allFiles) {
+        storage = Storage(fileDetail: fileDetail)
         pthread_rwlock_init(lock, nil)
     }
 
@@ -111,29 +116,30 @@ nonisolated package final class IndexStore: @unchecked Sendable {
     }
 
     package static func estimatedEntries(under paths: [String]) -> Int { Storage.estimatedEntries(under: paths) }
-    package static func ownNoise(_ items: [ScannedItem], nameBuffer: UnsafeRawBufferPointer) -> [Bool] {
-        Storage.ownNoise(items, nameBuffer: nameBuffer)
-    }
     package typealias Columns = Storage.Columns
 
     /// The store never hands out its storage by value. Returning an individual column makes an explicit, safe
     /// copy-on-write snapshot; ordinary reads and writes borrow the original buffers without retaining a snapshot.
     package struct Storage: ~Copyable {
+        private(set) var fileDetail: IndexFileDetail
+
+        init(fileDetail: IndexFileDetail) {
+            self.fileDetail = fileDetail
+            sizes = IndexSizes(fileDetail)
+        }
+
         package var parent = IndexColumn<Int32>()
         package var firstChild = IndexColumn<Int32>()
         package var nextSibling = IndexColumn<Int32>()
         package var nameStart = IndexColumn<UInt32>()
         package var nameLength = IndexColumn<UInt16>()
-        /// Files: logical size. Folders: total of everything inside (after `aggregate`).
-        package var size = IndexColumn<Int64>()
-        package var allocated = IndexColumn<Int64>()
-        /// Files: 1. Folders: number of files inside.
-        package var fileCount = IndexColumn<UInt32>()
+        package var sizes: IndexSizes
         package var mtime = IndexColumn<UInt32>()
         /// `ScannedItem.fileKey` (0 for roots and unknown).
         package var fileKey = IndexColumn<UInt32>()
         package var flags = IndexColumn<UInt16>()
         package var names = IndexColumn<UInt8>()
+        var nameCache = IndexNameCache()
         /// Root entries and their absolute paths.
         package var roots: [(id: Int32, path: String)] = []
 
@@ -149,8 +155,10 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         package func canAppend(entries: Int, nameBytes: Int) -> Bool {
             let maximumEntries = min(max(0, entryLimit), Int(Int32.max))
             let maximumBytes = min(max(0, nameByteLimit), Int(UInt32.max))
-            return entries >= 0 && nameBytes >= 0 && parent.count <= maximumEntries && names.count <= maximumBytes
-                && entries <= maximumEntries - parent.count && nameBytes <= maximumBytes - names.count
+            // A later compaction can have a different cache hit rate. It must fit even with no reuse.
+            let expandedBytes = names.count + nameCache.reusedBytes
+            return entries >= 0 && nameBytes >= 0 && parent.count <= maximumEntries && expandedBytes <= maximumBytes
+                && entries <= maximumEntries - parent.count && nameBytes <= maximumBytes - expandedBytes
         }
 
         // MARK: - Building (inside a write scope)
@@ -168,38 +176,45 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         }
 
         /// Appends `items` (names read from `nameBuffer`) as children of `parentID`; returns their ids in order.
-        /// `ownNoise` (from `ownNoise(_:nameBuffer:)`, computed before taking the lock) marks build/cache folders.
+        /// Scans and refreshes classify folder kinds before taking the lock.
         @discardableResult
         package mutating func appendChildren(_ items: [ScannedItem], nameBuffer: UnsafeRawBufferPointer, of parentID: Int32,
-                                     ownNoise: [Bool]? = nil) -> Range<Int32> {
+                                     folderKinds: [IndexFolderKind]? = nil) -> Range<Int32> {
             let first = Int32(parent.count)
             var bytesNeeded = 0
             for item in items {
-                guard item.nameOffset >= 0, item.nameLength >= 0, item.nameOffset <= nameBuffer.count,
-                      item.nameLength <= nameBuffer.count - item.nameOffset,
+                guard item.hasName(in: nameBuffer.count),
                       min(item.nameLength, Int(UInt16.max)) <= nameByteLimit - min(nameByteLimit, bytesNeeded) else {
                     capacityExceeded = true
                     return first..<first
                 }
                 bytesNeeded += min(item.nameLength, Int(UInt16.max))
             }
-            guard canAppend(entries: items.count, nameBytes: bytesNeeded) else {
+            guard parentID >= 0, Int(parentID) < count, isLive(parentID), isDirectory(parentID),
+                  folderKinds == nil || folderKinds?.count == items.count,
+                  !summarizesFiles(in: parentID) || items.allSatisfy(\.isDirectory),
+                  canAppend(entries: items.count, nameBytes: bytesNeeded) else {
                 capacityExceeded = true
                 return first..<first
             }
-            let noise = ownNoise ?? Self.ownNoise(items, nameBuffer: nameBuffer)
+            let kinds = folderKinds ?? IndexFolderKind.classify(items, nameBuffer: nameBuffer)
             var inherited = flags[Int(parentID)] & (Flag.hidden | Flag.noise)
             // The insides of apps and similar sealed packages aren't the user's files: keep them out of search.
             if isOpaquePackage(parentID) { inherited |= Flag.noise }
             for (index, item) in items.enumerated() {
-                let name = UnsafeRawBufferPointer(rebasing: nameBuffer[item.nameOffset..<(item.nameOffset + item.nameLength)])
+                let name = UnsafeRawBufferPointer(rebasing: nameBuffer[item.nameRange])
                 var f: UInt16 = inherited
                 if item.isDirectory { f |= Flag.directory | Flag.unreadDirectory | Flag.unknownAllocation }
                 if item.isMountPoint { f |= Flag.mountPoint }
                 if item.isPackage { f |= Flag.package }
                 if item.isSymlink { f |= Flag.symlink }
                 if item.isHidden { f |= Flag.hidden }
-                if noise[index] { f |= Flag.noise }
+                if kinds[index].isNoise { f |= Flag.noise }
+                if kinds[index] == .generated { f |= Flag.generated }
+                if item.isDirectory, fileDetail == .searchableFiles,
+                   f & Flag.noise != 0 || (item.isPackage && Self.isOpaquePackage(named: String(decoding: name, as: UTF8.self))) {
+                    f |= Flag.summarized
+                }
                 if !item.isDirectory, item.allocatedSize == nil { f |= Flag.unknownAllocation }
                 appendRaw(parent: parentID, name: name, flags: f, size: item.isDirectory ? 0 : item.size,
                           files: item.isDirectory ? 0 : 1, mtime: item.mtime, key: item.fileKey,
@@ -224,15 +239,16 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             parent.append(parentID)
             firstChild.append(-1)
             nextSibling.append(-1)
-            nameStart.append(UInt32(names.count))
-            nameLength.append(UInt16(min(name.count, Int(UInt16.max))))
-            names.append(contentsOf: name.prefix(Int(UInt16.max)))
-            size.append(bytes)
-            allocated.append(diskBytes)
-            fileCount.append(files)
+            appendName(UnsafeRawBufferPointer(rebasing: name.prefix(Int(UInt16.max))))
+            sizes.append(.init(bytes: bytes, allocated: diskBytes, files: files), directory: f & Flag.directory != 0)
             mtime.append(time)
             fileKey.append(key)
             flags.append(name.contains(where: { $0 >= 0x80 }) ? f | Flag.unicodeName : f)
+        }
+
+        mutating func appendName(_ name: UnsafeRawBufferPointer) {
+            nameStart.append(nameCache.append(name, to: &names, sharing: fileDetail == .searchableFiles))
+            nameLength.append(UInt16(name.count))
         }
 
         /// Sums file sizes and counts into every folder. Run once after a full scan.
@@ -241,10 +257,8 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             for i in stride(from: parent.count - 1, through: 0, by: -1) {
                 let p = parent[i]
                 guard p >= 0, flags[i] & Flag.deleted == 0 else { continue }
-                size[Int(p)] = size[Int(p)].saturatingAdd(size[i])
-                allocated[Int(p)] = allocated[Int(p)].saturatingAdd(allocated[i])
+                sizes[Int(p)].add(sizes[i])
                 flags[Int(p)] |= flags[i] & Flag.unknownAllocation
-                fileCount[Int(p)] = UInt32(clamping: UInt64(fileCount[Int(p)]) + UInt64(fileCount[i]))
             }
         }
 
@@ -266,18 +280,17 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             for i in stride(from: parent.count - 1, through: Int(first), by: -1) where flags[i] & Flag.deleted == 0 {
                 let p = parent[i]
                 if p >= first {
-                    size[Int(p)] = size[Int(p)].saturatingAdd(size[i])
-                    allocated[Int(p)] = allocated[Int(p)].saturatingAdd(allocated[i])
+                    sizes[Int(p)].add(sizes[i])
                     if flags[i] & Flag.unknownAllocation != 0 { _ = setAllocationUnknown(true, of: p) }
-                    fileCount[Int(p)] = UInt32(clamping: UInt64(fileCount[Int(p)]) + UInt64(fileCount[i]))
                 } else if p >= 0 {
                     if p != olderParent {
                         flushOlderParent()
                         olderParent = p
                     }
-                    bytesDelta = bytesDelta.saturatingAdd(size[i])
-                    filesDelta = filesDelta.saturatingAdd(Int64(fileCount[i]))
-                    allocatedDelta = allocatedDelta.saturatingAdd(allocated[i])
+                    let value = sizes[i]
+                    bytesDelta = bytesDelta.saturatingAdd(value.bytes)
+                    filesDelta = filesDelta.saturatingAdd(Int64(value.files))
+                    allocatedDelta = allocatedDelta.saturatingAdd(value.allocated)
                     if flags[i] & Flag.unknownAllocation != 0 { hasUnknown = true }
                 }
             }
@@ -292,9 +305,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             nextSibling.reserveCapacity(entries)
             nameStart.reserveCapacity(entries)
             nameLength.reserveCapacity(entries)
-            size.reserveCapacity(entries)
-            allocated.reserveCapacity(entries)
-            fileCount.reserveCapacity(entries)
+            sizes.reserveCapacity(entries)
             mtime.reserveCapacity(entries)
             fileKey.reserveCapacity(entries)
             flags.reserveCapacity(entries)
@@ -319,9 +330,10 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             var p = directory
             while p >= 0 {
                 let i = Int(p)
-                if bytes != 0 { size[i] = size[i].saturatingAdd(bytes) }
-                if files != 0 { fileCount[i] = UInt32(clamping: Int64(fileCount[i]).saturatingAdd(files)) }
-                if allocatedBytes != 0 { allocated[i] = allocated[i].saturatingAdd(allocatedBytes) }
+                let current = sizes[i]
+                sizes[i] = .init(bytes: current.bytes.saturatingAdd(bytes),
+                                 allocated: current.allocated.saturatingAdd(allocatedBytes),
+                                 files: UInt32(clamping: Int64(current.files).saturatingAdd(files)))
                 p = parent[i]
             }
         }
@@ -329,8 +341,9 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         /// Flags `id` and everything under it as deleted, unlinks it, and subtracts its totals from its ancestors.
         package mutating func remove(_ id: Int32) {
             guard flags[Int(id)] & Flag.deleted == 0 else { return }
-            propagateTotals(from: parent[Int(id)], bytes: -max(0, size[Int(id)]), files: -Int64(fileCount[Int(id)]),
-                            allocatedBytes: -max(0, allocated[Int(id)]))
+            let value = sizes[Int(id)]
+            propagateTotals(from: parent[Int(id)], bytes: -max(0, value.bytes), files: -Int64(value.files),
+                            allocatedBytes: -max(0, value.allocated))
             removingAllocationChild(id)
             unlink(id)
             if flags[Int(id)] & Flag.unknownAllocation != 0 { refreshAllocationKnown(from: parent[Int(id)]) }
@@ -357,9 +370,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             for root in roots where !isLive(root.id) {
                 let i = Int(root.id)
                 firstChild[i] = -1
-                size[i] = 0
-                allocated[i] = 0
-                fileCount[i] = 0
+                sizes[i] = .init(bytes: 0, allocated: 0, files: 0)
                 flags[i] = Flag.directory | Flag.unreadDirectory | Flag.unknownAllocation
                 unknownChildCounts.removeValue(forKey: root.id)
                 deletedEntries -= 1
@@ -377,48 +388,21 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             }
         }
 
-        /// A copy without deleted entries (ids change; parents still precede children). Callers hold the read lock.
-        package func compacted() -> IndexStore {
-            var fresh = Storage()
-            fresh.entryLimit = entryLimit
-            fresh.nameByteLimit = nameByteLimit
-            // Live entries are a subset of this already bounded store; narrowing their new offsets is safe.
-            guard parent.count <= Int(Int32.max), names.count <= Int(UInt32.max) else { return IndexStore() }
-            var map = [Int32](repeating: -1, count: count)
-            let live = flags.indices.filter { flags[$0] & Flag.deleted == 0 }
-            fresh.reserve(entries: live.count)
-            for old in live {
-                map[old] = Int32(fresh.parent.count)
-                let p = parent[old]
-                let start = Int(nameStart[old])
-                fresh.parent.append(p >= 0 ? map[Int(p)] : -1)
-                fresh.firstChild.append(-1)
-                fresh.nextSibling.append(-1)
-                fresh.nameStart.append(UInt32(fresh.names.count))
-                fresh.nameLength.append(nameLength[old])
-                fresh.names.append(contentsOf: names[start..<(start + Int(nameLength[old]))])
-                fresh.size.append(size[old])
-                fresh.allocated.append(allocated[old])
-                fresh.fileCount.append(fileCount[old])
-                fresh.mtime.append(mtime[old])
-                fresh.fileKey.append(fileKey[old])
-                fresh.flags.append(flags[old])
-            }
-            // Children keep their order: walk each live folder's list (deleted entries are already unlinked from it).
-            for old in live {
-                var child = firstChild[old]
-                var previous: Int32 = -1
-                while child >= 0 {
-                    let mapped = map[Int(child)]
-                    if mapped >= 0 {
-                        if previous < 0 { fresh.firstChild[Int(map[old])] = mapped } else { fresh.nextSibling[Int(previous)] = mapped }
-                        previous = mapped
-                    }
-                    child = nextSibling[Int(child)]
-                }
-            }
-            fresh.roots = roots.compactMap { root in map[Int(root.id)] >= 0 ? (map[Int(root.id)], root.path) : nil }
-            return IndexStore(storage: consume fresh)
+        /// Searches can still hold the old store. Publish the new columns and row IDs together.
+        package func compacted() -> IndexStore { compacted(checkCancellation: {}).store }
+
+        func compacted(checkCancellation: () throws -> Void) rethrows -> (store: IndexStore, mapping: IndexCompaction) {
+            let packing = try IndexCompaction(self, summarizing: false, checkCancellation: checkCancellation)
+            let fresh = try packing.packed(self, checkCancellation: checkCancellation)
+            return (IndexStore(storage: consume fresh), packing)
+        }
+
+        /// Only for a validated, unpublished full index. A change of policy needs a new base even for empty folders.
+        mutating func summarizeUnsearchableFiles(checkCancellation: () throws -> Void) rethrows -> IndexCompaction? {
+            guard fileDetail == .allFiles else { return nil }
+            let packing = try IndexCompaction(self, summarizing: true, checkCancellation: checkCancellation)
+            self = try packing.packed(self, checkCancellation: checkCancellation)
+            return packing
         }
 
         /// Removes several children of one folder with a single pass over its child list (removing them one by one
@@ -443,9 +427,10 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             var allocatedDelta: Int64 = 0
             func retire(_ id: Int32) {
                 removingAllocationChild(id)
-                bytesDelta = bytesDelta.saturatingAdd(-max(0, size[Int(id)]))
-                filesDelta = filesDelta.saturatingAdd(-Int64(fileCount[Int(id)]))
-                allocatedDelta = allocatedDelta.saturatingAdd(-max(0, allocated[Int(id)]))
+                let value = sizes[Int(id)]
+                bytesDelta = bytesDelta.saturatingAdd(-max(0, value.bytes))
+                filesDelta = filesDelta.saturatingAdd(-Int64(value.files))
+                allocatedDelta = allocatedDelta.saturatingAdd(-max(0, value.allocated))
                 var stack: [Int32] = [id]
                 while let current = stack.popLast() {
                     unknownChildCounts.removeValue(forKey: current)
@@ -483,7 +468,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         }
 
         package func allocatedSize(_ id: Int32) -> Int64? {
-            flags[Int(id)] & Flag.unknownAllocation == 0 ? allocated[Int(id)] : nil
+            flags[Int(id)] & Flag.unknownAllocation == 0 ? sizes[Int(id)].allocated : nil
         }
 
         package mutating func finishedAllocationRead(of directory: Int32) -> Bool {
@@ -498,26 +483,31 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         package mutating func updateFile(_ id: Int32, size newSize: Int64, allocatedSize newAllocated: Int64?, mtime newMtime: UInt32,
                                          bytesDelta: inout Int64, allocatedDelta: inout Int64, unknownChanged: inout Bool) {
             let i = Int(id)
-            let nextSize = max(0, newSize)
-            bytesDelta = bytesDelta.saturatingAdd(nextSize - max(0, size[i]))
-            size[i] = nextSize
-            let nextAllocated = max(0, newAllocated ?? 0)
-            allocatedDelta = allocatedDelta.saturatingAdd(nextAllocated - max(0, allocated[i]))
-            allocated[i] = nextAllocated
+            let previous = sizes[i]
+            let next = IndexSizes.Value(bytes: max(0, newSize), allocated: max(0, newAllocated ?? 0), files: 1)
+            bytesDelta = bytesDelta.saturatingAdd(next.bytes - max(0, previous.bytes))
+            allocatedDelta = allocatedDelta.saturatingAdd(next.allocated - max(0, previous.allocated))
+            sizes[i] = next
             mtime[i] = newMtime
             if setAllocationUnknown(newAllocated == nil, of: id) { unknownChanged = true }
         }
 
+        // A repair can visit millions of tiny folders. Count a short, fully known child
+        // list directly. Wide or incomplete lists keep the incremental count for later edits.
+        private static let minimumChildrenToCache = 16
+
         private mutating func unknownChildren(of directory: Int32) -> Int {
             if let count = unknownChildCounts[directory] { return count }
-            var count = 0
+            var children = 0
+            var unknown = 0
             var child = firstChild[Int(directory)]
             while child >= 0 {
-                if flags[Int(child)] & Flag.unknownAllocation != 0 { count += 1 }
+                children += 1
+                if flags[Int(child)] & Flag.unknownAllocation != 0 { unknown += 1 }
                 child = nextSibling[Int(child)]
             }
-            unknownChildCounts[directory] = count
-            return count
+            if unknown > 0 || children >= Self.minimumChildrenToCache { unknownChildCounts[directory] = unknown }
+            return unknown
         }
 
         private mutating func removingAllocationChild(_ id: Int32) {
@@ -541,7 +531,8 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             var current = id
             while current >= 0 {
                 let i = Int(current)
-                let unknown = flags[i] & Flag.unreadDirectory != 0 || unknownChildren(of: current) != 0
+                let unknown = flags[i] & (Flag.unreadDirectory | Flag.unknownDirectAllocation) != 0
+                    || unknownChildren(of: current) != 0
                 guard setAllocationUnknown(unknown, of: current) else { return }
                 current = parent[i]
             }
@@ -571,6 +562,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         package func isDirectory(_ id: Int32) -> Bool { flags[Int(id)] & Flag.directory != 0 }
         package func isHiddenOrNoise(_ id: Int32) -> Bool { flags[Int(id)] & (Flag.noise | Flag.hidden) != 0 }
         package func isNoise(_ id: Int32) -> Bool { flags[Int(id)] & Flag.noise != 0 }
+        package func summarizesFiles(in id: Int32) -> Bool { flags[Int(id)] & Flag.summarized != 0 }
 
         package func name(_ id: Int32) -> String {
             let start = Int(nameStart[Int(id)])
@@ -594,13 +586,17 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             return path
         }
 
-        package func children(of id: Int32) -> [Int32] {
-            var result: [Int32] = []
+        package func forEachChild(of id: Int32, _ visit: (Int32) -> Void) {
             var child = firstChild[Int(id)]
             while child >= 0 {
-                result.append(child)
+                visit(child)
                 child = nextSibling[Int(child)]
             }
+        }
+
+        package func children(of id: Int32) -> [Int32] {
+            var result: [Int32] = []
+            forEachChild(of: id) { result.append($0) }
             return result
         }
 
@@ -773,6 +769,15 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             return false
         }
 
+        /// Scope bars use the short macOS spelling. Worker roots can use /private/var instead.
+        package func lookupScope(_ path: String) -> Int32? {
+            if let id = lookup(path) { return id }
+            // A direct scan can own the short path while a worker owns the system spelling.
+            let short = PathSpelling.short(path)
+            let other = short == path ? PathSpelling.system(path) : short
+            return other == path ? nil : lookup(other)
+        }
+
         /// The live entry at an absolute path, walking down from the root that contains it.
         package func lookup(_ path: String) -> Int32? {
             guard let root = roots.first(where: { Self.isInside(path, root: $0.path) }) else { return nil }
@@ -843,7 +848,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             package let parent: UnsafeBufferPointer<Int32>
             package let nameStart: UnsafeBufferPointer<UInt32>
             package let nameLength: UnsafeBufferPointer<UInt16>
-            package let size: UnsafeBufferPointer<Int64>
+            let size: IndexSizes.ByteCounts
             package let mtime: UnsafeBufferPointer<UInt32>
             package let flags: UnsafeBufferPointer<UInt16>
             package let names: UnsafeBufferPointer<UInt8>
@@ -859,7 +864,7 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             try parent.withUnsafeBufferPointer { parent in
                 try nameStart.withUnsafeBufferPointer { nameStart in
                     try nameLength.withUnsafeBufferPointer { nameLength in
-                        try size.withUnsafeBufferPointer { size in
+                        try sizes.withByteCounts { size in
                             try mtime.withUnsafeBufferPointer { mtime in
                                 try flags.withUnsafeBufferPointer { flags in
                                     try names.withUnsafeBufferPointer { names in
@@ -874,63 +879,6 @@ nonisolated package final class IndexStore: @unchecked Sendable {
             }
         }
 
-        // MARK: - Noise
-
-        private static let noiseNames: [[UInt8]] = [
-            "node_modules", ".git", ".hg", ".svn", "DerivedData", "__pycache__", ".venv", "venv", ".gradle", ".next",
-            ".nuxt", ".turbo", ".cache", "Caches", ".npm", ".yarn", ".pnpm-store", ".build", ".swiftpm", ".Trash",
-            ".godot", ".mypy_cache", ".pytest_cache", ".ruff_cache", "Pods",
-        ].map { Array($0.utf8) }
-
-        /// Folders that are build output only next to the project file that produces them (a "target" folder is noise
-        /// beside Cargo.toml, but may be anything elsewhere). Markers ending in "." match by suffix (".csproj").
-        private static let buildOutputRules: [(marker: [UInt8], suffix: Bool, folders: [[UInt8]])] = [
-            ("Cargo.toml", false, ["target"]), (".csproj", true, ["bin", "obj"]), (".fsproj", true, ["bin", "obj"]),
-            ("build.gradle", false, ["build"]), ("build.gradle.kts", false, ["build"]),
-            ("package.json", false, ["dist", "out", "coverage"]), ("pom.xml", false, ["target"]),
-        ].map { (Array($0.0.utf8), $0.1, $0.2.map { Array($0.utf8) }) }
-
-        package static func isBuildMarker(_ name: String) -> Bool {
-            Array(name.utf8).withUnsafeBytes { bytes in buildOutputRules.contains { matches(bytes, rule: $0) } }
-        }
-
-        private static func matches(_ name: UnsafeRawBufferPointer,
-                                    rule: (marker: [UInt8], suffix: Bool, folders: [[UInt8]])) -> Bool {
-            if rule.suffix {
-                return name.count > rule.marker.count && name.suffix(rule.marker.count).elementsEqual(rule.marker)
-            }
-            return name.elementsEqual(rule.marker)
-        }
-
-        /// Which of `items` are folders that are noise in their own right: caches and VCS internals by name, or build
-        /// output beside the project file that produces it. Pure and lock-free (raw byte comparisons only).
-        package static func ownNoise(_ items: [ScannedItem], nameBuffer: UnsafeRawBufferPointer) -> [Bool] {
-            func bytes(_ item: ScannedItem) -> UnsafeRawBufferPointer {
-                guard item.nameOffset >= 0, item.nameLength >= 0,
-                      let end = item.nameOffset.addingReportingOverflow(item.nameLength).partialValue as Int?,
-                      !item.nameOffset.addingReportingOverflow(item.nameLength).overflow,
-                      end <= nameBuffer.count else {
-                    return UnsafeRawBufferPointer(start: nil, count: 0)
-                }
-                return UnsafeRawBufferPointer(rebasing: nameBuffer[item.nameOffset..<end])
-            }
-            func equal(_ a: UnsafeRawBufferPointer, _ b: [UInt8]) -> Bool {
-                a.elementsEqual(b)
-            }
-            var outputs: Set<[UInt8]> = []
-            for item in items where !item.isDirectory {
-                let name = bytes(item)
-                for rule in buildOutputRules {
-                    if matches(name, rule: rule) { outputs.formUnion(rule.folders) }
-                }
-            }
-            return items.map { item in
-                guard item.isDirectory else { return false }
-                let name = bytes(item)
-                return isNoiseFolder(name) || outputs.contains { equal(name, $0) }
-            }
-        }
-
         /// Packages whose contents are implementation details (apps, frameworks, libraries), unlike project and asset
         /// packages (.xcodeproj, .playground, .xcassets…) whose contents are the user's own files.
         private static let opaquePackageExtensions: Set<String> = [
@@ -940,16 +888,12 @@ nonisolated package final class IndexStore: @unchecked Sendable {
         ]
 
         package func isOpaquePackage(_ id: Int32) -> Bool {
-            guard flags[Int(id)] & Flag.package != 0 else { return false }
-            let name = self.name(id)
-            guard let dot = name.lastIndex(of: ".") else { return false }
-            return Self.opaquePackageExtensions.contains(name[name.index(after: dot)...].lowercased())
+            flags[Int(id)] & Flag.package != 0 && Self.isOpaquePackage(named: name(id))
         }
 
-        package static func isNoiseFolder(_ name: UnsafeRawBufferPointer) -> Bool {
-            noiseNames.contains { candidate in
-                name.elementsEqual(candidate)
-            }
+        static func isOpaquePackage(named name: String) -> Bool {
+            guard let dot = name.lastIndex(of: ".") else { return false }
+            return opaquePackageExtensions.contains(name[name.index(after: dot)...].lowercased())
         }
     }
 }

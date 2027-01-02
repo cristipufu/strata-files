@@ -29,6 +29,41 @@ struct IndexRepairTests {
         }
     }
 
+    @Test func repairResumesAtTheFirstUnreadFolderAfterReachingTheReadBudget() async throws {
+        let folders = ["a", "b", "c"]
+        let tree = try TestTree([".state/"] + folders.map { $0 + "/kept" })
+        let fixture = try await IndexWorkerFixture.start(tree)
+        try tree.add(folders.map { $0 + "/new" })
+        let store = fixture.store
+        let seen = OSAllocatedUnfairLock(initialState: [String]())
+        let reads = IndexFolderReads(readFolder: { path, items, names, buffer, stop in
+            seen.withLock { $0.append(path) }
+            return BulkDirectoryReader.readIndexedDirectory(path, items: &items, names: &names,
+                                                            buffer: buffer, shouldStop: stop)
+        }, batchBytes: 1)
+        let reconciler = IndexReconciler(reads: reads, shouldStopRefresh: { false })
+        var repair = IndexRepair(journal: ["journal"])
+        var batches = 0
+        while !repair.isFinished(entryCount: store.read({ $0.count })) {
+            var pass = IndexRefreshPass()
+            let batch = repair.batch(in: store, config: fixture.config)
+            let next = reconciler.repair(batch, in: store, config: fixture.config, pass: &pass)
+            try #require(next > repair.nextEntry)
+            if batch.folders.count > 1 {
+                #expect(next == Int(batch.folders[1].id))
+                batches += 1
+            }
+            repair.advance(to: next, in: batch)
+        }
+        #expect(batches == folders.count - 1)
+        let expected = [tree.root.path] + folders.map { tree.url($0).path }
+        #expect(seen.withLock { $0.sorted() } == expected.sorted())
+        for folder in folders {
+            let path = tree.url(folder + "/new").path
+            #expect(store.read { $0.lookup(path) } != nil)
+        }
+    }
+
     @Test func backgroundIndexingBoundsItsReadersAndRecoveryYieldsBetweenDirectoryBatches() async throws {
         let tree = try TestTree()
         try tree.add([".state/"] + (0..<160).map { "project/folder-\($0)/kept" })
@@ -162,6 +197,102 @@ struct IndexRepairTests {
         #expect(order == [3, 4, 5, 6, 7, 0] + Array(1..<11) + [0])
         #expect(progress.isFinished(entryCount: count))
         #expect(try decoder.decode(OlderRepair.self, from: encoder.encode(progress)).nextEntry == count)
+    }
+
+    @Test func aCheckpointDuringRepairReclaimsDeletedRowsAndResumesAtTheNextFolder() async throws {
+        let tree = try TestTree(".state/", "kept/folder/first")
+        let root = tree.root.path
+        let reached = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let fixture = try await IndexWorkerFixture.start(tree, read: { path, items, names, buffer, stop in
+            if path == root {
+                reached.signal()
+                guard release.wait(timeout: .now() + 15) == .success else { return ETIMEDOUT }
+            }
+            return BulkDirectoryReader.readIndexedDirectory(path, items: &items, names: &names, buffer: buffer, shouldStop: stop)
+        }, scan: { path, items, names, buffer, stop in
+            // The first batch ends among these old files. All disappear in the repair's first listing.
+            if path == root {
+                for i in 0..<IndexWorker.minimumDeletedForCompaction {
+                    let name = "gone-\(i)".utf8
+                    items.append(ScannedItem(nameOffset: names.count, nameLength: name.count, isDirectory: false,
+                                             isPackage: false, isSymlink: false, isHidden: false, isMountPoint: false,
+                                             size: 1, mtime: 1, allocatedSize: 1))
+                    names.append(contentsOf: name)
+                }
+            }
+            return BulkDirectoryReader.readIndexedDirectory(path, items: &items, names: &names, buffer: buffer, shouldStop: stop)
+        })
+        try tree.add(["kept/folder/later"])
+        let flags = FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged)
+        fixture.worker.receive([.init(path: root, flags: flags, id: 0)])
+        try #require(try await TestWork.run { reached.wait(timeout: .now() + 15) == .success })
+        let config = fixture.config
+        let checkpoint: (IndexStore, IndexPersistence.Header) = try await withCheckedThrowingContinuation { done in
+            fixture.worker.saveWhenIdle {
+                done.resume(with: Result { try IndexPersistence.load(from: config.file, storage: config.storage) })
+            }
+            release.signal()
+        }
+        #expect(checkpoint.1.repair?.nextEntry == 1)
+        #expect(checkpoint.0.read { $0.deletedCount() == 0 && $0.lookup(root + "/kept/folder/first") != nil })
+        try await fixture.waitForRepair()
+        #expect(fixture.storeCount == 2)
+        let (reopened, finished) = try IndexPersistence.load(from: config.file, storage: config.storage)
+        #expect(finished.repair == nil)
+        #expect(reopened.read { $0.lookup(root + "/kept/folder/later") != nil && $0.sizes[0].files == 2 })
+    }
+
+    @Test func compactionKeepsTheRemainingOrderAcrossEveryGapAndDeletionInASmallIndex() throws {
+        let end = 6
+        let count = end + 1  // A new tail arrived during repair.
+        func visits(_ repair: IndexRepair, count: Int) throws -> [Int] {
+            var progress = repair
+            var order: [Int] = []
+            while !progress.isFinished(entryCount: count) {
+                guard progress.isValid(entryCount: count), order.count < count else {
+                    throw InvalidRepairOrder()
+                }
+                order.append(progress.nextEntry)
+                let next = progress.nextEntry + 1
+                progress.advance(to: next, in: .init(end: next))
+            }
+            return order
+        }
+        for start in 0..<end {
+            var repair = IndexRepair(journal: ["journal"], nextEntry: start).coveringNewGap(entryCount: end)
+            for _ in 0...count {
+                let pending = try visits(repair, count: count)
+                for mask in 0..<(1 << count) {
+                    let retained = (0..<count).filter { mask & (1 << $0) != 0 }
+                    let mapped = repair.remapped { cursor in retained.prefix { $0 < cursor }.count }
+                    let remaining = try visits(mapped, count: retained.count)
+                    let expected = pending.filter(retained.contains)
+                    #expect(remaining.map { retained[$0] } == expected)
+                }
+                guard !repair.isFinished(entryCount: count) else { break }
+                let next = repair.nextEntry + 1
+                repair.advance(to: next, in: .init(end: next))
+            }
+        }
+    }
+
+    private struct InvalidRepairOrder: Error {}
+
+    @Test func compactionKeepsDeferredChildrenWhenRepairWrapsToAnUnreadAncestor() throws {
+        var repair = IndexRepair(journal: ["journal"], nextEntry: 3).coveringNewGap(entryCount: 8)
+        repair.advance(to: 6, in: .init(end: 6, firstDeferred: 4))
+        let kept = [0, 2, 4, 5, 6, 8]
+        var mapped = repair.remapped { cursor in kept.prefix { $0 < cursor }.count }
+        try #require(mapped.isValid(entryCount: kept.count))
+        #expect(mapped.nextEntry == 4)
+        mapped.advance(to: 5, in: .init(end: 5))
+        #expect(mapped.nextEntry == 0)
+        mapped.advance(to: 2, in: .init(end: 2))
+        #expect(mapped.nextEntry == 2)
+        #expect(kept[mapped.nextEntry] == 4)
+        mapped.advance(to: kept.count, in: .init(end: kept.count))
+        #expect(mapped.isFinished(entryCount: kept.count))
     }
 
     @Test func wrappingRechecksDescendantsOfAnEarlierFolderThatBecomesReadable() async throws {

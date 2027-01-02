@@ -1,5 +1,7 @@
 import AppKit
 import Testing
+import os
+@testable import StrataIndex
 @testable import Strata
 @testable import StrataSearch
 
@@ -7,6 +9,110 @@ import Testing
 /// still running when the pane goes elsewhere never shows its results there (late results never win).
 @MainActor struct PaneSearchTests {
     private func shown(_ pane: Pane) -> Set<String> { Set(pane.browser.topLevelEntries.map(\.name)) }
+
+    private func indexedServices(in environment: IndependentEnvironment, using fixture: IndexWorkerFixture,
+                                 contentRoots: [URL]) -> BrowserServices {
+        let owner = environment.services
+        let index = FileIndex(storage: environment.storage, copies: owner.copies, preferences: owner.preferences, store: fixture.store)
+        return BrowserServices.configured(transfers: owner.transfers, visits: owner.visits, windows: .headless,
+            remote: owner.remote, containers: owner.containers, containerStore: owner.containerStore,
+            clipboard: owner.clipboard, index: index, contentRoots: contentRoots)
+    }
+
+    @Test func aBuildCanMoveItsProjectAcrossASizeFilterWithoutChangingSearchableNames() async throws {
+        let tree = try TestTree(".state/", "work/Project/.build/product", "other/")
+        let fixture = try await IndexWorkerFixture.start(tree)
+        let environment = try IndependentEnvironment()
+        defer { withExtendedLifetime(environment) {} }
+        let services = indexedServices(in: environment, using: fixture, contentRoots: [])
+        let work = tree.url("work")
+        let pane = Pane(location: work, services: services)
+        let query = "kind:folder size:>1kb"
+        let initial = await services.index.understand(query, in: work)
+        try #require(initial?.total == 0)
+        let changes = OSAllocatedUnfairLock(initialState: IndexChanges())
+        fixture.worker.onChange = { event in changes.withLock { $0.formUnion(event) } }
+        try Data(repeating: 1, count: 2048).write(to: tree.url("work/Project/.build/product"))
+        fixture.worker.receive([.change(tree.url("work/Project/.build").path, id: fixture.eventID + 10)])
+        await fixture.checkpoint()
+        fixture.clock.withLock { $0 += 31_000_000_000 }
+        await fixture.checkpoint()
+        let build = changes.withLock { $0 }
+        try #require(build.affectsCapacity && !build.affectsSearch)
+        let updated = await services.index.understand(query, in: work)
+        #expect(updated?.hits.map(\.path) == [tree.url("work/Project").path])
+
+        for text in [query, "folders bigger than 1kb", "size:<1kb"] {
+            pane.navigate(to: .search(text, scope: work))
+            #expect(pane.search.affects(build))
+            var rename = IndexChanges()
+            rename.insert(tree.url("work/Project/.build/product").path, hiddenOrNoise: true, affectsCapacity: false)
+            #expect(!pane.search.affects(rename))
+            pane.navigate(to: .search(text, scope: tree.url("other")))
+            #expect(!pane.search.affects(build))
+            pane.navigate(to: .search(text, scope: nil))
+            #expect(pane.search.affects(build))
+        }
+        pane.navigate(to: .search("Project", scope: work))
+        #expect(!pane.search.affects(build))
+        pane.navigate(to: .recents)
+        #expect(!pane.search.affects(build))
+        #expect(TestTree.listing(of: work) == ["Project/", "Project/.build/", "Project/.build/product"])
+    }
+
+    enum AfterNames { case select, navigate, replaceOwner }
+
+    @Test(arguments: [AfterNames.select, .navigate, .replaceOwner])
+    func namesArriveBeforeContentAndTheCallbackKeepsControl(_ action: AfterNames) async throws {
+        let tree = try TestTree(".state/", "docs/quartz.txt", "docs/note.txt", "elsewhere/next.txt")
+        let note = tree.url("docs/note.txt")
+        try Data("The quartz crystal was identified as quartz.".utf8).write(to: note)
+        let fixture = try await IndexWorkerFixture.start(tree)
+        let environment = try IndependentEnvironment()
+        defer { withExtendedLifetime(environment) {} }
+        let services = indexedServices(in: environment, using: fixture, contentRoots: [tree.url("docs")])
+        try #require(await services.index.covers(tree.url("docs")))
+        try #require(services.contentIndex.scope.searches(in: tree.url("docs")))
+        await services.contentIndex.refreshAndSave([note])
+        try #require(await services.contentIndex.indexedFileCount == 1)
+        let controller = BrowserWindowController(location: tree.url("docs"), services: services)
+        defer { controller.close() }
+        let pane = controller.pane
+        await pane.browser.directoryReads.task?.value
+        var first: Set<String>?
+        weak let original = pane.search
+        pane.search.onSummary = { _ in
+            pane.search.onSummary = nil
+            first = shown(pane)
+            switch action {
+            case .select: pane.browser.select([tree.url("docs/quartz.txt")])
+            case .navigate: controller.go(.folder(tree.url("elsewhere")), in: pane)
+            case .replaceOwner: pane.search = PaneSearch(pane: pane, services: services)
+            }
+        }
+        defer { pane.search.onSummary = nil }
+        controller.search("quartz", in: tree.url("docs"))
+        let running = pane.search.task
+        await running?.value
+        #expect(first == ["quartz.txt"])
+        switch action {
+        case .replaceOwner:
+            #expect(original == nil)
+            #expect(shown(pane) == ["quartz.txt"])
+            #expect(await services.contentIndex.vectorStorageBytes.word == 0)
+        case .navigate:
+            await pane.browser.directoryReads.task?.value
+            #expect(!pane.browser.isShowingResults && shown(pane) == ["next.txt"])
+            #expect(await services.contentIndex.vectorStorageBytes.word == 0)
+        case .select:
+            #expect(shown(pane) == ["quartz.txt", "note.txt"])
+            #expect(pane.browser.selectedURLs.map(\.lastPathComponent) == ["quartz.txt"])
+            pane.browser.select([note])
+            pane.search.refreshAfterFileChanges()
+            await pane.search.task?.value
+            #expect(pane.browser.selectedURLs.map(\.lastPathComponent) == ["note.txt"])
+        }
+    }
 
     @Test func aFileChangeReadsPastTheFinishedFolderScanAndPreservesSelection() async throws {
         let tree = try TestTree("report.txt", "sibling.txt")

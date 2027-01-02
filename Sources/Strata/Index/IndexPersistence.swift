@@ -4,15 +4,9 @@ import os
 import StrataModel
 #endif
 
-/// Stable identifiers in the on-disk block table.
-nonisolated private enum IndexField: Int {
-    case parent = 0, firstChild = 1, nextSibling = 2, nameStart = 3, nameLength = 4, size = 5
-    case allocated = 6, fileCount = 7, mtime = 8, fileKey = 9, flags = 10, names = 11
-}
-
 /// The durable search index. Each committed revision owns its columns and replay checkpoint together.
 nonisolated package enum IndexPersistence {
-    package static let version: UInt32 = 10
+    package static let version: UInt32 = 11
     package static let cacheName = fileName(forVersion: version)
     package static let supersededCacheNames = supersededCacheNames(forVersion: version)
     /// Formats up to 6 were all saved as `index.sealed`, and each one since under its own number.
@@ -41,13 +35,13 @@ nonisolated package enum IndexPersistence {
 
     package static func removeSuperseded(in storage: SecureStorage.Context, preservingImport: Bool = false) {
         remove(storage.url("index.bin"), format: .plain)
-        // A direct v8 upgrade can still import its sealed snapshot until the first database exists.
+        // A direct upgrade from v8 or v9 can still import its index until a newer database exists.
         var info = stat()
-        let awaitingDatabase = preservingImport && [cacheName, fileName(forVersion: 9)].allSatisfy {
+        let awaitingDatabase = preservingImport && [cacheName, fileName(forVersion: 10)].allSatisfy {
             lstat(storage.url($0).path, &info) < 0 && errno == ENOENT
         }
         for name in supersededCacheNames {
-            if awaitingDatabase && name == fileName(forVersion: 8) { continue }
+            if awaitingDatabase && (name == fileName(forVersion: 8) || name == fileName(forVersion: 9)) { continue }
             remove(storage.url(name), format: snapshotNames.contains(name) ? .sealedSnapshot : .database)
         }
     }
@@ -82,17 +76,26 @@ nonisolated package enum IndexPersistence {
         let excluded: [String]
         let entries: Int
         let nameBytes: Int
+        let fileDetail: IndexFileDetail?
+        let folderCount: Int?
 
         func header(at eventID: UInt64) -> Header {
             Header(eventID: eventID, journal: journal, roots: roots.map { ($0.id, $0.path) }, excluded: excluded)
         }
 
         func validate(fileBytes: Int, expectedVersion: UInt32) throws {
-            guard version == expectedVersion, journal.count <= 10_000, roots.count <= 10_000,
+            guard version == expectedVersion, (version >= 11 ? fileDetail != nil : fileDetail == nil),
+                  journal.count <= 10_000, roots.count <= 10_000,
                   journal.allSatisfy({ $0.utf8.count <= 1 << 20 }), roots.allSatisfy({ $0.path.utf8.count <= 1 << 20 }),
                   excluded.count <= 1_024, excluded.allSatisfy({ $0.utf8.count <= Int(PATH_MAX) }),
                   entries >= 0, entries <= Int32.max, nameBytes >= 0, nameBytes <= UInt32.max,
-                  entries * 48 + nameBytes <= fileBytes else { throw IndexDatabase.Failure.invalidIndex }
+                  (folderCount != nil) == (fileDetail == .searchableFiles) else { throw IndexDatabase.Failure.invalidIndex }
+            let totals = folderCount ?? entries
+            // Links, names and flags take 28 fixed bytes per row. Compact sizes use
+            // two 32-bit words plus any 64-bit slots referenced by those words.
+            let minimumRowBytes = fileDetail == .searchableFiles ? 36 : 44
+            guard totals >= roots.count, totals <= entries,
+                  entries * minimumRowBytes + totals * 4 + nameBytes <= fileBytes else { throw IndexDatabase.Failure.invalidIndex }
         }
     }
 
@@ -125,7 +128,8 @@ nonisolated package enum IndexPersistence {
             try store.persist { columns in
                 // Older readers cannot resume a partial repair. An empty journal makes them rescan it.
                 let metadata = Metadata(journal: repair == nil ? journal : [], roots: columns.roots.map { Root(id: $0.id, path: $0.path) },
-                                        excluded: excluded, entries: columns.count, nameBytes: columns.names.count)
+                                        excluded: excluded, entries: columns.count, nameBytes: columns.names.count,
+                                        fileDetail: columns.fileDetail, folderCount: columns.sizes.folderCount)
                 return try files.write(key: key, rebuilding: columns.databaseRevision == nil) { database, creating in
                     try commit(columns, metadata: metadata, eventID: eventID, repair: repair, in: database, creating: creating,
                                checkCancellation: checkCancellation)
@@ -214,22 +218,25 @@ nonisolated package enum IndexPersistence {
     }
 
     static func loadForStartup(from url: URL, storage: SecureStorage.Context, importingPreviousIndex: Bool,
-                               checkCancellation: @escaping () throws -> Void = {}) throws -> (IndexStore, Header) {
+                               fileDetail: IndexFileDetail = .allFiles, checkCancellation: @escaping () throws -> Void = {}) throws -> (IndexStore, Header) {
         try checkCancellation()
         return try IndexDatabaseFiles.withAccess(to: url, .exclusive, checkCancellation: checkCancellation) { files in
             try files.sweepStaleTemporaries()
             var info = stat()
             if importingPreviousIndex, url.lastPathComponent == cacheName, lstat(url.path, &info) < 0, errno == ENOENT {
-                let v9 = storage.url(fileName(forVersion: 9))
-                if lstat(v9.path, &info) == 0 || errno != ENOENT {
-                    let loaded = try loadDatabase(from: v9, storage: storage, version: 9, checkCancellation: checkCancellation)
+                for version: UInt32 in [10, 9] {
+                    let source = storage.url(fileName(forVersion: version))
+                    guard lstat(source.path, &info) == 0 || errno != ENOENT else { continue }
+                    // The exclusive lock above covers this entire private directory, including earlier formats.
+                    let loaded = try loadDatabase(from: source, storage: storage, version: version,
+                                                  fileDetail: fileDetail, checkCancellation: checkCancellation)
                     loaded.0.write { $0.databaseRevision = nil }
                     return loaded
                 }
                 let previous = url.deletingLastPathComponent().appending(path: fileName(forVersion: 8))
                 return try LegacyIndexSnapshot.load(from: previous, storage: storage, checkCancellation: checkCancellation)
             }
-            return try loadDatabase(from: url, storage: storage, checkCancellation: checkCancellation)
+            return try loadDatabase(from: url, storage: storage, fileDetail: fileDetail, checkCancellation: checkCancellation)
         }
     }
 
@@ -242,7 +249,7 @@ nonisolated package enum IndexPersistence {
     }
 
     private static func loadDatabase(from url: URL, storage: SecureStorage.Context, version: UInt32 = Self.version,
-                                     checkCancellation: @escaping () throws -> Void) throws -> (IndexStore, Header) {
+                                     fileDetail: IndexFileDetail = .allFiles, checkCancellation: @escaping () throws -> Void) throws -> (IndexStore, Header) {
         try checkCancellation()
         let database = try IndexDatabase(file: url, key: storage.databaseKey(for: url))
         return try database.transaction(writing: false) {
@@ -258,134 +265,180 @@ nonisolated package enum IndexPersistence {
                 header.repair = repair
                 header.journal = repair.journal
             }
-            let store = IndexStore()
+            let saved = metadata.fileDetail ?? .allFiles
+            let converting = saved == .allFiles && fileDetail == .searchableFiles
+            let store = IndexStore(fileDetail: converting ? .searchableFiles : saved)
             try store.write { columns in
-                let query = try database.prepare("SELECT col, part, data FROM blocks ORDER BY col, part")
                 let patches = version == 9 ? [:] : try IndexDeltaLog(database: database).replay(checkCancellation: checkCancellation)
-                var reader = try BlockReader(query, patches: patches, checkCancellation: checkCancellation)
-                columns.parent = try reader.load(.parent, count: metadata.entries)
-                columns.firstChild = try reader.load(.firstChild, count: metadata.entries)
-                columns.nextSibling = try reader.load(.nextSibling, count: metadata.entries)
-                columns.nameStart = try reader.load(.nameStart, count: metadata.entries)
-                columns.nameLength = try reader.load(.nameLength, count: metadata.entries)
-                columns.size = try reader.load(.size, count: metadata.entries)
-                columns.allocated = try reader.load(.allocated, count: metadata.entries)
-                columns.fileCount = try reader.load(.fileCount, count: metadata.entries)
-                columns.mtime = try reader.load(.mtime, count: metadata.entries)
-                columns.fileKey = try reader.load(.fileKey, count: metadata.entries)
-                columns.flags = try reader.load(.flags, count: metadata.entries)
-                columns.names = try reader.load(.names, count: metadata.nameBytes)
-                guard reader.finished else { throw IndexDatabase.Failure.invalidIndex }
+                var reader = try IndexBlockReader(database, patches: patches, topologyFirst: converting, checkCancellation: checkCancellation)
                 columns.roots = header.roots
-                guard try validStructure(columns, checkCancellation: checkCancellation) else { throw IndexDatabase.Failure.invalidIndex }
+                if converting {
+                    try importFlatIndex(&columns, reader: &reader, metadata: metadata, header: &header,
+                                        checkCancellation: checkCancellation)
+                } else {
+                    try loadValues(&columns, reader: &reader, metadata: metadata)
+                    columns.databaseRevision = checkpoint.revision
+                }
+                guard reader.finished,
+                      try columns.sizes.restoreOffsets(from: columns.flags, checkCancellation: checkCancellation),
+                      try validStructure(&columns, checkCancellation: checkCancellation)
+                else { throw IndexDatabase.Failure.invalidIndex }
                 columns.recountDeletedEntries()
-                columns.databaseRevision = checkpoint.revision
                 columns.clearCommittedBlocks()
             }
             return (store, header)
         }
     }
 
-    private struct BlockReader {
-        let blocks: IndexDatabase.Statement
-        let checkCancellation: () throws -> Void
-        private var hasRow: Bool
-        private var patches: [IndexDeltaBatch.Block: [Data]]
-        var finished: Bool { !hasRow && patches.isEmpty }
-
-        init(_ blocks: IndexDatabase.Statement, patches: [IndexDeltaBatch.Block: [Data]], checkCancellation: @escaping () throws -> Void) throws {
-            self.checkCancellation = checkCancellation
-            self.blocks = blocks
-            self.patches = patches
-            hasRow = try blocks.next()
+    private static func loadValues(_ columns: inout IndexStore.Storage, reader: inout IndexBlockReader, metadata: Metadata) throws {
+        columns.parent = try reader.load(.parent, count: metadata.entries)
+        columns.firstChild = try reader.load(.firstChild, count: metadata.entries)
+        columns.nextSibling = try reader.load(.nextSibling, count: metadata.entries)
+        columns.nameStart = try reader.load(.nameStart, count: metadata.entries)
+        columns.nameLength = try reader.load(.nameLength, count: metadata.entries)
+        let totalCount = metadata.folderCount ?? metadata.entries
+        if metadata.folderCount == nil {
+            columns.sizes.totals.bytes = IndexByteColumn(flat: try reader.load(.size, count: totalCount))
+            columns.sizes.totals.allocated = IndexByteColumn(flat: try reader.load(.allocated, count: totalCount))
         }
+        columns.sizes.totals.files = try reader.load(.fileCount, count: totalCount)
+        columns.mtime = try reader.load(.mtime, count: metadata.entries)
+        columns.fileKey = try reader.load(.fileKey, count: metadata.entries)
+        columns.flags = try reader.load(.flags, count: metadata.entries)
+        columns.names = try reader.load(.names, count: metadata.nameBytes)
+        guard metadata.folderCount != nil else { return }
+        let fileCount = metadata.entries - totalCount
+        columns.sizes.totals.bytes = try reader.loadSizes(.folderBytes, .wideFolderBytes, count: totalCount)
+        columns.sizes.totals.allocated = try reader.loadSizes(.folderAllocated, .wideFolderAllocated, count: totalCount)
+        columns.sizes.files.bytes = try reader.loadSizes(.fileBytes, .wideFileBytes, count: fileCount)
+        columns.sizes.files.allocated = try reader.loadSizes(.fileAllocated, .wideFileAllocated, count: fileCount)
+    }
 
-        mutating func load<T>(_ column: IndexField, count: Int) throws -> IndexColumn<T> {
-            let headroom = IndexColumn<T>.growthHeadroom(for: count)
-            let values = try ContiguousArray<T>(unsafeUninitializedCapacity: count + headroom) { buffer, initialized in
-                let capacity = IndexColumn<T>.blockCapacity
-                while initialized < count {
-                    try checkCancellation()
-                    let elements = min(capacity, count - initialized)
-                    let key = IndexDeltaBatch.Block(field: column.rawValue, part: initialized / capacity)
-                    guard let base = buffer.baseAddress else { throw IndexDatabase.Failure.invalidIndex }
-                    let destination = UnsafeMutableRawBufferPointer(start: base + initialized, count: elements * MemoryLayout<T>.stride)
-                    let matches = try hasRow && blocks.integer(at: 0) == key.field && blocks.integer(at: 1) == key.part
-                    if let edits = patches.removeValue(forKey: key) {
-                        var block = matches ? try blocks.data(at: 2) : Data()
-                        for edit in edits { try IndexBlockPatch.apply(edit, to: &block) }
-                        guard block.count == destination.count else { throw IndexDatabase.Failure.invalidIndex }
-                        _ = block.copyBytes(to: destination)
-                    } else {
-                        guard matches else { throw IndexDatabase.Failure.invalidIndex }
-                        try blocks.copyBytes(at: 2, into: destination)
-                    }
-                    initialized += elements
-                    if matches { hasRow = try blocks.next() }
-                }
-            }
-            return IndexColumn(values)
+    private static func importFlatIndex(_ columns: inout IndexStore.Storage, reader: inout IndexBlockReader,
+                                        metadata: Metadata, header: inout Header, checkCancellation: () throws -> Void) throws {
+        let mapping = try reader.withFlatTopology(roots: header.roots, count: metadata.entries, nameBytes: metadata.nameBytes) { source in
+            try validateLinks(source, detail: .allFiles, checkCancellation: checkCancellation)
+            let mapping = try IndexCompaction(source, detail: .allFiles, summarizing: true, checkCancellation: checkCancellation)
+            try mapping.packTopology(from: source, into: &columns, checkCancellation: checkCancellation)
+            return mapping
         }
+        try reader.importValues(into: &columns, mapping: mapping)
+        header.roots = columns.roots
+        header.repair = header.repair?.remapped(mapping.position)
     }
 
     /// Authentication protects bytes, not the invariants of an index saved by an earlier build.
     /// Check offsets and links before search can dereference them or walk an ancestor chain.
-    static func validStructure(_ store: borrowing IndexStore.Storage, checkCancellation: () throws -> Void) throws -> Bool {
+    static func validStructure(_ store: inout IndexStore.Storage, checkCancellation: () throws -> Void) throws -> Bool {
         let count = store.count
-        guard count <= Int32.max else { return false }
+        guard store.sizes.count == count, store.fileKey.count == count, store.mtime.count == count else { return false }
+        for i in 0..<count {
+            if i.isMultiple(of: validationBatchSize) { try checkCancellation() }
+            let size = store.sizes[i]
+            guard size.bytes >= 0, size.allocated >= 0 else { return false }
+        }
+        let detail = store.fileDetail
+        let reused = try store.withTopology { source in
+            let reused = try validateNames(source, detail: detail, checkCancellation: checkCancellation)
+            try validateLinks(source, detail: detail, checkCancellation: checkCancellation)
+            return reused
+        }
+        store.nameCache = IndexNameCache(reusedBytes: reused)
+        return true
+    }
+
+    private static func validateNames(_ store: borrowing IndexTopology, detail: IndexFileDetail,
+                                      checkCancellation: () throws -> Void) throws -> Int {
+        guard store.nameStart.count == store.count, store.nameLength.count == store.count else { throw IndexDatabase.Failure.invalidIndex }
+        var layout = IndexNameLayout(detail, available: store.names.count)
+        for i in 0..<store.count {
+            if i.isMultiple(of: validationBatchSize) { try checkCancellation() }
+            guard layout.accepts(offset: store.nameStart[i], length: store.nameLength[i]) else {
+                throw IndexDatabase.Failure.invalidIndex
+            }
+        }
+        guard layout.byteCount == store.names.count else { throw IndexDatabase.Failure.invalidIndex }
+        return layout.reusedBytes
+    }
+
+    /// The block reader checks flat name ranges as it streams them. Other loads
+    /// check the saved ranges in validateNames before walking links.
+    private static func validateLinks(_ store: borrowing IndexTopology, detail: IndexFileDetail,
+                                      checkCancellation: () throws -> Void) throws {
+        let count = store.count
+        guard count <= Int32.max, store.flags.count == count, store.firstChild.count == count,
+              store.nextSibling.count == count else { throw IndexDatabase.Failure.invalidIndex }
         func validLink(_ id: Int32) -> Bool { id == -1 || (id >= 0 && Int(id) < count) }
         var roots = Set<Int32>()
         for root in store.roots {
             guard root.id >= 0, Int(root.id) < count, roots.insert(root.id).inserted,
-                  store.parent[Int(root.id)] == -1,
-                  store.flags[Int(root.id)] & IndexStore.Flag.directory != 0 else { return false }
+                  store.parent[Int(root.id)] == -1, store.nextSibling[Int(root.id)] == -1,
+                  store.flags[Int(root.id)] & IndexStore.Flag.directory != 0 else { throw IndexDatabase.Failure.invalidIndex }
         }
-        var nameEnd = 0
         for i in 0..<count {
             if i.isMultiple(of: validationBatchSize) { try checkCancellation() }
             let parent = store.parent[i]
             guard (parent == -1 && roots.contains(Int32(i))) || (parent >= 0 && Int(parent) < i),
-                  validLink(store.firstChild[i]), validLink(store.nextSibling[i]),
-                  Int(store.nameStart[i]) == nameEnd,
-                  store.size[i] >= 0, store.allocated[i] >= 0 else { return false }
-            nameEnd += Int(store.nameLength[i])
-            guard nameEnd <= store.names.count else { return false }
-            if parent >= 0, !store.isDirectory(parent) { return false }
+                  validLink(store.firstChild[i]), validLink(store.nextSibling[i]) else { throw IndexDatabase.Failure.invalidIndex }
+            if parent >= 0, !store.isDirectory(parent) { throw IndexDatabase.Failure.invalidIndex }
+            let id = Int32(i)
+            let directory = store.isDirectory(id)
+            if store.flags[i] & IndexStore.Flag.generated != 0, !directory || !store.isNoise(id) { throw IndexDatabase.Failure.invalidIndex }
+            let summarized = store.flags[i] & IndexStore.Flag.summarized != 0
+            let shouldSummarize = detail == .searchableFiles && directory && parent >= 0
+                && (store.isNoise(id) || store.isOpaquePackage(id))
+            guard summarized == shouldSummarize else { throw IndexDatabase.Failure.invalidIndex }
+            if summarized {
+                if store.flags[i] & IndexStore.Flag.unknownDirectAllocation != 0,
+                   store.flags[i] & IndexStore.Flag.unknownAllocation == 0 { throw IndexDatabase.Failure.invalidIndex }
+            } else if store.flags[i] & IndexStore.Flag.unknownDirectAllocation != 0
+                        || (parent >= 0 && store.flags[Int(parent)] & IndexStore.Flag.summarized != 0) { throw IndexDatabase.Failure.invalidIndex }
         }
-        guard nameEnd == store.names.count, store.roots.allSatisfy({ root in
+        guard store.roots.allSatisfy({ root in
             let i = Int(root.id), start = Int(store.nameStart[i])
             return root.path.utf8.elementsEqual(store.names[start..<(start + Int(store.nameLength[i]))])
-        }) else { return false }
-        return try validChildLists(store, checkCancellation: checkCancellation)
+        }) else { throw IndexDatabase.Failure.invalidIndex }
+        guard try validChildLists(store, checkCancellation: checkCancellation) else { throw IndexDatabase.Failure.invalidIndex }
     }
 
     private static let validationBatchSize = 4096
 
-    private static func validChildLists(_ store: borrowing IndexStore.Storage, checkCancellation: () throws -> Void) throws -> Bool {
-        var linked = [Bool](repeating: false, count: store.count)
+    private struct SiblingName: Hashable {
+        let bytes: UnsafeBufferPointer<UInt8>
+
+        static func == (left: Self, right: Self) -> Bool { left.bytes.elementsEqual(right.bytes) }
+        func hash(into hasher: inout Hasher) { hasher.combine(bytes: UnsafeRawBufferPointer(bytes)) }
+    }
+
+    private static func validChildLists(_ store: borrowing IndexTopology, checkCancellation: () throws -> Void) throws -> Bool {
+        var linked = IndexBitSet(capacity: store.count)
         var visited = 0
         for i in 0..<store.count {
             if i.isMultiple(of: validationBatchSize) { try checkCancellation() }
             guard store.firstChild[i] >= 0 else { continue }
             var child = store.firstChild[i]
-            var names = Set<ContiguousArray<UInt8>>()
+            let onlyChild = store.nextSibling[Int(child)] < 0
+            // Borrow slices for one sibling list. A wide folder must not copy every
+            // name a second time just to check that it is unique.
+            var names = Set<SiblingName>()
             while child >= 0 {
                 visited += 1
                 if visited.isMultiple(of: validationBatchSize) { try checkCancellation() }
                 let id = Int(child)
-                guard !linked[id], store.isLive(child) == store.isLive(Int32(i)), store.parent[id] == Int32(i) else { return false }
-                let start = Int(store.nameStart[id]), length = Int(store.nameLength[id])
-                let name = ContiguousArray(store.names[start..<(start + length)])
-                guard !name.isEmpty, !name.contains(0), !name.contains(UInt8(ascii: "/")),
-                      !name.elementsEqual(".".utf8), !name.elementsEqual("..".utf8),
-                      names.insert(name).inserted else { return false }
-                linked[id] = true
+                guard linked.insert(id), store.isLive(child) == store.isLive(Int32(i)), store.parent[id] == Int32(i) else { return false }
+                let bytes = store.name(id)
+                let name = SiblingName(bytes: bytes)
+                guard !bytes.isEmpty, !bytes.contains(0), !bytes.contains(UInt8(ascii: "/")),
+                      !bytes.elementsEqual(".".utf8), !bytes.elementsEqual("..".utf8),
+                      onlyChild || names.insert(name).inserted else { return false }
                 child = store.nextSibling[id]
             }
         }
-        return (0..<store.count).allSatisfy {
-            store.parent[$0] == -1 || linked[$0] || store.flags[$0] & IndexStore.Flag.deleted != 0
+        for i in 0..<store.count {
+            if i.isMultiple(of: validationBatchSize) { try checkCancellation() }
+            if store.parent[i] >= 0, !linked.contains(i), store.isLive(Int32(i)) { return false }
         }
+        return true
     }
 }
 
@@ -416,28 +469,22 @@ nonisolated extension IndexStore.Storage {
         try column(.nextSibling, nextSibling)
         try column(.nameStart, nameStart)
         try column(.nameLength, nameLength)
-        try column(.size, size)
-        try column(.allocated, allocated)
-        try column(.fileCount, fileCount)
+        let flat = fileDetail == .allFiles
+        try column(.size, flat ? sizes.totals.bytes.wide : [])
+        try column(.allocated, flat ? sizes.totals.allocated.wide : [])
+        try column(.fileCount, sizes.totals.files)
         try column(.mtime, mtime)
         try column(.fileKey, fileKey)
         try column(.flags, flags)
         try column(.names, names)
+        func byteCounts(_ field: IndexField, _ wide: IndexField, _ values: IndexByteColumn) throws {
+            try column(field, values.words)
+            try column(wide, flat ? [] : values.wide)
+        }
+        try byteCounts(.folderBytes, .wideFolderBytes, sizes.totals.bytes)
+        try byteCounts(.folderAllocated, .wideFolderAllocated, sizes.totals.allocated)
+        try byteCounts(.fileBytes, .wideFileBytes, sizes.files.bytes)
+        try byteCounts(.fileAllocated, .wideFileAllocated, sizes.files.allocated)
         return submitted
-    }
-
-    mutating func clearCommittedBlocks() {
-        parent.didCommit()
-        firstChild.didCommit()
-        nextSibling.didCommit()
-        nameStart.didCommit()
-        nameLength.didCommit()
-        size.didCommit()
-        allocated.didCommit()
-        fileCount.didCommit()
-        mtime.didCommit()
-        fileKey.didCommit()
-        flags.didCommit()
-        names.didCommit()
     }
 }

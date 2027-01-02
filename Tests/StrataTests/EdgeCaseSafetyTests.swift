@@ -167,8 +167,8 @@ struct EdgeCaseSafetyTests {
             ]
             _ = names.withUnsafeBytes { store.appendChildren(items, nameBuffer: $0, of: root) }
             store.aggregate()
-            #expect(store.size[Int(root)] == Int64.max)
-            #expect(store.fileCount[Int(root)] == 2)
+            #expect(store.sizes[Int(root)].bytes == Int64.max)
+            #expect(store.sizes[Int(root)].files == 2)
             let emptyRoot = store.addRoot(path: "", mtime: 0)
             let emptyMatch = store.nameEquals(emptyRoot, [])
             let nonEmptyMatch = store.nameEquals(root, [])

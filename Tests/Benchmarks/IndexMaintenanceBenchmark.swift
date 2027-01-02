@@ -41,10 +41,17 @@ import Darwin
                 names += name
             }
             let before = cpu()
+            #if LEGACY_INDEX_CLASSIFICATION
             let results = names.withUnsafeBytes { IndexStore.ownNoise(items, nameBuffer: $0) }
             let seconds = cpu() - before
-            guard results.allSatisfy({ !$0 }) else { fail("Source folders were classified as build output") }
-            print("markers=\(count) folders=\(count) cpu_seconds=\(seconds) noise_count=\(results.filter { $0 }.count)")
+            let noiseCount = results.filter { $0 }.count
+            #else
+            let results = names.withUnsafeBytes { IndexFolderKind.classify(items, nameBuffer: $0) }
+            let seconds = cpu() - before
+            let noiseCount = results.filter(\.isNoise).count
+            #endif
+            guard noiseCount == 0 else { fail("Source folders were classified as build output") }
+            print("markers=\(count) folders=\(count) cpu_seconds=\(seconds) noise_count=\(noiseCount)")
         }
     }
     private static func cpu() -> Double {

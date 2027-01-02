@@ -36,14 +36,14 @@ struct IndexStoreAccessTests {
                         let coherent = store.read { storage in
                             let count = storage.count
                             let columns = [storage.firstChild.count, storage.nextSibling.count, storage.nameStart.count,
-                                           storage.nameLength.count, storage.size.count, storage.fileCount.count,
+                                           storage.nameLength.count, storage.sizes.totals.bytes.count, storage.sizes.totals.files.count,
                                            storage.mtime.count, storage.fileKey.count, storage.flags.count]
-                            guard columns.allSatisfy({ $0 == count }), storage.size[0] == Int64(count - 1),
-                                  storage.fileCount[0] == UInt32(count - 1) else { return false }
+                            guard columns.allSatisfy({ $0 == count }), storage.sizes[0].bytes == Int64(count - 1),
+                                  storage.sizes[0].files == UInt32(count - 1) else { return false }
                             let children = storage.children(of: 0)
                             guard children.count == count - 1, Set(children).count == count - 1 else { return false }
                             return children.allSatisfy { id in
-                                storage.parent[Int(id)] == 0 && storage.size[Int(id)] == 1
+                                storage.parent[Int(id)] == 0 && storage.sizes[Int(id)].bytes == 1
                                     && storage.fileKey[Int(id)] == 7 && storage.mtime[Int(id)] == 42
                                     && storage.path(of: id).hasPrefix("/synthetic/file-")
                             }
@@ -67,12 +67,12 @@ struct IndexStoreAccessTests {
             _ = Self.append("kept", to: &$0, size: 17)
             $0.aggregate()
         }
-        var snapshot = store.read { $0.size }
+        var snapshot = store.read { $0.sizes.totals.bytes.wide }
         snapshot[1] = 99
-        #expect(store.read { $0.size[1] } == 17)
+        #expect(store.read { $0.sizes[1].bytes } == 17)
         store.write { $0.remove(1) }
         #expect(snapshot == [17, 99])
-        #expect(store.read { $0.size[0] } == 0)
+        #expect(store.read { $0.sizes[0].bytes } == 0)
         #expect(store.read { $0.lookup("/synthetic/kept") } == nil)
     }
 
@@ -145,8 +145,8 @@ struct IndexStoreAccessTests {
         #expect(compact.read { $0.parent } == [-1, 0, 1, 0])
         #expect(compact.read { $0.children(of: 0) } == [3, 1])
         #expect(compact.read { $0.children(of: 1) } == [2])
-        #expect(compact.read { $0.size } == [54, 23, 23, 31])
-        #expect(compact.read { $0.fileCount } == [2, 1, 1, 1])
+        #expect(compact.read { $0.sizes.totals.bytes.wide } == [54, 23, 23, 31])
+        #expect(compact.read { $0.sizes.totals.files } == [2, 1, 1, 1])
         #expect(compact.read { $0.fileKey } == [0, 11, 12, 13])
         #expect(compact.read { $0.mtime } == [10, 42, 42, 42])
         #expect(compact.read { $0.flags[1] } == IndexStore.Flag.directory | IndexStore.Flag.unicodeName | IndexStore.Flag.unknownAllocation | IndexStore.Flag.unreadDirectory)
@@ -156,8 +156,8 @@ struct IndexStoreAccessTests {
         #expect(compact.read { $0.path(of: photo) } == "/synthetic/café/photo.jpg")
         compact.write { $0.removeChildren([1], of: 0) }
         #expect(compact.read { $0.deletedCount() } == 2)
-        #expect(compact.read { $0.size[0] } == 31)
-        #expect(store.read { $0.size[0] } == 54)
+        #expect(compact.read { $0.sizes[0].bytes } == 31)
+        #expect(store.read { $0.sizes[0].bytes } == 54)
         #expect(store.read { $0.lookup("/synthetic/café/photo.jpg") } == 3)
         let empty = IndexStore().read { $0.compacted() }
         #expect(empty.read { $0.count } == 0)
@@ -179,7 +179,7 @@ struct IndexStoreAccessTests {
         #expect(compact.read { $0.roots.map(\.path) } == ["/second"])
         #expect(compact.read { $0.lookup("/second/kept") } == 1)
         #expect(compact.read { $0.path(of: 1) } == "/second/kept")
-        #expect(compact.read { $0.size } == [5, 5])
+        #expect(compact.read { $0.sizes.totals.bytes.wide } == [5, 5])
         compact.write { $0.remove(0) }
         let removed = compact.read { $0.compacted() }
         #expect(removed.read { $0.count } == 0)

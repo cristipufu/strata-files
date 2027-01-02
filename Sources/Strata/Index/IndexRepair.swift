@@ -1,7 +1,7 @@
 import Foundation
 
-/// Progress comparing the existing index with disk after a gap in filesystem events. IDs stay
-/// stable throughout repair, and parents precede their children.
+/// Progress comparing the index with disk after a gap in filesystem events. Parents precede
+/// their children. Compaction remaps these positions before the next batch begins.
 nonisolated package struct IndexRepair: Codable, Equatable, Sendable {
     let journal: [String]
 
@@ -36,6 +36,28 @@ nonisolated package struct IndexRepair: Codable, Equatable, Sendable {
         return renewed
     }
 
+    /// Renumber the next row and both ends of a wrapped repair together. Positions between
+    /// removed rows move to the next surviving row. An empty phase is already complete.
+    func remapped(_ position: (Int) -> Int) -> IndexRepair {
+        let next = position(nextEntry)
+        guard let sweep else { return IndexRepair(journal: journal, nextEntry: next) }
+        let start = position(sweep.start)
+        let end = position(sweep.end)
+        let afterPrefix = position(sweep.afterPrefix)
+        if !sweep.visitingSuffix, next == start {
+            return IndexRepair(journal: journal, nextEntry: afterPrefix)
+        }
+        if start == 0 { return IndexRepair(journal: journal, nextEntry: min(next, afterPrefix)) }
+        if start == end { return IndexRepair(journal: journal, nextEntry: sweep.visitingSuffix ? 0 : next) }
+
+        // If every deferred row was removed we owe the prefix only, then the new tail.
+        let deferredGone = sweep.visitingSuffix && afterPrefix == next
+        var mapped = IndexRepair(journal: journal)
+        mapped.sweep = Sweep(start: start, end: end, cursor: next == end ? 0 : next,
+                             afterPrefix: deferredGone ? end : afterPrefix)
+        return mapped
+    }
+
     func isValid(entryCount: Int) -> Bool {
         guard (0...entryCount).contains(nextEntry) else { return false }
         guard let sweep else { return true }
@@ -44,7 +66,7 @@ nonisolated package struct IndexRepair: Codable, Equatable, Sendable {
             && (!sweep.visitingSuffix || sweep.afterPrefix == sweep.end || sweep.afterPrefix < nextEntry)
     }
 
-    /// The batch may stop in the middle of its listings when quitting.
+    /// The batch may stop between listings on quit or when it reaches the read budget.
     mutating func advance(to next: Int, in batch: Batch) {
         guard var sweep else { linearCursor = next; return }
         let visitingSuffix = sweep.visitingSuffix

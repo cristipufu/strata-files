@@ -21,6 +21,35 @@ import Testing
         func release() { let next = continuation; continuation = nil; next?.resume() }
     }
 
+    @Test func aPausedDirectSearchReleasesItsPaneBeforeTheScanResumes() async throws {
+        let tree = try TestTree("docs/report.txt")
+        let environment = try IndependentEnvironment()
+        let scope = tree.url("docs")
+        let delay = Delay(), scans = DispatchQueue(label: "strata.tests.held-scan")
+        func makePane() -> Pane {
+            let pane = Pane(location: scope, services: environment.services)
+            pane.search = PaneSearch(pane: pane, services: environment.services, scans: scans,
+                                     waitForScanProgress: { _ in await delay.wait() })
+            return pane
+        }
+        var pane: Pane? = makePane()
+        weak let owner = pane, search = pane?.search
+        pane?.navigate(to: .search("report", scope: scope))
+        scans.suspend()
+        pane?.search.run()
+        let work = pane?.search.task
+        await delay.started()
+        pane = nil
+        let released = owner == nil && search == nil && work?.isCancelled == true
+        scans.resume()
+        work?.cancel()
+        delay.release()
+        await work?.value
+        #expect(work != nil && released)
+        #expect(tree.snapshot() == ["docs/", "docs/report.txt"])
+        withExtendedLifetime(environment) {}
+    }
+
     @Test(arguments: [false, true])
     func stalledFolderScansDoNotRepeatQueriesAndCompletionStillUpdatesTheView(hasFiles: Bool) async throws {
         let tree = try TestTree(hasFiles ? ["docs/a.zip", "docs/b.txt"] : ["docs/"])

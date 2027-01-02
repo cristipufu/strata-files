@@ -14,18 +14,39 @@ package nonisolated final class FolderSearch: @unchecked Sendable {
             package let depth: Int
         }
 
-        package let store: IndexStore
+        /// A finished scan stays reusable for a minute. Only the index owner keeps its current
+        /// store alive between queries, so a replacement can release the previous columns at once.
+        private weak var source: IndexStore?
         package let roots: [Root]
+        let scopedFiles: IndexScopedFiles?
+
+        package init(store: IndexStore, roots: [Root], scopedFiles: IndexScopedFiles? = nil) {
+            source = store
+            self.roots = roots
+            self.scopedFiles = scopedFiles
+        }
+
+        var currentStore: IndexStore? {
+            scopedFiles?.isInvalidated() == true ? nil : source
+        }
+
+        func totals() -> [(String, Int64, UInt32)] {
+            guard let store = currentStore else { return [] }
+            return store.read { storage in
+                roots.compactMap { root in
+                    storage.lookupScope(root.path).map { (root.path, storage.sizes[Int($0)].bytes, storage.sizes[Int($0)].files) }
+                }
+            }
+        }
     }
 
     package let folder: String
     private let indexed: IndexedParts?
     private let store = IndexStore()
     private let scanner: IndexScanner
-    /// The index's part of the answer, per query: it doesn't change while the folder is read.
-    private let indexResults = IndexSearch.ResultCache()
     private let queue: DispatchQueue
     private let lock = NSLock()
+    private let totalsUpdate = NSLock()
     private var finished = false
     private var finishedAt: Date?
 
@@ -53,7 +74,7 @@ package nonisolated final class FolderSearch: @unchecked Sendable {
     package var scannedCount: Int { scanner.scannedCount }
 
     /// Whether part of the answer comes from the index (an indexed folder inside this one).
-    package var usesIndex: Bool { indexed != nil }
+    package var usesIndex: Bool { indexed?.currentStore != nil }
 
     package var isFinished: Bool {
         lock.withLock { finished }
@@ -64,6 +85,7 @@ package nonisolated final class FolderSearch: @unchecked Sendable {
     /// Whether this scan can answer a search of the folder at `path` (`FolderSearch.path(of:)`).
     package func canServe(_ path: String) -> Bool {
         guard path == folder, !scanner.isCancelled else { return false }
+        if let indexed, indexed.currentStore == nil { return false }
         return lock.withLock { finishedAt.map { Date().timeIntervalSince($0) < 60 } ?? true }
     }
 
@@ -77,24 +99,7 @@ package nonisolated final class FolderSearch: @unchecked Sendable {
         queue.async { [self] in
             let root = store.write { store in store.addRoot(path: folder, mtime: 0) }
             scanner.scan([(id: root, path: folder)], threads: IndexScanner.threadCount(for: folder))
-            if !scanner.isCancelled {
-                // Skipped folders were listed but not read: their totals come from the index, so sizes above them add up.
-                let totals = indexed.map { parts in
-                    parts.store.read { store in
-                        parts.roots.compactMap { root in
-                            store.lookup(root.path).map { (root.path, store.size[Int($0)], store.fileCount[Int($0)]) }
-                        }
-                    }
-                } ?? []
-                store.write { store in
-                    for (path, size, files) in totals {
-                        guard let id = store.lookup(path) else { continue }
-                        store.size[Int(id)] = size
-                        store.fileCount[Int(id)] = files
-                    }
-                    store.aggregate()
-                }
-            }
+            if !scanner.isCancelled { store.write { $0.aggregate() } }
             lock.withLock {
                 finished = true
                 finishedAt = Date()
@@ -102,15 +107,47 @@ package nonisolated final class FolderSearch: @unchecked Sendable {
         }
     }
 
-    /// The best `limit` matches read so far (all of them once `isFinished`), merged with the index's for the parts it
-    /// has.
-    package func search(_ text: String, limit: Int = 500) async -> (hits: [IndexHit], total: Int, interpretation: SearchFilter?) {
-        var sources = [IndexSearch.Source(store: store, scopePath: nil, depth: 0)]
-        if let indexed {
-            sources += indexed.roots.map {
-                IndexSearch.Source(store: indexed.store, scopePath: $0.path, depth: $0.depth, cache: indexResults)
+    /// The listing is reusable, but an indexed root skipped by the scan can change
+    /// between queries. Serialize the read and its delta without nesting store locks.
+    private func refreshTotals(from parts: IndexedParts) {
+        guard isFinished else { return }
+        totalsUpdate.withLock {
+            guard !Task.isCancelled, !scanner.isCancelled else { return }
+            let totals = parts.totals()
+            guard !Task.isCancelled, !scanner.isCancelled else { return }
+            store.write { storage in
+                for (path, bytes, files) in totals {
+                    guard let id = storage.lookupScope(path) else { continue }
+                    let previous = storage.sizes[Int(id)]
+                    storage.propagateTotals(from: id, bytes: bytes - previous.bytes,
+                                            files: Int64(files) - Int64(previous.files), allocatedBytes: 0)
+                }
             }
         }
-        return await IndexSearch.understand(text, sources: sources, limit: limit)
+    }
+
+    /// A growing scan can be polled repeatedly. Reuse its indexed matches only for this
+    /// request so a refresh of the same text can find a rename with unchanged folder totals.
+    package struct Query: Sendable {
+        private let scan: FolderSearch
+        private let text: String
+        private let indexResults = IndexSearch.ResultCache()
+
+        package init(_ text: String, in scan: FolderSearch) {
+            self.text = text
+            self.scan = scan
+        }
+
+        @concurrent package func results(limit: Int = 500) async -> (hits: [IndexHit], total: Int, interpretation: SearchFilter?) {
+            var sources = [IndexSearch.Source(store: scan.store, scopePath: nil, depth: 0)]
+            if let parts = scan.indexed, let store = parts.currentStore {
+                scan.refreshTotals(from: parts)
+                sources += parts.roots.map {
+                    IndexSearch.Source(store: store, scopePath: $0.path, depth: $0.depth, cache: indexResults,
+                                       scopedFiles: parts.scopedFiles)
+                }
+            }
+            return await IndexSearch.understand(text, sources: sources, limit: limit)
+        }
     }
 }

@@ -74,16 +74,21 @@ class Trial:
         if self.workload["model"] != "native":
             expected = list(range(interval, count, interval)) + [count] if interval else [count]
             require(initial["checkpoints"] == expected, f"Unexpected checkpoints {initial['checkpoints']}")
+        check_catalog("build", initial)
+        idle = self.run("catalog")
+        check_catalog("catalog", idle)
+        check_unchanged("catalog", idle, count)
+        scoped = self.run("scope", "scope", query=fixtures.marker(0, 0))
+        check_unchanged("scope", scoped, count)
         self.verify("reopen", count)
-        idle = self.run("unchanged", warm=True)
-        require(idle["processed"] == 0 and idle["indexed"] == count and idle["physicalBytes"] == 0
-                and idle["sqlite"]["writeCalls"] == 0, "Unchanged pass did work or wrote data")
+        check_scope(scoped, self.results["reopen"])
+        check_unchanged("unchanged", self.run("unchanged", warm=True), count)
         changed = min(9, count - 1)
         fixtures.write(self.root, changed, self.workload["text_bytes"], version=1)
         edit = self.run("edit", warm=True)
         require(edit["processed"] == 1 and edit["indexed"] == count, "Edit did not process exactly one document")
         self.verify("edited", count, changed, version=1)
-        (self.root / "documents" / fixtures.name(changed)).unlink()
+        fixtures.document(self.root, changed).unlink()
         deletion = self.run("delete", warm=True)
         require(deletion["processed"] == 0 and deletion["indexed"] == count - 1, "Deletion reindexed other documents")
         self.verify("deleted", count, deleted=changed)
@@ -106,6 +111,23 @@ class Trial:
         return self.results
 
 
+def check_scope(scoped, full):
+    require(scoped.get("firstHit") == fixtures.name(0), "Scoped search lost its passage marker")
+    require(scoped["wordBytes"] > 0, "Scoped search loaded no document vectors")
+    # Small corpora can share an allocation size with a single long document.
+    if scoped["indexed"] >= 100:
+        require(scoped["wordBytes"] < full["wordBytes"], "Scoped search loaded the entire library")
+
+
+def check_catalog(phase, result):
+    require(result["wordBytes"] == result["sentenceBytes"] == 0, f"{phase} retained passage vectors without a query")
+
+
+def check_unchanged(phase, result, count):
+    require(result["processed"] == 0 and result["indexed"] == count and result["physicalBytes"] == 0
+            and result["sqlite"]["writeCalls"] == 0, f"{phase} changed documents or wrote data")
+
+
 def trial(binary, workload, recovery=False):
     with tempfile.TemporaryDirectory(prefix="strata-semantic-") as directory:
         current = Trial(binary, Path(directory).resolve(), workload)
@@ -113,15 +135,19 @@ def trial(binary, workload, recovery=False):
 
 
 def summarize(trials):
-    print("Medians in decimal MB. Peak is the process lifetime maximum physical footprint.")
-    print("Phase       Physical   Logical  Database   Journal     Store      Peak    CPU(s)   Wall(s)")
+    print("Medians in decimal MB. Footprint is measured at phase end. Peak covers the process lifetime.")
+    print("Phase       Physical   Logical  Database   Journal     Store Footprint      Peak    CPU(s)   Wall(s)")
     for phase in trials[0]:
         rows = [run[phase] for run in trials]
         values = [median(row[key] for row in rows) / 1e6 for key in ("physicalBytes", "logicalBytes")]
         values += [median(row["sqlite"][key] for row in rows) / 1e6 for key in ("databaseBytes", "journalBytes")]
-        values += [median(row[key] for row in rows) / 1e6 for key in ("storeBytes", "peakBytes")]
+        values += [median(row[key] for row in rows) / 1e6 for key in ("storeBytes", "footprintBytes", "peakBytes")]
         values += [median(row[key] for row in rows) / 1e9 for key in ("cpuNanoseconds", "wallNanoseconds")]
         print(f"{phase:<10}" + "".join(f"{value:10.3f}" for value in values))
+        if "idleBytes" in rows[0]:
+            query, idle = (median(row[key] for row in rows) / 1e6 for key in ("queryBytes", "idleBytes"))
+            cpu_ms = median(row["queryCpuNanoseconds"] for row in rows) / 1e6
+            print(f"           Warm query CPU {cpu_ms:.3f} ms, after search {query:.3f} MB, cache released {idle:.3f} MB")
 
 
 def check_limits(trials):

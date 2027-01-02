@@ -178,9 +178,12 @@ nonisolated package struct IndexQuery: Sendable {
         }
         let mentioned = (query.terms + query.pathTerms.flatMap { $0 } + query.scopeNames).map { String(decoding: $0, as: UTF8.self).lowercased() }
         let scopes = query.scopeNames.map { String(decoding: $0, as: UTF8.self) }
-        query.includeHidden = mentioned.contains { $0.hasPrefix(".") } || scopes.contains { noiseWords.contains($0) }
-        query.includeNoise = mentioned.contains { noiseWords.contains($0) }
-            || scopes.contains { buildFolderWords.contains($0) }
+        let folders = scopes + query.pathTerms.flatMap { $0.dropLast().map { String(decoding: $0, as: UTF8.self) } }
+        let namedNoise = folders.contains { IndexFolderKind.noiseScopeWords.contains($0) }
+        query.includeHidden = namedNoise || mentioned.contains { $0.hasPrefix(".") } || scopes.contains { noiseWords.contains($0) }
+        query.includeNoise = namedNoise || mentioned.contains { noiseWords.contains($0) }
+            || folders.contains(where: IndexStore.Storage.isOpaquePackage(named:))
+            || folders.contains { IndexFolderKind.buildScopeWords.contains($0) }
     }
 
     private static let extensionGroups: [String: Set<String>] = [
@@ -190,7 +193,6 @@ nonisolated package struct IndexQuery: Sendable {
     ]
 
     private static let noiseWords: Set<String> = ["library", "node_modules", "caches", "deriveddata", "pods", ".git"]
-    private static let buildFolderWords: Set<String> = ["target", "dist", "build", "bin", "obj", "out", "coverage"]
 
     package static func tokenize(_ text: String) -> [String] {
         SearchTerms.split(text).map(\.value)
@@ -330,42 +332,7 @@ nonisolated package struct IndexHit: Sendable {
     }
 }
 
-/// Each worker retains only its best rows, while counting every match.
-nonisolated private struct SearchCandidates {
-    typealias Item = (id: Int32, score: Int32)
-    var items: [Item] = []
-    var total = 0
-    let limit: Int
-
-    static func worse(_ a: Item, than b: Item) -> Bool {
-        a.score != b.score ? a.score < b.score : a.id > b.id
-    }
-
-    mutating func add(_ item: Item) {
-        total += 1
-        guard limit > 0 else { return }
-        if items.count < limit {
-            items.append(item)
-            var child = items.count - 1
-            while child > 0 {
-                let parent = (child - 1) / 2
-                guard Self.worse(items[child], than: items[parent]) else { break }
-                items.swapAt(child, parent)
-                child = parent
-            }
-        } else if Self.worse(items[0], than: item) {
-            items[0] = item
-            var parent = 0
-            while parent * 2 + 1 < items.count {
-                var child = parent * 2 + 1
-                if child + 1 < items.count, Self.worse(items[child + 1], than: items[child]) { child += 1 }
-                guard Self.worse(items[child], than: items[parent]) else { break }
-                items.swapAt(child, parent)
-                parent = child
-            }
-        }
-    }
-}
+private typealias SearchCandidates = RankedCandidates<Int32, Void>
 
 nonisolated private final class Partials: @unchecked Sendable {
     private var chunks: [SearchCandidates]
@@ -373,7 +340,7 @@ nonisolated private final class Partials: @unchecked Sendable {
 
     init(count: Int) { chunks = Array(repeating: SearchCandidates(limit: 0), count: count) }
     func set(_ index: Int, _ value: SearchCandidates) { lock.withLock { chunks[index] = value } }
-    var all: [(id: Int32, score: Int32)] { chunks.flatMap(\.items) }
+    var all: [SearchCandidates.Item] { chunks.flatMap(\.items) }
     var total: Int { chunks.reduce(0) { $0 + $1.total } }
 }
 
@@ -393,65 +360,73 @@ nonisolated package enum IndexSearch {
         extensionsByKind[kind] ?? []
     }
 
+    /// An empty filter accepts any extension. A nonempty filter with no representable
+    /// extension cannot match a file.
+    static func requestedExtensions(_ query: IndexQuery) -> [UInt64]? {
+        let requested = query.kind.flatMap { extensionsByKind[$0] }.map {
+            query.extensions.isEmpty ? $0 : $0.intersection(query.extensions)
+        } ?? query.extensions
+        let extensions = requested.compactMap { ext in Array(ext.utf8).withUnsafeBufferPointer { packExtension($0) } }
+        guard requested.isEmpty || !extensions.isEmpty else { return nil }
+        return extensions
+    }
+
     /// Counts every match, retaining at most `limit` rows per worker. Borrowed columns stay under the read lock.
-    package static func run(_ query: IndexQuery, in store: IndexStore, limit: Int,
+    package static func run(_ query: IndexQuery, in store: IndexStore, limit: Int, scopedFiles: IndexScopedFiles? = nil,
                             isCancelled: @escaping @Sendable () -> Bool = { false }) -> (hits: [IndexHit], total: Int) {
+        guard !query.isEmpty, !isCancelled(),
+              let plan = store.read({ Plan(query, in: $0) }) else { return ([], 0) }
+        let limit = max(0, limit)
+        let matched = matches(plan, in: store, limit: limit, isCancelled: isCancelled)
         guard !isCancelled() else { return ([], 0) }
-        let matched = matches(query, in: store, limit: max(0, limit), isCancelled: isCancelled)
-        guard !isCancelled() else { return ([], 0) }
-        let best = matched.all.sorted { SearchCandidates.worse($1, than: $0) }.prefix(max(0, limit))
+        let best = matched.all.sorted { SearchCandidates.worse($1, than: $0) }.prefix(limit)
         let hits = store.read { store -> [IndexHit] in
             guard !isCancelled() else { return [] }
-            return best.map { item -> IndexHit in
+            return best.compactMap { item -> IndexHit? in
+                guard store.isLive(item.id) else { return nil }
                 let id = Int(item.id)
+                let size = store.sizes[id]
                 return IndexHit(path: store.path(of: item.id), isDirectory: store.flags[id] & IndexStore.Flag.directory != 0,
-                                isPackage: store.flags[id] & IndexStore.Flag.package != 0, size: store.size[id],
-                                files: store.fileCount[id], mtime: store.mtime[id], score: Int(item.score),
+                                isPackage: store.flags[id] & IndexStore.Flag.package != 0, size: size.bytes,
+                                files: size.files, mtime: store.mtime[id], score: Int(item.score),
                                 allocatedSize: store.allocatedSize(item.id))
             }
         }
-        return isCancelled() ? ([], 0) : (hits, matched.total)
+        guard !isCancelled() else { return ([], 0) }
+        guard plan.searchesScopedFiles, let scopedFiles else { return (hits, matched.total) }
+        let scoped = IndexScopedSearch(plan: plan, store: store, files: scopedFiles, isCancelled: isCancelled)
+            .run(limit: limit)
+        guard !isCancelled(), !scopedFiles.isInvalidated() else { return ([], 0) }
+        let merged = (hits + scoped.hits).sorted { $0.score > $1.score }
+        return (Array(merged.prefix(limit)), matched.total + scoped.total)
     }
 
     /// Counts matches under the read lock, retaining bounded candidates.
-    private static func matches(_ query: IndexQuery, in store: IndexStore, limit: Int,
+    private static func matches(_ plan: Plan, in store: IndexStore, limit: Int,
                                 isCancelled: @escaping @Sendable () -> Bool) -> Partials {
         store.read { store in
-            let count = store.count
-            guard count > 0, !query.isEmpty, !isCancelled() else { return Partials(count: 0) }
-            let scopeID: Int32? = query.scopePath.flatMap { store.lookup($0) }
-            if query.scopePath != nil && scopeID == nil { return Partials(count: 0) }
-            // Searching inside a cache or build folder (in:, or the scope bar while browsing it) includes its contents.
-            var scoped = query
-            if let scopeID, store.flags[Int(scopeID)] & IndexStore.Flag.noise != 0 { scoped.includeNoise = true }
-            // Same for hidden folders (~/Library is hidden, and so is everything in it).
-            if let scopeID, store.flags[Int(scopeID)] & IndexStore.Flag.hidden != 0 { scoped.includeHidden = true }
-            let query = scoped
-            let extensions = query.kind.flatMap { extensionsByKind[$0] }.map { query.extensions.isEmpty ? $0 : $0.intersection(query.extensions) }
-                ?? query.extensions
-            let wantedExtensions = extensions.compactMap { ext in Array(ext.utf8).withUnsafeBufferPointer { packExtension($0) } }
-            // Only extensions longer than any real one were asked for: nothing can match (not everything).
-            if !extensions.isEmpty && wantedExtensions.isEmpty { return Partials(count: 0) }
-            let now = Int(Date().timeIntervalSince1970)
-
-            let chunks = max(1, min(4, count / 50_000))
+            if plan.traversalRoot != nil {
+                return scopedMatches(plan, in: store, limit: limit, isCancelled: isCancelled)
+            }
+            let count = plan.count
+            let chunks = max(1, min(parallelism, count / entriesPerWorker))
             let partials = Partials(count: chunks)
             store.withColumns { columns in
                 // `a/b` and `in:name` need folder parts matched by ancestors: work out, in one pass from the roots down,
                 // how many leading parts each folder's path has matched (instead of walking every candidate's
                 // ancestors, which made such searches ~100× slower).
-                let chains = query.pathTerms.map { Array($0.dropLast()) } + query.scopeNames.map { [$0] }
+                let chains = plan.chains
                 func collect<Progress: FixedWidthInteger & Sendable>(_: Progress.Type) {
-                    let progress: [[Progress]] = chains.map { ancestorProgress($0, columns, count, isCancelled: isCancelled) }
+                    guard let progress: [Progress] = sharedProgress(chains, columns, count, isCancelled: isCancelled) else { return }
+                    let required = chains.first?.count ?? 0
                     DispatchQueue.concurrentPerform(iterations: chunks) { chunk in
                         let lower = count * chunk / chunks
                         let upper = count * (chunk + 1) / chunks
                         var found = SearchCandidates(limit: limit)
                         for id in lower..<upper {
                             if (id - lower) % 256 == 0 && isCancelled() { break }
-                            if let score = match(id, query, columns, scopeID, wantedExtensions, now, progress) {
-                                found.add((Int32(id), Int32(clamping: score)))
-                            }
+                            let score = match(id, plan, columns) { parent in required == 0 || Int(progress[parent]) == required }
+                            if let score { found.add(id: Int32(id), score: Int32(clamping: score), value: ()) }
                         }
                         partials.set(chunk, found)
                     }
@@ -462,6 +437,25 @@ nonisolated package enum IndexSearch {
             }
             return partials
         }
+    }
+
+    private static func scopedMatches(_ plan: Plan, in store: borrowing IndexStore.Storage, limit: Int,
+                                      isCancelled: @Sendable () -> Bool) -> Partials {
+        var rows = Rows(plan)
+        var found = SearchCandidates(limit: limit)
+        store.withColumns { columns in
+            var scanned = 0
+            while let id = rows.take(in: store) {
+                if scanned.isMultiple(of: 256), isCancelled() { break }
+                scanned += 1
+                guard id != plan.traversalRoot, id < plan.count else { continue }
+                let score = match(Int(id), plan, columns) { plan.matchesAncestors(from: Int32($0), in: columns) }
+                if let score { found.add(id: id, score: Int32(clamping: score), value: ()) }
+            }
+        }
+        let result = Partials(count: 1)
+        result.set(0, found)
+        return result
     }
 
     /// Files changed recently, newest first, skipping folders, hidden items and noise such as caches.
@@ -476,31 +470,37 @@ nonisolated package enum IndexSearch {
                 if id & 255 == 0, isCancelled() { return [] }
                 guard store.flags[id] & skip == 0, store.mtime[id] >= since else { continue }
                 // Flip the sign bit to preserve the full unsigned timestamp order in the signed score.
-                found.add((Int32(id), Int32(bitPattern: store.mtime[id] ^ 0x8000_0000)))
+                found.add(id: Int32(id), score: Int32(bitPattern: store.mtime[id] ^ 0x8000_0000), value: ())
             }
             guard !isCancelled() else { return [] }
-            found.items.sort { SearchCandidates.worse($1, than: $0) }
-            return found.items.map { item in
+            return found.best().map { item in
                 let id = Int(item.id)
-                return IndexHit(path: store.path(of: item.id), isDirectory: false, isPackage: false, size: store.size[id],
+                return IndexHit(path: store.path(of: item.id), isDirectory: false, isPackage: false, size: store.sizes[id].bytes,
                                 files: 1, mtime: store.mtime[id], score: 0, allocatedSize: store.allocatedSize(item.id))
             }
         }
     }
 
     // Called under the read lock from many threads at once.
-    private static func match<Progress: FixedWidthInteger>(_ i: Int, _ query: IndexQuery, _ c: IndexStore.Columns, _ scopeID: Int32?,
-                              _ extensions: [UInt64], _ now: Int, _ progress: [[Progress]]) -> Int? {
+    @inline(__always)
+    private static func match(_ i: Int, _ plan: Plan, _ c: IndexStore.Columns, includes: (Int) -> Bool) -> Int? {
         let flags = c.flags[i]
-        guard passesFilters(i, flags, query, c) else { return nil }
+        let parent = Int(c.parent[i])
+        guard parent >= 0, passesFilters(flags, size: c.size[i], mtime: c.mtime[i], plan: plan),
+              includes(parent) else { return nil }
+        let name = c.name(i)
+        guard let score = nameScore(parent, flags, name, plan, c),
+              let depth = depth(from: c.parent[i], c, in: plan.scopeID) else { return nil }
+        return ranked(score, depth: depth, nameLength: name.count, flags: flags, mtime: c.mtime[i], now: plan.now)
+    }
+
+    static func ranked(_ base: Int, depth: Int, nameLength: Int, flags: UInt16, mtime: UInt32, now: Int) -> Int {
         let isDirectory = flags & IndexStore.Flag.directory != 0
         let isPackage = flags & IndexStore.Flag.package != 0
-        let name = c.name(i)
-        guard var score = nameScore(i, flags, name, query, c, extensions, progress), let depth = depth(of: i, c, in: scopeID)
-        else { return nil }
+        var score = base
         // Prefer shallow paths, recent changes, apps and folders a little.
-        score -= depth * 2 + name.count / 6
-        let age = now - Int(c.mtime[i])
+        score -= depth * 2 + nameLength / 6
+        let age = now - Int(mtime)
         if age < 86_400 { score += 12 } else if age < 7 * 86_400 { score += 8 } else if age < 30 * 86_400 { score += 4 }
         if isPackage { score += 10 } else if isDirectory { score += 4 }
         return score + 1000
@@ -508,10 +508,10 @@ nonisolated package enum IndexSearch {
 
     /// Whether the item is one the query looks at, by what it is, its size and its date.
     @inline(__always)
-    private static func passesFilters(_ i: Int, _ flags: UInt16, _ query: IndexQuery, _ c: IndexStore.Columns) -> Bool {
-        if flags & IndexStore.Flag.deleted != 0 || c.parent[i] < 0 { return false }
-        if !query.includeNoise && flags & IndexStore.Flag.noise != 0 { return false }
-        if !query.includeHidden && flags & IndexStore.Flag.hidden != 0 { return false }
+    static func passesFilters(_ flags: UInt16, size: @autoclosure () -> Int64, mtime: UInt32, plan: Plan) -> Bool {
+        guard flags & plan.excludedFlags == 0 else { return false }
+        if plan.singleTerm != nil { return true }
+        let query = plan.query
         let isDirectory = flags & IndexStore.Flag.directory != 0
         let isPackage = flags & IndexStore.Flag.package != 0
         switch query.kind {
@@ -521,19 +521,24 @@ nonisolated package enum IndexSearch {
         case .book, .comic: if isDirectory { return false }
         default: break
         }
-        if let minSize = query.minSize, c.size[i] < minSize { return false }
-        if let maxSize = query.maxSize, c.size[i] > maxSize { return false }
-        if let after = query.modifiedAfter, c.mtime[i] < after { return false }
-        if let before = query.modifiedBefore, c.mtime[i] >= before { return false }
+        if let minSize = query.minSize, size() < minSize { return false }
+        if let maxSize = query.maxSize, size() > maxSize { return false }
+        if let after = query.modifiedAfter, mtime < after { return false }
+        if let before = query.modifiedBefore, mtime >= before { return false }
         return true
     }
 
     /// How well the item's name (and the folders above it, through `progress`) matches the query's words, or nil when
     /// it doesn't.
     @inline(__always)
-    private static func nameScore<Progress: FixedWidthInteger>(_ i: Int, _ flags: UInt16, _ name: UnsafeBufferPointer<UInt8>,
-                                                               _ query: IndexQuery, _ c: IndexStore.Columns,
-                                                               _ extensions: [UInt64], _ progress: [[Progress]]) -> Int? {
+    static func nameScore(_ parent: Int, _ flags: UInt16, _ name: UnsafeBufferPointer<UInt8>,
+                          _ plan: Plan, _ c: IndexStore.Columns) -> Int? {
+        if let term = plan.singleTerm, flags & IndexStore.Flag.unicodeName == 0 {
+            guard let position = find(term, in: name) else { return nil }
+            return positionScore(position, term.count, name)
+        }
+        let query = plan.query
+        let extensions = plan.extensions
         let isDirectory = flags & IndexStore.Flag.directory != 0
         let isPackage = flags & IndexStore.Flag.package != 0
         // Names with non-ASCII bytes are compared Unicode-aware (folded once, or just composed with case on); ASCII
@@ -563,15 +568,12 @@ nonisolated package enum IndexSearch {
         for term in query.excludedTerms where locate(term) != nil { return nil }
         if query.invalidRegex { return nil }
         if let regex = query.regex, !regex.matches(String(decoding: name, as: UTF8.self)) { return nil }
-        let parent = Int(c.parent[i])
-        for (index, parts) in query.pathTerms.enumerated() {
+        for parts in query.pathTerms {
             guard let last = parts.last, let position = locate(last) else { return nil }
-            guard parts.count == 1 || Int(progress[index][parent]) >= parts.count - 1 else { return nil }
             score += positionScore(min(position, name.count - 1), last.count, name) + 20
             let length = query.caseSensitive ? (composedName?.count ?? name.count) : (foldedName?.count ?? name.count)
             score += pathScore(parts, parent: parent, columns: c, exactName: position == 0 && last.count == length)
         }
-        for index in query.scopeNames.indices where progress[query.pathTerms.count + index][parent] < 1 { return nil }
         return score
     }
 
@@ -594,10 +596,10 @@ nonisolated package enum IndexSearch {
 
     /// How deep the item is, or nil when it isn't inside `scopeID`: one walk to the root does both.
     @inline(__always)
-    private static func depth(of i: Int, _ c: IndexStore.Columns, in scopeID: Int32?) -> Int? {
+    static func depth(from parent: Int32, _ c: IndexStore.Columns, in scopeID: Int32?) -> Int? {
         var depth = 0
         var inScope = scopeID == nil
-        var ancestor = c.parent[i]
+        var ancestor = parent
         while ancestor >= 0 {
             if ancestor == scopeID { inScope = true }
             depth += 1
@@ -627,28 +629,48 @@ nonisolated package enum IndexSearch {
         return 20
     }
 
-    /// For each entry, how many of `parts` (in order) are found in the names along its path, root first, itself
-    /// included. Parents have smaller ids than their children, so one forward pass computes it; only folders can be
-    /// ancestors, so files just inherit.
+    /// Keep a single chain's progress, clearing candidates that fail any additional chain.
+    /// Even a query with many folder terms uses at most two scratch columns at a time.
+    private static func sharedProgress<Progress: FixedWidthInteger>(
+        _ chains: [[[UInt8]]], _ columns: IndexStore.Columns, _ count: Int, isCancelled: @Sendable () -> Bool
+    ) -> [Progress]? {
+        guard let first = chains.first else { return [] }
+        var result: [Progress] = ancestorProgress(first, columns, count, isCancelled: isCancelled)
+        for chain in chains.dropFirst() {
+            guard !isCancelled() else { return nil }
+            let additional: [Progress] = ancestorProgress(chain, columns, count, isCancelled: isCancelled)
+            for i in 0..<count {
+                if i.isMultiple(of: 256), isCancelled() { return nil }
+                if Int(additional[i]) < chain.count { result[i] = 0 }
+            }
+        }
+        return isCancelled() ? nil : result
+    }
+
+    /// Parents have smaller IDs than their children. One forward pass counts how many ordered
+    /// parts each folder's path matches. Files are never ancestors.
     private static func ancestorProgress<Progress: FixedWidthInteger>(_ parts: [[UInt8]], _ c: IndexStore.Columns, _ count: Int,
                                                                     isCancelled: @Sendable () -> Bool) -> [Progress] {
         var progress = [Progress](repeating: 0, count: count)
         guard !parts.isEmpty else { return progress }
         for i in 0..<count {
             if i % 256 == 0 && isCancelled() { break }
+            guard c.flags[i] & IndexStore.Flag.directory != 0 else { continue }
             let p = Int(c.parent[i])
             var value = p >= 0 ? progress[p] : 0
-            if c.flags[i] & IndexStore.Flag.directory != 0, Int(value) < parts.count {
-                let name = c.name(i)
-                let part = parts[Int(value)]
-                let found = c.flags[i] & IndexStore.Flag.unicodeName != 0
-                    ? folded(name)?.withUnsafeBufferPointer({ find(part, in: $0) }) != nil
-                    : find(part, in: name) != nil
-                if found { value += 1 }
+            if Int(value) < parts.count {
+                if matchesFolderPart(parts[Int(value)], at: i, in: c) { value += 1 }
             }
             progress[i] = value
         }
         return progress
+    }
+
+    static func matchesFolderPart(_ part: [UInt8], at i: Int, in c: IndexStore.Columns) -> Bool {
+        let name = c.name(i)
+        return c.flags[i] & IndexStore.Flag.unicodeName != 0
+            ? folded(name)?.withUnsafeBufferPointer({ find(part, in: $0) }) != nil
+            : find(part, in: name) != nil
     }
 
     /// `name` in composed form, for exact (case-sensitive) comparison.
@@ -684,6 +706,7 @@ nonisolated package enum IndexSearch {
     }
 
     /// Case-insensitive (ASCII) substring search; `term` is already lowercase.
+    @inline(__always)
     private static func find(_ term: [UInt8], in name: UnsafeBufferPointer<UInt8>) -> Int? {
         let n = name.count, m = term.count
         guard m > 0, m <= n else { return nil }

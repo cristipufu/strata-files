@@ -5,10 +5,13 @@ import StrataSupport
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let browserServices: BrowserServices
     private let lifecycle = Logger(subsystem: "dev.strata.app", category: "lifecycle")
-    private let memoryPressure = memoryPressureLog()
+    private let memoryPressure: DispatchSourceMemoryPressure
 
     init(browserServices: BrowserServices) {
         self.browserServices = browserServices
+        memoryPressure = Self.watchMemoryPressure { [weak index = browserServices.contentIndex] in
+            Task(priority: .utility) { await index?.releaseSearchCache() }
+        }
         super.init()
     }
 
@@ -447,12 +450,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSMenuItemValidation {}
 
 private extension AppDelegate {
-    // Record pressure once for the process, even if the main thread is busy or several thumbnail caches are active.
-    nonisolated static func memoryPressureLog() -> DispatchSourceMemoryPressure {
+    // Handle pressure once for the process, even if the main thread is busy.
+    nonisolated static func watchMemoryPressure(_ onPressure: @escaping @Sendable () -> Void) -> DispatchSourceMemoryPressure {
         let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
         let log = Logger(subsystem: "dev.strata.app", category: "memory")
         pressure.setEventHandler { [weak pressure] in
             guard let pressure else { return }
+            onPressure()
             let level = pressure.data.contains(.critical) ? "critical" : "warning"
             var usage = rusage()
             if getrusage(RUSAGE_SELF, &usage) == 0 {

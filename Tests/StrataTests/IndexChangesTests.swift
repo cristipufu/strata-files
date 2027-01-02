@@ -75,6 +75,52 @@ struct IndexChangesTests {
         #expect(decomposedFolder.affects("/home/caf\u{00E9}/note.txt"))
     }
 
+    @Test func aLargeGeneratedBurstNeverTurnsIntoAnOrdinarySearchOrRecentsRefresh() {
+        var pending = IndexChanges()
+        for project in 0..<3 {
+            var batch = IndexChanges()
+            for item in 0..<(IndexChanges.pathLimit / 2) {
+                batch.insert("/p\(project)/target/unit\(item)", hiddenOrNoise: true, affectsCapacity: false)
+            }
+            pending.formUnion(batch)
+        }
+        #expect(pending.affects("/p0/target/unit1") && pending.hasChanges)
+        #expect(!pending.affectsSearch && !pending.affectsRecents && !pending.affectsCapacity)
+        #expect(!pending.affects("/", includeHiddenAndNoise: false))
+
+        var nameLookups = 0
+        func generatedPath() -> String {
+            nameLookups += 1
+            return "/p1/target/another"
+        }
+        pending.insert(generatedPath(), hiddenOrNoise: true, affectsCapacity: false)
+        #expect(nameLookups == 0)
+
+        pending.insert("/work", descendants: false, affectsCapacity: false)
+        #expect(pending.affectsSearch && !pending.affectsRecents && !pending.affectsCapacity)
+        #expect(!pending.affects("/work/child", includeHiddenAndNoise: false))
+        var source = IndexChanges()
+        source.insert("/project/main.swift")
+        source.formUnion(pending)
+        #expect(source.affects("/project", includeHiddenAndNoise: false) && source.affectsRecents)
+        #expect(!source.affects("/elsewhere", includeHiddenAndNoise: false))
+        #expect(source.pathsAffectingCapacity == ["/project/main.swift"])
+    }
+
+    @Test func overflowingSizeChangesStillUpdateVolumeSpaceWithoutRerunningVisibleSearches() {
+        var sizes = IndexChanges()
+        for index in 0...IndexChanges.pathLimit {
+            sizes.insert("/cache/\(index)", hiddenOrNoise: true)
+        }
+        #expect(sizes.affectsCapacity && sizes.pathsAffectingCapacity == nil)
+        #expect(!sizes.affectsRecents && !sizes.affectsSearch)
+        var pending = IndexChanges()
+        pending.formUnion(sizes)
+        #expect(pending == sizes)
+        pending.formUnion(.all)
+        #expect(pending == .all)
+    }
+
     @Test func oversizedBatchesBecomeGlobalWithoutLosingSubsequentChanges() {
         var changes = IndexChanges()
         for index in 0..<IndexChanges.pathLimit { changes.insert("/fixture/\(index)") }

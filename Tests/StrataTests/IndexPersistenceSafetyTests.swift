@@ -7,6 +7,7 @@ import Testing
 @testable import StrataFiles
 @testable import StrataQueue
 @testable import StrataModel
+@testable import StrataIndex
 @testable import StrataSearch
 
 struct IndexPersistenceSafetyTests {
@@ -25,7 +26,8 @@ struct IndexPersistenceSafetyTests {
 
     @Test(arguments: ["parentRange", "parentCycle", "childRange", "siblingCycle", "nameRange",
                       "rootRange", "duplicateRoot", "missingChild", "wrongParent", "negativeSize", "negativeAllocation", "duplicateSibling",
-                      "overlappingNames", "unusedNames", "rootSpelling", "deletedCycle", "dotName", "slashName", "nulName"])
+                      "overlappingNames", "unusedNames", "rootSpelling", "deletedCycle", "dotName", "slashName", "nulName",
+                      "summaryFile", "rootSiblingCycle", "orphanAllocation", "generatedFile", "generatedRoot"])
     func malformedAuthenticatedIndexesAreRejected(_ damage: String) throws {
         let tree = try TestTree("state/", "kept.txt")
         let store = fixture()
@@ -37,10 +39,15 @@ struct IndexPersistenceSafetyTests {
             case "siblingCycle": store.nextSibling[2] = 1
             case "nameRange": store.nameStart[1] = .max
             case "rootRange": store.roots[0].id = .max
+            case "summaryFile": store.flags[1] |= IndexStore.Flag.summarized
+            case "generatedFile": store.flags[1] |= IndexStore.Flag.generated | IndexStore.Flag.noise
+            case "generatedRoot": store.flags[0] |= IndexStore.Flag.generated
+            case "rootSiblingCycle": store.nextSibling[0] = 0
+            case "orphanAllocation": store.flags[1] |= IndexStore.Flag.unknownDirectAllocation
             case "duplicateRoot": store.roots.append(store.roots[0])
             case "missingChild": store.firstChild[0] = -1
             case "wrongParent": store.parent[2] = 1
-            case "negativeAllocation": store.allocated[1] = -1
+            case "negativeAllocation": store.sizes[1].allocated = -1
             case "duplicateSibling": store.names[Int(store.nameStart[2])] = store.names[Int(store.nameStart[1])]
             case "overlappingNames": store.nameStart[1] -= 1
             case "dotName": store.names[Int(store.nameStart[1])] = UInt8(ascii: ".")
@@ -51,7 +58,7 @@ struct IndexPersistenceSafetyTests {
             case "deletedCycle":
                 store.remove(0)
                 store.nextSibling[2] = 1
-            default: store.size[1] = -1
+            default: store.sizes[1].bytes = -1
             }
         }
         let url = tree.url("state/index.sealed")

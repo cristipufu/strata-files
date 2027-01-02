@@ -14,8 +14,8 @@ struct IndexClassificationTests {
                 isMountPoint: false, size: 0, mtime: 0))
             names.append(contentsOf: bytes)
         }
-        let noise = names.withUnsafeBytes { IndexStore.ownNoise(items, nameBuffer: $0) }
-        #expect(Array(noise.prefix(files.count)) == Array(repeating: false, count: files.count))
-        #expect(Array(noise.suffix(folders.count)) == [true, true, true, false, false, false])
+        let kinds = names.withUnsafeBytes { IndexFolderKind.classify(items, nameBuffer: $0) }
+        #expect(kinds.prefix(files.count).allSatisfy { $0 == .ordinary })
+        #expect(Array(kinds.suffix(folders.count)) == [.generated, .generated, .generated, .ordinary, .ordinary, .ordinary])
     }
 }

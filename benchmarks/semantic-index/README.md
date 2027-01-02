@@ -20,10 +20,19 @@ queues, Float16 conversion, encrypted storage and search. It has no application 
 access. The parent removes the fixture on exit.
 
 The standard trial builds 1,600 documents of 1,870 ASCII bytes. The injected clock advances by
-30 seconds on every twentieth document to exercise 80 checkpoints. A second process reopens
-the index and checks the complete set of names and a unique passage marker. The runner repeats
-the verification after an unchanged-size edit and after a deletion. A warm unchanged scan
-must process zero documents and write zero bytes. Warm phases load the index before measurement.
+30 seconds on every twentieth document to exercise 80 checkpoints. A second process scans the
+unchanged tree using just the saved catalog. Both phases must finish with zero vector storage.
+A scoped query in a fresh process checks a unique passage in a one-document project. For
+libraries with at least 100 documents this must use less vector storage than a global search.
+Another process opens the full index and checks the complete set of names and a unique passage marker.
+The helper measures CPU time for the warm marker query alone and records the footprint after the query.
+It triggers the same cache release as a memory pressure warning, checks that the catalog kept every
+document and both vector buffers are empty, then records the footprint again. The runner repeats
+verification after an edit that leaves the file size unchanged and after a deletion.
+
+The warm unchanged scan, catalog scan and scoped search must process zero new documents and write zero
+bytes. Warm phases load searchable passages before measurement. Each phase reports the footprint when
+its work finishes and the highest footprint observed since the process started.
 
 Before the timed trials the runner checks restart behavior on a separate 100-document fixture.
 

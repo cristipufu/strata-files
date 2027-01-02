@@ -8,13 +8,18 @@ import os
 nonisolated package struct IndexRefreshTree: Sendable {
     package struct Entry: Sendable {
         package let path: String
-        package let refresh: IndexRefresh
-        package let firstEventID: UInt64
+        package private(set) var refresh: IndexRefresh
+        package private(set) var firstEventID: UInt64
 
         package init(path: String, refresh: IndexRefresh, firstEventID: UInt64 = 0) {
             self.path = path
             self.refresh = refresh
             self.firstEventID = firstEventID
+        }
+
+        fileprivate mutating func merge(_ other: IndexRefresh, eventID: UInt64) {
+            refresh.merge(other)
+            firstEventID = IndexRefreshTree.minPositive(firstEventID, eventID)
         }
     }
 
@@ -379,7 +384,7 @@ nonisolated package final class IndexEventInbox: Sendable {
 
     package init(folderLimit: Int = IndexEventInbox.defaultFolderLimit,
                  now: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
-        self.folderLimit = max(1, folderLimit)
+        self.folderLimit = min(max(1, folderLimit), Int.max / 2)
         self.now = now
     }
 
@@ -405,7 +410,15 @@ nonisolated package final class IndexEventInbox: Sendable {
     package func append(_ events: [FSEventsStream.Event], generation: UUID?) -> Bool {
         pending.withLock { state in
             guard !events.isEmpty, generation == nil || generation == state.generation else { return false }
-            let collapseThreshold = max(folderLimit + 1, folderLimit * 2)
+            // Build tools often replace hundreds of siblings in a single callback. Merge
+            // consecutive requests before walking the full path in the tree for each one.
+            var consecutive: IndexRefreshTree.Entry?
+            func insert(_ entry: IndexRefreshTree.Entry) {
+                state.tree.insert(entry.path, entry.refresh, eventID: entry.firstEventID)
+                if state.tree.count >= folderLimit * 2 {
+                    state.tree.collapse(roots: state.roots, limit: folderLimit)
+                }
+            }
             for event in events {
                 state.lastID = max(state.lastID, event.id)
                 if event.isHistoryDone { state.historyDone = true; continue }
@@ -430,14 +443,18 @@ nonisolated package final class IndexEventInbox: Sendable {
                     continue
                 }
                 var path = event.path
-                while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+                while path.hasSuffix("/") && path != "/" { path.removeLast() }
                 if state.excluded.covers(path) { continue }
                 let request = IndexRefresh.request(for: event, path: path, roots: state.roots)
-                state.tree.insert(request.path, request.refresh, eventID: event.id)
-                if state.tree.count >= collapseThreshold {
-                    state.tree.collapse(roots: state.roots, limit: folderLimit)
+                if consecutive?.path == request.path {
+                    consecutive?.merge(request.refresh, eventID: event.id)
+                } else {
+                    if let consecutive { insert(consecutive) }
+                    consecutive = .init(path: request.path, refresh: request.refresh, firstEventID: event.id)
                 }
             }
+            // Invalidation discards even the final request buffered before the gap.
+            if let consecutive, !state.waitingForHistory || state.invalidation == nil { insert(consecutive) }
             if state.tree.count > folderLimit {
                 state.tree.collapse(roots: state.roots, limit: folderLimit)
             }

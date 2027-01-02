@@ -74,7 +74,7 @@ struct IndexDeltaTests {
         let fixture = try Fixture()
         let schemaCount = "SELECT count(*) FROM sqlite_schema WHERE type='index' AND name='edits_by_block'"
         #expect(try fixture.scalar(schemaCount) == 0)
-        fixture.store.write { $0.size[0] = 100 }
+        fixture.store.write { $0.sizes[0].bytes = 100 }
         try IndexPersistence.save(fixture.store, eventID: 11, excluded: [], to: fixture.file, storage: fixture.storage)
         try fixture.database.execute("CREATE INDEX edits_by_block ON edits(col, part)")
         let (writer, header) = try IndexPersistence.load(from: fixture.file, storage: fixture.storage)
@@ -94,7 +94,7 @@ struct IndexDeltaTests {
         #expect(try fixture.scalar(schemaCount) == 0)
         #expect(try fixture.scalar("SELECT count(*) FROM edits") == 2)
         let (reopened, checkpoint) = try IndexPersistence.load(from: fixture.file, storage: fixture.storage)
-        #expect(checkpoint.eventID == 12 && reopened.read { $0.lookup("/project") == 0 && $0.mtime[0] == 17 && $0.size[0] == 100 })
+        #expect(checkpoint.eventID == 12 && reopened.read { $0.lookup("/project") == 0 && $0.mtime[0] == 17 && $0.sizes[0].bytes == 100 })
         let upgraded = try Data(contentsOf: fixture.file)
         try save()
         #expect(try Data(contentsOf: fixture.file) == upgraded)

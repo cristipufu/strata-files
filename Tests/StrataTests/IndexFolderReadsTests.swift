@@ -147,7 +147,7 @@ struct IndexFolderReadsTests {
     private func startScan(_ paths: [String], with reads: IndexFolderReads,
                            shouldStop: @escaping @Sendable () -> Bool = { false }) -> Pending<[Listing]> {
         Pending {
-            reads.readScanned(paths, shouldStop: shouldStop).map {
+            reads.readScanBatch(paths, shouldStop: shouldStop).map {
                 Listing(status: $0.status, names: Self.names(of: $0.items, in: $0.names))
             }
         }
@@ -241,6 +241,25 @@ struct IndexFolderReadsTests {
         #expect(try await read(stuck, with: reads) == Listing(status: 0, names: ["c.txt", "inside"]))
         #expect(try await read(stuck + "/inside", with: reads) == Listing(status: 0, names: ["d.txt"]))
         #expect(tree.snapshot() == Self.listing)
+    }
+
+    @Test func aReadBatchFinishesAnOversizedFolderAndCanResumeAfterATimeout() async throws {
+        let tree = try TestTree(Self.tree)
+        let stuck = tree.url("stuck").path, calm = tree.url("calm").path, other = tree.url("stuck2").path
+        let held = HeldRead(stuck)
+        defer { held.release() }
+        let time = Time()
+        let reads = IndexFolderReads(readScannedFolder: held.reader, batchBytes: 1, now: time.now)
+        let first = startScan([stuck, calm, other], with: reads)
+        try await losePatience(with: held, on: time)
+        #expect(try await finished(first) == [
+            Listing(status: ETIMEDOUT, names: []), Listing(status: 0, names: ["a.txt", "inner"])
+        ])
+        #expect(held.asked == [stuck, calm])
+        #expect(try await finished(startScan([other], with: reads)) == [Listing(status: 0, names: ["e.txt"])])
+        #expect(held.asked == [stuck, calm, other])
+        held.release()
+        try await until { reads.unanswered.isEmpty }
     }
 
     @Test func aScansBatchIsReadPastAFolderThatNeverAnswersAndAsFarAsItIsNotStopped() async throws {
@@ -513,7 +532,7 @@ struct IndexFolderReadsTests {
                     let folder = paths[(worker + round) % paths.count]
                     var items: [ScannedItem] = [], names: [UInt8] = []
                     let status: Int32
-                    if round % 3 == 0, let listing = reads.readScanned([folder.path, folder.path]) { false }.last {
+                    if round % 3 == 0, let listing = reads.readScanBatch([folder.path, folder.path], shouldStop: { false }).last {
                         (status, items, names) = (listing.status, listing.items, listing.names)
                     } else {
                         status = reads.read(folder.path, items: &items, names: &names) { false }
@@ -549,7 +568,7 @@ struct IndexFolderReadsTests {
             var items: [ScannedItem] = [], names: [UInt8] = []
             let before = fetching()
             let statuses = [reads.read(calm, items: &items, names: &names) { false },
-                            reads.readScanned([calm]) { false }[0].status,
+                            reads.readScanBatch([calm]) { false }[0].status,
                             reads.readItem(calm + "/a.txt", items: &items, names: &names) { false }]
             return [before, fetching()] + statuses
         })
@@ -677,6 +696,69 @@ struct IndexFolderReadsTests {
     private static let chain = ["calm/a.txt", "calm/inner/b.txt", "calm/inner/stuck/c.txt"]
     private static let chainListing = ["calm/", "calm/a.txt", "calm/inner/", "calm/inner/b.txt", "calm/inner/stuck/",
                                        "calm/inner/stuck/c.txt"]
+
+    @Test func aFailedRootAppendCancelsTheScanBeforeItReadsAnyFolder() async throws {
+        let store = IndexStore()
+        let root = store.write { storage in
+            storage.entryLimit = 1
+            return storage.addRoot(path: "/first", mtime: 0)
+        }
+        let failed = store.write { $0.addRoot(path: "/second", mtime: 0) }
+        try #require(failed == -1)
+        let called = OSAllocatedUnfairLock(initialState: false)
+        let reads = IndexFolderReads(readScannedFolder: { _, _, _, _, _ in
+            called.withLock { $0 = true }
+            return EIO
+        })
+        let scanner = IndexScanner(store: store, excluded: [], noiseFolders: [], reads: reads)
+        try await TestWork.run {
+            scanner.scan([(root, "/first"), (failed, "/second")], threads: 1)
+        }
+        #expect(scanner.isCancelled && !called.withLock { $0 })
+    }
+
+    @Test func anIndividualCancelledReadCannotLoseTheRestOfAScanBatch() async throws {
+        let tree = try TestTree("a/file", "b/file", "c/file")
+        let root = tree.root.path
+        let first = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let reads = IndexFolderReads(readScannedFolder: { path, items, names, buffer, stop in
+            if path != root, first.withLock({ held in
+                guard held == nil else { return false }
+                held = path
+                return true
+            }) { return ECANCELED }
+            return BulkDirectoryReader.read(path, items: &items, names: &names, buffer: buffer, shouldStop: stop)
+        })
+        let store = IndexStore()
+        let id = store.write { $0.addRoot(path: root, mtime: 0) }
+        let scanner = IndexScanner(store: store, excluded: [], noiseFolders: [], reads: reads)
+        try await TestWork.run { scanner.scan([(id, root)], threads: 1) }
+        let failed = try #require(first.withLock { $0 })
+        #expect(!scanner.isCancelled)
+        for folder in ["a", "b", "c"] {
+            let path = tree.url(folder).path
+            #expect(try isUnread(path, in: store) == (path == failed))
+            #expect(store.read { $0.lookup(path + "/file") != nil } == (path != failed))
+        }
+    }
+
+    @Test func scanningReturnsUnstartedJobsAfterAnOversizedListing() async throws {
+        let tree = try TestTree(Self.tree)
+        let root = tree.root.path
+        let seen = OSAllocatedUnfairLock(initialState: [String]())
+        let reads = IndexFolderReads(readScannedFolder: { path, items, names, buffer, stop in
+            seen.withLock { $0.append(path) }
+            return BulkDirectoryReader.read(path, items: &items, names: &names, buffer: buffer, shouldStop: stop)
+        }, batchBytes: 1)
+        let store = IndexStore()
+        let id = store.write { $0.addRoot(path: root, mtime: 0) }
+        let scanner = IndexScanner(store: store, excluded: [], noiseFolders: [], reads: reads)
+        let scanned = Pending { scanner.scan([(id: id, path: root)], threads: 1); return true }
+        #expect(try await finished(scanned))
+        #expect(entries(store, in: tree) == Self.everyEntry)
+        let expected = ["", "/calm", "/calm/inner", "/stuck", "/stuck/inside", "/stuck2"].map { root + $0 }
+        #expect(seen.withLock { $0.sorted() } == expected.sorted())
+    }
 
     @Test func aScanGoesOnPastAFolderThatNeverAnswersAndLeavesItUnread() async throws {
         let tree = try TestTree(Self.tree)

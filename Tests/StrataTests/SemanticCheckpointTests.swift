@@ -3,7 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import StrataAI
-import StrataIndex
+@testable import StrataIndex
 import StrataModel
 
 struct SemanticCheckpointTests {
@@ -15,7 +15,8 @@ struct SemanticCheckpointTests {
         return configuration
     }
 
-    private func index(_ configuration: SemanticIndex.Configuration, storage: (any SemanticStorage)? = nil) -> SemanticIndex {
+    private func index(_ configuration: SemanticIndex.Configuration, storage: (any SemanticStorage)? = nil,
+                       waitForIdle: @escaping @Sendable () async -> Void = SemanticIndex.waitForSearchIdle) -> SemanticIndex {
         let embedder = Embedder(label: "strata.tests.checkpoints", qos: .utility, sentences: false) { text, _ in
             var vector = Array(repeating: Float(0), count: Embedder.wordDimension)
             vector[text.contains("cobalt") ? 1 : 0] = 1
@@ -23,11 +24,11 @@ struct SemanticCheckpointTests {
         }
         let instant = ContinuousClock.now
         return SemanticIndex(configuration: configuration, storage: storage ?? SemanticDocumentStore(configuration: configuration),
-                             indexEmbedder: embedder, queryEmbedder: embedder, now: { instant })
+                             indexEmbedder: embedder, queryEmbedder: embedder, now: { instant }, waitForIdle: waitForIdle)
     }
 
     private nonisolated final class ControlledStore: SemanticStorage {
-        enum Pause { case none, loaded, saving, saved }
+        enum Pause { case none, loaded, passages, beforeExcerpts, excerpts, saving, saved }
         private let store: SemanticDocumentStore
         private let pause: Pause
         private let failsFirst: Bool
@@ -35,6 +36,10 @@ struct SemanticCheckpointTests {
         let release = DispatchSemaphore(value: 0)
         let batches = Mutex<[Set<String>]>([])
         let loads = Mutex(0)
+        let passageReads = Mutex(0)
+        let selections = Mutex<[[String]]>([])
+        let excerpts = Mutex<[[String]]>([])
+        let readExcerpts = HeldProgress<Void, Void>()
 
         init(_ configuration: SemanticIndex.Configuration, pause: Pause = .none, failsFirst: Bool = false) {
             store = SemanticDocumentStore(configuration: configuration)
@@ -52,11 +57,29 @@ struct SemanticCheckpointTests {
             guard release.wait(timeout: .now() + 20) == .success else { throw POSIXError(.ETIMEDOUT) }
         }
 
-        func load() throws -> SemanticLibrary {
-            let result = try store.load()
+        func load(_ detail: SemanticDetail) throws -> SemanticLibrary {
+            let result = try store.load(detail)
             let first = loads.withLock { $0 += 1; return $0 == 1 }
             if first && pause == .loaded { try hold() }
+            if case .selected(let paths, _) = detail {
+                selections.withLock { $0.append(paths.values.sorted()) }
+            }
+            if detail != .catalog {
+                let firstSearch = passageReads.withLock { $0 += 1; return $0 == 1 }
+                if firstSearch && pause == .passages { try hold() }
+                if pause == .saved && !batches.withLock({ $0.isEmpty }) { started.signal() }
+            }
             return result
+        }
+
+        func passages(_ requests: [Int: SemanticPassage.Request],
+                      at revision: ContentIndexDatabase.Revision) async throws -> [String: SemanticPassage] {
+            let first = excerpts.withLock { $0.append(requests.values.map(\.path)); return $0.count == 1 }
+            if first && pause == .beforeExcerpts { await readExcerpts.read { _ in } }
+            defer { if pause == .saved { started.signal() } }
+            let passages = try await store.passages(requests, at: revision)
+            if first && pause == .excerpts { await readExcerpts.read { _ in } }
+            return passages
         }
 
         func commit(_ checkpoint: SemanticCheckpoint) throws -> ContentIndexDatabase.Revision {
@@ -70,6 +93,415 @@ struct SemanticCheckpointTests {
 
         func size() throws -> Int64 { try store.size() }
         func remove() throws { try store.remove() }
+    }
+
+    @Test func onlyRankedWinnersReadTextAndUncommittedEditsKeepTheirOwnText() async throws {
+        let tree = try TestTree((0..<40).map { "documents/quartz-\($0).txt" })
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config)
+        let index = index(config, storage: store)
+        #expect(await index.explain("quartz").count == 40)
+        #expect(store.excerpts.withLock { $0.isEmpty })
+        let hits = await index.search("quartz", limit: 3)
+        #expect(hits.count == 3)
+        #expect(hits.allSatisfy { $0.snippet.contains("quartz") })
+        #expect(store.excerpts.withLock { $0.map { $0.sorted() } } == [hits.map(\.url.path).sorted()])
+        let edit = tree.url("documents/quartz-1.txt")
+        try Data("cobalt replacement for quartz".utf8).write(to: edit)
+        await index.refresh(edit)
+        let local = await index.search("cobalt", limit: 1)
+        #expect(local.first?.url == edit.lexicallyStandardized && local.first?.snippet.contains("replacement") == true)
+        #expect(store.excerpts.withLock { $0.count } == 1)
+        #expect(await index.save())
+        #expect(await index.search("cobalt", limit: 1).first?.snippet.contains("replacement") == true)
+        #expect(store.excerpts.withLock { $0.last } == [edit.lexicallyStandardized.path])
+        #expect(await index.search("quartz", limit: 40).count == 40)
+        #expect(store.excerpts.withLock { $0.suffix(2).map(\.count) } == [32, 8])
+    }
+
+    @Test func memoryPressureWaitsForTheLastQueryAndReleasesItsSearchRows() async throws {
+        let tree = try TestTree("documents/quartz.txt")
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, pause: .excerpts)
+        let index = index(config, storage: store)
+        let first = Task { await index.search("quartz") }
+        await store.readExcerpts.started(1)
+        await index.releaseSearchCache()
+        #expect(await index.search("quartz").count == 1)
+        #expect(await index.vectorStorageBytes.word > 0)
+        await store.readExcerpts.finish(0, with: ())
+        #expect(await first.value.first?.snippet.contains("quartz") == true)
+        #expect(await index.indexedFileCount == 1)
+        #expect(await index.vectorStorageBytes.word == 0)
+        #expect(await index.search("quartz").count == 1)
+        #expect(store.passageReads.withLock { $0 } == 2)
+        await index.releaseSearchCache()
+        #expect(await index.vectorStorageBytes.word == 0)
+    }
+
+    enum Interruption { case replace, forget, disable, reset, cancel }
+
+    @Test(arguments: [Interruption.replace, .forget, .disable, .reset, .cancel])
+    func aLateExcerptCannotPublishAfterAnInterruption(_ interruption: Interruption) async throws {
+        let tree = try TestTree("documents/quartz.txt")
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, pause: .excerpts)
+        let index = index(config, storage: store)
+        let file = tree.url("documents/quartz.txt")
+        let search = Task { await index.search("quartz") }
+        await store.readExcerpts.started(1)
+        switch interruption {
+        case .replace:
+            try Data("cobalt replacement".utf8).write(to: file)
+            await index.refreshAndSave([file])
+        case .forget: await index.forget(file)
+        case .disable: _ = index.scope.configure(enabled: false, roots: config.roots, excluding: [])
+        case .reset: #expect(await index.reset())
+        case .cancel: search.cancel()
+        }
+        await store.readExcerpts.finish(0, with: ())
+        #expect(await search.value.isEmpty)
+        switch interruption {
+        case .replace: #expect(await index.search("cobalt").first?.snippet.contains("replacement") == true)
+        case .cancel: #expect(await index.search("quartz").count == 1)
+        default: #expect(await index.search("quartz").isEmpty)
+        }
+    }
+
+    @Test func releasingSearchRowsKeepsUnsavedEditsAndDeletionsThroughAFailedCheckpoint() async throws {
+        let tree = try TestTree((0..<24).map { "documents/quartz-\($0).txt" })
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, failsFirst: true)
+        let index = index(config, storage: store)
+        #expect(await index.explain("quartz").count == 24)
+        let before = await index.vectorStorageBytes.word
+        let changed = tree.url("documents/quartz-0.txt")
+        try Data("cobalt replacement text".utf8).write(to: changed)
+        await index.refresh(changed)
+        await index.forget(tree.url("documents/quartz-1.txt"))
+        await index.releaseSearchCache()
+        let retained = await index.vectorStorageBytes.word
+        #expect(retained > 0 && retained < before)
+        #expect(await index.indexedFileCount == 23)
+        #expect(await index.save() == false)
+        #expect(await index.search("cobalt").first?.snippet.contains("replacement") == true)
+        #expect(await index.explain("quartz").count == 23)
+        #expect(await index.save())
+        await index.releaseSearchCache()
+        #expect(await index.vectorStorageBytes.word == 0)
+        let fresh = self.index(config)
+        #expect(await fresh.search("cobalt").first?.url.lastPathComponent == "quartz-0.txt")
+        #expect(await fresh.explain("quartz").count == 23)
+    }
+
+    @Test func aLocalDeletionDuringAnExcerptReadPreservesTheOtherHits() async throws {
+        let tree = try TestTree("documents/quartz-1.txt", "documents/quartz-2.txt")
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, pause: .beforeExcerpts)
+        let index = index(config, storage: store)
+        let search = Task { await index.search("quartz") }
+        await store.readExcerpts.started(1)
+        await index.forget(tree.url("documents/quartz-1.txt"))
+        #expect(await index.save())
+        await store.readExcerpts.finish(0, with: ())
+        #expect(await search.value.map(\.url.lastPathComponent) == ["quartz-2.txt"])
+        #expect(store.excerpts.withLock { $0.map(\.count) } == [2, 1])
+    }
+
+    @Test(arguments: [false, true])
+    func aPublishedCheckpointCanSupplyPassagesBeforeTheSaveReturns(warm: Bool) async throws {
+        let tree = try TestTree("documents/quartz.txt", "documents/amber.txt")
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, pause: .saved)
+        defer { store.release.signal() }
+        let index = index(config, storage: store)
+        try await index.update()
+        if warm { #expect(await index.explain("quartz").count == 2) }
+        let changed = tree.url("documents/amber.txt")
+        try Data("cobalt replacement text".utf8).write(to: changed)
+        await index.refresh(changed)
+        let saving = Task { await index.save() }
+        try await store.waitUntilPaused()
+        let search = Task { await index.search("quartz", limit: 1) }
+        try await store.waitUntilPaused()
+        store.release.signal()
+        #expect(await saving.value)
+        #expect(await search.value.first?.url.lastPathComponent == "quartz.txt")
+        #expect(await index.search("cobalt").first?.snippet.contains("replacement") == true)
+    }
+
+    @Test func aReplacedDatabaseCannotSupplyTextForOldRankingRows() async throws {
+        let tree = try TestTree("documents/quartz.txt")
+        let config = configuration(tree)
+        let writer = index(config)
+        try await writer.update()
+        let reader = index(config)
+        #expect(await reader.explain("quartz").count == 1)
+        let url = tree.url("documents/quartz.txt")
+        try Data("cobalt in the new revision".utf8).write(to: url)
+        await writer.refreshAndSave([url])
+        #expect(await reader.search("quartz").isEmpty)
+        #expect(await reader.search("cobalt").first?.snippet.contains("new revision") == true)
+        #expect(await reader.indexedFileCount == 1)
+    }
+
+    @Test func aMissingOrDamagedCatalogRebuildsOnTheNextEditWithoutRewritingOtherDocuments() async throws {
+        let tree = try TestTree("documents/quartz.txt", "documents/amber.txt", "documents/stone.txt")
+        let config = configuration(tree)
+        let database = ContentIndexDatabase(directory: config.storeDirectory, storage: config.storage,
+                                            embeddings: Embedder.revision, sentences: false)
+        let file = config.storeDirectory.appending(path: ContentIndexDatabase.name)
+        try await index(config).update()
+        func summaryCount() throws -> Int {
+            var summaries = 0
+            _ = try database.load(catalog: { _, _ in summaries += 1; return true }, snapshot: { _ in
+                Issue.record("Unexpected snapshot")
+            }, document: { _, _ in })
+            return summaries
+        }
+        func documents() throws -> [Int: Data] {
+            var documents: [Int: Data] = [:]
+            _ = try database.load(snapshot: { _ in Issue.record("Unexpected snapshot") },
+                                  document: { documents[$0] = $1 })
+            return documents
+        }
+        #expect(try summaryCount() == 3)
+        let before = try documents()
+        let connection = try IndexDatabase(file: file, key: config.storage.databaseKey(for: file))
+        try connection.execute("DELETE FROM catalog WHERE id = 1")
+        try connection.execute("UPDATE catalog SET entry = x'00' WHERE id = 2")
+        let bytes = try Data(contentsOf: file)
+        let reopened = index(config)
+        try await reopened.update()
+        #expect(await reopened.indexedFileCount == 3)
+        #expect(await reopened.vectorStorageBytes.word == 0)
+        #expect(try Data(contentsOf: file) == bytes)
+        let edited = tree.url("documents/quartz.txt")
+        try Data("cobalt replacement text".utf8).write(to: edited)
+        await reopened.refreshAndSave([edited])
+        #expect(try summaryCount() == 3)
+        let after = try documents()
+        #expect(before.keys.filter { after[$0] == before[$0] }.count == 2)
+        let fresh = index(config)
+        try await fresh.update()
+        #expect(await fresh.indexedFileCount == 3)
+        #expect(await fresh.vectorStorageBytes.word == 0)
+        #expect(await fresh.search("cobalt").first?.snippet.contains("replacement") == true)
+    }
+
+    @Test func maintenanceAndUnrelatedQueriesKeepOnlyTheCatalog() async throws {
+        let tree = try TestTree("documents/quartz.txt", "documents/empty.txt", "documents/amber.txt")
+        try Data().write(to: tree.url("documents/empty.txt"))
+        var config = configuration(tree)
+        config.maxFiles = 3
+        let build = index(config)
+        try await build.update()
+        #expect(await build.indexedFileCount == 2)
+        #expect(await build.vectorStorageBytes.word == 0)
+
+        let store = ControlledStore(config)
+        let reopened = index(config, storage: store)
+        try await reopened.update()
+        #expect(await reopened.indexedFileCount == 2)
+        #expect(await reopened.vectorStorageBytes.word == 0)
+        #expect(store.batches.withLock { $0.isEmpty })
+        #expect(await reopened.search("quartz", in: tree.url("documents-other")).isEmpty)
+        #expect(store.passageReads.withLock { $0 } == 0)
+        try Data("cobalt".utf8).write(to: tree.url("documents/empty.txt"))
+        try await reopened.update()
+        #expect(store.batches.withLock { $0 } == [[tree.url("documents/empty.txt").lexicallyStandardized.path]])
+        #expect(await reopened.indexedFileCount == 3)
+        #expect(await reopened.vectorStorageBytes.word == 0)
+        #expect(await reopened.search("cobalt", in: tree.root).first?.url.lastPathComponent == "empty.txt")
+        #expect(await reopened.explain("quartz").count == 3)
+        #expect(store.passageReads.withLock { $0 } == 1)
+    }
+
+    @Test func aScopedSearchReadsJustItsColdDocumentsAndKeepsTheRestInTheCatalog() async throws {
+        let tree = try TestTree("documents/a/quartz-one.txt", "documents/ab/quartz-two.txt",
+                                "documents/b/quartz-three.txt", "documents/a/empty.txt", "documents/other/")
+        try Data().write(to: tree.url("documents/a/empty.txt"))
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config)
+        let index = index(config, storage: store)
+        let first = tree.url("documents/a")
+        let third = tree.url("documents/b")
+
+        #expect(await index.search("quartz", in: tree.url("documents/other")).isEmpty)
+        #expect(store.passageReads.withLock { $0 } == 0)
+        #expect(await index.search("quartz", in: first).map(\.url.lastPathComponent) == ["quartz-one.txt"])
+        #expect(await index.search("quartz", in: first).count == 1)
+        #expect(await index.search("quartz", in: third).map(\.url.lastPathComponent) == ["quartz-three.txt"])
+        let expected = ["a/quartz-one.txt", "b/quartz-three.txt"].map { [tree.url("documents/" + $0).lexicallyStandardized.path] }
+        #expect(store.selections.withLock { $0 } == expected)
+        #expect(store.passageReads.withLock { $0 } == 2)
+        #expect(await index.indexedFileCount == 3)
+        await index.releaseSearchCache()
+        #expect(await index.vectorStorageBytes.word == 0)
+        #expect(await index.search("quartz").count == 3)
+        #expect(store.passageReads.withLock { $0 } == 3)
+    }
+
+    @Test func aWiderQueryKeepsTheRevisionOfAScopedHitAwaitingItsExcerpt() async throws {
+        let tree = try TestTree("documents/a/quartz.txt", "documents/ab/sibling.txt")
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, pause: .beforeExcerpts)
+        let index = index(config, storage: store)
+        let folder = tree.url("documents/a")
+        let scoped = Task { await index.search("quartz", in: folder) }
+        await store.readExcerpts.started(1)
+        #expect(await index.explain("quartz").count == 2)
+        await store.readExcerpts.finish(0, with: ())
+        #expect(await scoped.value.first?.snippet.contains("quartz") == true)
+        #expect(store.selections.withLock { $0.count } == 1)
+        #expect(store.passageReads.withLock { $0 } == 2)
+    }
+
+    @Test func aScopedReadSkipsLocalEditsAndDeletionsCommittedWhileReading() async throws {
+        let tree = try TestTree("documents/a/old.txt", "documents/a/quartz.txt", "documents/b/other.txt")
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, pause: .passages)
+        defer { store.release.signal() }
+        let index = index(config, storage: store)
+        let folder = tree.url("documents/a")
+        let scoped = Task { await index.search("cobalt", in: folder) }
+        try await store.waitUntilPaused()
+        let changed = tree.url("documents/a/old.txt")
+        try Data("cobalt replacement text".utf8).write(to: changed)
+        await index.refresh(changed)
+        await index.forget(tree.url("documents/a/quartz.txt"))
+        #expect(await index.save())
+        store.release.signal()
+        #expect(await scoped.value.first?.snippet.contains("replacement") == true)
+        #expect(await index.explain("cobalt").count == 2)
+        #expect(await index.indexedFileCount == 2)
+        #expect(store.selections.withLock { $0.count } == 1)
+    }
+
+    @Test func aScopedReadOfAReplacedCatalogReopensTheCurrentRevisionOnce() async throws {
+        let tree = try TestTree("documents/a/quartz.txt", "documents/b/other.txt")
+        let config = configuration(tree)
+        let writer = index(config)
+        try await writer.update()
+        let store = ControlledStore(config)
+        let reader = index(config, storage: store)
+        try await reader.update()
+        let changed = tree.url("documents/a/quartz.txt")
+        try Data("cobalt replacement text".utf8).write(to: changed)
+        await writer.refreshAndSave([changed])
+        #expect(await reader.search("cobalt", in: tree.url("documents/a")).first?.snippet.contains("replacement") == true)
+        #expect(store.loads.withLock { $0 } == 2)
+        #expect(await reader.indexedFileCount == 2)
+    }
+
+    @Test func searchesSharePassagesUntilIdleAndANewQueryCancelsRelease() async throws {
+        let tree = try TestTree("documents/quartz.txt")
+        let config = configuration(tree)
+        let store = ControlledStore(config)
+        let idle = HeldProgress<Void, Void>()
+        let index = index(config, storage: store) { await idle.read { _ in } }
+        try await index.update()
+        #expect(await index.search("quartz").count == 1)
+        await idle.started(1)
+        #expect(await index.explain("quartz").count == 1)
+        await idle.started(2)
+        await idle.finish(0, with: ())
+        #expect(await index.vectorStorageBytes.word > 0)
+        #expect(store.passageReads.withLock { $0 } == 1)
+        await idle.finish(1, with: ())
+        for _ in 0..<10_000 {
+            if await index.vectorStorageBytes.word == 0 { break }
+            await Task.yield()
+        }
+        try #require(await index.vectorStorageBytes.word == 0)
+        #expect(await index.indexedFileCount == 1)
+        #expect(await index.search("quartz").count == 1)
+        await idle.started(3)
+        await idle.finish(2, with: ())
+        #expect(store.passageReads.withLock { $0 } == 2)
+    }
+
+    @Test(arguments: [true, false])
+    func aPassageReadNeverOverwritesNewerEditsAndDeletions(commit: Bool) async throws {
+        let tree = try TestTree("documents/amber.txt", "documents/gone.txt", "documents/steady.txt")
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, pause: .passages, failsFirst: !commit)
+        defer { store.release.signal() }
+        let index = index(config, storage: store)
+        try await index.update()
+        let search = Task { await index.search("cobalt") }
+        try await store.waitUntilPaused()
+        let replacing = tree.url("documents/amber.txt")
+        try Data("cobalt".utf8).write(to: replacing)
+        await index.refresh(replacing)
+        await index.forget(tree.url("documents/gone.txt"))
+        #expect(await index.save() == commit)
+        store.release.signal()
+        #expect(await search.value.first?.snippet.contains("cobalt") == true)
+        #expect(await index.explain("amber").map(\.url.lastPathComponent).sorted() == ["amber.txt", "steady.txt"])
+        #expect(await index.save())
+        let reopened = self.index(config)
+        #expect(await reopened.search("cobalt").first?.url == replacing.lexicallyStandardized)
+        #expect(await reopened.indexedFileCount == 2)
+        #expect(tree.text("documents/gone.txt") == "documents/gone.txt")
+    }
+
+    @Test func cachedNameAndTitleWordsFollowEditsAndSurviveCacheRelease() async throws {
+        let tree = try TestTree("documents/Comets.md")
+        let path = tree.url("documents/Comets.md")
+        try Data("# Café\nMoonstone".utf8).write(to: path)
+        let config = configuration(tree)
+        try await index(config).update()
+        let reader = index(config)
+        #expect(await reader.explain("comet cafe").first?.name == 1)
+        #expect(await reader.explain("documents md").first?.name == 0)
+        try Data("# Aurora\nChanging sky".utf8).write(to: path)
+        await reader.refresh(path)
+        #expect(await reader.explain("comet cafe").first?.name == 0.5)
+        #expect(await reader.explain("aurora").first?.name == 1)
+        #expect(await reader.save())
+        await reader.releaseSearchCache()
+        #expect(await reader.explain("comet aurora").first?.name == 1)
+        #expect(await reader.explain("cafe").first?.name == 0)
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func aLatePassageReadCannotReviveAResetOrCancelledSearch(reset: Bool, scoped: Bool) async throws {
+        let tree = try TestTree("documents/a/quartz.txt")
+        if scoped { try tree.add(["documents/ab/cobalt.txt"]) }
+        let folder = scoped ? tree.url("documents/a") : nil
+        let config = configuration(tree)
+        try await index(config).update()
+        let store = ControlledStore(config, pause: .passages)
+        defer { store.release.signal() }
+        let index = index(config, storage: store)
+        try await index.update()
+        let search = Task { await index.search("quartz", in: folder) }
+        try await store.waitUntilPaused()
+        #expect(store.selections.withLock { $0.count } == (scoped ? 1 : 0))
+        let resetTask = reset ? Task { await index.reset() } : nil
+        if !reset { search.cancel() }
+        #expect(await search.value.isEmpty)
+        #expect(await index.vectorStorageBytes.word == 0)
+        if !reset {
+            #expect(await index.search("quartz", in: folder).count == 1)
+            #expect(store.passageReads.withLock { $0 } == 2)
+        }
+        store.release.signal()
+        if let resetTask { #expect(await resetTask.value) }
+        let saved = scoped ? 2 : 1
+        #expect(await index.indexedFileCount == (reset ? 0 : saved))
+        #expect(await index.search("quartz", in: folder).count == (reset ? 0 : 1))
     }
 
     @Test(arguments: [true, false])

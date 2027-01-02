@@ -63,7 +63,7 @@ struct BenchmarkIndex {
         guard surrounding >= 0, surrounding < Int(Int32.max), !FileManager.default.fileExists(atPath: config.file.path) else {
             throw BenchError("Expected a fresh database and a valid surrounding index size")
         }
-        let store = IndexStore()
+        let store = IndexStore(fileDetail: .searchableFiles)
         let rootID = store.write { $0.addRoot(path: root.path, mtime: 0) }
         IndexScanner(store: store, excluded: [], noiseFolders: []).scan([(rootID, root.path)], threads: 1)
         try store.write { columns in
@@ -135,7 +135,7 @@ struct BenchmarkIndex {
                     for child in columns.children(of: parent) {
                         let directory = columns.isDirectory(child)
                         if directory { parents.append(child) }
-                        indexed[columns.path(of: child)] = Item(fileSize: directory ? nil : columns.size[Int(child)], mtime: columns.mtime[Int(child)])
+                        indexed[columns.path(of: child)] = Item(fileSize: directory ? nil : columns.sizes[Int(child)].bytes, mtime: columns.mtime[Int(child)])
                     }
                 }
             }

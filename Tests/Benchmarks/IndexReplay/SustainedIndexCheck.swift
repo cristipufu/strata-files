@@ -68,7 +68,7 @@ struct SustainedIndexCheck {
             try fm.createDirectory(at: project.appending(path: "library"), withIntermediateDirectories: true)
             try fm.createDirectory(at: project.appending(path: "build"), withIntermediateDirectories: false)
         }
-        let store = IndexStore()
+        let store = IndexStore(fileDetail: .searchableFiles)
         let rootID = store.write { $0.addRoot(path: root.path, mtime: 0) }
         let scanner = IndexScanner(store: store, excluded: config.excluded, noiseFolders: [])
         scanner.scan([(rootID, root.path)], threads: 1)
@@ -174,7 +174,7 @@ struct SustainedIndexCheck {
             try (0..<Self.repositories).map { repository in
                 let path = repo(repository).appending(path: "build/stable.swift").path
                 guard let id = columns.lookup(path) else { throw Failure("Lost the stable file in repository \(repository)") }
-                return (id, columns.size[Int(id)])
+                return (id, columns.sizes[Int(id)].bytes)
             }
         }
     }
@@ -229,7 +229,7 @@ struct SustainedIndexCheck {
         try generator.apply(rounds + 2)
         try generator.finish()
         guard let id = store.read({ $0.lookup(repo(0).appending(path: "build/stable.swift").path) }) else { throw Failure("Missing stable file") }
-        store.write { $0.size[Int(id)] = 999_999 }
+        store.write { $0.sizes[Int(id)].bytes = 999_999 }
         let rollback = config.file.path + "-journal"
         try IndexPersistence.save(store, eventID: cursor(rounds + 2, Self.repositories - 1), journal: Self.journal,
                                   excluded: config.excluded.sorted(), to: config.file, storage: config.storage) {

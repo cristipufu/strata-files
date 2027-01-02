@@ -103,7 +103,7 @@ import os
     }
 
     private static func seed(root: String, entries: Int, config: IndexConfig) throws {
-        let store = IndexStore()
+        let store = IndexStore(fileDetail: .searchableFiles)
         let id = store.write { $0.addRoot(path: root, mtime: 0) }
         IndexScanner(store: store, excluded: config.excluded, noiseFolders: []).scan([(id, root)], threads: 1)
         try store.write { columns in

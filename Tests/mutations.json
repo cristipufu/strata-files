@@ -3170,16 +3170,16 @@
     "tests": "FileThumbnailsTests/croppedImages"
   },
   {
-    "file": "Strata/Index/IndexPersistence.swift",
+    "file": "Strata/Index/IndexBlockReader.swift",
     "find": "unsafeUninitializedCapacity: count + headroom",
     "replace": "unsafeUninitializedCapacity: count",
     "rule": "Memory: a burst after index loading does not copy all column buffers",
     "tests": "IndexGrowthTests/aBurstAfterLoading"
   },
   {
-    "file": "Strata/Index/IndexPersistence.swift",
-    "find": "initialized += elements",
-    "replace": "initialized += elements + headroom",
+    "file": "Strata/Index/IndexBlockReader.swift",
+    "find": "return IndexColumn(values)",
+    "replace": "return IndexColumn(values + ContiguousArray(repeating: T.zero, count: headroom))",
     "rule": "Memory: spare index capacity is never treated as file entries",
     "tests": "IndexGrowthTests/reservedCapacityIsNeverReadOrSavedAsFileEntries"
   },
@@ -3969,11 +3969,95 @@
     "tests": "RemoteFilesTests/disconnectAlsoDrainsAutomaticallyPrefetchedFiles"
   },
   {
-    "file": "Strata/Index/IndexStore.swift",
-    "find": "fresh.fileKey.append(fileKey[old])",
-    "replace": "fresh.fileKey.append(0)",
+    "file": "Strata/Index/IndexChanges.swift",
+    "find": "visible.formUnion(other.visible)",
+    "replace": "visible.formUnion(other.entries)",
+    "rule": "A generated burst leaves ordinary searches and Recents alone",
+    "tests": "IndexChangesTests/aLargeGeneratedBurstNeverTurnsIntoAnOrdinarySearchOrRecentsRefresh"
+  },
+  {
+    "file": "Strata/Index/IndexReconciler.swift",
+    "find": "return listings.count < folders.count ? Int(folders[listings.count].id) : batch.end",
+    "replace": "return batch.end",
+    "rule": "Repair resumes at the next unread folder after a large listing",
+    "tests": "IndexRepairTests/repairResumesAtTheFirstUnreadFolderAfterReachingTheReadBudget"
+  },
+  {
+    "file": "Strata/Index/IndexFolderPrefetch.swift",
+    "find": "while budget > 0, !shouldStop(), let folder",
+    "replace": "while !shouldStop(), let folder",
+    "rule": "Parallel folder reads stop at their per-reader byte budget",
+    "tests": "IndexFolderPrefetchTests/eachParallelReaderStopsAfterOneOversizedListingWithoutCancellingTheRest"
+  },
+  {
+    "file": "Strata/Index/IndexFolderPrefetch.swift",
+    "find": "        var shouldStopActiveRead: Bool { phase == .cancelled }",
+    "replace": "        var shouldStopActiveRead: Bool { phase != .reading }",
+    "rule": "Index refresh interruption: only the owner can cancel siblings already reading",
+    "tests": "IndexFolderPrefetchTests/aCancelledSiblingStopsNewReadsButAllowsInflightWorkToFinish"
+  },
+  {
+    "file": "Strata/Index/IndexScanner.swift",
+    "find": "var pending = Array(batch.dropFirst(listings.count))",
+    "replace": "var pending: [Job] = []",
+    "rule": "A scan returns jobs beyond the read budget to the queue",
+    "tests": "IndexFolderReadsTests/scanningReturnsUnstartedJobsAfterAnOversizedListing"
+  },
+  {
+    "file": "Strata/Index/IndexScopedSearch.swift",
+    "find": "pending = pending.dropFirst(listings.count)",
+    "replace": "pending = pending.dropFirst(pending.count)",
+    "rule": "A scoped search continues beyond the first oversized listing",
+    "tests": "IndexScopedSearchTests/aScopedSearchSpansBatchesWithoutReadingSiblingsOrLosingMatchingFolders"
+  },
+  {
+    "file": "Strata/Index/IndexWorker.swift",
+    "find": "            repair = repair?.remapped(mapping.position)",
+    "replace": "            if self.repair != nil { return }",
+    "rule": "Index compaction reclaims deleted entries during a repair without skipping the next folder",
+    "tests": "IndexRepairTests/aCheckpointDuringRepairReclaimsDeletedRowsAndResumesAtTheNextFolder"
+  },
+  {
+    "file": "Strata/Index/IndexCompaction.swift",
+    "find": "store.fileKey = try column(source.fileKey, checkCancellation)",
+    "replace": "store.fileKey = IndexColumn(ContiguousArray(repeating: 0, count: retainedCount))",
     "rule": "Index compaction keeps the identity of each surviving entry",
     "tests": "IndexStoreAccessTests/compactionKeepsLiveMetadataAndCreatesIndependentStorage"
+  },
+  {
+    "file": "Strata/Index/IndexFolderListing.swift",
+    "find": "let cleared = summarizesFiles(in: id) && replaceDirectFiles(IndexFileTotals(), in: id)",
+    "replace": "let cleared = false",
+    "rule": "Excluding a generated folder clears its direct file totals",
+    "tests": "IndexFolderTotalsTests/exclusionClearsEvenAFileOnlySummaryThenRestoresItExactlyOnce"
+  },
+  {
+    "file": "Strata/Index/IndexStore.swift",
+    "find": "let unknown = flags[i] & (Flag.unreadDirectory | Flag.unknownDirectAllocation) != 0",
+    "replace": "let unknown = flags[i] & Flag.unreadDirectory != 0",
+    "rule": "Generated folder totals preserve unknown direct allocation when a nested folder finishes",
+    "tests": "IndexFolderTotalsTests/namedEventsRelistOnlyTheirParentAndPreserveUnchangedSubtreesAndUnknownAllocations"
+  },
+  {
+    "file": "Strata/Index/FolderSearch.swift",
+    "find": "private weak var source: IndexStore?",
+    "replace": "private var source: IndexStore?",
+    "rule": "A reusable folder scan releases retired index storage between requests",
+    "tests": "IndexFolderSearchOwnershipTests/aCachedScanAndItsQueryReleaseThePreviousStoreWhenTheOwnerReplacesIt"
+  },
+  {
+    "file": "Strata/Index/IndexWorker.swift",
+    "find": "issued.excluded.union(mountedVolumes(roots))",
+    "replace": "mountedVolumes(roots)",
+    "rule": "A generated file query enforces new exclusions before saved rows are reconciled",
+    "tests": "IndexScopedSearchTests/aNewExclusionIsRespectedBeforeTheLoadedStoreHasBeenReconciled"
+  },
+  {
+    "file": "Strata/Index/IndexScopedSearch.swift",
+    "find": "Flag.deleted | Flag.unreadDirectory | Flag.mountPoint | Flag.symlink",
+    "replace": "Flag.deleted | Flag.mountPoint | Flag.symlink",
+    "rule": "Explicit generated file searches skip unread and excluded folders",
+    "tests": "IndexScopedSearchTests/ordinarySearchAndExcludedOrUnrelatedFoldersNeverReadGeneratedFiles"
   },
   {
     "file": "Strata/Index/IndexSearch.swift",
@@ -7404,14 +7488,14 @@
     "file": "Strata/Index/IndexStore.swift",
     "rule": "Security review: entry counts are bounded before narrowing",
     "tests": "SecurityReviewTests",
-    "find": "&& entries <= maximumEntries - parent.count && nameBytes <= maximumBytes - names.count",
-    "replace": "&& nameBytes <= maximumBytes - names.count"
+    "find": "&& entries <= maximumEntries - parent.count && nameBytes <= maximumBytes - expandedBytes",
+    "replace": "&& nameBytes <= maximumBytes - expandedBytes"
   },
   {
     "file": "Strata/Index/IndexStore.swift",
     "rule": "Security review: name offsets are bounded before narrowing",
     "tests": "SecurityReviewTests",
-    "find": "&& entries <= maximumEntries - parent.count && nameBytes <= maximumBytes - names.count",
+    "find": "&& entries <= maximumEntries - parent.count && nameBytes <= maximumBytes - expandedBytes",
     "replace": "&& entries <= maximumEntries - parent.count"
   },
   {
@@ -10504,18 +10588,10 @@
   },
   {
     "file": "Strata/Window/PaneSearch.swift",
+    "find": "            guard let owner, let pane = owner.pane, pane.navigationRevision == revision,\n                  owner.isCurrent(generation, pane, target) else { return nil }",
+    "replace": "            guard let owner, let pane = owner.pane else { return nil }",
     "rule": "Search: a folder search still running shows its results after the pane went elsewhere",
-    "tests": "PaneSearchTests/aFolderScanStillReadingWhenThePaneGoesBackToItsFolderNeverShows",
-    "edits": [
-      {
-        "find": "        while isCurrent(generation, p, target) {",
-        "replace": "        while true {"
-      },
-      {
-        "find": "            let found = await search.search(text)\n            guard isCurrent(generation, p, target) else { return }\n",
-        "replace": "            let found = await search.search(text)\n"
-      }
-    ]
+    "tests": "PaneSearchTests/aFolderScanStillReadingWhenThePaneGoesBackToItsFolderNeverShows"
   },
   {
     "file": "Strata/Window/PaneHistory.swift",
@@ -10716,16 +10792,8 @@
   },
   {
     "file": "Strata/Window/PaneSearch.swift",
-    "edits": [
-      {
-        "find": "        // Replaced while the index was asked: the folder scan is a newer search's now.\n        guard isCurrent(generation, p, target) else { return }\n",
-        "replace": ""
-      },
-      {
-        "find": "        let understood = await services.index.understand(text, in: scope)\n        guard isCurrent(generation, p, target) else { return }\n",
-        "replace": "        let understood = await services.index.understand(text, in: scope)\n"
-      }
-    ],
+    "find": "            guard let owner, let pane = owner.pane, pane.navigationRevision == revision,\n                  owner.isCurrent(generation, pane, target) else { return nil }",
+    "replace": "            guard let owner, let pane = owner.pane else { return nil }",
     "rule": "A search the index isn't ready for shows over the folder its pane went to",
     "tests": "PaneSearchTests/aSearchTheIndexIsntReadyForNeverShowsOverTheFolderThePaneWentTo"
   },
@@ -11880,8 +11948,8 @@
   },
   {
     "file": "Strata/Index/IndexStore.swift",
-    "find": "let unknown = flags[i] & Flag.unreadDirectory != 0 || unknownChildren(of: current) != 0",
-    "replace": "let unknown = unknownChildren(of: current) != 0",
+    "find": "let unknown = flags[i] & (Flag.unreadDirectory | Flag.unknownDirectAllocation) != 0",
+    "replace": "let unknown = flags[i] & Flag.unknownDirectAllocation != 0",
     "rule": "Storage measurement a child update declares an unread parent complete",
     "tests": "DiskSpaceTests/anUnreadFolderStaysUnknownUntilItsOwnReadFinishes"
   },
@@ -12877,9 +12945,9 @@
     "tests": "IndexAllocationTests"
   },
   {
-    "file": "Strata/Index/IndexStore.swift",
-    "find": "                    if matches(name, rule: rule) { outputs.formUnion(rule.folders) }",
-    "replace": "                    if matches(name, rule: rule) { outputs.formUnion([]) }",
+    "file": "Strata/Index/IndexFolderKind.swift",
+    "find": "            for rule in buildOutputRules where matches(name, rule: rule) { outputs.formUnion(rule.folders) }",
+    "replace": "            for rule in buildOutputRules where matches(name, rule: rule) { outputs.formUnion([]) }",
     "rule": "Index project classification: repeated markers preserve the supported output folder names",
     "tests": "IndexClassificationTests"
   },
@@ -12967,28 +13035,36 @@
     "tests": "IndexWorkerTests/repeatedRebuildRequestsShareOnePendingOrRunningScan",
     "edits": [
       {
-        "find": "            guard !requested else { return false }",
+        "find": "            guard self == .idle else { return false }",
         "replace": "            // Queue another full scan."
       },
       {
-        "find": "            guard self.rebuildRequested.withLock({ $0 }) else { return }\n",
+        "find": "            guard self.rebuildPending else { return }\n",
         "replace": ""
       }
     ]
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        guard !scanning.withLock({ $0 }) else { return }\n        let accepted",
-    "replace": "        let accepted",
+    "edits": [
+      {
+        "find": "            guard self == .idle else { return false }",
+        "replace": "            guard self != .requested else { return false }"
+      },
+      {
+        "find": "        scanState.withLock { $0 = .idle }",
+        "replace": "        scanState.withLock { if $0 == .scanning { $0 = .idle } }"
+      }
+    ],
     "rule": "Index rebuild coalescing: an initial scan absorbs a rebuild request",
     "tests": "IndexWorkerTests/aRebuildDuringTheInitialScanDoesNotQueueAnotherFullScan"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "            defer { self.rebuildRequested.withLock { $0 = false } }",
-    "replace": "            // Keep the completed request active.",
+    "find": "        scanState.withLock { $0 = .idle }",
+    "replace": "        // Keep the completed request active.",
     "rule": "Index rebuild coalescing: a completed request releases the next rebuild",
-    "tests": "IndexWorkerTests/repeatedRebuildRequestsShareOnePendingOrRunningScan"
+    "tests": "IndexWorkerTests/repeatedRebuildRequestsShareOnePendingOrRunningScan|IndexWorkerTests/eachReadyNoticeAcceptsANewRebuildImmediately"
   },
   {
     "file": "Strata/Window/PaneSearch.swift",
@@ -13027,7 +13103,7 @@
   },
   {
     "file": "Strata/Index/IndexReconciler.swift",
-    "find": "        guard !requested.contains(where: IndexStore.Storage.isBuildMarker),",
+    "find": "        guard !requested.contains(where: IndexFolderKind.isBuildMarker),",
     "replace": "        guard !requested.isEmpty,",
     "rule": "Partial file refresh misses project marker classification",
     "tests": "IndexWorkerTests/fileEventsReclassifyBuildFoldersWhenProjectMarkersArriveOrLeave"
@@ -13097,7 +13173,7 @@
   },
   {
     "file": "Strata/Index/IndexReconciler.swift",
-    "find": "            for removed in removals {\n                if !changes.needsPath, changes.changed, changes.nonNoiseChanged { break }\n                let removedPath = changes.needsPath ? listing.prefix + store.name(removed) : \"\"\n                changes.record(removedPath, hiddenOrNoise: store.isHiddenOrNoise(removed),\n                               noise: store.isNoise(removed))\n            }",
+    "find": "            for removed in removals {\n                if changes.paths == .all, changes.nonNoiseChanged { break }\n                changes.record(listing.prefix + store.name(removed),\n                               hiddenOrNoise: store.isHiddenOrNoise(removed), noise: store.isNoise(removed))\n            }",
     "replace": "            for _ in removals {}",
     "rule": "Scoped index updates lose removed paths",
     "tests": "IndexWorkerTests/changeNotificationsNameChangedItems"
@@ -13167,8 +13243,8 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "columns.recountDeletedEntries()",
-    "replace": "",
+    "find": "columns.recountDeletedEntries()\n                columns.clearCommittedBlocks()",
+    "replace": "columns.clearCommittedBlocks()",
     "rule": "Loaded indexes recount deleted entries so incremental compaction counts stay accurate",
     "tests": "IndexPersistenceSafetyTests/unlinkedDeletedEntriesStillLoad"
   },
@@ -13230,8 +13306,8 @@
   },
   {
     "file": "Strata/AI/SemanticIndex.swift",
-    "find": "for path in library.corpus.files.keys where scanned.found[path] == nil && !Self.isDatalessOrInsideDataless(path, dataless: scanned.dataless) {",
-    "replace": "for path in library.corpus.files.keys where scanned.found[path] == nil {",
+    "find": "for path in library.paths where scanned.found[path] == nil && !Self.isDatalessOrInsideDataless(path, dataless: scanned.dataless) {",
+    "replace": "for path in library.paths where scanned.found[path] == nil {",
     "rule": "Documents offloaded to iCloud stay in the content index",
     "tests": "SemanticProgressTests/datalessCloudFilesAreSkippedWithoutStampingAndIndexedOnceDownloadedWithUnchangedMetadata"
   },
@@ -13258,7 +13334,7 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        pastQuitDeadline || rebuildRequested.withLock { $0 }",
+    "find": "        pastQuitDeadline || rebuildPending",
     "replace": "        pastQuitDeadline",
     "rule": "A requested index rebuild preempts an in-progress folder refresh",
     "tests": "IndexWorkerTests/rebuildNowPreemptsAnInProgressFlushInsteadOfWaitingForRemainingFolders"
@@ -13363,15 +13439,15 @@
   },
   {
     "file": "Strata/Index/IndexReconciler.swift",
-    "find": "            for (index, folder) in folders.enumerated() where index < fetched.count {\n                if let result = fetched[index] {\n                    prefetched[folder.id] = result\n                }\n            }",
-    "replace": "            _ = (folders, fetched)",
+    "find": "            if !batch.cancelled { prefetched = batch.byID }",
+    "replace": "            _ = batch",
     "rule": "Background-prefetched wavefront listings are reused instead of reading directories twice",
     "tests": "IndexWorkerTests/deepRefreshReadsSiblingSubtreesInParallelAndIntegratesLargeNewSubtrees"
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        if scanner.isCancelled, pastQuitDeadline {\n            events.stop()\n            lastEventID = previousEventID\n            pendingEventID = previousPendingID\n            interrupted = true\n            return\n        }",
-    "replace": "        if scanner.isCancelled, pastQuitDeadline {\n            interrupted = true\n            return\n        }",
+    "find": "        if scanner.isCancelled, pastQuitDeadline {\n            events.stop()\n            lastEventID = previousEventID\n            pendingEventID = previousPendingID\n            interrupted = true\n            return false\n        }",
+    "replace": "        if scanner.isCancelled, pastQuitDeadline {\n            interrupted = true\n            return false\n        }",
     "rule": "A rebuild cancelled at quit restores the previous event checkpoint",
     "tests": "IndexWorkerTests/scannerPreservesCallerPriorityAndCancelledRebuildsKeepThePreviousCheckpoint"
   },
@@ -13461,8 +13537,8 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        guard pending.isEmpty, repair == nil, !interrupted, !lossRecovery.isWaiting else { return }",
-    "replace": "        guard pending.isEmpty, waitingTrees.isEmpty, repair == nil, !interrupted, !lossRecovery.isWaiting else { return }",
+    "find": "        guard pending.isEmpty, repair == nil, !interrupted, !lossRecovery.isWaiting,",
+    "replace": "        guard pending.isEmpty, waitingTrees.isEmpty, repair == nil, !interrupted, !lossRecovery.isWaiting,",
     "rule": "Busy indexing: waiting dependency work does not keep the index updating",
     "tests": "IndexBusyTreesTests/sourceChangesFinishUpdatingWhileDependencyWorkWaits"
   },
@@ -13734,8 +13810,8 @@
   },
   {
     "file": "Strata/Index/IndexPersistence.swift",
-    "find": "version == expectedVersion, journal.count <= 10_000",
-    "replace": "version == expectedVersion, journal.count <= 10_001",
+    "find": "journal.count <= 10_000, roots.count <= 10_000",
+    "replace": "journal.count <= 10_001, roots.count <= 10_000",
     "rule": "The saved index: a header naming more journals than its limit is rejected",
     "tests": "IndexPersistenceSafetyTests/theJournalAnIndexFollowedIsSavedWithItAndTooManyAreRejected"
   },
@@ -13803,8 +13879,8 @@
     "tests": "IndexExclusionWorkerTests/excludingAFolderRemovesOnlyItsEntriesAndCompactsSoonWithoutASave"
   },
   {
-    "file": "Strata/Index/IndexWorker.swift",
-    "find": "                store.flags[Int(id)] |= IndexStore.Flag.unreadDirectory",
+    "file": "Strata/Index/IndexFolderListing.swift",
+    "find": "        flags[i] |= IndexStore.Flag.unreadDirectory",
     "replace": "",
     "rule": "Excluded folders: an excluded folder leaves its ancestors' allocated size incomplete, as a scan does",
     "tests": "IndexExclusionWorkerTests/anExcludedFolderLeavesItsAncestorsAllocatedSizeIncompleteAsAScanDoes"
@@ -14161,7 +14237,7 @@
   },
   {
     "file": "Strata/Window/PaneSearch.swift",
-    "find": "        guard recent != nil || services.index.isOn else { return showIndexOff(p) }\n",
+    "find": "            guard recent != nil || services.index.isOn else {\n                if let pane = currentPane { owner?.showIndexOff(pane) }\n                return\n            }\n",
     "replace": "",
     "rule": "The index switch: with the index off, Recents says it needs the index",
     "tests": "IndexSwitchTests/withTheIndexOffSearchEverywhereRecentsAndDuplicatesSayHowToTurnItOn"
@@ -14196,8 +14272,8 @@
   },
   {
     "file": "Strata/Window/PaneSearch.swift",
-    "find": "search = FolderSearch(path: path, indexed: indexed, leavingOut: leftOut, queue: scans)",
-    "replace": "search = FolderSearch(path: path, indexed: indexed, queue: scans)",
+    "find": "search = FolderSearch(path: path, indexed: indexed, leavingOut: leftOut, queue: owner.scans)",
+    "replace": "search = FolderSearch(path: path, indexed: indexed, queue: owner.scans)",
     "rule": "The index switch: a folder read for a search leaves out what the index would",
     "tests": "IndexSwitchTests/withTheIndexOffAFolderItWouldCoverIsSearchedDirectlyWithoutTheFoldersItLeavesOut"
   },
@@ -14904,8 +14980,8 @@
   },
   {
     "file": "Strata/Index/FileIndex.swift",
-    "find": "                && !isUnreadLocked(store, child) {",
-    "replace": "                && true {",
+    "find": "guard store.isDirectory(child), !isExcludedLocked(store, child), !isUnreadLocked(store, child) else { return }",
+    "replace": "guard store.isDirectory(child), !isExcludedLocked(store, child) else { return }",
     "rule": "Folders that are only in the cloud: a folder not read is given no size among its parent's folders",
     "tests": "IndexFolderReadsTests/aFolderTheIndexHoldsWithoutHavingReadItShowsNoSizeUntilAsked"
   },
@@ -14995,8 +15071,8 @@
   },
   {
     "file": "Strata/Index/IndexWorker.swift",
-    "find": "        didSet { reads.alwaysWait(for: config?.roots ?? []) }",
-    "replace": "        didSet {}",
+    "find": "            reads.alwaysWait(for: config?.roots ?? [])",
+    "replace": "",
     "rule": "Folders that stop answering: a root that does not answer is waited for, so no index is made without it",
     "tests": "IndexFolderReadsTests/aRootThatDoesNotAnswerIsWaitedForSoNoIndexIsMadeWithoutIt"
   },
@@ -16088,7 +16164,7 @@
     "tests": "IndexDeltaTests/foldingRetiresOnlyDurableBatchesAndResumesBetweenBoundedTransactions"
   },
   {
-    "file": "Strata/Index/IndexPersistence.swift",
+    "file": "Strata/Index/IndexBlockReader.swift",
     "find": "for edit in edits { try IndexBlockPatch.apply(edit, to: &block) }",
     "replace": "_ = edits",
     "rule": "Index delta transactions replay sparse file changes after reopening",
@@ -17579,5 +17655,152 @@
     "replace": "guard let self, !Task.isCancelled,",
     "rule": "Drop ownership: stopping a sidebar during History registration still presents a late alias failure",
     "tests": "TransferTests/aSidebarStoppedWhileLogging"
+  },
+  {
+    "file": "Strata/Window/PaneSearch.swift",
+    "find": "if query.filtersBySize && changes.affectsFolderSizes(in: scopePath) { return true }",
+    "replace": "",
+    "rule": "An excluded build changes its project's total without updating a size-filtered search",
+    "tests": "PaneSearchTests/aBuildCanMoveItsProjectAcrossASizeFilterWithoutChangingSearchableNames"
+  },
+  {
+    "file": "Strata/Window/PaneSearch.swift",
+    "find": "task = Task { await request.run() }",
+    "replace": "task = Task { [keepPane = pane] in defer { withExtendedLifetime(keepPane) {} }; await request.run() }",
+    "rule": "An outstanding direct folder query keeps a closed pane alive",
+    "tests": "SearchRefreshTests/aPausedDirectSearchReleasesItsPaneBeforeTheScanResumes"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "|| (!isRoot && isBuildOutput(url))",
+    "replace": "",
+    "rule": "Content refresh and scanning read project output documents",
+    "tests": "SemanticProgressTests/refreshAndScanSkipCachesAndRecognizeBuildOutputsOnlyInsideTheRoot"
+  },
+  {
+    "file": "Strata/AI/SemanticIndex.swift",
+    "find": "Set(IndexFolderKind.generatedFolderNames).union([",
+    "replace": "Set<String>([",
+    "rule": "Content search indexes caches excluded by file name search",
+    "tests": "SemanticProgressTests/refreshAndScanSkipCachesAndRecognizeBuildOutputsOnlyInsideTheRoot"
+  },
+  {
+    "file": "Strata/Index/RankedCandidates.swift",
+    "find": "item.score < score : item.id > id",
+    "replace": "item.score < score : item.id < id",
+    "rule": "A bounded search changes the order of tied documents at the result limit",
+    "tests": "SemanticMemoryTests/aLimitedSearchKeepsTheSameWinnersAndPassagesAsAFullStableSort"
+  },
+  {
+    "file": "Strata/AI/SemanticCorpus.swift",
+    "find": "guard vector?.count == dimension else { return }",
+    "replace": "",
+    "rule": "A keyword-only document allocates vector memory for empty rows",
+    "tests": "SemanticMemoryTests/passagesWithoutAnEmbeddingReserveNoVectorBlocksAndCanBeReplaced"
+  },
+  {
+    "file": "Strata/Window/PaneSearch.swift",
+    "find": "let showedNames = query != nil && showNames(byName, total: result.total)",
+    "replace": "let showedNames = false",
+    "rule": "Filename matches wait for a cold content search before appearing",
+    "tests": "PaneSearchTests/namesArriveBeforeContentAndTheCallbackKeepsControl"
+  },
+  {
+    "file": "Strata/Index/FolderSearch.swift",
+    "find": "storage.lookupScope(root.path).map",
+    "replace": "storage.lookup(root.path).map",
+    "rule": "A direct search loses a nested index's folder totals under a shorter system path",
+    "tests": "IndexFolderSearchOwnershipTests/searchingAboveAWorkerRootReusesItsNamesAndTotalsWithEitherPathSpelling"
+  },
+  {
+    "file": "Strata/Index/IndexNameCache.swift",
+    "find": "if sharing, let stored = bytes.withUnsafeBufferPointer",
+    "replace": "if false, let stored = bytes.withUnsafeBufferPointer",
+    "rule": "Repeated names keep redundant copies of their bytes",
+    "tests": "IndexNameCacheTests/onlyTheNameBytesAreSharedAcrossRows"
+  },
+  {
+    "file": "Strata/Index/IndexNameCache.swift",
+    "find": "boundaries?.areConsecutive(start, end) == true",
+    "replace": "boundaries?.contains(start) == true",
+    "rule": "A saved shared name references only a prefix of a previous name",
+    "tests": "IndexNameCacheTests/previousRangesMustMatchBothBoundariesOfOneLiteral"
+  },
+  {
+    "file": "Strata/Index/IndexRanks.swift",
+    "find": "block.before + (block.members & (bit - 1)).nonzeroBitCount",
+    "replace": "(block.members & (bit - 1)).nonzeroBitCount",
+    "rule": "Folder size and compaction lookups lose rows preceding the current word",
+    "tests": "IndexSizesTests/rankIncludesEarlierWords"
+  },
+  {
+    "file": "Strata/Index/IndexBlockReader.swift",
+    "find": "layout.accepts(offset: starts[i], length: lengths[i])",
+    "replace": "layout.accepts(offset: UInt32(layout.byteCount), length: lengths[i])",
+    "rule": "Conversion ignores the original offset of a repeated name",
+    "tests": "IndexNameCacheTests/conversionValidatesOriginalRangesBeforeSharingTheNames"
+  },
+  {
+    "file": "Strata/Index/IndexBlockReader.swift",
+    "find": "guard layout.byteCount == pool.count else",
+    "replace": "guard layout.byteCount <= pool.count else",
+    "rule": "Conversion accepts unused name bytes after the last row",
+    "tests": "IndexNameCacheTests/conversionValidatesOriginalRangesBeforeSharingTheNames"
+  },
+  {
+    "file": "Strata/Index/IndexByteColumn.swift",
+    "find": "guard index < words.count, seen.insert(index) else",
+    "replace": "guard index < words.count else",
+    "rule": "A saved byte count lets two files update the same large value",
+    "tests": "IndexSizesTests/invalidReferencesAreRejectedBeforeLoadingAnyLargeValues"
+  },
+  {
+    "file": "Strata/Index/IndexByteColumn.swift",
+    "find": "return count == highest + 1 ? count : nil",
+    "replace": "return count",
+    "rule": "A saved byte count skips a slot and reads beyond the large values",
+    "tests": "IndexSizesTests/invalidReferencesAreRejectedBeforeLoadingAnyLargeValues"
+  },
+  {
+    "file": "Strata/Index/IndexByteColumn.swift",
+    "find": "if word < 0 { wide[Int(~word)] = newValue }",
+    "replace": "if word < 0 { wide[Int(~word)] = min(Int64(Int32.max), newValue) }",
+    "rule": "A file that grows again loses the high bits of its size",
+    "tests": "IndexSizesTests/shrinkingAndRegrowingLargeFilesReusesTheirOwnSlotsUntilCompaction"
+  },
+  {
+    "file": "Strata/Index/IndexByteColumn.swift",
+    "find": "if value >= 0, value <= Int32.max { return Int32(value) }",
+    "replace": "if value >= 0, value < Int32.max { return Int32(value) }",
+    "rule": "A value that fits at the size boundary still gets a separate slot",
+    "tests": "IndexSizesTests/shrinkingAndRegrowingLargeFilesReusesTheirOwnSlotsUntilCompaction"
+  },
+  {
+    "file": "Strata/Index/IndexRanks.swift",
+    "find": "return block * Self.width + bits.trailingZeroBitCount == last",
+    "replace": "return block * Self.width + bits.trailingZeroBitCount <= last",
+    "rule": "A saved shared name crosses two literals in the next word",
+    "tests": "IndexNameCacheTests/onlyCompleteLiteralsCanBeSharedAcrossWordBoundaries"
+  },
+  {
+    "file": "Strata/Index/IndexStore.swift",
+    "find": "let other = short == path ? PathSpelling.system(path) : short",
+    "replace": "let other = PathSpelling.system(path)",
+    "rule": "A direct scan drops its own files when a filter uses the system spelling",
+    "tests": "IndexFolderSearchOwnershipTests/searchingAboveAWorkerRootReusesItsNamesAndTotalsWithEitherPathSpelling"
+  },
+  {
+    "file": "Strata/Index/FolderSearch.swift",
+    "find": "scan.refreshTotals(from: parts)",
+    "replace": "_ = parts",
+    "rule": "A reusable scan stops updating parent sizes when an indexed project changes",
+    "tests": "IndexFolderSearchOwnershipTests/searchingAboveAWorkerRootReusesItsNamesAndTotalsWithEitherPathSpelling"
+  },
+  {
+    "file": "Strata/Index/NaturalQuery.swift",
+    "find": "let asked = PathSpelling.short(path), indexed = PathSpelling.short(root)",
+    "replace": "let asked = path, indexed = root",
+    "rule": "An absolute path filter skips a nested index when its prefix differs",
+    "tests": "IndexFolderSearchOwnershipTests/searchingAboveAWorkerRootReusesItsNamesAndTotalsWithEitherPathSpelling"
   }
 ]

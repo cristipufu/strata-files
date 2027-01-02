@@ -18,6 +18,101 @@ struct SemanticMemoryTests {
         return config
     }
 
+    @Test func aLimitedSearchKeepsTheSameWinnersAndPassagesAsAFullStableSort() throws {
+        let root = URL(filePath: "/documents", directoryHint: .isDirectory)
+        let policy = ContentIndexScope(roots: [root]).current
+        let stamp = FileStamp(size: 100, modified: 0)
+        let other = IndexedFile.Pending.Chunk(text: "other", start: 0, pages: [], terms: [], counts: [],
+                                              length: 60, word: nil, sentence: nil)
+        var corpus = SemanticCorpus(sentences: false)
+        for number in 0..<211 {
+            let count = UInt8(1 + (number * 13) % 31)
+            let match = IndexedFile.Pending.Chunk(text: "quartz", start: 1, pages: [], terms: [Terms.hash("quartz")],
+                                                 counts: [count], length: 60, word: nil, sentence: nil)
+            let chunks = number.isMultiple(of: 2) ? [other, match] : [match, other]
+            corpus.store(.init(stamp: stamp, title: nil, chunks: chunks), at: "/documents/note-\(number).txt")
+        }
+        let ranking = try #require(SemanticRanking(terms: ["quartz"], embedding: PassageEmbedding(), corpus: corpus,
+                                                  folder: nil, policy: policy))
+        let sorted = ranking.candidates.sorted { $0.keyword > $1.keyword }
+        try #require(sorted.count == 211)
+        for limit in [0, 1, 15, 100, Int.max] {
+            let result = try #require(ranking.select(in: corpus, limit: limit, minimumScore: 0))
+            let expected = sorted.prefix(limit)
+            #expect(result.winners.map(\.candidate.path) == expected.map(\.path))
+            #expect(result.winners.map(\.score) == expected.map { 0.4 * $0.keyword.squareRoot() })
+            #expect(result.winners.allSatisfy {
+                corpus.passage(at: $0.candidate.path, position: $0.position)?.text == "quartz"
+            })
+        }
+    }
+
+    private func basis(_ dimension: Int, _ first: Float) -> [Float] {
+        [first] + Array(repeating: 0, count: dimension - 1)
+    }
+
+    private func record(_ first: Float?) -> IndexedFile.Pending {
+        let word = first.map { Half.encode(basis(Embedder.wordDimension, $0)) }
+        let sentence = first.map { Half.encode(basis(Embedder.sentenceDimension, -$0)) }
+        let passage = IndexedFile.Pending.Chunk(text: "row", start: 0, pages: [], terms: [], counts: [],
+                                                length: 1, word: word, sentence: sentence)
+        return IndexedFile.Pending(stamp: FileStamp(size: 3, modified: 1), title: nil, chunks: [passage])
+    }
+
+    @Test func passagesWithoutAnEmbeddingReserveNoVectorBlocksAndCanBeReplaced() throws {
+        var corpus = SemanticCorpus(sentences: true)
+        let empty = record(nil)
+        for id in 0...1024 { corpus.store(empty, at: "/\(id)") }
+        #expect(corpus.vectorStorageBytes == (0, 0))
+        #expect(try #require(corpus.document(at: "/790")?.chunks.first).word.isEmpty)
+        let query = PassageEmbedding(word: basis(Embedder.wordDimension, 1), sentence: basis(Embedder.sentenceDimension, 1))
+        var expected = [Float](repeating: 0, count: 1025)
+        #expect(corpus.similarities(to: query).word == expected)
+        corpus.store(record(1), at: "/12")
+        corpus.store(record(-1), at: "/1024")
+        expected[12] = 1
+        expected[1024] = -1
+        let actual = corpus.similarities(to: query)
+        #expect(actual.word == expected)
+        #expect(actual.sentence == expected.map { -$0 })
+        #expect(try #require(corpus.document(at: "/511")?.chunks.first).sentence.isEmpty)
+        #expect(try #require(corpus.document(at: "/512")?.chunks.first).word.isEmpty)
+        let kept = try #require(corpus.retaining(["/511", "/512"]))
+        #expect(kept.vectorStorageBytes == (0, 0))
+    }
+
+    @Test func scoringAndRecyclingPreserveRowsAcrossVectorBlocks() throws {
+        let query = PassageEmbedding(word: basis(Embedder.wordDimension, 1), sentence: basis(Embedder.sentenceDimension, 1))
+        var corpus = SemanticCorpus(sentences: true)
+        let positive = record(1)
+        for id in 0...1024 { corpus.store(positive, at: "/\(id)") }
+        let checkpoint = corpus
+        corpus.remove("/511")
+        corpus.store(record(nil), at: "/new")
+        corpus.store(record(-1), at: "/512")
+        corpus.remove("/1024")
+
+        var expected = [Float](repeating: 1, count: 1025)
+        expected[511] = 0
+        expected[512] = -1
+        expected[1024] = 0
+        let actual = corpus.similarities(to: query)
+        #expect(actual.word == expected)
+        #expect(actual.sentence == expected.map { -$0 })
+        let scoped = corpus.similarities(to: query, for: corpus.files.filter { $0.key == "/512" })
+        try #require(scoped.word.count == expected.count && scoped.sentence.count == expected.count)
+        #expect(scoped.word[512] == -1 && scoped.sentence[512] == 1)
+        #expect(scoped.word.prefix(512).allSatisfy { $0 == 0 })
+        #expect(scoped.sentence.prefix(512).allSatisfy { $0 == 0 })
+        #expect(checkpoint.similarities(to: query).word.allSatisfy { $0 == 1 })
+        #expect(try #require(corpus.document(at: "/new")?.chunks.first).word.isEmpty)
+        let kept = try #require(corpus.retaining(["/512"]))
+        #expect(kept.files["/512"]?.revision == corpus.files["/512"]?.revision)
+        #expect(kept.similarities(to: query).word == [-1])
+        #expect(kept.similarities(to: query).sentence == [1])
+        #expect(kept.document(at: "/512")?.chunks.first?.text == "row")
+    }
+
     @Test func disabledSentenceEmbeddingsUseNoStorageAndKeepSearchResults() async throws {
         let tree = try TestTree("store/")
         try SemanticFixture.write(SemanticFixture.make(passages: 100, sentences: false, root: tree.root), to: tree.url("store"))

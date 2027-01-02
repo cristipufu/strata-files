@@ -20,6 +20,7 @@ package nonisolated struct ProcessUsage: Codable {
     }
 
     package static func peakBytes(pid: pid_t) throws -> UInt64 { try read(pid: pid).ri_lifetime_max_phys_footprint }
+    package static func footprintBytes(pid: pid_t) throws -> UInt64 { try read(pid: pid).ri_phys_footprint }
 
     package init(pid: pid_t) throws {
         let info = try Self.read(pid: pid)

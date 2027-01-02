@@ -20,12 +20,16 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
     /// How long a thread kept for reading stays once nothing has used it: a scan uses many, the hours after it one.
     package static let idleLife: TimeInterval = 30
     private static let glance: TimeInterval = 0.05
+    /// Finish the current folder before yielding. One very large listing can exceed this budget.
+    package static let batchBytes = 1 << 20
 
     /// One folder, or one item, as read: how the read ended, and what it found.
     package struct Listing: Sendable {
         package var status: Int32
         package var items: [ScannedItem] = []
         package var names: [UInt8] = []
+
+        var storageBytes: Int { items.capacity * MemoryLayout<ScannedItem>.stride + names.capacity }
 
         package init(status: Int32, items: [ScannedItem] = [], names: [UInt8] = []) {
             self.status = status
@@ -39,6 +43,7 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
     private let stopGrace: UInt64
     private let idleLife: UInt64
     private let mostGivenUp: Int
+    let batchBytes: Int
     private let now: @Sendable () -> UInt64
     private let shared = OSAllocatedUnfairLock(initialState: Shared())
 
@@ -89,6 +94,7 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
         let priority = qos_class_self()
         private let lock = NSLock()
         private var listings: [Listing] = []
+        private var remaining: Int
         private var finished = false
         private var standing = Standing.waitedFor
         /// When the reads last got further, by the thread that reads: at first, when they were asked for.
@@ -97,9 +103,10 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
         /// threads at once, and is gone once nobody waits: reads left behind then stop as soon as they can.
         private var shouldStop: (() -> Bool)?
 
-        init(_ kind: Kind, _ paths: [String], asked: UInt64) {
+        init(_ kind: Kind, _ paths: [String], budget: Int, asked: UInt64) {
             self.kind = kind
             self.paths = paths
+            remaining = budget
             progressed = asked
         }
 
@@ -112,7 +119,7 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
         }
 
         var shouldStopNow: Bool {
-            lock.withLock { shouldStop?() ?? true }
+            lock.withLock { finished || (shouldStop?() ?? true) }
         }
 
         var lastProgress: UInt64 {
@@ -133,6 +140,8 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
                 if case .waitedFor = standing {
                     listings.append(listing)
                     progressed = time
+                    remaining -= listing.storageBytes
+                    if remaining <= 0 { finished = true }
                 }
                 return standing
             }
@@ -148,6 +157,7 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
 
         /// What was read, once the reads are over.
         var delivered: [Listing] { lock.withLock { listings } }
+        var remainingBytes: Int { lock.withLock { remaining } }
 
         /// Stops waiting for reads that were told to stop and have not, unless they are over. What was read is
         /// taken along, and nothing is held against the folder under way, which may be slow and no more.
@@ -183,8 +193,10 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
                  readItem: @escaping IndexWorker.ItemRead = BulkDirectoryReader.readItem,
                  patience: TimeInterval = IndexFolderReads.patience, stopGrace: TimeInterval = IndexFolderReads.stopGrace,
                  mostGivenUp: Int = IndexFolderReads.mostGivenUp, idleLife: TimeInterval = IndexFolderReads.idleLife,
+                 batchBytes: Int = IndexFolderReads.batchBytes,
                  now: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
         self.now = now
+        self.batchBytes = max(1, batchBytes)
         readers = Readers(folder: readFolder, scannedFolder: readScannedFolder, item: readItem)
         self.patience = IndexQuietWait.nanoseconds(patience)
         self.stopGrace = IndexQuietWait.nanoseconds(stopGrace)
@@ -205,17 +217,21 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
     /// Lists `path` as `BulkDirectoryReader.read` does, appending to `items` and `names`. `ETIMEDOUT` when the read
     /// was given up, or the folder is one that has not answered yet; `ECANCELED` when it was told to stop.
     package func read(_ path: String, items: inout [ScannedItem], names: inout [UInt8], shouldStop: () -> Bool) -> Int32 {
-        Self.add(perform(.folder, [path], shouldStop: shouldStop)[0], to: &items, &names)
+        Self.add(readFolder(path, shouldStop: shouldStop), to: &items, &names)
     }
 
-    /// One handoff for a repair batch. Each path still has its own progress, timeout and cancellation.
-    func readFolders(_ paths: [String], shouldStop: () -> Bool) -> [Listing] {
+    func readFolder(_ path: String, shouldStop: () -> Bool) -> Listing {
+        perform(.folder, [path], shouldStop: shouldStop)[0]
+    }
+
+    /// A nonempty prefix for nonempty input, ending after the listing that reaches the byte budget.
+    /// Each path still has its own progress, timeout and cancellation.
+    func readFolderBatch(_ paths: [String], shouldStop: () -> Bool) -> [Listing] {
         perform(.folder, paths, shouldStop: shouldStop)
     }
 
-    /// The same for the folders a full scan reads next, one after another on one thread: a scan reads so many that
-    /// handing each over by itself would cost more than reading it. What follows a read told to stop is cancelled too.
-    package func readScanned(_ paths: [String], shouldStop: () -> Bool) -> [Listing] {
+    /// The same prefix rule for a scan. Small folders share a handoff to the reader thread.
+    package func readScanBatch(_ paths: [String], shouldStop: () -> Bool) -> [Listing] {
         perform(.scannedFolder, paths, shouldStop: shouldStop)
     }
 
@@ -248,15 +264,16 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
         return listing.status
     }
 
-    /// One listing for each of `paths`, in order. A folder given up on costs its own patience and no more: what
-    /// comes after it is read on another thread.
+    /// Read in order until the budget is spent. When a folder times out another thread can use
+    /// the remaining budget. Cancellation marks all remaining paths as cancelled.
     private func perform(_ kind: Kind, _ paths: [String], shouldStop: () -> Bool) -> [Listing] {
         var listings: [Listing] = []
         listings.reserveCapacity(paths.count)
+        var budget = batchBytes
         var toldToStop = false
         while listings.count < paths.count, !toldToStop {
             // Their patience runs from when the reads are asked for.
-            let request = Request(kind, Array(paths[listings.count...]), asked: now())
+            let request = Request(kind, Array(paths[listings.count...]), budget: budget, asked: now())
             let lane = takeLane()
             // The reads ask it too, where they run, for as long as this waits and no longer.
             let waited = withoutActuallyEscaping(shouldStop) { shouldStop -> Waited in
@@ -270,13 +287,14 @@ nonisolated package final class IndexFolderReads: @unchecked Sendable {
             case .answered:
                 giveBack(lane)
                 listings += request.delivered
-                // Reads that end early were told to stop.
                 toldToStop = listings.count < paths.count
             case .leftBehind(let read, let stopped):
                 listings += read
                 listings.append(Listing(status: stopped ? ECANCELED : ETIMEDOUT))
                 toldToStop = stopped
             }
+            budget = request.remainingBytes
+            if budget <= 0 { return listings }
         }
         while listings.count < paths.count { listings.append(Listing(status: ECANCELED)) }
         return listings

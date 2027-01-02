@@ -1,5 +1,4 @@
 import Foundation
-import os
 #if canImport(StrataModel)
 import StrataModel
 #endif
@@ -69,7 +68,7 @@ nonisolated package struct IndexRefreshPass {
 }
 
 /// Walks a folder or subtree in place, prefetching sibling wavefronts in parallel and reconciling each listing with `IndexStore`.
-nonisolated package struct IndexReconciler: @unchecked Sendable {
+nonisolated package struct IndexReconciler: Sendable {
     package typealias Folder = IndexRefreshPass.Folder
 
     /// Every folder and item is read through this, so one that stops answering holds nothing up.
@@ -87,15 +86,11 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         return true
     }
 
-    private struct PrefetchedFolder: Sendable {
-        let error: Int32
-        let listing: FolderListing?
+    private typealias FolderListing = IndexFolderListing
 
-        static func result(for path: String, status: Int32, items: [ScannedItem], names: [UInt8]) -> Self {
-            Self(error: status, listing: status == 0 ? FolderListing(items: items, names: names, path: path) : nil)
-        }
-    }
-
+    private typealias PrefetchedFolder = IndexFolderPrefetch.Result
+    private static let minimumParallelFolders = 2
+    private static let minimumBackgroundFolders = 4
     private static let prefetchBatchLimit = 256
 
     package func refreshFolder(_ id: Int32, _ path: String, deep: Bool, names: Set<String>? = nil,
@@ -104,29 +99,13 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         var readAroundATree = false
         var work: [(folder: Folder, deep: Bool)] = [((id, path), deep)]
         var prefetched: [Int32: PrefetchedFolder] = [:]
-        let inFlightGroup = DispatchGroup()
-        var inFlightFolders: [Folder] = []
-        var inFlightResults: OSAllocatedUnfairLock<[PrefetchedFolder?]>?
-        var inFlightCancelled: OSAllocatedUnfairLock<Bool>?
+        var inFlight: IndexFolderPrefetch?
         func collectBackgroundPrefetch() {
-            guard !inFlightFolders.isEmpty else { return }
-            inFlightGroup.wait()
-            let folders = inFlightFolders
-            inFlightFolders.removeAll(keepingCapacity: true)
-            let fetched = inFlightResults?.withLock { $0 } ?? []
-            let wasCancelled = inFlightCancelled?.withLock { $0 } ?? false
-            inFlightResults = nil
-            inFlightCancelled = nil
-            guard !wasCancelled else { return }
-            for (index, folder) in folders.enumerated() where index < fetched.count {
-                if let result = fetched[index] {
-                    prefetched[folder.id] = result
-                }
-            }
+            guard let batch = inFlight?.wait() else { return }
+            inFlight = nil
+            if !batch.cancelled { prefetched = batch.byID }
         }
-        defer {
-            inFlightGroup.wait()
-        }
+        defer { inFlight?.cancelAndWait() }
         var changed = false
         while var next = work.popLast() {
             if !prefetched.isEmpty, prefetched[next.folder.id] == nil {
@@ -136,12 +115,12 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                     prefetched.removeAll(keepingCapacity: true)
                     collectBackgroundPrefetch()
                 }
-            } else if prefetched.isEmpty, !inFlightFolders.isEmpty {
+            } else if prefetched.isEmpty, inFlight != nil {
                 collectBackgroundPrefetch()
             }
             if pass.interrupted || stopForQuit(&pass) { break }
             if prefetched.isEmpty, !work.isEmpty {
-                prefetchFolders(current: &next, remaining: &work, rootID: id, rootNames: names, pass: pass,
+                prefetchFolders(current: &next, remaining: &work, rootID: id, rootNames: names, pass: pass, in: store,
                                 into: &prefetched)
             }
             let folder = next.folder
@@ -151,6 +130,12 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                 if let changes = readFolder(folder.id, folder.path, selectedNames: selectedNames,
                                             prefetched: preloaded, allPathsChanged: pass.changes == .all,
                                             in: store, config: config, pass: &pass) {
+                    if folder.id == id, !changes.changed, !changes.wasPartial,
+                       store.read({ $0.isLive(folder.id) && $0.summarizesFiles(in: folder.id) }) {
+                        // A rename or date-only edit can change a scoped search with identical totals.
+                        // A large burst can already have collapsed its file names to a folder event.
+                        pass.changes.insert(folder.path, hiddenOrNoise: true, affectsCapacity: false)
+                    }
                     changed = changed || changes.changed
                     if changes.nonNoiseChanged { pass.nonNoiseChanged = true }
                     pass.changes.formUnion(changes.paths)
@@ -166,12 +151,9 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                 if toRead.count != children.count { readAroundATree = true }
                 work.append(contentsOf: toRead.map { ($0, true) })
             }
-            if !prefetched.isEmpty, inFlightFolders.isEmpty, !work.isEmpty, !pass.interrupted, !shouldStopRefresh() {
-                startBackgroundPrefetch(from: work, rootID: id, rootNames: names, pass: pass, prefetched: prefetched,
-                                        group: inFlightGroup,
-                                        inFlightFolders: &inFlightFolders,
-                                        inFlightResults: &inFlightResults,
-                                        inFlightCancelled: &inFlightCancelled)
+            if !prefetched.isEmpty, inFlight == nil, !work.isEmpty, !pass.interrupted, !shouldStopRefresh() {
+                inFlight = startPrefetch(from: work, rootID: id, rootNames: names, pass: pass, in: store,
+                                         minimum: Self.minimumBackgroundFolders, excluding: prefetched)
             }
         }
         if deep, !pass.interrupted, !readAroundATree { pass.finishedDeepRead(path) }
@@ -192,53 +174,30 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         return folders.filter { !waiting.contains($0.id) }
     }
 
-    private func startBackgroundPrefetch(from work: [(folder: Folder, deep: Bool)],
-                                         rootID: Int32, rootNames: Set<String>?, pass: IndexRefreshPass,
-                                         prefetched: [Int32: PrefetchedFolder],
-                                         group: DispatchGroup,
-                                         inFlightFolders: inout [Folder],
-                                         inFlightResults: inout OSAllocatedUnfairLock<[PrefetchedFolder?]>?,
-                                         inFlightCancelled: inout OSAllocatedUnfairLock<Bool>?) {
-        let foldersToRead = selectPrefetchCandidates(from: work, rootID: rootID, rootNames: rootNames,
-                                                     pass: pass, excluding: prefetched)
-        let workers = min(foldersToRead.count, IndexScanner.maintenanceReaders)
-        guard foldersToRead.count >= 4, workers >= 2 else { return }
-        let results = OSAllocatedUnfairLock(initialState: [PrefetchedFolder?](repeating: nil, count: foldersToRead.count))
-        let batchCancelled = OSAllocatedUnfairLock(initialState: false)
-        inFlightFolders = foldersToRead
-        inFlightResults = results
-        inFlightCancelled = batchCancelled
-        readPrefetchBatch(foldersToRead, workers: workers, group: group,
-                          results: results, batchCancelled: batchCancelled)
+    private func startPrefetch(from work: [(folder: Folder, deep: Bool)],
+                               rootID: Int32, rootNames: Set<String>?, pass: IndexRefreshPass, in store: IndexStore,
+                               minimum: Int, excluding prefetched: [Int32: PrefetchedFolder] = [:]) -> IndexFolderPrefetch? {
+        guard work.count >= minimum, IndexScanner.maintenanceReaders >= Self.minimumParallelFolders else { return nil }
+        let folders = selectPrefetchCandidates(from: work, rootID: rootID, rootNames: rootNames,
+                                               pass: pass, excluding: prefetched)
+        guard folders.count >= minimum else { return nil }
+        return IndexFolderPrefetch(folders, in: store, reads: reads, workers: IndexScanner.maintenanceReaders,
+                                   shouldStop: shouldStopRefresh)
     }
 
     private func prefetchFolders(current: inout (folder: Folder, deep: Bool),
                                  remaining: inout [(folder: Folder, deep: Bool)],
-                                 rootID: Int32, rootNames: Set<String>?, pass: IndexRefreshPass,
+                                 rootID: Int32, rootNames: Set<String>?, pass: IndexRefreshPass, in store: IndexStore,
                                  into prefetched: inout [Int32: PrefetchedFolder]) {
         let takeCount = min(Self.prefetchBatchLimit - 1, remaining.count)
         let startIndex = remaining.count - takeCount
         var window = Array(remaining[startIndex...])
         window.append(current)
 
-        let foldersToRead = selectPrefetchCandidates(from: window, rootID: rootID, rootNames: rootNames, pass: pass)
-        let workers = min(foldersToRead.count, IndexScanner.maintenanceReaders)
-        guard foldersToRead.count >= 2, workers >= 2 else { return }
-        let results = OSAllocatedUnfairLock(initialState: [PrefetchedFolder?](repeating: nil, count: foldersToRead.count))
-        let batchCancelled = OSAllocatedUnfairLock(initialState: false)
-        readPrefetchBatch(foldersToRead, workers: workers,
-                          results: results, batchCancelled: batchCancelled)
-
-        let fetched = results.withLock { $0 }
-        let wasCancelled = batchCancelled.withLock { $0 }
-        for (index, folder) in foldersToRead.enumerated() {
-            if let result = fetched[index] {
-                prefetched[folder.id] = result
-            } else if wasCancelled {
-                prefetched[folder.id] = PrefetchedFolder(error: ECANCELED, listing: nil)
-            }
-        }
-        if wasCancelled {
+        guard let batch = startPrefetch(from: window, rootID: rootID, rootNames: rootNames,
+                                        pass: pass, in: store, minimum: Self.minimumParallelFolders)?.wait() else { return }
+        prefetched = batch.byID
+        if batch.cancelled {
             let unfinished = window.filter { entry in
                 guard let result = prefetched[entry.folder.id] else { return true }
                 return result.error == ECANCELED
@@ -257,7 +216,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
 
     private func selectPrefetchCandidates(from entries: [(folder: Folder, deep: Bool)],
                                           rootID: Int32, rootNames: Set<String>?, pass: IndexRefreshPass,
-                                          excluding prefetched: [Int32: PrefetchedFolder] = [:]) -> [Folder] {
+                                          excluding prefetched: [Int32: PrefetchedFolder]) -> [Folder] {
         let cap = min(Self.prefetchBatchLimit, entries.count)
         var candidates: [Folder] = []
         candidates.reserveCapacity(cap)
@@ -275,32 +234,17 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         return candidates
     }
 
-    private func readPrefetchBatch(_ foldersToRead: [Folder], workers: Int,
-                                   group: DispatchGroup? = nil,
-                                   results: OSAllocatedUnfairLock<[PrefetchedFolder?]>,
-                                   batchCancelled: OSAllocatedUnfairLock<Bool>) {
-        BulkDirectoryReader.readBatch(
-            foldersToRead, workers: workers, qos: .utility, group: group,
-            path: { $0.path }, read: { [reads] path, items, names, shouldStop in
-                reads.read(path, items: &items, names: &names, shouldStop: shouldStop)
-            },
-            shouldStop: shouldStopRefresh,
-            results: results, cancelled: batchCancelled
-        ) { folder, error, items, names in
-            PrefetchedFolder.result(for: folder.path, status: error, items: items, names: names)
-        }
-    }
-
     /// Reconcile one bounded set of independent listings. The cursor will visit any new
     /// directories at their appended IDs, so a newly discovered tree cannot monopolize this batch.
     func repair(_ batch: IndexRepair.Batch, in store: IndexStore, config: IndexConfig,
                 pass: inout IndexRefreshPass) -> Int {
         let folders = batch.folders
         guard !folders.isEmpty else { return batch.end }
-        let listings = reads.readFolders(folders.map(\.path), shouldStop: shouldStopRefresh)
+        let listings = reads.readFolderBatch(folders.map(\.path), shouldStop: shouldStopRefresh)
         for (folder, result) in zip(folders, listings) {
             guard !stopForQuit(&pass) else { return Int(folder.id) }
-            let listing = PrefetchedFolder.result(for: folder.path, status: result.status, items: result.items, names: result.names)
+            let listing = PrefetchedFolder.prepare(result, at: folder.path,
+                                                   summarizing: store.read { $0.summarizesFiles(in: folder.id) })
             let changes = readFolder(folder.id, folder.path, prefetched: listing, allPathsChanged: pass.changes == .all,
                                      in: store, config: config, pass: &pass)
             if let changes { pass.changes.formUnion(changes.paths) }
@@ -317,7 +261,8 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                 if becameUnread { pass.changes.insert(folder.path, descendants: false) }
             }
         }
-        return batch.end
+        // A wide folder may have spent the byte budget. Resume at the first unread folder.
+        return listings.count < folders.count ? Int(folders[listings.count].id) : batch.end
     }
 
     private func readFolder(_ id: Int32, _ path: String, selectedNames: Set<String>? = nil,
@@ -326,7 +271,12 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                             pass: inout IndexRefreshPass) -> FolderChanges? {
         // A folder never read is read whole at its first change, whatever the change names: everything else in it is
         // as new to the index. Its named items are read by themselves only if it still cannot be listed.
-        let neverRead = selectedNames != nil && store.read { $0.flags[Int(id)] & IndexStore.Flag.unreadDirectory != 0 }
+        // A named file has no previous value in a summarized folder. Only a complete listing of
+        // this one directory can replace its contribution, including removals and renames.
+        let flags = store.read { $0.flags[Int(id)] }
+        let summarizing = flags & IndexStore.Flag.summarized != 0
+        let selectedNames = summarizing ? nil : selectedNames
+        let neverRead = selectedNames != nil && flags & IndexStore.Flag.unreadDirectory != 0
         var listing = neverRead ? nil : selectedNames.flatMap { readSelected($0, in: path, id: id, store: store, pass: &pass) }
         if listing == nil { listing = prefetched?.listing }
         guard !pass.interrupted else { return nil }
@@ -353,7 +303,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                 listing = readSelected(selectedNames, in: path, id: id, store: store, pass: &pass)
             } else {
                 guard error == 0 else { return nil }
-                listing = FolderListing(items: items, names: names, path: path)
+                listing = FolderListing(items: items, names: names, path: path, summarizing: summarizing)
             }
         }
         guard !pass.interrupted, let listing else { return nil }
@@ -366,6 +316,9 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
             reconcile(listing, with: id, in: &store, config: config, changes: &changes)
             addNew(listing, to: id, in: &store, config: config, changes: &changes, overflowed: &overflowed)
             store.integrateNew(from: firstNew)
+            if let totals = listing.directFiles, store.replaceDirectFiles(totals, in: id) {
+                changes.record(path, noise: true)
+            }
             if listing.selectedNames == nil, store.finishedAllocationRead(of: id) {
                 changes.record(path, descendants: false, hiddenOrNoise: store.isHiddenOrNoise(id),
                                noise: store.isNoise(id))
@@ -378,7 +331,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
 
     private func readSelected(_ requested: Set<String>, in path: String, id: Int32, store: IndexStore,
                               pass: inout IndexRefreshPass) -> FolderListing? {
-        guard !requested.contains(where: IndexStore.Storage.isBuildMarker),
+        guard !requested.contains(where: IndexFolderKind.isBuildMarker),
               !store.read({ $0.hasDirectoryChild(in: id, matching: requested) })
         else { return nil }
         var items: [ScannedItem] = [], names: [UInt8] = []
@@ -390,33 +343,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
             guard error == 0 || error == ENOENT else { return nil }
         }
         guard !stopForQuit(&pass), !items.contains(where: { $0.isDirectory || $0.isSymlink }) else { return nil }
-        return FolderListing(items: items, names: names, path: path, selectedNames: requested)
-    }
-
-    /// One folder as read: its items, their names in one buffer, and each one's own noise (see `IndexStore.ownNoise`).
-    private struct FolderListing: Sendable {
-        let items: [ScannedItem]
-        let names: [UInt8]
-        let ownNoise: [Bool]
-        let selectedNames: Set<String>?
-        /// The folder's path, ending in "/".
-        let prefix: String
-
-        init(items: [ScannedItem], names: [UInt8], path: String, selectedNames: Set<String>? = nil) {
-            self.items = items
-            self.names = names
-            self.selectedNames = selectedNames
-            ownNoise = names.withUnsafeBytes { IndexStore.ownNoise(items, nameBuffer: $0) }
-            prefix = path.hasSuffix("/") ? path : path + "/"
-        }
-
-        func name(of item: ScannedItem) -> String {
-            String(decoding: names[item.nameOffset..<(item.nameOffset + item.nameLength)], as: UTF8.self)
-        }
-
-        func path(of item: ScannedItem) -> String {
-            prefix + name(of: item)
-        }
+        return FolderListing(items: items, names: names, path: path, summarizing: false, selectedNames: requested)
     }
 
     /// What a folder's listing changed in the index, and what's left to read below it.
@@ -424,40 +351,34 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         var wasPartial = false
         private(set) var changed = false
         private(set) var nonNoiseChanged = false
-        var paths = IndexChanges()
-        var needsPath: Bool { paths != .all }
+        private(set) var paths = IndexChanges()
 
-        mutating func record(_ path: String, descendants: Bool = true, hiddenOrNoise: Bool = false,
-                             noise: Bool = false, affectsCapacity: Bool = true) {
+        mutating func record(_ path: @autoclosure () -> String, descendants: Bool = true,
+                             hiddenOrNoise: Bool = false, noise: Bool = false, affectsCapacity: Bool = true) {
             changed = true
             if !noise { nonNoiseChanged = true }
-            paths.insert(path, descendants: descendants, hiddenOrNoise: hiddenOrNoise || noise,
+            paths.insert(path(), descendants: descendants, hiddenOrNoise: hiddenOrNoise || noise,
                          affectsCapacity: affectsCapacity)
         }
 
-        /// Listed items the index doesn't have (or no longer has as they are), with their own noise.
+        /// New and replaced entries carry the classification from their complete parent listing.
         var additions: [ScannedItem] = []
-        var additionNoise: [Bool] = []
+        var additionKinds: [IndexFolderKind] = []
         /// Folders new to the index, to scan in full.
         var newFolders: [(id: Int32, path: String)] = []
         /// Folders already in the index, visited when this listing needs a deep refresh.
         var existingFolders: [(id: Int32, path: String)] = []
 
-        mutating func add(_ item: ScannedItem, noise: Bool) {
+        mutating func add(_ item: ScannedItem, kind: IndexFolderKind) {
             additions.append(item)
-            additionNoise.append(noise)
+            additionKinds.append(kind)
         }
     }
 
     /// The folder is gone: it leaves the index. Whether it was there to leave.
     private static func removeGone(_ id: Int32, from store: inout IndexStore.Storage) -> Bool {
         if store.parent[Int(id)] < 0 {
-            let children = store.children(of: id)
-            let wasRead = store.flags[Int(id)] & IndexStore.Flag.unreadDirectory == 0
-            store.removeChildren(children, of: id)
-            store.flags[Int(id)] |= IndexStore.Flag.unreadDirectory
-            store.refreshAllocationKnown(from: id)
-            return wasRead || !children.isEmpty
+            return store.emptyAndMarkUnread(id)
         }
         let existed = store.flags[Int(id)] & IndexStore.Flag.deleted == 0
         store.remove(id)
@@ -470,7 +391,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                            changes: inout FolderChanges) {
         guard store.firstChild[Int(id)] >= 0 else {
             changes.additions = listing.items
-            changes.additionNoise = listing.ownNoise
+            changes.additionKinds = listing.folderKinds
             return
         }
         var existing = store.children(of: id, matching: listing.selectedNames)
@@ -482,25 +403,27 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                          hidden: store.flags[Int(id)] & IndexStore.Flag.hidden != 0)
         for (index, item) in listing.items.enumerated() {
             guard let old = existing.removeValue(in: listing.names, offset: item.nameOffset, length: item.nameLength, from: store) else {
-                changes.add(item, noise: listing.ownNoise[index])
+                changes.add(item, kind: listing.folderKinds[index])
                 continue
             }
             let childPath = item.isDirectory ? listing.path(of: item) : ""
             let expectedNoise = item.isDirectory
-                && (inherited.noise || listing.ownNoise[index] || (!config.noise.isEmpty && config.noise.contains(childPath)))
+                && (inherited.noise || listing.folderKinds[index].isNoise || (!config.noise.isEmpty && config.noise.contains(childPath)))
             if needsAddingAgain(old, as: item, expectedNoise: expectedNoise, inheritedHidden: inherited.hidden, in: store) {
-                changes.record(changes.needsPath ? (item.isDirectory ? childPath : listing.path(of: item)) : "",
+                changes.record(item.isDirectory ? childPath : listing.path(of: item),
                                hiddenOrNoise: store.isHiddenOrNoise(old),
-                               noise: store.isNoise(old) && ( !item.isDirectory || expectedNoise ))
+                               noise: store.isNoise(old) && (!item.isDirectory || expectedNoise))
                 removals.append(old)
-                changes.add(item, noise: listing.ownNoise[index])
+                changes.add(item, kind: listing.folderKinds[index])
             } else if item.isDirectory {
+                if listing.folderKinds[index] == .generated { store.flags[Int(old)] |= IndexStore.Flag.generated }
+                else { store.flags[Int(old)] &= ~IndexStore.Flag.generated }
                 update(folder: old, at: childPath, to: item, in: &store, config: config,
                        changes: &changes)
             } else {
-                let sizeChanged = store.size[Int(old)] != item.size || store.allocatedSize(old) != item.allocatedSize
+                let sizeChanged = store.sizes[Int(old)].bytes != item.size || store.allocatedSize(old) != item.allocatedSize
                 if sizeChanged || store.mtime[Int(old)] != item.mtime {
-                    changes.record(changes.needsPath ? listing.path(of: item) : "", hiddenOrNoise: store.isHiddenOrNoise(old),
+                    changes.record(listing.path(of: item), hiddenOrNoise: store.isHiddenOrNoise(old),
                                    noise: store.isNoise(old), affectsCapacity: sizeChanged)
                     store.updateFile(old, size: item.size, allocatedSize: item.allocatedSize, mtime: item.mtime,
                                      bytesDelta: &bytesDelta, allocatedDelta: &allocatedDelta, unknownChanged: &unknownChanged)
@@ -512,10 +435,9 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         existing.appendRemaining(to: &removals)
         if !removals.isEmpty {
             for removed in removals {
-                if !changes.needsPath, changes.changed, changes.nonNoiseChanged { break }
-                let removedPath = changes.needsPath ? listing.prefix + store.name(removed) : ""
-                changes.record(removedPath, hiddenOrNoise: store.isHiddenOrNoise(removed),
-                               noise: store.isNoise(removed))
+                if changes.paths == .all, changes.nonNoiseChanged { break }
+                changes.record(listing.prefix + store.name(removed),
+                               hiddenOrNoise: store.isHiddenOrNoise(removed), noise: store.isNoise(removed))
             }
             store.removeChildren(removals, of: id)
         } else if unknownChanged {
@@ -533,6 +455,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
         let noiseChanged = item.isDirectory && expectedNoise != (flags & IndexStore.Flag.noise != 0)
         let swapped = store.fileKey[Int(old)] != 0 && item.fileKey != 0 && store.fileKey[Int(old)] != item.fileKey
         let flagsChanged = (inheritedHidden || item.isHidden) != (flags & IndexStore.Flag.hidden != 0)
+            || item.isPackage != (flags & IndexStore.Flag.package != 0)
             || item.isSymlink != (flags & IndexStore.Flag.symlink != 0)
             || item.isMountPoint != (flags & IndexStore.Flag.mountPoint != 0)
         return store.isDirectory(old) != item.isDirectory || noiseChanged || swapped || flagsChanged
@@ -562,7 +485,7 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
                         changes: inout FolderChanges, overflowed: inout Bool) {
         guard !changes.additions.isEmpty else { return }
         let ids = listing.names.withUnsafeBytes {
-            store.appendChildren(changes.additions, nameBuffer: $0, of: id, ownNoise: changes.additionNoise)
+            store.appendChildren(changes.additions, nameBuffer: $0, of: id, folderKinds: changes.additionKinds)
         }
         guard ids.count == changes.additions.count else {
             for item in changes.additions { changes.record(listing.prefix + listing.name(of: item)) }
@@ -573,16 +496,12 @@ nonisolated package struct IndexReconciler: @unchecked Sendable {
             let childID = ids.lowerBound + Int32(offset)
             if item.isDirectory && !item.isMountPoint {
                 let childPath = listing.prefix + listing.name(of: item)
-                if config.noise.contains(childPath) { store.flags[Int(childID)] |= IndexStore.Flag.noise }
+                if config.noise.contains(childPath) { store.markNoiseFolder(childID) }
                 if !config.leavesOut(childPath) { changes.newFolders.append((childID, childPath)) }
                 changes.record(childPath, hiddenOrNoise: store.isHiddenOrNoise(childID),
                                noise: store.isNoise(childID))
-            } else if changes.needsPath {
-                let childPath = listing.prefix + listing.name(of: item)
-                changes.record(childPath, hiddenOrNoise: store.isHiddenOrNoise(childID),
-                               noise: store.isNoise(childID))
             } else {
-                changes.record("", hiddenOrNoise: store.isHiddenOrNoise(childID),
+                changes.record(listing.prefix + listing.name(of: item), hiddenOrNoise: store.isHiddenOrNoise(childID),
                                noise: store.isNoise(childID))
             }
         }

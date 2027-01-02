@@ -17,6 +17,8 @@ import AppKit
     private(set) var latest = 0
     /// The search running in this pane, stopped when another starts or the pane goes elsewhere.
     private(set) var task: Task<Void, Never>?
+    private var displayedQuery: Destination?
+    private var changeFilter: (text: String, query: NaturalQuery?)?
     private var duplicateSearch: CancelFlag?
     /// The scan behind a search in a folder the index doesn't cover, kept while you keep searching that folder.
     private var folderScan: FolderSearch?
@@ -124,6 +126,8 @@ import AppKit
     /// results at once; a search left behind stops (a Spotlight query would otherwise run on to its time limit).
     func leave(for target: Destination) {
         cancelRefresh()
+        displayedQuery = nil
+        changeFilter = nil
         if target != .duplicates { duplicateSearch?.set() }
         if case .search = target {} else {
             task?.cancel()
@@ -145,40 +149,262 @@ import AppKit
     }
 
     private func runSearch() {
-        guard let p = pane else { return }
+        guard let pane else { return }
         cancelRefresh()
         latest += 1
-        let generation = latest
-        let target = p.destination
-        // Only the latest search runs on: an earlier one (a Spotlight query a keystroke ago) is stopped.
         task?.cancel()
-        task = Task {
-            defer { finished(generation) }
+        let request = SearchRequest(owner: self, pane: pane)
+        task = Task { await request.run() }
+    }
+
+    /// Reading a saved content index can outlive a tab. Hold the services for the
+    /// request, and resolve its original pane only when it is time to show rows.
+    private struct SearchRequest {
+        private weak var owner: PaneSearch?
+        private let services: BrowserServices
+        private let target: Destination
+        private let generation: Int
+        private let revision: Int
+
+        init(owner: PaneSearch, pane: Pane) {
+            self.owner = owner
+            services = owner.services
+            target = pane.destination
+            revision = pane.navigationRevision
+            generation = owner.latest
+        }
+
+        private var currentPane: Pane? {
+            guard let owner, let pane = owner.pane, pane.navigationRevision == revision,
+                  owner.isCurrent(generation, pane, target) else { return nil }
+            return pane
+        }
+
+        func run() async {
+            defer { owner?.finished(generation) }
+            guard currentPane != nil else { return }
             switch target {
             case .search(let text, let scope):
-                await runQuery(text, in: scope, pane: p, generation: generation, target: target)
+                await runQuery(text, in: scope)
             case .recents:
-                await runRecents(in: p, generation: generation, target: target)
+                await runRecents()
             case .folder, .duplicates:
                 break
             }
         }
-    }
 
-    private func runQuery(_ text: String, in scope: URL?, pane p: Pane, generation: Int, target: Destination) async {
-        // Finder tags aren't in the index: Spotlight answers those.
-        if let query = SpotlightQuery.parse(text) {
-            await searchSpotlight(query, in: scope, pane: p, generation: generation, target: target)
-        } else if let scope, await !services.index.covers(scope) {
-            await searchOutsideIndex(text, in: scope, pane: p, generation: generation, target: target)
-        } else {
-            await searchIndex(text, in: scope, pane: p, generation: generation, target: target)
+        private func runQuery(_ text: String, in scope: URL?) async {
+            if let query = SpotlightQuery.parse(text) {
+                await searchSpotlight(query, in: scope)
+            } else if let scope, await !services.index.covers(scope) {
+                guard currentPane != nil else { return }
+                let overlaps = await services.index.overlapsIndexedFolders(scope)
+                guard canSearchDirectly(in: scope, overlaps: overlaps) else { return }
+                await searchDirectly(text, in: scope)
+            } else {
+                await searchIndex(text, in: scope)
+            }
+        }
+
+        private func searchIndex(_ text: String, in scope: URL?) async {
+            guard currentPane != nil else { return }
+            owner?.discardScan()
+            let givenUpBefore = NameRegex.namesGivenUp
+            let understood = await services.index.understand(text, in: scope)
+            guard currentPane != nil else { return }
+            guard let result = understood else {
+                if let pane = currentPane { owner?.showIndexing(pane) }
+                return
+            }
+            let byName = await FileEntry.entries(from: result.hits)
+            guard currentPane != nil else { return }
+            let query = contentQuery(text, interpretation: result.interpretation, in: scope)
+            let showedNames = query != nil && showNames(byName, total: result.total)
+            guard currentPane != nil else { return }
+            let byContent = await contentMatches(query, interpretation: result.interpretation, besides: byName, in: scope)
+            guard let pane = currentPane, let owner else { return }
+            let total = result.total + byContent.count
+            if !showedNames || !byContent.isEmpty {
+                pane.browser.showResults(byName + byContent, total: total)
+                guard currentPane != nil else { return }
+            }
+            owner.displayedQuery = target
+            let scopeName = scope.map { Places.displayName($0, copies: services.copies, names: services.folderNames) }
+            owner.show(summary: PaneSearch.resultsSummary(total: total, in: scopeName, byContent: byContent.count,
+                                                          interpretation: result.interpretation, patternGaveUp: NameRegex.namesGivenUp > givenUpBefore))
+        }
+
+        /// A refresh keeps selected content matches visible while the next results load.
+        private func showNames(_ names: [FileEntry], total: Int) -> Bool {
+            guard !names.isEmpty, let pane = currentPane, let owner, owner.displayedQuery != target,
+                  pane.browser.pending.selection == nil else { return false }
+            pane.browser.showResults(names, total: total)
+            if currentPane != nil { owner.show(summary: String(localized: "Searching…")) }
+            return true
+        }
+
+        private func contentQuery(_ text: String, interpretation: SearchFilter?, in scope: URL?) -> String? {
+            guard services.contentIndex.scope.searches(in: scope) else { return nil }
+            let plainNames = interpretation == nil && IndexQuery.parse(text).searchesContent
+            let query = interpretation?.contentQuery ?? (plainNames ? text : nil)
+            return query.flatMap { $0.count >= 3 ? $0 : nil }
+        }
+
+        /// An interpreted query's kinds, sizes and dates apply to content matches too.
+        private func contentMatches(_ query: String?, interpretation: SearchFilter?, besides byName: [FileEntry],
+                                    in scope: URL?) async -> [FileEntry] {
+            guard let query else { return [] }
+            let hits = await services.contentIndex.search(query, in: scope, limit: 15)
+            guard currentPane != nil, !hits.isEmpty else { return [] }
+            return await Self.additionalEntries(hits.map(\.url), besides: byName, satisfying: interpretation)
+        }
+
+        @concurrent
+        private static func additionalEntries(_ urls: [URL], besides byName: [FileEntry],
+                                              satisfying interpretation: SearchFilter?) async -> [FileEntry] {
+            var structural = interpretation
+            structural?.nameContains = []
+            structural?.keywords = []
+            let known = Set(byName.map { $0.url.lexicallyStandardized.path })
+            let additional = urls.filter { !known.contains($0.lexicallyStandardized.path) }
+            return await PaneSearch.entries(additional).filter { entry in structural.map { $0.matches(entry) } ?? true }
+        }
+
+        private func runRecents() async {
+            let recent = await services.index.recentFiles()
+            guard currentPane != nil else { return }
+            guard recent != nil || services.index.isOn else {
+                if let pane = currentPane { owner?.showIndexOff(pane) }
+                return
+            }
+            let hits = recent ?? []
+            let entries = await FileEntry.entries(from: hits)
+            currentPane?.browser.showResults(entries, total: hits.count)
+        }
+
+        private func searchSpotlight(_ query: SpotlightQuery, in scope: URL?) async {
+            owner?.discardScan()
+            guard !query.unsupportedSourceFilters else {
+                currentPane?.browser.showMessage(symbol: "line.3.horizontal.decrease", title: String(localized: "Filters…"),
+                                                 message: String(localized: "Check the size and date filters. Download origin cannot be combined with name patterns, exclusions or folder filters."))
+                show(summary: "")
+                return
+            }
+            let result = await SpotlightSearch.run(query.predicate, scope: scope)
+            guard currentPane != nil else { return }
+            let entries = await PaneSearch.entries(result.urls)
+            currentPane?.browser.showResults(entries, total: result.total)
+            guard currentPane != nil else { return }
+            var parts: [String]
+            if let scope {
+                let name = Places.displayName(scope, copies: services.copies, names: services.folderNames)
+                parts = [result.total == 0 ? String(localized: "No results in “\(name)”")
+                    : String(localized: "\(result.total) results in “\(name)”", comment: "plural")]
+            } else {
+                parts = [result.total == 0 ? String(localized: "No results on this Mac")
+                    : String(localized: "\(result.total) results on this Mac", comment: "plural")]
+            }
+            parts.append(query.summary)
+            if result.total > result.urls.count {
+                parts.append(String(localized: "first \(result.urls.count) shown", comment: "plural"))
+            }
+            if result.timedOut { parts.append(String(localized: "Spotlight took too long; results may be incomplete")) }
+            show(summary: parts.joined(separator: " · "))
+        }
+
+        /// A folder the index doesn't cover is read directly, unless that would duplicate the first index while it's
+        /// built (and ask for the folders macOS guards in it), or macOS would ask before Strata reads it.
+        private func canSearchDirectly(in scope: URL, overlaps: Bool) -> Bool {
+            guard let pane = currentPane else { return false }
+            // With indexing off we can read the folder immediately.
+            if services.index.isOn, !services.index.isReady, overlaps {
+                owner?.showIndexing(pane)
+                return false
+            }
+            if Privacy.measuringWouldPrompt(scope, browsing: pane.location) {
+                // A saved search or link must not trigger a macOS permission prompt.
+                let name = Places.displayName(scope, copies: services.copies, names: services.folderNames)
+                pane.browser.showMessage(symbol: "lock", title: String(localized: "Open “\(name)” to search it"),
+                                         message: String(localized: "macOS asks before apps read this folder. Open it in Strata Files once, then search it."))
+                show(summary: "")
+                return false
+            }
+            return true
+        }
+
+        private func scan(for scope: URL) async -> FolderSearch? {
+            let path = await FolderSearch.path(of: scope)
+            guard currentPane != nil else { return nil }
+            if let current = owner?.folderScan, current.canServe(path) { return current }
+            let indexed = await services.index.indexedParts(inside: scope)
+            guard currentPane != nil else { return nil }
+            let leftOut = await services.index.foldersLeftOut(below: path)
+            guard currentPane != nil, let owner else { return nil }
+            owner.discardScan()
+            let search = FolderSearch(path: path, indexed: indexed, leavingOut: leftOut, queue: owner.scans)
+            owner.folderScan = search
+            owner.folderScanScope = scope
+            search.start()
+            return search
+        }
+
+        /// Typing in the same folder reuses the scan while matches arrive.
+        private func searchDirectly(_ text: String, in scope: URL) async {
+            guard let search = await scan(for: scope), let waitForScanProgress = owner?.waitForScanProgress else { return }
+            let name = Places.displayName(scope, copies: services.copies, names: services.folderNames)
+            // Avoid flashing “Searching…” when the folder is small.
+            if !search.isFinished { try? await Task.sleep(for: .milliseconds(120)) }
+            guard currentPane != nil else { return }
+            let query = FolderSearch.Query(text, in: search)
+            var shown = -1
+            var lastScannedCount: Int?
+            while currentPane != nil {
+                if let count = lastScannedCount {
+                    // Searching takes the store's read lock, so large scans get more time between queries.
+                    let large = count > PaneSearch.largeScanEntryCount
+                    await waitForScanProgress(large ? PaneSearch.largeScanRefreshInterval : PaneSearch.scanRefreshInterval)
+                    guard currentPane != nil else { return }
+                }
+                let finished = search.isFinished
+                let scanned = search.scannedCount
+                // A stalled reader adds no searchable data. Completion still needs a final query, even for an empty folder.
+                guard finished || lastScannedCount != scanned else { continue }
+                lastScannedCount = scanned
+                let found = await query.results()
+                guard currentPane != nil else { return }
+                if finished || found.total > 0, finished || found.total != shown {
+                    shown = found.total
+                    let entries = await FileEntry.entries(from: found.hits)
+                    currentPane?.browser.showResults(entries, total: found.total)
+                } else if shown < 0 {
+                    shown = 0
+                    currentPane?.browser.showMessage(symbol: "magnifyingglass", title: String(localized: "Searching…"),
+                                                     message: String(localized: "“\(name)” isn’t in the index, so Strata Files is reading it directly."))
+                }
+                guard currentPane != nil else { return }
+                if finished {
+                    var parts = [found.total == 0 ? String(localized: "No results in “\(name)”")
+                        : String(localized: "\(found.total) results in “\(name)”", comment: "plural")]
+                    if let filter = found.interpretation { parts.append(filter.summary) }
+                    parts.append(search.usesIndex ? String(localized: "searched directly, indexed folders from the index")
+                                                  : String(localized: "not indexed, searched directly"))
+                    show(summary: parts.joined(separator: " · "))
+                    if currentPane != nil { owner?.expire(search) }
+                    return
+                }
+                show(summary: String(localized: "Searching “\(name)” directly… \(scanned) items", comment: "plural"))
+            }
+        }
+
+        private func show(summary: String) {
+            guard currentPane != nil else { return }
+            owner?.show(summary: summary)
         }
     }
 
     /// Whether `generation` is still the pane's latest search, and the pane still shows it.
     private func isCurrent(_ generation: Int, _ p: Pane, _ target: Destination) -> Bool {
-        !Task.isCancelled && generation == latest && p.destination == target
+        !Task.isCancelled && generation == latest && p.search === self && p.destination == target
     }
 
     private func showIndexing(_ p: Pane) {
@@ -196,65 +422,6 @@ import AppKit
             message: String(localized: "Search across your Mac, Recents and Duplicates need it. To search a folder, open it and search there: Strata Files reads it directly."),
             button: (String(localized: "Open Index Settings…"), { showSetting(.indexFiles) }))
         show(summary: "")
-    }
-
-    /// A folder the index doesn't cover is read directly, unless that would duplicate the first index while it's
-    /// built (and ask for the folders macOS guards in it), or macOS would ask before Strata reads it.
-    private func searchOutsideIndex(_ text: String, in scope: URL, pane p: Pane, generation: Int, target: Destination) async {
-        let overlaps = await services.index.overlapsIndexedFolders(scope)
-        guard isCurrent(generation, p, target) else { return }
-        // Turned off, there is no first index to wait for: the folder is read.
-        if services.index.isOn, !services.index.isReady, overlaps {
-            return showIndexing(p)
-        }
-        if Privacy.measuringWouldPrompt(scope, browsing: p.location) {
-            // A link or saved search pointing into a guarded folder you haven't opened: macOS would ask.
-            let name = Places.displayName(scope, copies: services.copies, names: services.folderNames)
-            p.browser.showMessage(symbol: "lock", title: String(localized: "Open “\(name)” to search it"),
-                                  message: String(localized: "macOS asks before apps read this folder. Open it in Strata Files once, then search it."))
-            show(summary: "")
-            return
-        }
-        await searchDirectly(text, in: scope, pane: p, generation: generation, target: target)
-    }
-
-    private func searchIndex(_ text: String, in scope: URL?, pane p: Pane, generation: Int, target: Destination) async {
-        // Replaced while the index was asked: the folder scan is a newer search's now.
-        guard isCurrent(generation, p, target) else { return }
-        discardScan()
-        let givenUpBefore = NameRegex.namesGivenUp
-        let understood = await services.index.understand(text, in: scope)
-        guard isCurrent(generation, p, target) else { return }
-        guard let result = understood else { return showIndexing(p) }
-        let byName = await FileEntry.entries(from: result.hits)
-        guard isCurrent(generation, p, target) else { return }
-        let byContent = await contentMatches(text, interpretation: result.interpretation, besides: byName, in: scope)
-        guard isCurrent(generation, p, target) else { return }
-        let total = result.total + byContent.count
-        p.browser.showResults(byName + byContent, total: total)
-        let scopeName = scope.map { Places.displayName($0, copies: services.copies, names: services.folderNames) }
-        show(summary: Self.resultsSummary(total: total, in: scopeName, byContent: byContent.count, interpretation: result.interpretation,
-                                   patternGaveUp: NameRegex.namesGivenUp > givenUpBefore))
-    }
-
-    /// Documents whose text matches (on-device, Documents/Desktop/Downloads), to follow the name matches. Explicit
-    /// filters (ext:, size:…) apply to them too: they're skipped for syntax searches, and a plain-English reading's
-    /// kinds, sizes and dates must hold for each one.
-    private func contentMatches(_ text: String, interpretation: SearchFilter?, besides byName: [FileEntry],
-                                in scope: URL?) async -> [FileEntry] {
-        let plainNames = interpretation == nil && IndexQuery.parse(text).searchesContent
-        let contentQuery = interpretation?.contentQuery ?? (plainNames ? text : nil)
-        var structural = interpretation
-        structural?.nameContains = []
-        structural?.keywords = []
-        let validContentQuery = contentQuery.flatMap { $0.count >= 3 ? $0 : nil }
-        let contentHits = validContentQuery != nil
-            ? await services.contentIndex.search(validContentQuery ?? "", in: scope, limit: 15) : []
-        let known = Set(byName.map { $0.url.lexicallyStandardized.path })
-        let contentURLs = contentHits.map(\.url).filter { url in
-            !known.contains(url.lexicallyStandardized.path)
-        }
-        return await Self.entries(contentURLs).filter { entry in structural.map { $0.matches(entry) } ?? true }
     }
 
     /// "12 results in “Documents” · 2 by content · PDFs": how many, where, how many by content, and the search as
@@ -279,50 +446,10 @@ import AppKit
         return parts.joined(separator: " · ")
     }
 
-    private func runRecents(in p: Pane, generation: Int, target: Destination) async {
-        let recent = await services.index.recentFiles()
-        guard isCurrent(generation, p, target) else { return }
-        guard recent != nil || services.index.isOn else { return showIndexOff(p) }
-        let hits = recent ?? []
-        let entries = await FileEntry.entries(from: hits)
-        guard isCurrent(generation, p, target) else { return }
-        p.browser.showResults(entries, total: hits.count)
-    }
-
     private func show(summary: String) {
         guard !Task.isCancelled, let pane else { return }
         answer = (pane.navigationRevision, summary)
         onSummary?(summary)
-    }
-
-    /// A search only Spotlight can answer (tags): in `scope`, or on the whole Mac.
-    private func searchSpotlight(_ query: SpotlightQuery, in scope: URL?, pane p: Pane, generation: Int, target: Destination) async {
-        discardScan()
-        guard !query.unsupportedSourceFilters else {
-            p.browser.showMessage(symbol: "line.3.horizontal.decrease", title: String(localized: "Filters…"),
-                                  message: String(localized: "Check the size and date filters. Download origin cannot be combined with name patterns, exclusions or folder filters."))
-            show(summary: "")
-            return
-        }
-        let result = await SpotlightSearch.run(query.predicate, scope: scope)
-        let entries = await Self.entries(result.urls)
-        guard isCurrent(generation, p, target) else { return }
-        p.browser.showResults(entries, total: result.total)
-        var parts: [String]
-        if let scope {
-            let name = Places.displayName(scope, copies: services.copies, names: services.folderNames)
-            parts = [result.total == 0 ? String(localized: "No results in “\(name)”")
-                : String(localized: "\(result.total) results in “\(name)”", comment: "plural")]
-        } else {
-            parts = [result.total == 0 ? String(localized: "No results on this Mac")
-                : String(localized: "\(result.total) results on this Mac", comment: "plural")]
-        }
-        parts.append(query.summary)
-        if result.total > result.urls.count {
-            parts.append(String(localized: "first \(result.urls.count) shown", comment: "plural"))
-        }
-        if result.timedOut { parts.append(String(localized: "Spotlight took too long; results may be incomplete")) }
-        show(summary: parts.joined(separator: " · "))
     }
 
     @concurrent
@@ -347,72 +474,10 @@ import AppKit
         return found
     }
 
-    /// Searches a folder the index doesn't cover by reading it (`FolderSearch`): matches fill in while it reads, the
-    /// scope bar counts what's been read, and the summary says the folder was searched directly. Typing more in the same
-    /// folder reuses the scan.
-    private func searchDirectly(_ text: String, in scope: URL, pane p: Pane, generation: Int, target: Destination) async {
-        let search: FolderSearch
-        let path = await FolderSearch.path(of: scope)
-        guard isCurrent(generation, p, target) else { return }
-        if let current = folderScan, current.canServe(path) {
-            search = current
-        } else {
-            let indexed = await services.index.indexedParts(inside: scope)
-            guard isCurrent(generation, p, target) else { return }
-            let leftOut = await services.index.foldersLeftOut(below: path)
-            guard isCurrent(generation, p, target) else { return }
-            folderScan?.cancel()
-            search = FolderSearch(path: path, indexed: indexed, leavingOut: leftOut, queue: scans)
-            folderScan = search
-            folderScanScope = scope
-            search.start()
-        }
-        let name = Places.displayName(scope, copies: services.copies, names: services.folderNames)
-        // Small folders are done almost at once: give them a moment so they don't flash "Searching…".
-        if !search.isFinished { try? await Task.sleep(for: .milliseconds(120)) }
-        var shown = -1
-        var lastScannedCount: Int?
-        while isCurrent(generation, p, target) {
-            if let count = lastScannedCount {
-                // Searching takes the store's read lock, so large scans get more time between queries.
-                await waitForScanProgress(count > Self.largeScanEntryCount ? Self.largeScanRefreshInterval : Self.scanRefreshInterval)
-                guard isCurrent(generation, p, target) else { return }
-            }
-            let finished = search.isFinished
-            let scanned = search.scannedCount
-            // A stalled reader adds no searchable data. Completion still needs a final query, even for an empty folder.
-            guard finished || lastScannedCount != scanned else { continue }
-            lastScannedCount = scanned
-            let found = await search.search(text)
-            guard isCurrent(generation, p, target) else { return }
-            if finished || found.total > 0, finished || found.total != shown {
-                shown = found.total
-                let entries = await FileEntry.entries(from: found.hits)
-                guard isCurrent(generation, p, target) else { return }
-                p.browser.showResults(entries, total: found.total)
-            } else if shown < 0 {
-                shown = 0
-                p.browser.showMessage(symbol: "magnifyingglass", title: String(localized: "Searching…"),
-                                      message: String(localized: "“\(name)” isn’t in the index, so Strata Files is reading it directly."))
-            }
-            if finished {
-                var parts = [found.total == 0 ? String(localized: "No results in “\(name)”")
-                    : String(localized: "\(found.total) results in “\(name)”", comment: "plural")]
-                if let filter = found.interpretation { parts.append(filter.summary) }
-                parts.append(search.usesIndex ? String(localized: "searched directly, indexed folders from the index")
-                                              : String(localized: "not indexed, searched directly"))
-                show(summary: parts.joined(separator: " · "))
-            } else {
-                show(summary: String(localized: "Searching “\(name)” directly… \(search.scannedCount) items", comment: "plural"))
-            }
-            if finished {
-                // The pane keeps this scan for a minute; expiry must not retain it after the pane releases it.
-                Task { [weak self, weak search] in
-                    try? await Task.sleep(for: .seconds(61))
-                    if let self, let search, folderScan === search { folderScan = nil }
-                }
-                return
-            }
+    private func expire(_ search: FolderSearch) {
+        Task { [weak self, weak search] in
+            try? await Task.sleep(for: .seconds(61))
+            if let self, let search, folderScan === search { discardScan() }
         }
     }
 
@@ -486,12 +551,16 @@ import AppKit
         case .recents:
             return changes.affectsRecents
         case .search(let text, let scope):
-            if SpotlightQuery.parse(text) != nil {
+            // The same query can receive hundreds of notifications during a build.
+            if changeFilter?.text != text {
+                changeFilter = (text, SpotlightQuery.parse(text) == nil ? NaturalQuery(text) : nil)
+            }
+            guard let query = changeFilter?.query else {
                 return scope.map { changes.affects($0.path) } ?? true
             }
-            let parsed = IndexQuery.parse(text)
-            let scopePath = scope?.lexicallyStandardized.path ?? parsed.scopePath
-            let includeHiddenAndNoise = parsed.includeHidden || parsed.includeNoise
+            let scopePath = scope?.lexicallyStandardized.path ?? query.syntax.scopePath
+            if query.filtersBySize && changes.affectsFolderSizes(in: scopePath) { return true }
+            let includeHiddenAndNoise = query.syntax.includeHidden || query.syntax.includeNoise
                 || (scopePath.map { services.index.includesHiddenOrNoise($0) } ?? false)
             if let scopePath {
                 return changes.affects(scopePath, includeHiddenAndNoise: includeHiddenAndNoise)

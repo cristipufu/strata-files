@@ -34,15 +34,29 @@ struct IndexDifference: Encodable {
                 compare("nextSibling", a.nextSibling, b.nextSibling)
                 compare("nameStart", a.nameStart, b.nameStart)
                 compare("nameLength", a.nameLength, b.nameLength)
-                compare("size", a.size, b.size)
-                compare("allocated", a.allocated, b.allocated)
-                compare("fileCount", a.fileCount, b.fileCount)
+                compareSizes(a.sizes, b.sizes)
                 compare("mtime", a.mtime, b.mtime)
                 compare("fileKey", a.fileKey, b.fileKey)
                 compare("flags", a.flags, b.flags)
                 compare("names", a.names, b.names, entryColumn: false)
             }
         }
+    }
+
+    private mutating func compareSizes(_ a: IndexSizes, _ b: IndexSizes) {
+        compareBytes("size", a.totals.bytes, b.totals.bytes)
+        compareBytes("allocated", a.totals.allocated, b.totals.allocated)
+        compare("fileCount", a.totals.files, b.totals.files, entryColumn: false)
+        compareBytes("fileBytes", a.files.bytes, b.files.bytes)
+        compareBytes("fileAllocated", a.files.allocated, b.files.allocated)
+        // The size tables use separate positions. Report changed IDs in the shared hierarchy.
+        for index in 0..<min(a.count, b.count) where a[index] != b[index] { ids.insert(index) }
+        ids.insert(integersIn: min(a.count, b.count)..<max(a.count, b.count))
+    }
+
+    private mutating func compareBytes(_ name: String, _ a: IndexByteColumn, _ b: IndexByteColumn) {
+        compare(name, a.words, b.words, entryColumn: false)
+        compare(name + "64", a.wide, b.wide, entryColumn: false)
     }
 
     private mutating func compare<T>(_ name: String, _ a: IndexColumn<T>, _ b: IndexColumn<T>, entryColumn: Bool = true) {

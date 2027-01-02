@@ -51,6 +51,23 @@ struct IndexAllocationTests {
         }
     }
 
+    @Test(arguments: [1, 128])
+    func appendingAnUnknownFileInvalidatesAnAlreadyCompleteChildList(_ siblings: Int) {
+        let store = IndexStore()
+        store.write { columns in
+            let root = columns.addRoot(path: "/fixture", mtime: 0)
+            _ = Self.append(siblings, directory: false, allocation: 1, to: root, in: &columns)
+            columns.aggregate()
+            _ = columns.finishedAllocationRead(of: root)
+            #expect(columns.allocatedSize(root) == Int64(siblings))
+            let unknown = Self.append(1, directory: false, allocation: nil, to: root, in: &columns)[0]
+            columns.integrateNew(from: unknown)
+            #expect(columns.allocatedSize(root) == nil)
+            columns.remove(unknown)
+            #expect(columns.allocatedSize(root) == Int64(siblings))
+        }
+    }
+
     @Test func batchedFileUpdatesAndRemovalsPropagateSizesAndAllocationAcrossAncestors() {
         let store = IndexStore()
         store.write { s in
@@ -71,10 +88,10 @@ struct IndexAllocationTests {
                          bytesDelta: &bytesDelta, allocatedDelta: &allocatedDelta, unknownChanged: &unknownChanged)
             s.propagateTotals(from: leaf, bytes: bytesDelta, files: 0, allocatedBytes: allocatedDelta)
             if unknownChanged { s.refreshAllocationKnown(from: leaf) }
-            #expect(s.size[Int(root)] == 120 && s.size[Int(parent)] == 120 && s.size[Int(leaf)] == 120)
+            #expect(s.sizes[Int(root)].bytes == 120 && s.sizes[Int(parent)].bytes == 120 && s.sizes[Int(leaf)].bytes == 120)
             #expect(s.allocatedSize(root) == nil && s.allocatedSize(leaf) == nil)
             s.removeChildren([files[1], files[2]], of: leaf)
-            #expect(s.size[Int(root)] == 50 && s.fileCount[Int(root)] == 1)
+            #expect(s.sizes[Int(root)].bytes == 50 && s.sizes[Int(root)].files == 1)
             #expect(s.allocatedSize(root) == 250 && s.allocatedSize(parent) == 250 && s.allocatedSize(leaf) == 250)
         }
     }

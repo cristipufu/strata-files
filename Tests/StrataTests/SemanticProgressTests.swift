@@ -60,6 +60,31 @@ struct SemanticProgressTests {
         #expect(await index.search("quartz").isEmpty)
     }
 
+    @Test func refreshAndScanSkipCachesAndRecognizeBuildOutputsOnlyInsideTheRoot() async throws {
+        let searchable = ["documents/Caches-old", "documents/notes/out", "documents/notes/bin",
+                          "documents/empty/obj", "explicit/bin"]
+        let skipped = ["documents/Caches", "documents/site/out", "documents/site/coverage",
+                       "documents/code/bin", "documents/code/obj", "documents/other/bin"]
+        let markers = ["documents/site/package.json", "documents/code/App.csproj", "documents/other/App.fsproj",
+                       "documents/empty/Example.csproj/", "explicit/App.csproj"]
+        let documents = (searchable + skipped).map { $0 + "/quartz.txt" }
+        let tree = try TestTree(documents + markers)
+        var config = configuration(tree)
+        config.roots.append(tree.url("explicit/bin"))
+        let content = index(config)
+        let expected = Set(searchable.map { tree.url($0 + "/quartz.txt").lexicallyStandardized.path })
+        func matches(_ owner: SemanticIndex) async -> Set<String> {
+            let hits = await owner.search("quartz", limit: documents.count)
+            return Set(hits.filter { $0.url.lastPathComponent == "quartz.txt" }.map { $0.url.lexicallyStandardized.path })
+        }
+
+        for path in documents { await content.refresh(tree.url(path)) }
+        #expect(await matches(content) == expected)
+        try await content.update()
+        #expect(await matches(content) == expected)
+        #expect(await matches(index(config)) == expected)
+    }
+
     @Test(.archiveWorkerApp) func anUnreadablePDFDoesNotStopOtherDocumentsOrTheNextIndexPass() async throws {
         let tree = try TestTree("documents/broken.pdf", "documents/valid.pdf", "documents/quartz.txt")
         let broken = tree.url("documents/broken.pdf")

@@ -66,7 +66,7 @@ struct IndexBusyTreesTests {
         let (saved, header) = try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage)
         #expect(header.eventID == fixture.eventID + 19)
         let file = try #require(saved.read { $0.lookup(tree.url("busy/file.txt").path) })
-        #expect(saved.read { $0.size[Int(file)] } == 5)
+        #expect(saved.read { $0.sizes[Int(file)].bytes } == 5)
         await fixture.checkpoint(force: true)
         #expect(reads.withLock { $0 } == 2)
         #expect(tree.text("calm/note.txt") == "changed")
@@ -81,15 +81,15 @@ struct IndexBusyTreesTests {
             return BulkDirectoryReader.read(path, items: &items, names: &names, buffer: buffer, shouldStop: stop)
         })
         let dependency = tree.url("project/node_modules/a").path
-        let filePath = tree.url("project/node_modules/a/file.js").path
-        let file = try #require(fixture.store.read { $0.lookup(filePath) })
-        let oldBytes = fixture.store.read { $0.size[Int(file)] }
+        let folderID = try #require(fixture.store.read { $0.lookup(dependency) })
+        #expect(fixture.store.read { $0.summarizesFiles(in: folderID) })
+        let oldBytes = fixture.store.read { $0.sizes[Int(folderID)].bytes }
         try Data("updated dependency".utf8).write(to: tree.url("project/node_modules/a/file.js"))
         try Data("source".utf8).write(to: tree.url("project/src/main.js"))
         fixture.worker.receive([.change(dependency, id: fixture.eventID + 10), .change(tree.url("project/src").path, id: fixture.eventID + 20)])
         await fixture.checkpoint()
         #expect(reads.withLock { $0 } == [tree.url("project/src").path])
-        #expect(fixture.store.read { $0.size[Int(file)] } == oldBytes)
+        #expect(fixture.store.read { $0.sizes[Int(folderID)].bytes } == oldBytes)
         let (_, header) = try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage)
         #expect(header.eventID == fixture.eventID + 9)
         clock.withLock { $0 += 4_000_000_000 }
@@ -99,7 +99,7 @@ struct IndexBusyTreesTests {
         clock.withLock { $0 += 5_000_000_000 }
         await fixture.checkpoint()
         #expect(reads.withLock { $0 } == [tree.url("project/src").path, dependency])
-        #expect(fixture.store.read { $0.size[Int(file)] } == 18)
+        #expect(fixture.store.read { $0.sizes[Int(folderID)].bytes } == 18)
         let (_, caughtUp) = try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage)
         #expect(caughtUp.eventID == fixture.eventID + 30)
         #expect(tree.text("project/src/main.js") == "source")
@@ -118,18 +118,23 @@ struct IndexBusyTreesTests {
         #expect(reads.withLock { $0 } == Set(["project", "project/node_modules", "project/node_modules/package",
                                               "project/node_modules/package/deep"].map { tree.url($0).path }))
         let project = try #require(fixture.store.read { $0.lookup(tree.url("project").path) })
-        #expect(fixture.store.read { $0.fileCount[Int(project)] } == 2)
-        #expect(fixture.store.read { $0.lookup(tree.url("project/node_modules/package/deep/index.js").path) } != nil)
+        #expect(fixture.store.read { $0.sizes[Int(project)].files } == 2)
+        let deep = try #require(fixture.store.read { $0.lookup(tree.url("project/node_modules/package/deep").path) })
+        #expect(fixture.store.read { $0.sizes[Int(deep)].files } == 1)
+        #expect(fixture.store.read { $0.lookup(tree.url("project/node_modules/package/deep/index.js").path) } == nil)
         let (_, header) = try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage)
         #expect(header.eventID == fixture.eventID + 10)
         #expect(tree.text("project/src/main.js") == "project/src/main.js")
     }
 
     @Test func documentsInsideLibraryAreReadAtOnceWhileItsCachesWait() async throws {
-        let tree = try TestTree(".state/", "Library/Mobile Documents/notes/doc.txt", "Library/Caches/app/cache.db")
+        let tree = try TestTree(".state/", "Library/Mobile Documents/notes/doc.txt", "Library/Caches/app/cache.db",
+                                "Library/project/Cargo.toml", "Library/project/target/debug/out.o")
         let clock = OSAllocatedUnfairLock(initialState: UInt64(1_000_000_000))
         let reads = OSAllocatedUnfairLock(initialState: [String]())
-        let documents = tree.url("Library/Mobile Documents/notes").path, caches = tree.url("Library/Caches/app").path
+        let documents = tree.url("Library/Mobile Documents/notes").path
+        let caches = tree.url("Library/Caches/app").path
+        let output = tree.url("Library/project/target/debug").path
         let fixture = try await IndexWorkerFixture.start(tree, clock: clock, noise: [tree.url("Library").path],
                                       read: { path, items, names, buffer, stop in
             reads.withLock { $0.append(path) }
@@ -137,14 +142,19 @@ struct IndexBusyTreesTests {
         })
         try Data("a longer document".utf8).write(to: tree.url("Library/Mobile Documents/notes/doc.txt"))
         try Data("cached".utf8).write(to: tree.url("Library/Caches/app/cache.db"))
-        fixture.worker.receive([.change(caches, id: fixture.eventID + 10), .change(documents, id: fixture.eventID + 20)])
+        try Data("built".utf8).write(to: tree.url("Library/project/target/debug/out.o"))
+        fixture.worker.receive([.change(caches, id: fixture.eventID + 10), .change(documents, id: fixture.eventID + 20),
+                                .change(output, id: fixture.eventID + 30)])
         await fixture.checkpoint()
         #expect(reads.withLock { $0 } == [documents])
-        let document = try #require(fixture.store.read { $0.lookup(tree.url("Library/Mobile Documents/notes/doc.txt").path) })
-        #expect(fixture.store.read { $0.size[Int(document)] } == 17)
+        let notes = try #require(fixture.store.read { $0.lookup(documents) })
+        #expect(fixture.store.read { $0.sizes[Int(notes)].bytes == 17 && $0.sizes[Int(notes)].files == 1 })
+        #expect(fixture.store.read { $0.lookup(documents + "/doc.txt") == nil })
         clock.withLock { $0 += 5_000_000_000 }
         await fixture.checkpoint()
-        #expect(reads.withLock { $0 } == [documents, caches])
+        #expect(reads.withLock { $0.sorted() } == [documents, caches, output].sorted())
+        let debug = try #require(fixture.store.read { $0.lookup(output) })
+        #expect(fixture.store.read { $0.sizes[Int(debug)].bytes } == 5)
         #expect(tree.text("Library/Caches/app/cache.db") == "cached")
     }
 
@@ -262,13 +272,13 @@ struct IndexBusyTreesTests {
             flags: FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs), id: fixture.eventID + 20)])
         await fixture.checkpoint()
         #expect(reads.withLock { $0 } == 1)
-        let file = try #require(fixture.store.read { $0.lookup(tree.url("project/node_modules/package/file.js").path) })
-        #expect(fixture.store.read { $0.size[Int(file)] } == 7)
+        let folderID = try #require(fixture.store.read { $0.lookup(path) })
+        #expect(fixture.store.read { $0.sizes[Int(folderID)].bytes } == 7)
         clock.withLock { $0 += 5_000_000_000 }
         await fixture.checkpoint()
         let (saved, header) = try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage)
-        let savedFile = try #require(saved.read { $0.lookup(tree.url("project/node_modules/package/file.js").path) })
-        #expect(saved.read { $0.size[Int(savedFile)] } == 7)
+        let savedFolder = try #require(saved.read { $0.lookup(path) })
+        #expect(saved.read { $0.sizes[Int(savedFolder)].bytes } == 7)
         #expect(header.eventID >= fixture.eventID + 10 && header.eventID <= fixture.eventID + 20)
         #expect(tree.text("project/main.js") == "project/main.js")
     }
@@ -310,7 +320,9 @@ struct IndexBusyTreesTests {
         clock.withLock { $0 += 5_000_000_000 }
         await fixture.checkpoint()
         #expect(reads.withLock { $0[good] } == 1 && reads.withLock { $0[blocked] } == 2)
-        #expect(fixture.store.read { $0.lookup(tree.url("project/node_modules/blocked/new.js").path) } != nil)
+        let blockedID = try #require(fixture.store.read { $0.lookup(blocked) })
+        #expect(fixture.store.read { $0.sizes[Int(blockedID)].files } == 2)
+        #expect(fixture.store.read { $0.lookup(tree.url("project/node_modules/blocked/new.js").path) } == nil)
         #expect(tree.text("project/node_modules/good/file.js") == "project/node_modules/good/file.js")
     }
 
@@ -362,13 +374,13 @@ struct IndexBusyTreesTests {
         fixture.worker.receive([.change(path, id: fixture.eventID + 20)])
         release.signal()
         await fixture.checkpoint()
-        let file = try #require(fixture.store.read { $0.lookup(tree.url("project/node_modules/package/file.js").path) })
-        #expect(fixture.store.read { $0.size[Int(file)] } == 5)
+        let folderID = try #require(fixture.store.read { $0.lookup(path) })
+        #expect(fixture.store.read { $0.sizes[Int(folderID)].bytes } == 5)
         let (_, waiting) = try IndexPersistence.load(from: fixture.config.file, storage: fixture.config.storage)
         #expect(waiting.eventID < fixture.eventID + 20)
         clock.withLock { $0 += 5_000_000_000 }
         await fixture.checkpoint()
-        #expect(fixture.store.read { $0.size[Int(file)] } == 14)
+        #expect(fixture.store.read { $0.sizes[Int(folderID)].bytes } == 14)
         #expect(reads.withLock { $0 } == 2)
         #expect(tree.text("project/node_modules/package/file.js") == "second version")
     }

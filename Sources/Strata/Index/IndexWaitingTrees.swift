@@ -6,7 +6,7 @@ import StrataSupport
 nonisolated package struct IndexWaitingTrees {
     package static let quietInterval: TimeInterval = 5
     package static let maximumDelay: TimeInterval = 30
-    private static let treeLimit = 256
+    package static let treeLimit = 256
     private static let requestLimit = 256
     private static let totalRequestLimit = IndexEventInbox.defaultFolderLimit
 
@@ -25,7 +25,7 @@ nonisolated package struct IndexWaitingTrees {
     }
 
     package var isEmpty: Bool { trees.isEmpty }
-    package var minEventID: UInt64? { trees.values.compactMap(\.firstEventID).min() }
+    package var minEventID: UInt64? { trees.values.lazy.compactMap(\.firstEventID).min() }
 
     package mutating func removeAll() { trees.removeAll() }
     package mutating func exclude(_ paths: Set<String>) {
@@ -44,9 +44,13 @@ nonisolated package struct IndexWaitingTrees {
         trees[root] = tree
     }
 
+    private var requestCount: Int { trees.values.reduce(0) { $0 + $1.requests.count } }
+
     package func delayNanoseconds(now: UInt64) -> UInt64? {
-        if !overflowing().isEmpty { return 0 }
-        return trees.values.map { remaining($0, now: now) }.min()
+        // Only the release needs the oldest trees in order. A timer just needs to know
+        // whether there is already work due, even during a flood of separate projects.
+        if trees.count > Self.treeLimit || requestCount > Self.totalRequestLimit { return 0 }
+        return trees.values.lazy.map { remaining($0, now: now) }.min()
     }
 
     /// Hands over the trees whose wait is over. Their work then belongs to the caller: nothing of it stays here.
@@ -59,7 +63,7 @@ nonisolated package struct IndexWaitingTrees {
     /// The oldest trees past what may wait at once.
     private func overflowing() -> Set<String> {
         var count = trees.count
-        var requests = trees.values.reduce(0) { $0 + $1.requests.count }
+        var requests = requestCount
         guard count > Self.treeLimit || requests > Self.totalRequestLimit else { return [] }
         let oldest = trees.sorted {
             $0.value.firstChange == $1.value.firstChange ? $0.key < $1.key : $0.value.firstChange < $1.value.firstChange
@@ -128,11 +132,13 @@ nonisolated extension IndexStore.Storage {
     /// inside one waits only when it is a cache, dependency or build folder by name.
     package func waitsAsTree(_ id: Int32, wholesale: Set<Int32>) -> Bool {
         guard isNoise(id) else { return false }
+        let above = parent[Int(id)]
+        // A marker can identify a build even when the project already inherited Library's noise flag.
+        if flags[Int(id)] & IndexStore.Flag.generated != 0 { return true }
         let name = self.name(id)
         guard name != ".Trash" else { return false }
-        let above = parent[Int(id)]
         let inherited = above >= 0 && (isNoise(above) || isOpaquePackage(above))
         if !inherited { return !wholesale.contains(id) }
-        return Array(name.utf8).withUnsafeBytes(Self.isNoiseFolder)
+        return Array(name.utf8).withUnsafeBytes(IndexFolderKind.named).isNoise
     }
 }

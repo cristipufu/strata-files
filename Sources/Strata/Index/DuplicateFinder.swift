@@ -24,8 +24,10 @@ nonisolated package enum DuplicateFinder {
             // App internals carry the noise flag, so the skip mask already leaves them out.
             for id in 0..<store.count {
                 if id % 1024 == 0, isCancelled() { return [] }
-                guard store.flags[id] & skip == 0, store.size[id] >= minSize else { continue }
-                bySize[store.size[id], default: []].append(Int32(id))
+                guard store.flags[id] & skip == 0 else { continue }
+                let bytes = store.sizes[id].bytes
+                guard bytes >= minSize else { continue }
+                bySize[bytes, default: []].append(Int32(id))
             }
             var groups: [[(path: String, size: Int64)]] = []
             for (size, ids) in bySize where ids.count > 1 {

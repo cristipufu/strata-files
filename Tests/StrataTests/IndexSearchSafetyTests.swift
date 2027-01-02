@@ -10,6 +10,24 @@ import Testing
 @testable import StrataSearch
 
 struct IndexSearchSafetyTests {
+    @Test func ordinaryTermsKeepTheSameRankingAsAFilterAcceptingEverySize() async throws {
+        let tree = try TestTree(".state/", "p/Café.txt", "p/CAFE-REPORT.txt", "p/.cafe", "p/.cache/report.txt",
+                                "p/source-0.swift", "p/SOURCE-00.swift", "p/pre-source-0.SWIFT", "p/Ÿreport")
+        let fixture = try await IndexWorkerFixture.start(tree)
+        for scope in [nil, tree.url("p").path] {
+            for word in ["cafe", ".cafe", "report", "source-0.swift", "source-00", "s", "swift", "ÿ", "absent"] {
+                var query = IndexQuery.parse(word)
+                query.scopePath = scope
+                let direct = IndexSearch.run(query, in: fixture.store, limit: 10)
+                query.minSize = 0
+                let filtered = IndexSearch.run(query, in: fixture.store, limit: 10)
+                #expect(direct.total == filtered.total)
+                #expect(direct.hits.map(\.path) == filtered.hits.map(\.path))
+                #expect(direct.hits.map(\.score) == filtered.hits.map(\.score))
+            }
+        }
+    }
+
     @Test(arguments: [1, 254, 255, 256, 300])
     func deepPathQueriesKeepMatchingWithoutOverflow(_ depth: Int) {
         let store = IndexStore()
@@ -29,5 +47,8 @@ struct IndexSearchSafetyTests {
         #expect(result.hits.first?.path.hasSuffix("/target.txt") == true)
         #expect(IndexSearch.run(IndexQuery.parse(path + "a/target"), in: store, limit: 10).total == 0)
         #expect(IndexSearch.run(IndexQuery.parse("in:a target"), in: store, limit: 10).total == 1)
+        let scoped = path + "target in:a a/target in:synthetic"
+        #expect(IndexSearch.run(IndexQuery.parse(scoped), in: store, limit: 10).total == 1)
+        #expect(IndexSearch.run(IndexQuery.parse(scoped + " in:missing"), in: store, limit: 10).total == 0)
     }
 }

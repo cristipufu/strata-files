@@ -31,15 +31,31 @@ package nonisolated struct PageMark: Sendable, Hashable {
     }
 }
 
+/// Text is needed for writing new passages and quoting search results. The ranking data
+/// can stay warm without keeping the contents of every document in memory.
+nonisolated struct SemanticPassage: Sendable {
+    struct Request: Sendable {
+        let path: String
+        let stamp: FileStamp
+        let position: Int
+    }
+
+    let text: String
+    let start: Int
+    let pages: [PageMark]
+
+    init(_ chunk: IndexedFile.Pending.Chunk) {
+        text = chunk.text
+        start = chunk.start
+        pages = chunk.pages
+    }
+}
+
 nonisolated struct IndexedFile: Sendable {
     // A replacement may have the same size, date and recycled passage rows.
     let revision = UUID()
 
     struct Chunk: Sendable {
-        let text: String
-        let start: Int
-        /// Where PDF pages begin within `text`.
-        let pages: [PageMark]
         /// Sorted term hashes, with matching counts.
         let terms: [UInt32]
         let counts: [UInt8]
@@ -75,10 +91,24 @@ nonisolated struct IndexedFile: Sendable {
         let chunks: [Chunk]
     }
 
-    let size: Int64
-    let modified: Double
+    let stamp: FileStamp
     let title: String?
-    let chunks: [Chunk]
+    let nameTerms: Set<String>
+    private(set) var chunks: [Chunk]
+
+    init(_ record: Pending, at path: String, chunks: [Chunk]) {
+        stamp = record.stamp
+        title = record.title
+        self.chunks = chunks
+        let name = URL(filePath: path, directoryHint: .notDirectory).deletingPathExtension().lastPathComponent
+        nameTerms = chunks.isEmpty ? [] : Set(Terms.normalize(name + " " + (title ?? "")))
+    }
+
+    func reassigningRows(_ assign: (Int) -> Int) -> IndexedFile {
+        var copy = self
+        copy.chunks = chunks.map { Chunk(terms: $0.terms, counts: $0.counts, length: $0.length, row: assign($0.row)) }
+        return copy
+    }
 }
 
 nonisolated struct StoredDocument: Encodable, Sendable {
@@ -104,15 +134,16 @@ nonisolated struct StoredDocument: Encodable, Sendable {
                   word.isEmpty || word.count == Embedder.wordDimension * 2,
                   sentence.isEmpty || sentence.count == Embedder.sentenceDimension * 2 else { return nil }
             let hashes = terms.unpacked()
+            let frequencies = [UInt8](counts)
             guard zip(hashes, hashes.dropFirst()).allSatisfy({ $0 < $1 }),
-                  counts.allSatisfy({ $0 > 0 }), counts.reduce(0, { $0 + Int($1) }) <= length else { return nil }
+                  !frequencies.contains(0), frequencies.reduce(0, { $0 + Int($1) }) <= length else { return nil }
             let marks = PageMark.unpack(pages)
             guard marks.allSatisfy({ $0.offset <= textLength && $0.page > 0 }),
                   zip(marks, marks.dropFirst()).allSatisfy({ $0.offset <= $1.offset }) else { return nil }
             let words = word.halves(), sentences = sentence.halves()
             guard words?.allSatisfy({ Float16(bitPattern: $0).isFinite }) != false,
                   sentences?.allSatisfy({ Float16(bitPattern: $0).isFinite }) != false else { return nil }
-            return .init(text: text, start: start, pages: marks, terms: hashes, counts: [UInt8](counts),
+            return .init(text: text, start: start, pages: marks, terms: hashes, counts: frequencies,
                          length: length, word: words, sentence: sentences)
         }
     }
@@ -123,10 +154,24 @@ nonisolated struct StoredDocument: Encodable, Sendable {
     let title: String?
     let chunks: [Chunk]
 
+    struct Summary: Codable, Sendable {
+        let path: String
+        let size: Int64
+        let modified: Double
+        let passages: Int
+
+        func stamp(maxChunks: Int) -> FileStamp? {
+            guard path.utf8.first == UInt8(ascii: "/"), !path.utf8.contains(0), path.utf8.count <= Int(PATH_MAX),
+                  PathSpelling.short(path) == PathSpelling.short(URL(filePath: path, directoryHint: .notDirectory)),
+                  size >= 0, modified.isFinite, passages >= 0, passages <= maxChunks else { return nil }
+            return FileStamp(size: size, modified: modified)
+        }
+    }
+
+    var summary: Summary { Summary(path: path, size: size, modified: modified, passages: chunks.count) }
+
     func validated() -> IndexedFile.Pending? {
-        guard path.utf8.first == UInt8(ascii: "/"), !path.utf8.contains(0), path.utf8.count <= Int(PATH_MAX),
-              PathSpelling.short(path) == PathSpelling.short(URL(filePath: path, directoryHint: .notDirectory)),
-              size >= 0, modified.isFinite else { return nil }
+        guard let stamp = summary.stamp(maxChunks: chunks.count) else { return nil }
         let context = title ?? URL(filePath: path, directoryHint: .notDirectory).deletingPathExtension().lastPathComponent
         let contextLength = context.utf16.count
         var passages: [IndexedFile.Pending.Chunk] = []
@@ -135,7 +180,7 @@ nonisolated struct StoredDocument: Encodable, Sendable {
             guard let passage = chunk.validated(contextLength: contextLength) else { return nil }
             passages.append(passage)
         }
-        return .init(stamp: FileStamp(size: size, modified: modified), title: title, chunks: passages)
+        return .init(stamp: stamp, title: title, chunks: passages)
     }
 }
 
@@ -159,18 +204,30 @@ nonisolated extension StoredDocument: DecodableWithConfiguration {
 
 nonisolated extension Data {
     static func packed(_ values: [UInt32]) -> Data {
+        #if _endian(little)
+        values.withUnsafeBufferPointer { Data(buffer: $0) }
+        #else
         values.map(\.littleEndian).withUnsafeBytes { Data($0) }
+        #endif
     }
 
     func unpacked() -> [UInt32] {
-        withUnsafeBytes { raw in
-            (0..<(raw.count / 4)).map { UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self)) }
-        }
+        #if _endian(little)
+        integers(UInt32.self)
+        #else
+        integers(UInt32.self).map(UInt32.init(littleEndian:))
+        #endif
     }
 
-    func halves() -> [UInt16]? {
-        isEmpty ? nil : withUnsafeBytes { raw in
-            (0..<(raw.count / 2)).map { raw.loadUnaligned(fromByteOffset: $0 * 2, as: UInt16.self) }
-        }
+    func halves() -> [UInt16]? { isEmpty ? nil : integers(UInt16.self) }
+
+    /// The property list can start a vector on an unaligned byte. Copy into the
+    /// final array in one pass without binding that source storage to an integer type.
+    private func integers<T: FixedWidthInteger>(_ type: T.Type) -> [T] {
+        let length = count / MemoryLayout<T>.stride
+        guard length > 0 else { return [] }
+        var values = [T](repeating: 0, count: length)
+        values.withUnsafeMutableBufferPointer { _ = copyBytes(to: $0) }
+        return values
     }
 }

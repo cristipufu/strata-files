@@ -16,7 +16,7 @@ nonisolated package enum LegacyIndexSnapshot {
             try file.readColumns(into: &store)
             store.roots = header.roots
             try file.reader.finish()
-            guard try IndexPersistence.validStructure(store, checkCancellation: checkCancellation) else { throw IndexFile.Corrupt() }
+            guard try IndexPersistence.validStructure(&store, checkCancellation: checkCancellation) else { throw IndexFile.Corrupt() }
             store.recountDeletedEntries()
         }
         return (store, header)
@@ -91,16 +91,16 @@ nonisolated package enum LegacyIndexSnapshot {
             store.nextSibling = try column(Int32.self)
             store.nameStart = try column(UInt32.self)
             store.nameLength = try column(UInt16.self)
-            store.size = try column(Int64.self)
-            store.allocated = try column(Int64.self)
-            store.fileCount = try column(UInt32.self)
+            store.sizes.totals.bytes = IndexByteColumn(flat: try column(Int64.self))
+            store.sizes.totals.allocated = IndexByteColumn(flat: try column(Int64.self))
+            store.sizes.totals.files = try column(UInt32.self)
             store.mtime = try column(UInt32.self)
             store.fileKey = try column(UInt32.self)
             store.flags = try column(UInt16.self)
             store.names = try column(UInt8.self)
             let count = store.parent.count
             guard [store.firstChild.count, store.nextSibling.count, store.nameStart.count, store.nameLength.count,
-                   store.size.count, store.allocated.count, store.fileCount.count, store.mtime.count, store.fileKey.count,
+                   store.sizes.totals.bytes.count, store.sizes.totals.allocated.count, store.sizes.totals.files.count, store.mtime.count, store.fileKey.count,
                    store.flags.count].allSatisfy({ $0 == count })
             else { throw Corrupt() }
         }

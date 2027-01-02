@@ -7,7 +7,7 @@ import StrataModel
 import Synchronization
 
 nonisolated struct Workload: Decodable {
-    enum Action: String, Decodable { case update, reopen, cancel, stop, interruptTransaction }
+    enum Action: String, Decodable { case update, reopen, scope, cancel, stop, interruptTransaction }
     enum Model: String, Decodable { case word, both, native }
     let root: String
     let key: Data

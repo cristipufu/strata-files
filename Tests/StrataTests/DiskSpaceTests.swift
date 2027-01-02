@@ -54,7 +54,7 @@ struct DiskSpaceTests {
         let root = store.write { $0.addRoot(path: tree.root.path, mtime: 0) }
         IndexScanner(store: store, excluded: [], noiseFolders: []).scan([(root, tree.root.path)], threads: 1)
         store.write { $0.aggregate() }
-        #expect(store.read { $0.size[Int(root)] } == file.logical)
+        #expect(store.read { $0.sizes[Int(root)].bytes } == file.logical)
         #expect(store.read { $0.allocatedSize(root) } == file.allocated)
         let search = IndexSearch.run(IndexQuery.parse("large.raw"), in: store, limit: 10)
         let hit = try #require(search.hits.first).scored(123)
@@ -64,7 +64,7 @@ struct DiskSpaceTests {
         try IndexPersistence.save(store, eventID: 0, excluded: [], to: tree.url("index.sealed"), storage: environment.storage)
         let (loaded, _) = try IndexPersistence.load(from: tree.url("index.sealed"), storage: environment.storage)
         #expect(loaded.read { $0.allocatedSize(root) } == file.allocated)
-        #expect(loaded.read { $0.size[Int(root)] } == file.logical)
+        #expect(loaded.read { $0.sizes[Int(root)].bytes } == file.logical)
         let compact = loaded.read { $0.compacted() }
         #expect(compact.read { $0.allocatedSize(root) } == file.allocated)
         #expect(tree.snapshot() == ["index.sealed", "large.raw"])
@@ -190,7 +190,7 @@ struct DiskSpaceTests {
             #expect(s.allocatedSize(root) == nil)
             s.remove(ids.lowerBound)
             #expect(s.allocatedSize(root) == 1024)
-            #expect(s.size[Int(root)] == 200)
+            #expect(s.sizes[Int(root)].bytes == 200)
         }
     }
 

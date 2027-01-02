@@ -1,8 +1,14 @@
 import Foundation
 import StrataIndex
 
+nonisolated enum SemanticDetail: Equatable, Sendable {
+    case catalog, passages
+    case selected(paths: [Int: String], revision: ContentIndexDatabase.Revision)
+}
+
 nonisolated protocol SemanticStorage: Sendable {
-    func load() throws -> SemanticLibrary
+    func load(_ detail: SemanticDetail) throws -> SemanticLibrary
+    func passages(_ requests: [Int: SemanticPassage.Request], at revision: ContentIndexDatabase.Revision) async throws -> [String: SemanticPassage]
     func commit(_ checkpoint: SemanticCheckpoint) throws -> ContentIndexDatabase.Revision
     func size() throws -> Int64
     func remove() throws
@@ -28,11 +34,22 @@ nonisolated struct SemanticDocumentStore: SemanticStorage {
         ContentIndexDatabase(directory: directory, storage: storage, embeddings: Self.embeddings, sentences: sentences)
     }
 
-    func load() throws -> SemanticLibrary {
+    func load(_ detail: SemanticDetail = .passages) throws -> SemanticLibrary {
+        if case .selected(let paths, let revision) = detail {
+            return try loadSelected(paths, at: revision)
+        }
         var library = SemanticLibrary(sentences: sentences)
         let decoder = PropertyListDecoder()
         var count = 0
-        let revision = try database.load { data in
+        func acceptSummary(_ id: Int, _ data: Data) throws -> Bool {
+            guard let summary = try? decoder.decode(StoredDocument.Summary.self, from: data),
+                  let stamp = summary.stamp(maxChunks: maxChunks) else { return false }
+            guard count < maxFiles else { throw ContentIndexDatabase.Failure.invalidIndex }
+            count += 1
+            try library.restore(summary, stamp: stamp, id: id)
+            return true
+        }
+        let revision = try database.load(catalog: detail == .catalog ? acceptSummary : nil) { data in
             library = try decoder.decode(Snapshot.self, from: data, configuration: self).library
         } document: { id, data in
             guard count < maxFiles else { throw ContentIndexDatabase.Failure.invalidIndex }
@@ -43,14 +60,46 @@ nonisolated struct SemanticDocumentStore: SemanticStorage {
                 library.skipRow(id)
                 return
             }
-            try library.restore(record, at: PathSpelling.short(document.path), id: id)
+            try library.restore(record, at: PathSpelling.short(document.path), id: id, detail: detail)
         }
         library.revision = revision
         return library
     }
 
+    private func read(_ ids: [Int], at revision: ContentIndexDatabase.Revision,
+                      visit: (Int, String, IndexedFile.Pending) throws -> Void) throws {
+        let decoder = PropertyListDecoder()
+        try database.readDocuments(ids.sorted(), at: revision) { id, data in
+            let document = try decoder.decode(StoredDocument.self, from: data, configuration: maxChunks)
+            guard let record = document.validated() else { throw ContentIndexDatabase.Failure.invalidIndex }
+            try visit(id, PathSpelling.short(document.path), record)
+        }
+    }
+
+    private func loadSelected(_ paths: [Int: String], at revision: ContentIndexDatabase.Revision) throws -> SemanticLibrary {
+        var result = SemanticLibrary(sentences: sentences)
+        try read(Array(paths.keys), at: revision) { id, path, record in
+            guard path == paths[id] else { throw ContentIndexDatabase.Failure.invalidIndex }
+            try result.restore(record, at: path, id: id)
+        }
+        result.revision = revision
+        return result
+    }
+
+    @concurrent func passages(_ requests: [Int: SemanticPassage.Request],
+                              at revision: ContentIndexDatabase.Revision) async throws -> [String: SemanticPassage] {
+        try Task.checkCancellation()
+        var excerpts: [String: SemanticPassage] = [:]
+        try read(Array(requests.keys), at: revision) { id, path, record in
+            guard let request = requests[id], request.path == path, record.stamp == request.stamp,
+                  record.chunks.indices.contains(request.position) else { throw ContentIndexDatabase.Failure.invalidIndex }
+            excerpts[request.path] = SemanticPassage(record.chunks[request.position])
+        }
+        return excerpts
+    }
+
     func commit(_ checkpoint: SemanticCheckpoint) throws -> ContentIndexDatabase.Revision {
-        try database.commit(replacing: checkpoint.replacing, changes: checkpoint.forEach)
+        try database.commitDocuments(replacing: checkpoint.replacing, changes: checkpoint.forEach)
     }
 
     func size() throws -> Int64 { try database.size() }
