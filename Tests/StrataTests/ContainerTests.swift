@@ -14,8 +14,9 @@ import Testing
 struct ContainerTests {
     // MARK: HTTP over a Unix socket
 
-    /// Serves one canned response on a fresh socket, returning its path and the request it received.
-    static func serve(_ response: [UInt8]) throws -> (path: String, request: () -> String) {
+    /// Serves one canned response on a fresh socket, returning its path and the request it received. The connection stays
+    /// open, silent, until `finished` is signaled.
+    static func serve(_ response: [UInt8], finished: DispatchSemaphore? = nil) throws -> (path: String, request: () -> String) {
         let path = "/tmp/strata-test-\(UUID().uuidString.prefix(8)).sock"
         let server = socket(AF_UNIX, SOCK_STREAM, 0)
         var address = sockaddr_un()
@@ -45,6 +46,7 @@ struct ContainerTests {
             }
             received.set(String(decoding: request, as: UTF8.self))
             _ = response.withUnsafeBytes { send(client, $0.baseAddress, $0.count, 0) }
+            finished?.wait()
             close(client)
             close(server)
             unlink(path)
@@ -87,6 +89,19 @@ struct ContainerTests {
         let server = try Self.serve(Array("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".utf8))
         let response = try UnixHTTP.send("GET", "/events", to: server.path, idle: 365 * 24 * 3600)
         #expect(response.body == Data("ok".utf8))
+    }
+
+    @Test func aSilentEventStreamIsWaitedForUntilItsTimeIsUp() throws {
+        // An engine where nothing happens: the head arrives, then no event.
+        let head = Array("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".utf8)
+        let finished = DispatchSemaphore(value: 0)
+        defer { finished.signal() }
+        let server = try Self.serve(head, finished: finished)
+        var status: Int?
+        #expect(throws: UnixHTTP.Failure.timeout) {
+            try UnixHTTP.stream("GET", "/events", to: server.path, idle: 0.2, onHead: { status = $0.status }) { _ in true }
+        }
+        #expect(status == 200)
     }
 
     @Test func malformedHeadsAreRefused() throws {

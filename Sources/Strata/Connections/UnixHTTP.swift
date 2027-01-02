@@ -178,7 +178,7 @@ package nonisolated enum UnixHTTP {
                     throw Failure.closed
                 }
                 if ready == 0 {
-                    if Date() >= deadline { throw Failure.timeout }
+                    if deadline.timeIntervalSinceNow <= 0 { throw Failure.timeout }
                     continue
                 }
                 var chunk = [UInt8](repeating: 0, count: 64 * 1024)

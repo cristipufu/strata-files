@@ -182,7 +182,7 @@ package nonisolated struct SearchFilter: Sendable, Hashable, Codable {
             guard let size, size <= maxSize else { return false }
         }
         if let modifiedAfter {
-            guard let modified, modified >= modifiedAfter else { return false }
+            guard let modified, !(modified < modifiedAfter) else { return false }
         }
         if let modifiedBefore {
             guard let modified, modified < modifiedBefore else { return false }

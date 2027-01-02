@@ -41,6 +41,18 @@ struct SearchFiltersTests {
         #expect(parsed.terms == natural.query.terms)
     }
 
+    @Test func aDateBoundIncludesItsFirstMomentAndExcludesItsLast() {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000), end = start.addingTimeInterval(60)
+        var filter = SearchFilter()
+        filter.modifiedAfter = start
+        filter.modifiedBefore = end
+        func matches(_ modified: Date?) -> Bool {
+            filter.matches(name: "a.txt", contentType: nil, isDirectory: false, size: 1, modified: modified)
+        }
+        #expect(matches(start) && matches(end.addingTimeInterval(-1)))
+        #expect(!matches(start.addingTimeInterval(-1)) && !matches(end) && !matches(nil))
+    }
+
     @Test func malformedAndReversedBoundsCannotBroadenAFilter() {
         for size in ["nonsense", "2mb..1mb", "1mb..nonsense", "..", "1..2..3", "NaN", "-5"] {
             var draft = SearchFilterDraft("invoice")

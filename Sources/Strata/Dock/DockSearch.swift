@@ -579,7 +579,7 @@ enum DockSearchItems {
     /// Apps in Applications and the system's, with their names, as last read: read again away from the main thread
     /// once that's over a minute old, and first when the Dock's box is turned on.
     private static func installedApps() -> [(url: URL, name: String)] {
-        if cachedApps.map({ Date() >= $0.until }) ?? true { readApps() }
+        if cachedApps.map({ $0.until.timeIntervalSinceNow <= 0 }) ?? true { readApps() }
         return cachedApps?.apps ?? []
     }
 

@@ -166,7 +166,7 @@ enum ProjectEditors {
     /// read has finished waits for it.
     static func installed() async -> [OpenWithApp] {
         if let cached {
-            if Date() >= cached.until { warm() }
+            if cached.until.timeIntervalSinceNow <= 0 { warm() }
             return cached.apps
         }
         warm()

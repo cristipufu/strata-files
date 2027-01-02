@@ -265,7 +265,7 @@ package final class OperationLog {
             let when = entry.changed ?? entry.date
             for pair in entry.moves {
                 let here = URL(fileURLWithPath: entry.undone ? pair.from : pair.to).lexicallyStandardized.path
-                guard wanted.contains(here), found[here].map({ $0.date <= when }) ?? true else { continue }
+                guard wanted.contains(here), found[here].map({ !($0.date > when) }) ?? true else { continue }
                 // The identity was recorded where the operation left the file, at `pair.to`.
                 let same = entry.expectation(at: pair.to).matches(at: here)
                 guard same else { continue }
