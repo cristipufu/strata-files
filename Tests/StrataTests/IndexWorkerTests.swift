@@ -289,7 +289,7 @@ struct IndexWorkerTests {
         let tree = try TestTree(".state/", "files/kept.txt")
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
         let holdRead = OSAllocatedUnfairLock(initialState: false)
-        let scans = OSAllocatedUnfairLock(initialState: 0)
+        let publishedStores = OSAllocatedUnfairLock(initialState: 0)
         let duringScan = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
         defer { release.signal() }
         let fixture = try await start(tree, readDirectory: { path, items, names, buffer, stop in
@@ -301,26 +301,24 @@ struct IndexWorkerTests {
             return BulkDirectoryReader.read(path, items: &items, names: &names, buffer: buffer, shouldStop: stop)
         }, onPhase: { phase in
             guard phase == .scanning(items: 0) else { return }
-            scans.withLock { $0 += 1 }
             let action = duringScan.withLock { let action = $0; $0 = nil; return action }
             action?()
         })
-        scans.withLock { $0 = 0 }
+        fixture.worker.onStore = { _ in publishedStores.withLock { $0 += 1 } }
         holdRead.withLock { $0 = true }
         fixture.worker.receive([.init(path: tree.url("files").path, flags: 0, id: 1)])
         try #require(try await TestWork.run { entered.wait(timeout: .now() + 20) == .success })
         duringScan.withLock { $0 = { [weak worker = fixture.worker] in worker?.rebuildNow() } }
         for _ in 0..<10 { fixture.worker.rebuildNow() }
         release.signal()
-        // Starting from the saved index also drains earlier requests, without saveNow's quit deadline.
-        await withCheckedContinuation { done in fixture.worker.start(fixture.config) { done.resume() } }
-        #expect(scans.withLock { $0 } == 1)
-        fixture.worker.rebuildNow()
-        await withCheckedContinuation { done in fixture.worker.start(fixture.config) { done.resume() } }
-        #expect(scans.withLock { $0 } == 2, "A new request after completion must still rebuild")
-        fixture.worker.rebuildNow()
-        await withCheckedContinuation { done in fixture.worker.start(fixture.config) { done.resume() } }
-        #expect(scans.withLock { $0 } == 3, "A request after a completed requested rebuild must still rebuild")
+        await waitForQueuedWork(on: fixture.worker)
+        #expect(duringScan.withLock { $0 == nil })
+        #expect(publishedStores.withLock { $0 } == 1)
+        for expected in 2...3 {
+            fixture.worker.rebuildNow()
+            await waitForQueuedWork(on: fixture.worker)
+            #expect(publishedStores.withLock { $0 } == expected, "A request after a completed rebuild must still rebuild")
+        }
         #expect(tree.text("files/kept.txt") == "files/kept.txt")
     }
 
@@ -340,9 +338,7 @@ struct IndexWorkerTests {
         }
         await withCheckedContinuation { done in worker.start(config) { done.resume() } }
         // Each ready callback can enqueue the next scan behind a barrier already waiting on the worker.
-        for _ in 0..<2 {
-            await withCheckedContinuation { done in worker.saveWhenIdle { done.resume() } }
-        }
+        for _ in 0..<2 { await waitForQueuedWork(on: worker) }
         let cycle: [IndexWorker.Phase] = [.scanning(items: 0), .ready]
         #expect(phases.withLock { $0 } == cycle + cycle + cycle)
     }
@@ -352,16 +348,29 @@ struct IndexWorkerTests {
         let config = IndexConfig(roots: [tree.root.path], excluded: [tree.url(".state").path], noise: [],
                                  file: tree.url(".state/index.sealed"), storage: .shared)
         let worker = IndexWorker(watchesChanges: false)
-        let scans = OSAllocatedUnfairLock(initialState: 0)
+        let requested = OSAllocatedUnfairLock(initialState: false)
+        let publishedStores = OSAllocatedUnfairLock(initialState: 0)
         worker.onPhase = { [weak worker] phase in
             guard phase == .scanning(items: 0) else { return }
-            let first = scans.withLock { $0 += 1; return $0 == 1 }
+            let first = requested.withLock { asked in
+                guard !asked else { return false }
+                asked = true
+                return true
+            }
             if first { worker?.rebuildNow() }
         }
+        // Two consecutive scans can publish the same progress. Each completed scan supplies its own store.
+        worker.onStore = { _ in publishedStores.withLock { $0 += 1 } }
         await withCheckedContinuation { done in worker.start(config) { done.resume() } }
-        await withCheckedContinuation { done in worker.start(config) { done.resume() } }
-        #expect(scans.withLock { $0 } == 1)
+        await waitForQueuedWork(on: worker)
+        #expect(requested.withLock { $0 })
+        #expect(publishedStores.withLock { $0 } == 1)
         #expect(tree.text("kept.txt") == "kept.txt")
+    }
+
+    /// Drain earlier requests without reloading the saved index or setting the quit deadline.
+    private func waitForQueuedWork(on worker: IndexWorker) async {
+        await withCheckedContinuation { done in worker.saveWhenIdle { done.resume() } }
     }
 
     @Test func mixedReplacementsRetireOnlyTheirOldRecordsAndKeepUnchangedSiblings() async throws {
